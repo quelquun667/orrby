@@ -16,13 +16,18 @@
 # It stops with an error if the aports recipe is not at the installed version
 # (the repository moved on since the image was built): publishing the sources
 # of another version than the one in the image would be wrong. Last run:
-# 2026-11-16, on the image built from the branch of #139.
+# 2026-12-03, in the release workflow on GitHub-hosted runners.
 set -eu
 
 list="${1:?usage: sources.sh <packages.txt> <output folder>}"
 out="${2:?usage: sources.sh <packages.txt> <output folder>}"
 branch="${ALPINE_BRANCH:-3.24-stable}"
 aports="https://gitlab.alpinelinux.org/alpine/aports/-/raw/$branch"
+# Alpine's own mirror of aports on GitHub, when its GitLab refuses the
+# request: on 2026-12-03 it refused every request from GitHub's hosted runners
+# (the release workflow), while it answered elsewhere. Both serve the same
+# files; the version and checksum checks below hold for either.
+aports_mirror="https://raw.githubusercontent.com/alpinelinux/aports/$branch"
 # Alpine's copy of every upstream archive, by release: "v3.24", not "3.24".
 distfiles="https://distfiles.alpinelinux.org/distfiles/v${branch%-stable}"
 
@@ -46,6 +51,10 @@ fetch() { # fetch <url> <file>
   wget -q -T 60 -O "$2" "$1"
 }
 
+aports_fetch() { # aports_fetch <path in aports> <file>: GitLab, then the mirror
+  fetch "$aports/$1" "$2" 2>/dev/null || fetch "$aports_mirror/$1" "$2"
+}
+
 sum_matches() { # sum_matches <folder> <file>: the file has the recipe's checksum
   (cd "$1" && grep "  $2\$" .sha512sums | sha512sum -c >/dev/null 2>&1)
 }
@@ -57,7 +66,7 @@ while read -r origin version; do
   mkdir -p "$dir"
   repo=""
   for r in main community; do
-    if fetch "$aports/$r/$origin/APKBUILD" "$dir/APKBUILD" 2>/dev/null; then repo="$r"; break; fi
+    if aports_fetch "$r/$origin/APKBUILD" "$dir/APKBUILD" 2>/dev/null; then repo="$r"; break; fi
   done
   [ -n "$repo" ] || { echo "$origin: no APKBUILD in main or community of $branch" >&2; exit 1; }
 
@@ -87,7 +96,7 @@ while read -r origin version; do
       *) name="$entry"; url="" ;; # a file of the recipe's folder (patch, init script)
     esac
     if [ -z "$url" ]; then
-      fetch "$aports/$repo/$origin/$name" "$dir/$name"
+      aports_fetch "$repo/$origin/$name" "$dir/$name"
     elif ! fetch "$url" "$dir/$name" 2>/dev/null || ! sum_matches "$dir" "$name"; then
       # The upstream address is gone, down, or answers something else than
       # the archive (a "not a bot" page with a 200, seen on 2026-11-19 for
