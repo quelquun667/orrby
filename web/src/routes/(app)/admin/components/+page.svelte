@@ -194,7 +194,8 @@
 			failure = why;
 			// A refused save changed nothing and a busy one lost nothing: the choices stay.
 			// After a half done one, the list tells what is done; the rest stays pending.
-			if (why.kind !== 'busy' && why.kind !== 'network') {
+			// A confirmation given up sent nothing again: the choices stay as they are.
+			if (why.kind !== 'busy' && why.kind !== 'network' && why.kind !== 'cancelled') {
 				const dropped = await reread();
 				if (why.kind === 'changed' && dropped) {
 					failure = { kind: 'changed', names: namesOf(dropped.addedAgain) };
@@ -348,7 +349,16 @@
 	<!-- Always there, so a screen reader announces what changes in it: the check of the Tools service, then its result (#344). -->
 	<p class="sr-only" role="status" data-tools-status>{toolsAnnouncement}</p>
 
-	{#if failure}
+	{#if failure?.kind === 'cancelled'}
+		<!-- Closing the confirmation is a choice, not a failure: a plain note, as the settings of this page and the other pages say it. -->
+		<p
+			role="status"
+			data-failure="cancelled"
+			class="mt-4 rounded-lg border border-border bg-secondary p-3 text-sm"
+		>
+			{m.confirm_cancelled_note()}
+		</p>
+	{:else if failure}
 		<div
 			role="alert"
 			data-failure={failure.kind}

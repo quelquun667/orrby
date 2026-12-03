@@ -141,7 +141,7 @@ var unconfirmedWrites = map[string]string{ //nolint:gosec // route names and rea
 	"PATCH /admin/storage/mounts/{id}":       "a mounted folder: files, not accounts",
 	"DELETE /admin/storage/mounts/{id}":      "a mounted folder: files, not accounts",
 	"POST /admin/storage/mounts/{id}/rescan": "a scan, changes no account",
-	"POST /admin/addons/apply":               "adds or removes addons; the SSO and directory settings that decide who signs in ask it (PUT .../settings)",
+	"POST /admin/addons/apply":               "adds or removes addons; an erase asks it in the handler (addonChangesErase), the SSO and directory settings that decide who signs in ask it (PUT .../settings)",
 	"POST /admin/links/{id}/disable":         "only takes access away",
 	"PATCH /admin/quotas":                    "space limits, not accounts",
 	"PUT /admin/file-types":                  "file kinds, not accounts",

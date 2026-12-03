@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 
 	"github.com/quelquun667/orrby/internal/addonhost"
 	"github.com/quelquun667/orrby/internal/api"
@@ -66,4 +68,21 @@ func (c controlAdmin) ResetSecrets(ctx context.Context, actor string) (string, e
 
 func (c controlAdmin) Configurable(id string) (known, configurable bool) {
 	return c.reg.Configurable(id)
+}
+
+// logControlFailure says why the control socket did not start. A data folder
+// whose path is too long for a Unix socket gets its own line with the path
+// length, the limit and what to do (owner's decision, 2026-12-03: the socket
+// is opened as before, the failure is made clear).
+func logControlFailure(logger *slog.Logger, dataDir string, err error) {
+	if errors.Is(err, control.ErrPathTooLong) {
+		path := control.SocketPath(dataDir)
+		n, limit, _ := control.PathTooLong(path)
+		logger.Error("control socket not started: the data folder path is too long for a Unix socket, so the orrby command cannot reach this Orrby. "+
+			"Use a shorter ORRBY_DATA_DIR, or a short symbolic link to the data folder (ln -s <data folder> /srv/orrby, then ORRBY_DATA_DIR=/srv/orrby)",
+			"path", path, "bytes", n, "limit", limit)
+		return
+	}
+	logger.Error("control socket not started: orrby install, uninstall and list cannot reach this Orrby",
+		"error", err.Error())
 }

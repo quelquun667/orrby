@@ -693,6 +693,10 @@ type directoryConflictJSON struct {
 	Local   *conflictLocalJSON `json:"local"`
 	FoundAt string             `json:"foundAt"`
 	Ignored bool               `json:"ignored"`
+	// SIDTaken: the directory entry was not created because Local, another
+	// directory account or group, already carries its SID; Link and Rename
+	// cannot help (directory.SIDTaken, #9).
+	SIDTaken bool `json:"sidTaken"`
 }
 
 type conflictLocalJSON struct {
@@ -702,6 +706,9 @@ type conflictLocalJSON struct {
 	// Source is the account's: "local", or "oidc" for one the SSO created
 	// (linking it erases its SSO identities). Absent for a group.
 	Source string `json:"source,omitempty"`
+	// Directory: it already is the directory's (a sync made it), so Link
+	// always answers 409 conflict_stale (directory.HeldByDirectory, #9).
+	Directory bool `json:"directory"`
 }
 
 func (s *Server) directoryRoutes(r chi.Router) {
@@ -825,12 +832,19 @@ func (s *Server) listDirectoryConflicts(w http.ResponseWriter, r *http.Request) 
 		j := directoryConflictJSON{ID: c.ID, Kind: c.Kind, Source: c.Source, WantedName: c.WantedName,
 			FoundAt: isoTime(c.FoundAt), Ignored: c.IgnoredAt.Valid}
 		if c.LocalID.Valid {
+			var h directory.Holder
 			if c.Kind == "user" {
 				if u, err := s.q.GetUserByID(ctx, c.LocalID.Int64); err == nil {
 					j.Local = &conflictLocalJSON{ID: u.ID, Name: u.Username, IsAdmin: u.IsAdmin, Source: u.Source}
+					h = directory.Holder{Name: u.Username, Source: u.Source, HasSID: u.DirectorySid.String != ""}
 				}
 			} else if g, err := s.q.GetGroup(ctx, c.LocalID.Int64); err == nil {
 				j.Local = &conflictLocalJSON{ID: g.ID, Name: g.Name}
+				h = directory.Holder{Name: g.Name, Source: g.Source, HasSID: g.DirectorySid.String != ""}
+			}
+			if j.Local != nil {
+				j.Local.Directory = directory.HeldByDirectory(h)
+				j.SIDTaken = directory.SIDTaken(c.WantedName, h)
 			}
 		}
 		out = append(out, j)

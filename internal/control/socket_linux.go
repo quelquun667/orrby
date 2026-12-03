@@ -88,9 +88,9 @@ func clearStale(path string) error {
 // touched: it is shared by every thread, and a directory created meanwhile
 // by another goroutine would lose its x bits.
 func listen(path string) (*net.UnixListener, error) {
-	if len(path) > maxPath {
-		return nil, fmt.Errorf("the control socket path %s is %d bytes, over the %d a Unix socket allows: use a shorter ORRBY_DATA_DIR",
-			path, len(path), maxPath)
+	if n, limit, tooLong := PathTooLong(path); tooLong {
+		return nil, fmt.Errorf("%w: %s is %d bytes, over the %d a Unix socket allows",
+			ErrPathTooLong, path, n, limit)
 	}
 	if err := prepareRunDir(filepath.Dir(path)); err != nil {
 		return nil, err

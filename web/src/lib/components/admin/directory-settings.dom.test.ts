@@ -267,6 +267,36 @@ describe('the single sign-on form, Test and the groups scope', () => {
 		expect(warnings.textContent).toContain('Entra ID sends the groups');
 	});
 
+	it('tests with the typed secret, outside the settings, and saves nothing', async () => {
+		await openSso();
+		const save = vi.spyOn(api, 'saveAddonSettings');
+		const setSecret = vi.spyOn(api.directory, 'setSsoSecret');
+		const test = vi.spyOn(api.directory, 'testSso').mockResolvedValue(report());
+		button(m.addon_directory_secret_replace()).click();
+		await settle();
+		typeInto(
+			document.querySelector<HTMLInputElement>('#directory-sso-clientSecret')!,
+			'typed-secret'
+		);
+		button(m.addon_directory_test()).click();
+		await settle();
+		expect(test).toHaveBeenCalledOnce();
+		expect(test.mock.calls[0][1]).toBe('typed-secret');
+		expect(JSON.stringify(test.mock.calls[0][0])).not.toContain('typed-secret');
+		expect(result().textContent).toContain(m.addon_directory_test_ok());
+		expect(save).not.toHaveBeenCalled();
+		expect(setSecret).not.toHaveBeenCalled();
+	});
+
+	it('tests without a secret when none is typed', async () => {
+		await openSso();
+		const test = vi.spyOn(api.directory, 'testSso').mockResolvedValue(report());
+		button(m.addon_directory_test()).click();
+		await settle();
+		expect(test).toHaveBeenCalledOnce();
+		expect(test.mock.calls[0][1]).toBeUndefined();
+	});
+
 	it('shows no warning when the server sends none', async () => {
 		await openSso();
 		vi.spyOn(api.directory, 'testSso').mockResolvedValue(report());

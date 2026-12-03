@@ -67,6 +67,16 @@ describe('a link that does not work', () => {
 });
 
 describe('the password', () => {
+	it('puts the card in the middle of the column, not against its left edge', async () => {
+		vi.spyOn(api, 'publicLink').mockResolvedValueOnce({
+			passwordRequired: true,
+			kind: 'share'
+		});
+		await show();
+		const card = document.querySelector('[data-testid="public-password"]')!;
+		expect(card.classList.contains('mx-auto')).toBe(true);
+	});
+
 	it('asks for it, says a wrong one in words, and opens the link with the right one', async () => {
 		const link = vi.spyOn(api, 'publicLink');
 		link.mockResolvedValueOnce({ passwordRequired: true, kind: 'share' });
