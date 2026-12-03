@@ -160,6 +160,12 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    env:
+      # Some tests group sample dates by local day and were written in this
+      # time zone: two changes at 23:13 and 00:13 UTC fall on one day there,
+      # on two in UTC (web/src/lib/history/time-bar.dom.test.ts). GitHub's
+      # runners are in UTC.
+      TZ: Europe/Paris
     defaults:
       run:
         working-directory: web
