@@ -30,13 +30,16 @@
 	];
 
 	let copied = $state<string | null>(null);
+	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 	async function copy(id: string, command: string) {
 		try {
 			await navigator.clipboard.writeText(command);
 			copied = id;
 			toast.success(m.addons_tools_copied());
-			setTimeout(() => {
-				if (copied === id) copied = null;
+			// One timer for the one tick shown: a second copy restarts it.
+			clearTimeout(copiedTimer);
+			copiedTimer = setTimeout(() => {
+				copied = null;
 			}, 2000);
 		} catch {
 			toast.error(m.addons_tools_copy_failed());
@@ -46,6 +49,7 @@
 
 <div
 	data-tools-unneeded
+	role="status"
 	class="mt-4 flex flex-col gap-3 rounded-lg border border-border bg-secondary p-4 text-sm"
 >
 	<p class="flex items-center gap-2 text-base font-semibold">

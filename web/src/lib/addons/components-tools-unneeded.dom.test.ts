@@ -85,6 +85,8 @@ describe('the Tools container is no longer needed', () => {
 		await open();
 		const box = notice();
 		expect(box).toBeTruthy();
+		// It appears after a save: a screen reader announces it.
+		expect(box!.getAttribute('role')).toBe('status');
 		expect(box!.textContent).toContain(m.addons_tools_unneeded_title());
 		expect(box!.querySelector('[data-command="stop"]')!.textContent).toContain(
 			TOOLS_STOP_COMMAND

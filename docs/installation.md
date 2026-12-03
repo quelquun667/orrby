@@ -127,7 +127,7 @@ The image holds ffmpeg and the Alpine libraries it needs, installed unchanged. A
 
 Last checked: 2026-12-03, a copy of `deploy/docker-compose.yml` with `ORRBY_IMAGE_TAG=1.0.0` in its `.env` and the images pulled from `ghcr.io`, on amd64.
 
-When Video previews and Convert are both removed (or were never added), nothing uses the Tools container, which keeps running and holds memory. Administration > Components then says "The Tools container is no longer needed" and shows these two commands (Orrby never stops a container itself). Run them in the folder of the Compose file:
+When Video previews and Convert are both removed (or were never added), nothing uses the Tools container, which keeps running and holds memory. Administration > Components then says "The Tools container is no longer needed" and shows these two commands (Orrby never stops a container itself). Run them in the folder of the Compose file. They are written for the Compose file Orrby ships: a Tools container started another way is stopped the way it was started.
 
 ```sh
 docker compose --profile outils rm -sf orrby-tools
