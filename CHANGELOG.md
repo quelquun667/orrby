@@ -6,6 +6,15 @@ the [documentation](docs/) and in each pull request. Versions follow
 
 ## [Unreleased]
 
+### Fixed
+
+- **Single sign-on, Test**: the test takes the client secret you have just
+  typed, without saving it, instead of answering "No client secret is
+  saved.".
+- **To link**: a row whose SID another directory account already carries no
+  longer offers **Link**, which could not work, and says why. A row whose
+  name a directory account holds offers **Rename** and **Ignore** only.
+
 ## [1.0.0] - 2026-12-03
 
 The first stable version of Orrby: from now on, an update keeps your data,

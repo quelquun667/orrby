@@ -3671,6 +3671,8 @@
 	"directory_row_reserved": "{source} a « {name} ». Ce nom est réservé dans Orrby : aucun compte ne le prend. Changez-le à la source, ou ignorez-le.",
 	"directory_row_refused": "{source} a « {name} ». Orrby n’accepte pas ce nom : de 3 à 32 caractères, lettres minuscules sans accent, chiffres, « . », « _ » et « - », en commençant par une lettre. Changez-le à la source, ou ignorez-le.",
 	"directory_row_no_local": "{source} a le groupe « {name} ». Aucun groupe local ne porte plus ce nom.",
+	"directory_row_sid_taken": "{source} a « {name} », mais son SID est déjà celui de « {holder} », qui vient de l’annuaire : Relier ne peut pas marcher. Ignorez cette ligne.",
+	"directory_row_held_by_directory": "{source} a « {name} », mais ce nom est déjà celui de « {holder} », qui vient de l’annuaire : Relier ne peut pas marcher. Renommez-le, ou ignorez cette ligne.",
 	"users_filter_label": "Afficher",
 	"users_filter_all": "Tout le monde",
 	"users_filter_gone": "Disparus de l’annuaire",

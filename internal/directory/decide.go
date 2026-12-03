@@ -80,3 +80,31 @@ func RefusalFor(dirAccount, unavailable, down bool) Refusal {
 		return RefuseWrong
 	}
 }
+
+// Holder is the account or group a "To link" row points at: the one that
+// holds the wanted name, or the directory's SID.
+type Holder struct {
+	Name   string
+	Source string
+	// HasSID: it carries a directory SID (only a directory account or
+	// group does).
+	HasSID bool
+}
+
+// HeldByDirectory reports whether h already is the directory's (a sync made
+// it): "Link" then always answers 409 conflict_stale, as LinkLocalUser and
+// LinkLocalGroup only take a local one (or an account the SSO created), so
+// the page does not offer it (#9). Pure.
+func HeldByDirectory(h Holder) bool {
+	return h.Source == SourceLDAP
+}
+
+// SIDTaken reports whether a "To link" row of wantedName is a directory
+// entry whose SID h, another directory account or group, already carries
+// (one gone from the directory, kept disabled; CreateAccount and the group
+// sync record it so): neither "Link" nor "Rename" can help, as the SID
+// stays with h; only "Ignore" does, or the directory giving h's SID up.
+// A row of the name h holds is a name conflict, not this one. Pure.
+func SIDTaken(wantedName string, h Holder) bool {
+	return HeldByDirectory(h) && h.HasSID && !SameName(wantedName, h.Name)
+}
