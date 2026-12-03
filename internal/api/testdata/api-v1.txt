@@ -44,6 +44,7 @@ GET /api/v1/admin/addons response .addons[].needsTools boolean
 GET /api/v1/admin/addons response .addons[].state string nullable
 GET /api/v1/admin/addons response .addons[].version string
 GET /api/v1/admin/addons response .toolsAvailable boolean
+GET /api/v1/admin/addons response .toolsUnneeded boolean
 GET /api/v1/admin/addons/{id}/impact response . object
 GET /api/v1/admin/addons/{id}/impact response .counts array
 GET /api/v1/admin/addons/{id}/impact response .counts[] object
@@ -1516,6 +1517,7 @@ POST /api/v1/admin/addons/apply response .addons[].needsTools boolean
 POST /api/v1/admin/addons/apply response .addons[].state string nullable
 POST /api/v1/admin/addons/apply response .addons[].version string
 POST /api/v1/admin/addons/apply response .toolsAvailable boolean
+POST /api/v1/admin/addons/apply response .toolsUnneeded boolean
 POST /api/v1/admin/checkup response . object
 POST /api/v1/admin/checkup response .checkedAt string(time)
 POST /api/v1/admin/checkup response .findings array

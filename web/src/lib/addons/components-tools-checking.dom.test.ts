@@ -42,6 +42,7 @@ function answered(list: AdminAddonsResponse): AdminAddonsResponse {
 	return {
 		toolsAvailable: true,
 		toolsChecking: false,
+		toolsUnneeded: false,
 		addons: list.addons.map((a) =>
 			a.id === 'videopreviews' ? { ...a, state: 'added' as const } : a
 		)
