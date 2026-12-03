@@ -198,6 +198,10 @@ describe('how a failed save reads', () => {
 		expect(fail(401, 'unauthenticated')).toEqual({ kind: 'session' });
 	});
 
+	it('tells a confirmation given up apart (an erase asks one)', () => {
+		expect(fail(0, 'cancelled')).toEqual({ kind: 'cancelled' });
+	});
+
 	it('keeps the words of a 500 as the server wrote them', () => {
 		const message =
 			'The change stopped at "add videopreviews", which failed. Done before it: nothing.';

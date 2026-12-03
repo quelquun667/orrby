@@ -404,11 +404,18 @@ export type SaveFailure =
 	/** 500: the server says which step failed and what was done; shown as is. */
 	| { kind: 'server'; message: string }
 	| { kind: 'network' }
+	/**
+	 * An erase asks a recent confirmation (403 `confirm_required`, owner's
+	 * decision, 2026-12-03) and its window was closed: nothing was sent
+	 * again, nothing changed, the choices stay.
+	 */
+	| { kind: 'cancelled' }
 	| { kind: 'other' };
 
 export function saveFailure(error: unknown): SaveFailure {
 	if (!(error instanceof ApiError)) return { kind: 'other' };
 	if (error.status === 401) return { kind: 'session' };
+	if (error.code === 'cancelled') return { kind: 'cancelled' };
 	if (error.code === 'addon_busy') return { kind: 'busy' };
 	if (error.code === 'addon_confirm_mismatch') return { kind: 'mismatch' };
 	if (error.code === 'addon_not_found') return { kind: 'not_found' };

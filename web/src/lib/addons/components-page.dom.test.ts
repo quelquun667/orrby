@@ -1,8 +1,9 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError } from '#lib/api/index.ts';
+import { api, ApiError, onConfirmRequired } from '#lib/api/index.ts';
 import { createMockApi } from '#lib/api/mock.ts';
-import type { Api, ApplyAddonsRequest } from '#lib/api/types.ts';
+import { withConfirmDemo } from '#lib/api/mock-confirm.ts';
+import type { Api, ApplyAddonsRequest, ConfirmHow } from '#lib/api/types.ts';
 import { session } from '#lib/auth/session.svelte.ts';
 import { pending } from '#lib/forms/pending.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
@@ -908,5 +909,102 @@ describe('erasing the data of a removed component (#173)', () => {
 			expect(document.activeElement).toBe(cardButton('notes'));
 			expect(cardButton('notes').textContent?.trim()).toBe(m.addons_action_undo());
 		});
+	});
+});
+
+describe('an erase asks who you are first (owner decision, 2026-12-03)', () => {
+	let asked: ConfirmHow[] = [];
+	/** The calls that got past the guard: the "server" behind it. */
+	let server: ReturnType<typeof vi.fn>;
+	const submit = () => document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+	const idField = () => document.querySelector<HTMLInputElement>('#addon-confirm')!;
+
+	afterEach(() => onConfirmRequired(null));
+
+	/**
+	 * The mock in the confirmed mode, its session not confirmed: an erase is
+	 * refused with 403 confirm_required until the window confirms. `answer`
+	 * is the window's outcome (true: confirmed, false: closed).
+	 */
+	async function confirmSetup(answer: boolean) {
+		await setup();
+		server = vi.fn(mock.applyAddons);
+		const demo = withConfirmDemo(
+			{ ...mock, applyAddons: server as never },
+			'password',
+			() => Date.now(),
+			''
+		);
+		apply = vi.fn((request: ApplyAddonsRequest) => demo.applyAddons(request));
+		vi.spyOn(api, 'applyAddons').mockImplementation(apply as never);
+		asked = [];
+		onConfirmRequired(async (how) => {
+			asked.push(how);
+			if (answer) await demo.confirm({ password: 'secret' });
+			return answer;
+		});
+		await open();
+	}
+
+	/** Remove Notes with its data erased, the identifier typed: marked, not sent. */
+	async function markErase() {
+		await click(cardButton('notes'));
+		await click(document.querySelector('input[value="erase"]'));
+		typeInto(idField(), 'notes');
+		await click(submit());
+		expect(card('notes')!.dataset.status).toBe('will_erase');
+	}
+
+	it('Remove with Erase: the confirmation opens on Save, then the save goes on by itself', async () => {
+		await confirmSetup(true);
+		await markErase();
+		const sent = await eraseNotes('added');
+		await save();
+		await vi.waitFor(() => expect(server).toHaveBeenCalledTimes(1));
+		await settle();
+		// One Save: refused once, the window, then the same request again.
+		expect(asked).toEqual([{ method: 'password', needsCode: false }]);
+		expect(apply).toHaveBeenCalledTimes(1);
+		expect(apply).toHaveBeenCalledWith(sent);
+		expect(server).toHaveBeenCalledWith(sent);
+		expect(alert()).toBeNull();
+		expect(card('notes')!.dataset.status).toBe('available');
+		expect(pending.count).toBe(0);
+	});
+
+	it('Erase the data of a removed component asks it too', async () => {
+		await confirmSetup(true);
+		// Removed with its data kept: that asks nothing.
+		await click(cardButton('notes'));
+		await click(submit());
+		await save();
+		expect(asked).toHaveLength(0);
+		expect(card('notes')!.dataset.status).toBe('removed');
+		server.mockClear();
+		await click(card('notes')!.querySelector<HTMLButtonElement>('button[data-action="erase"]'));
+		typeInto(idField(), 'notes');
+		await click(submit());
+		const sent = await eraseNotes('removed');
+		await save();
+		await vi.waitFor(() => expect(server).toHaveBeenCalledTimes(1));
+		await settle();
+		expect(asked).toHaveLength(1);
+		expect(server).toHaveBeenCalledWith(sent);
+		expect(card('notes')!.dataset.status).toBe('available');
+	});
+
+	it('the confirmation closed: nothing changes, and the page says so', async () => {
+		await confirmSetup(false);
+		await markErase();
+		await save();
+		expect(asked).toHaveLength(1);
+		expect(apply).toHaveBeenCalledTimes(1);
+		expect(server).not.toHaveBeenCalled();
+		expect(alert()!.dataset.failure).toBe('cancelled');
+		expect(alert()!.textContent).toContain(m.confirm_cancelled_note());
+		expect(card('notes')!.dataset.status).toBe('will_erase');
+		expect(pending.count).toBe(1);
+		const notes = (await mock.adminAddons()).addons.find((a) => a.id === 'notes')!;
+		expect(notes.state).toBe('added');
 	});
 });

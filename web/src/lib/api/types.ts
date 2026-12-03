@@ -443,7 +443,8 @@ export interface ApiErrorBody {
  * nothing. The routes: POST /account/tokens; every write under
  * /admin/users and /admin/directory; PUT /admin/addons/{id}/settings for
  * `ldap` and `sso`; POST /admin/storage/vault/reset; PUT
- * /admin/storage/s3/keys. Reads never ask. An API token is always refused
+ * /admin/storage/s3/keys; POST /admin/addons/apply when one of its changes
+ * erases data (`data: 'erase'`, the whole request refused). Reads never ask. An API token is always refused
  * there (it never reaches /admin, /account nor /auth: `token_not_allowed`).
  *
  * A sign-in (password, code, single sign-on, the setup's first account), a
@@ -4709,7 +4710,7 @@ export interface AdminOverview {
  *  GET    /admin/addons/{id}/impact addonImpact (admin only; 404 addon_not_found; #118)
  *  GET    /admin/addons/{id}/settings addonSettings (admin only; 404 addon_not_found, 409 addon_not_configurable, 409 addon_not_added)
  *  PUT    /admin/addons/{id}/settings saveAddonSettings (the whole object; the same refusals, 400 bad_request, 422 validation)
- *  POST   /admin/addons/apply  applyAddons     (admin only; 409 addon_busy, 422 addon_confirm_mismatch; #118)
+ *  POST   /admin/addons/apply  applyAddons     (admin only; 409 addon_busy, 422 addon_confirm_mismatch; 403 confirm_required with an erase; #118)
  *  GET    /search?q=&cursor=&limit= search     (400 search_query_too_short; #121)
  *  GET    /favorites           listFavorites   (#131)
  *  GET    /tasks?since=        listTasks       (the caller's own tasks; 422 since; #228)
