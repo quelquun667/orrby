@@ -83,3 +83,58 @@ func TestDirectoryConflictsSayWhatLinkCannotDo(t *testing.T) {
 	wantStatus(t, e.do(http.MethodPost, "/api/v1/admin/directory/conflicts/"+dirItoa(ids["alex"])+"/link",
 		map[string]any{}, withCookie(admin)), http.StatusNoContent)
 }
+
+// #9: the row "SID taken" advises deleting the disabled directory account
+// that holds the SID, so deleting it must free the SID: the row goes, and
+// the next sync makes the new person's account with that SID.
+func TestDeletingTheHolderFreesTheSID(t *testing.T) {
+	const sid = "S-1-5-21-1-2-3-1104"
+	e, admin := newDirEnv(t, &fakeDirectory{})
+	e.exec(`INSERT INTO users (username, source, external_id, directory_sid, disabled, disabled_by)
+		VALUES ('old', 'ldap', 'g-old', ?, 1, 'directory')`, sid)
+	snap := addon.Snapshot{Users: []addon.DirectoryUser{
+		{ExternalID: "g-lou", Username: "lou"},
+		{ExternalID: "g-noe", Username: "noe", SID: sid}}}
+	if _, err := e.srv.DirectoryLayer().ApplySync(t.Context(), snap); err != nil {
+		t.Fatal(err)
+	}
+	listed := func() (found, taken bool) {
+		rec := e.do(http.MethodGet, "/api/v1/admin/directory/conflicts", nil, withCookie(admin))
+		wantStatus(t, rec, http.StatusOK)
+		var list struct {
+			Conflicts []struct {
+				WantedName string `json:"wantedName"`
+				SIDTaken   bool   `json:"sidTaken"`
+			} `json:"conflicts"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range list.Conflicts {
+			if c.WantedName == "noe" {
+				return true, c.SIDTaken
+			}
+		}
+		return false, false
+	}
+	if found, taken := listed(); !found || !taken {
+		t.Fatalf("before the delete: listed %v, sidTaken %v", found, taken)
+	}
+	if e.count(`SELECT count(*) FROM users WHERE username = 'noe'`) != 0 {
+		t.Fatal("the sync made noe while old holds the SID")
+	}
+	oldID := e.count(`SELECT id FROM users WHERE username = 'old'`)
+	wantStatus(t, e.do(http.MethodDelete, "/api/v1/admin/users/"+dirItoa(oldID), nil, withCookie(admin)), http.StatusNoContent)
+	if found, _ := listed(); found {
+		t.Error("after the delete: the row of noe is still listed")
+	}
+	if _, err := e.srv.DirectoryLayer().ApplySync(t.Context(), snap); err != nil {
+		t.Fatal(err)
+	}
+	if e.count(`SELECT count(*) FROM users WHERE username = 'noe' AND source = 'ldap' AND directory_sid = ?`, sid) != 1 {
+		t.Error("the next sync did not make noe with the freed SID")
+	}
+	if found, _ := listed(); found {
+		t.Error("after the sync: noe is still listed")
+	}
+}

@@ -46,7 +46,7 @@ You need:
 | Name claim | `preferred_username` (default) |
 | Requested scopes | `openid`, `email`, `profile`, `groups` |
 
-3. Press **Save**. The client secret is kept only by a save. **Test** also takes a secret you have just typed, without saving it nor keeping it anywhere, so you can try it before saving; with nothing typed, it uses the saved one (before 1.1.0 it answered "No client secret is saved." until a save; checked on 2026-12-03 by the tests `TestSSOTestTakesTheTypedSecret` of `internal/addons/sso` and `directory-settings.dom.test.ts`, not in the lab).
+3. Press **Save**. The client secret is kept only by a save, and a secret made of spaces only is refused. **Test** also takes a secret you have just typed, without saving it nor keeping it anywhere, so you can try it before saving; with nothing typed, it uses the saved one (before 1.1.0 it answered "No client secret is saved." until a save; checked on 2026-12-03 by the tests `TestSSOTestTakesTheTypedSecret` of `internal/addons/sso` and `directory-settings.dom.test.ts`, not in the lab).
 4. Click **Test**. Orrby reads the provider's configuration, checks its certificate and its signing keys. In the lab: "The test worked."
 
 ![The single sign-on settings, in French: the issuer, the client ID, the client secret saved, the access group Orrby, the accepted domains left empty, the provider name Dex and the groups claim](images/sso-settings.png)

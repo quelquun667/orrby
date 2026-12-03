@@ -37,8 +37,13 @@ export function rowText(conflict: DirectoryConflict, source: string, kind: strin
 	if (conflict.source === 'oidc' && conflict.local)
 		return m.directory_row({ source, name, kind }) + ' ' + m.directory_row_oidc_self();
 	// #9: say why Link is not offered, in one sentence.
+	// Deleting the account that holds the SID frees it (its row goes with it,
+	// the next sync makes the new person's account): the advice is for an
+	// account only, a group is not tested that way.
 	if (conflict.local && conflict.sidTaken)
-		return m.directory_row_sid_taken({ source, name, holder: conflict.local.name });
+		return conflict.kind === 'user'
+			? m.directory_row_sid_taken({ source, name, holder: conflict.local.name })
+			: m.directory_row_sid_taken_group({ source, name, holder: conflict.local.name });
 	if (conflict.local?.directory)
 		return m.directory_row_held_by_directory({ source, name, holder: conflict.local.name });
 	// An account the SSO created: linking it erases its SSO identities.

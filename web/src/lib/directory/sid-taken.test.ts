@@ -29,6 +29,8 @@ describe('a SID already taken, or a name a directory account holds', () => {
 		);
 		expect(text).toContain('SID');
 		expect(text).toContain('emma');
+		// It says what frees the SID: deleting the account that holds it.
+		expect(text).toMatch(/Delete .emma. if it is not coming back, or ignore this row/);
 		expect(text).not.toMatch(/undefined|null/);
 	});
 
@@ -39,6 +41,14 @@ describe('a SID already taken, or a name a directory account holds', () => {
 			local: { id: 2, name: 'staff', isAdmin: false, directory: true }
 		});
 		expect(actionsOf(c)).toEqual(['ignore']);
+		// A group's row gives no advice to delete: only an account is tested that way.
+		const text = rowText(c, 'The directory', 'a local group');
+		expect(text).toBe(
+			m.directory_row_sid_taken_group({ source: 'The directory', name: 'crew', holder: 'staff' })
+		);
+		expect(text).not.toBe(
+			m.directory_row_sid_taken({ source: 'The directory', name: 'crew', holder: 'staff' })
+		);
 	});
 
 	it('offers Rename and Ignore, not Link, when a directory account holds the name', () => {
@@ -85,6 +95,7 @@ describe('a SID already taken, or a name a directory account holds', () => {
 			{ locale: 'fr' }
 		);
 		expect(fr).toContain('Relier ne peut pas marcher');
+		expect(fr).toContain('Supprimez \u00ab\u00a0emma\u00a0\u00bb s\u2019il ne revient pas, ou ignorez cette ligne');
 		const en = m.directory_row_held_by_directory(
 			{ source: 'The directory', name: 'emma', holder: 'emma' },
 			{ locale: 'en' }

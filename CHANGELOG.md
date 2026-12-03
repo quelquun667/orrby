@@ -12,8 +12,11 @@ the [documentation](docs/) and in each pull request. Versions follow
   typed, without saving it, instead of answering "No client secret is
   saved.".
 - **To link**: a row whose SID another directory account already carries no
-  longer offers **Link**, which could not work, and says why. A row whose
+  longer offers **Link**, which could not work, and says why, and what
+  frees the SID: deleting the disabled account that holds it. A row whose
   name a directory account holds offers **Rename** and **Ignore** only.
+- **Single sign-on, client secret**: a secret made of spaces only is
+  refused, by **Test** and by **Save**.
 
 ## [1.0.0] - 2026-12-03
 

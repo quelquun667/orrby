@@ -108,3 +108,33 @@ func TestSSOTestRefusesABadTypedSecret(t *testing.T) {
 		t.Errorf("a secret of %d bytes: %d %s", maxSecretBytes, rec.Code, rec.Body)
 	}
 }
+
+// A secret made of spaces only is no secret: the test and PUT /secret refuse
+// it, as the directory refuses such a password, and the saved one stays.
+func TestSSOSecretMadeOfSpacesIsRefused(t *testing.T) {
+	ctx := context.Background()
+	p := ssotest.New(t)
+	a, h := started(t, p, nil)
+	before, err := h.Secrets().Get(ctx, secretField)
+	if err != nil || strings.TrimSpace(before.Reveal()) == "" {
+		t.Fatalf("the saved secret: %v", err)
+	}
+	for name, secret := range map[string]string{
+		"spaces":       "   ",
+		"single space": " ",
+		"no-break":     "  ",
+		"ideographic":  "　",
+	} {
+		for _, route := range []struct{ method, path string }{{http.MethodPost, "/test"}, {http.MethodPut, "/secret"}} {
+			rec := httptest.NewRecorder()
+			a.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(ctx, route.method, route.path,
+				strings.NewReader(`{"secret":"`+secret+`"}`)))
+			if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), keySecretBad) {
+				t.Errorf("%s %s %s: %d %s", route.method, route.path, name, rec.Code, rec.Body)
+			}
+		}
+	}
+	if after, err := h.Secrets().Get(ctx, secretField); err != nil || after.Reveal() != before.Reveal() {
+		t.Errorf("the saved secret changed (%v)", err)
+	}
+}

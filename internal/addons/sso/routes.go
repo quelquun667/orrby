@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/quelquun667/orrby/internal/addon"
@@ -215,9 +216,10 @@ func (a *Addon) Test(ctx context.Context, settings json.RawMessage) error {
 }
 
 // validSecret says whether a client secret can be stored or tested: not
-// empty, at most maxSecretBytes of UTF-8 text without control characters.
+// empty nor made of spaces only (the directory refuses such a password too),
+// at most maxSecretBytes of UTF-8 text without control characters.
 func validSecret(secret string) bool {
-	return secret != "" && len(secret) <= maxSecretBytes && utf8.ValidString(secret) && !hasControl(secret)
+	return strings.TrimSpace(secret) != "" && len(secret) <= maxSecretBytes && utf8.ValidString(secret) && !hasControl(secret)
 }
 
 // probe runs the discovery of s and says in plain words what is missing,
