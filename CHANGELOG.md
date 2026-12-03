@@ -10,6 +10,10 @@ published.
 
 ## [Unreleased]
 
+### Added
+
+- Orrby can be installed as an app on a phone or a computer (it needs an https address): it then opens in its own window. Nothing is kept for offline use ([Install as an app](docs/installation.md#install-as-an-app)).
+
 ### Fixed
 
 - **A long title no longer runs under the close button of a window**, most
