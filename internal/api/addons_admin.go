@@ -400,6 +400,19 @@ func (s *Server) addonImpact(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, imp)
 }
 
+// addonChangesErase reports whether changes erase the data of an addon:
+// one of them asks data "erase", whatever its action and the state it was
+// chosen from (the registry's check of the typed name reads the same
+// field, so no erase goes through unconfirmed). Pure.
+func addonChangesErase(changes []AddonChange) bool {
+	for _, c := range changes {
+		if c.Data != nil && *c.Data == "erase" {
+			return true
+		}
+	}
+	return false
+}
+
 // applyAddons: POST /admin/addons/apply (ApplyAddonsRequest), the page's
 // "Save": the changes in one call, then the new AdminAddonsResponse.
 func (s *Server) applyAddons(w http.ResponseWriter, r *http.Request) {
@@ -412,7 +425,16 @@ func (s *Server) applyAddons(w http.ResponseWriter, r *http.Request) {
 		WriteAddonNotFound(w)
 		return
 	}
-	u := currentSession(r).user
+	sess := currentSession(r)
+	// An erase deletes for good: it asks a recent confirmation as the other
+	// sensitive actions do, the whole request refused before the copy of
+	// the database and before anything changes (owner's decision,
+	// 2026-12-03). A removal that keeps the data does not: adding the addon
+	// again brings everything back.
+	if addonChangesErase(in.Changes) && !s.recentlyConfirmed(w, r, sess) {
+		return
+	}
+	u := sess.user
 	actor := fmt.Sprintf("user %s (%d)", u.Username, u.ID)
 	infos, err := admin.ApplyChanges(r.Context(), actor, in.Changes)
 	if err != nil {

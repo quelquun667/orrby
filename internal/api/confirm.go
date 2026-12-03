@@ -250,22 +250,33 @@ func (s *Server) requireRecentConfirm(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if sess.apiToken {
-			writeError(w, http.StatusForbidden, "confirm_required", "A session confirms, never a token.")
-			return
-		}
-		if confirmFresh(sess.confirmedAt, s.now()) {
+		if s.recentlyConfirmed(w, r, sess) {
 			next.ServeHTTP(w, r)
-			return
 		}
-		how, err := s.confirmHowOf(r.Context(), s.q, sess.user)
-		if err != nil {
-			s.internalError(w, r, err)
-			return
-		}
-		writeErrorBody(w, http.StatusForbidden, errorDetail{Code: "confirm_required",
-			Message: "Confirm it is you to do this.", Confirm: &how})
 	})
+}
+
+// recentlyConfirmed reports whether sess's last confirmation still holds
+// (confirmFresh); when it does not, it has answered 403 confirm_required
+// with how to confirm, and a token always. requireRecentConfirm asks it for
+// the routes of needsConfirm; a handler whose body decides (an erase of
+// POST /admin/addons/apply, addonChangesErase) asks it the same way.
+func (s *Server) recentlyConfirmed(w http.ResponseWriter, r *http.Request, sess *session) bool {
+	if sess.apiToken {
+		writeError(w, http.StatusForbidden, "confirm_required", "A session confirms, never a token.")
+		return false
+	}
+	if confirmFresh(sess.confirmedAt, s.now()) {
+		return true
+	}
+	how, err := s.confirmHowOf(r.Context(), s.q, sess.user)
+	if err != nil {
+		s.internalError(w, r, err)
+		return false
+	}
+	writeErrorBody(w, http.StatusForbidden, errorDetail{Code: "confirm_required",
+		Message: "Confirm it is you to do this.", Confirm: &how})
+	return false
 }
 
 // confirmRequest is the body of POST /auth/confirm.
