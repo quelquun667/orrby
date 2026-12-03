@@ -90,3 +90,25 @@ func TestCopyInherited(t *testing.T) {
 		}
 	}
 }
+
+func TestInOwnPersonalSpace(t *testing.T) {
+	tests := []struct {
+		name string
+		p    Person
+		s    Space
+		want bool
+	}{
+		{"the owner in their personal space", people[alex], personal(alex), true},
+		{"another person in a personal space", people[sam], personal(alex), false},
+		{"an admin in another person's personal space", people[admin], personal(alex), false},
+		{"the owner id set on a shared space", people[alex], Space{Kind: Shared, OwnerID: alex}, false},
+		{"anyone in a mounted space", people[alex], mounted, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := InOwnPersonalSpace(tt.p, tt.s); got != tt.want {
+				t.Errorf("InOwnPersonalSpace = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

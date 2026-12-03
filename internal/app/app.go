@@ -274,8 +274,7 @@ func Run(ctx context.Context, o Options) (err error) {
 	})
 	defer bootLock.Running(logger)()
 	if ctlErr != nil {
-		logger.Error("control socket not started: orrby install, uninstall and list cannot reach this Orrby",
-			"error", ctlErr.Error())
+		logControlFailure(logger, cfg.DataDir, ctlErr)
 	} else {
 		logger.Info("control socket ready", "path", control.SocketPath(cfg.DataDir))
 		defer ctl.Close()

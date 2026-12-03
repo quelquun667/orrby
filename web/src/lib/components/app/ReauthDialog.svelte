@@ -167,8 +167,7 @@
 		data-reauth
 	>
 		<Dialog.Header>
-			<!-- pe-10: room for the close button, 44 px wide on a touch screen (12 px from the edge, 20 px of padding). -->
-			<Dialog.Title class="pe-10 break-words">{m.confirm_title()}</Dialog.Title>
+			<Dialog.Title class="break-words">{m.confirm_title()}</Dialog.Title>
 			<Dialog.Description>
 				{method === 'sso' ? m.confirm_text_sso({ name }) : m.confirm_text_password()}
 			</Dialog.Description>

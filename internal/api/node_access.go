@@ -23,7 +23,10 @@ import (
 var (
 	errAccessInTrash = &apiError{status: http.StatusConflict, code: "in_trash", message: "This item is in the trash."}
 	errAccessForbid  = &apiError{status: http.StatusForbidden, code: "forbidden", message: "You need full control to change the permissions."}
-	errAccessToken   = &apiError{status: http.StatusForbidden, code: "token_not_allowed", message: "An API token cannot do this."}
+	// Same status and code as errAccessForbid: only the words differ, for the
+	// owner of a personal space (owner's decision, 2026-12-03).
+	errAccessPersonal = &apiError{status: http.StatusForbidden, code: "forbidden", message: "Permissions cannot be changed in a personal space."}
+	errAccessToken    = &apiError{status: http.StatusForbidden, code: "token_not_allowed", message: "An API token cannot do this."}
 )
 
 // accessByToken reports whether the request is made with an API token
@@ -163,6 +166,17 @@ func mayManage(na nodeAccess) bool {
 	return access.MayManage(na.Parent.Person, spaceRules(na.Parent.Space), na.Chain)
 }
 
+// accessRefusal is the refusal of a change of permissions (or of its
+// explanation) for a caller who may not manage the node: the personal-space
+// words for the owner of the space (access.InOwnPersonalSpace), the plain
+// ones for anyone else.
+func accessRefusal(na nodeAccess) *apiError {
+	if access.InOwnPersonalSpace(na.Parent.Person, spaceRules(na.Parent.Space)) {
+		return errAccessPersonal
+	}
+	return errAccessForbid
+}
+
 // nodeAccessOf builds the answer of GET /nodes/{id}/access: the entries
 // for whoever may change them, the caller's own level for anyone else.
 func nodeAccessOf(na nodeAccess, pn principalNames, canChange bool) any {
@@ -289,7 +303,7 @@ func (s *Server) putNodeAccess(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if !mayManage(na) {
-			return errAccessForbid
+			return accessRefusal(na)
 		}
 		if na.Parent.Space.Type == "mounted" {
 			if _, err := s.openMount(na.Node.SpaceID); err != nil {
@@ -424,7 +438,7 @@ func (s *Server) explainNodeAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !mayManage(na) {
-		s.writeTxError(w, r, errAccessForbid)
+		s.writeTxError(w, r, accessRefusal(na))
 		return
 	}
 	targetID, perr := strconv.ParseInt(r.URL.Query().Get("user"), 10, 64)

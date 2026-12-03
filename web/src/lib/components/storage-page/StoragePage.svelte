@@ -9,12 +9,20 @@
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
 	import { spaceHref } from '#lib/files/nav.ts';
 	import { spaces } from '#lib/files/spaces.svelte.ts';
-	import { formatBytes, formatRelativeTime } from '#lib/i18n/format.ts';
+	import { session } from '#lib/auth/session.svelte.ts';
+	import { historyAdded } from '#lib/history/availability.ts';
+	import { formatBytes, formatExactDate, formatRelativeTime } from '#lib/i18n/format.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
 	import { tellTrashed, trashFromPage } from '#lib/storage/page-actions.ts';
 	import { AGE_LABELS, CATEGORY_COLORS, CATEGORY_LABELS } from '#lib/storage/page-labels.ts';
-	import { formatShare, onlyExtension, share, usedCategories } from '#lib/storage/page-model.ts';
+	import {
+		formatShare,
+		historyUsageView,
+		onlyExtension,
+		share,
+		usedCategories
+	} from '#lib/storage/page-model.ts';
 	import type { StoragePageStore } from '#lib/storage/page.svelte.ts';
 	import StorageDuplicates from './StorageDuplicates.svelte';
 	import StorageExtensions from './StorageExtensions.svelte';
@@ -56,6 +64,13 @@
 	const size = (bytes: number) => formatBytes(bytes, locale);
 	const split = (bytes: number) => size(bytes).split(' ');
 	const percent = (part: number, whole: number) => formatShare(part, whole, locale);
+
+	// The room of the old versions, with the History component added only (owner's decision, 2026-12-03).
+	$effect(() => {
+		const on = historyAdded(session.addons);
+		untrack(() => void store.showHistory(on));
+	});
+	const history = $derived(historyUsageView(store.historyUsage, report?.space.id));
 
 	const layers = $derived(report ? usedCategories(report) : []);
 	const spaceRow = $derived(
@@ -268,6 +283,41 @@
 							{m.stp_trash_open()}
 						</a>
 					</p>
+				{/if}
+				{#if history}
+					<div
+						class="flex flex-col gap-0.5 text-sm text-muted-foreground"
+						data-history-usage
+					>
+						<p>
+							{history.versions === null
+								? m.stp_hist_bytes({ size: size(history.bytes) })
+								: m.stp_hist_used({
+										size: size(history.bytes),
+										versions: m.stp_hist_versions({ count: history.versions })
+									})}
+						</p>
+						{#if history.capBytes !== null}
+							<p data-history-cap>
+								{m.stp_hist_cap({ cap: size(history.capBytes) })}
+							</p>
+						{/if}
+						{#if history.shared}
+							<p data-history-shared>
+								{m.stp_hist_shared({
+									size: size(history.shared.bytes),
+									max: size(history.shared.maxBytes)
+								})}
+							</p>
+						{/if}
+						{#if history.floor !== null}
+							<p data-history-floor>
+								{m.stp_hist_floor({
+									date: formatExactDate(new Date(history.floor * 1000), locale)
+								})}
+							</p>
+						{/if}
+					</div>
 				{/if}
 			</section>
 

@@ -18,6 +18,7 @@ package control
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -173,6 +174,17 @@ func SocketPath(dataDir string) string {
 // maxPath is the longest path a Unix socket takes on Linux (sun_path is
 // 108 bytes with its final NUL).
 const maxPath = 107
+
+// ErrPathTooLong: the control socket's path does not fit a Unix socket (a
+// long ORRBY_DATA_DIR). The server and the command both say so, with what to
+// do about it (owner's decision, 2026-12-03: the socket is opened as before).
+var ErrPathTooLong = errors.New("the control socket path is too long for a Unix socket")
+
+// PathTooLong reports whether path is over what a Unix socket takes, with
+// its length and the limit.
+func PathTooLong(path string) (length, limit int, tooLong bool) {
+	return len(path), maxPath, len(path) > maxPath
+}
 
 // LangFromEnv is the language of a process: French when LC_ALL, else
 // LC_MESSAGES, else LANG (the first one set) starts with "fr", English

@@ -255,6 +255,8 @@
 								<Button type="button" size="sm" onclick={() => ask(c, 'link')}>
 									{m.directory_action_link()}
 								</Button>
+							{/if}
+							{#if actionsOf(c).includes('rename')}
 								<Button
 									type="button"
 									variant="secondary"

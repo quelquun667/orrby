@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/quelquun667/orrby/internal/addon"
@@ -18,9 +19,12 @@ import (
 //	GET    /status                -> 200 Status
 //	PUT    /secret  {secret}      -> 204: the client secret, for the saved issuer
 //	DELETE /secret                -> 204
-//	POST   /test    {settings?}   -> 200 TestReport
+//	POST   /test    {settings?, secret?} -> 200 TestReport
 //
-// The secret is never returned: Status only says whether it is set.
+// The secret is never returned: Status only says whether it is set. A
+// secret sent to /test is only checked for that test: it is never stored,
+// logged nor sent back (owner's decision, 2026-12-03, like the directory's
+// typed password).
 
 // Handler serves the routes.
 func (a *Addon) Handler() http.Handler { return http.HandlerFunc(a.serve) }
@@ -113,7 +117,7 @@ func (a *Addon) serve(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "bad_request", "invalid body")
 			return
 		}
-		if body.Secret == "" || len(body.Secret) > maxSecretBytes || !utf8.ValidString(body.Secret) || hasControl(body.Secret) {
+		if !validSecret(body.Secret) {
 			writeError(w, http.StatusUnprocessableEntity, keySecretBad, "enter the client secret")
 			return
 		}
@@ -136,9 +140,16 @@ func (a *Addon) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/test" && r.Method == http.MethodPost:
 		var body struct {
 			Settings json.RawMessage `json:"settings"`
+			// Secret is the client secret typed and not saved yet: the
+			// test takes it instead of the stored one, and keeps nothing.
+			Secret string `json:"secret"`
 		}
 		if r.ContentLength != 0 && json.NewDecoder(r.Body).Decode(&body) != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", "invalid body")
+			return
+		}
+		if body.Secret != "" && !validSecret(body.Secret) {
+			writeError(w, http.StatusUnprocessableEntity, keySecretBad, "enter the client secret")
 			return
 		}
 		s, err := a.testSettings(body.Settings)
@@ -146,7 +157,7 @@ func (a *Addon) serve(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnprocessableEntity, "addon_settings_invalid", "the settings are not valid")
 			return
 		}
-		writeJSON(w, http.StatusOK, a.probe(r.Context(), h, s))
+		writeJSON(w, http.StatusOK, a.probeWith(r.Context(), h, s, body.Secret))
 	default:
 		writeError(w, http.StatusNotFound, "not_found", "not found")
 	}
@@ -204,9 +215,24 @@ func (a *Addon) Test(ctx context.Context, settings json.RawMessage) error {
 	return &addon.FieldError{Field: field, Key: rep.Problems[0]}
 }
 
-// probe runs the discovery of s and says in plain words what is missing.
-// It keeps nothing.
+// validSecret says whether a client secret can be stored or tested: not
+// empty nor made of spaces only (the directory refuses such a password too),
+// at most maxSecretBytes of UTF-8 text without control characters.
+func validSecret(secret string) bool {
+	return strings.TrimSpace(secret) != "" && len(secret) <= maxSecretBytes && utf8.ValidString(secret) && !hasControl(secret)
+}
+
+// probe runs the discovery of s and says in plain words what is missing,
+// with the stored client secret. It keeps nothing.
 func (a *Addon) probe(ctx context.Context, h addon.Host, s Settings) TestReport {
+	return a.probeWith(ctx, h, s, "")
+}
+
+// probeWith is probe with a typed client secret: when typed is not empty
+// the test takes it instead of the stored one (a secret typed but not saved
+// yet). The typed secret is only looked at: never stored, logged nor
+// returned.
+func (a *Addon) probeWith(ctx context.Context, h addon.Host, s Settings, typed string) TestReport {
 	rep := TestReport{Problems: []string{}, Warnings: warningsOf(s)}
 	if !s.Configured() {
 		rep.Problems = append(rep.Problems, ProblemNotConfigured)
@@ -247,8 +273,11 @@ func (a *Addon) probe(ctx context.Context, h addon.Host, s Settings) TestReport 
 	if err := fetchKeys(ctx, client, d.meta.JWKSURL); err != nil {
 		rep.Problems = append(rep.Problems, ProblemKeys)
 	}
-	if _, err := clientSecret(ctx, h, s.Issuer, false); err != nil {
-		rep.Problems = append(rep.Problems, ProblemNoSecret)
+	// A typed secret stands for the stored one; without it, the stored one.
+	if typed == "" {
+		if _, err := clientSecret(ctx, h, s.Issuer, false); err != nil {
+			rep.Problems = append(rep.Problems, ProblemNoSecret)
+		}
 	}
 	rep.OK = len(rep.Problems) == 0
 	return rep

@@ -1557,6 +1557,7 @@
 	"palette_cmd_storage": "Storage",
 	"palette_cmd_theme": "Switch theme",
 	"palette_description": "Type at least 2 characters to search your files, or pick a command.",
+	"palette_empty_files_title": "No file or folder matches “{query}”",
 	"palette_empty_hint": "Check the spelling or try another word.",
 	"palette_empty_title": "Nothing matches “{query}”",
 	"palette_error": "The search failed. Try again.",
@@ -2130,6 +2131,25 @@
 	"stp_folders_hint": "Click a folder to go down into it.",
 	"stp_folders_title": "Biggest folders",
 	"stp_free": "{size} free",
+	"stp_hist_bytes": "Old versions: {size}, outside the quota.",
+	"stp_hist_cap": "They are kept up to {cap}; the oldest go first.",
+	"stp_hist_floor": "The history goes back to {date}.",
+	"stp_hist_shared": "All the spaces without a quota together: {size} of {max}.",
+	"stp_hist_used": "Old versions: {size} in {versions}, outside the quota.",
+	"stp_hist_versions": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} version",
+				"countPlural=other": "{countText} versions"
+			}
+		}
+	],
 	"stp_loading": "Analyzing the space…",
 	"stp_map_file": "Open {name}: {size}, {share}",
 	"stp_map_folder": "Go down into {name}: {size}, {share}",
@@ -3622,6 +3642,9 @@
 	"directory_row_reserved": "{source} has “{name}”. This name is reserved in Orrby: no account takes it. Change it at the source, or ignore it.",
 	"directory_row_refused": "{source} has “{name}”. Orrby does not accept this name: 3 to 32 characters, lowercase letters without accents, digits, “.”, “_” and “-”, starting with a letter. Change it at the source, or ignore it.",
 	"directory_row_no_local": "{source} has the group “{name}”. No local group holds this name any more.",
+	"directory_row_sid_taken": "{source} has “{name}”, but its SID already is that of “{holder}”, which comes from the directory: Link cannot work. Delete “{holder}” if it is not coming back, or ignore this row.",
+	"directory_row_sid_taken_group": "{source} has “{name}”, but its SID already is that of “{holder}”, which comes from the directory: Link cannot work. Ignore this row.",
+	"directory_row_held_by_directory": "{source} has “{name}”, but this name already is that of “{holder}”, which comes from the directory: Link cannot work. Rename it, or ignore this row.",
 	"users_filter_label": "Show",
 	"users_filter_all": "Everyone",
 	"users_filter_gone": "Gone from the directory",

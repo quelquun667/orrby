@@ -46,7 +46,7 @@ You need:
 | Name claim | `preferred_username` (default) |
 | Requested scopes | `openid`, `email`, `profile`, `groups` |
 
-3. Press **Save**. The client secret is kept only by a save: **Test** does not use a secret you have just typed, and answers "No client secret is saved." until you have saved it.
+3. Press **Save**. The client secret is kept only by a save, and a secret made of spaces only is refused. **Test** also takes a secret you have just typed, without saving it nor keeping it anywhere, so you can try it before saving; with nothing typed, it uses the saved one (before 1.1.0 it answered "No client secret is saved." until a save; checked on 2026-12-03 by the tests `TestSSOTestTakesTheTypedSecret` of `internal/addons/sso` and `directory-settings.dom.test.ts`, not in the lab).
 4. Click **Test**. Orrby reads the provider's configuration, checks its certificate and its signing keys. In the lab: "The test worked."
 
 ![The single sign-on settings, in French: the issuer, the client ID, the client secret saved, the access group Orrby, the accepted domains left empty, the provider name Dex and the groups claim](images/sso-settings.png)
@@ -156,7 +156,7 @@ The messages below are the ones seen in the lab.
 | --- | --- | --- | --- |
 | Orrby does not trust the provider's certificate: add its authority below. | **Test** | The provider's certificate comes from an authority Orrby does not know. Orrby shows who issued it and for which names (in the lab: `CN=Orrby Lab dex CA`, for `dex.orrby.test`, `localhost` and `127.0.0.1`). | Paste the certificate of that authority in **Certificate authority (PEM)**. |
 | The provider does not answer at this address. | **Test** | Nothing answered: in the lab, Dex was stopped. | Check the issuer and that Orrby can reach the provider. |
-| No client secret is saved. | **Test** | The secret is missing, or was erased by a change of issuer. | Type the secret again, with **Replace**. |
+| No client secret is saved. | **Test** | No secret is typed, and none is saved (or it was erased by a change of issuer). | Type the secret (with **Replace** when one is saved), then **Test** again. |
 | No access group nor accepted domain: nobody can sign in. | **Test** | The SSO is closed. | Set an access group or an accepted domain. |
 | Single sign-on did not work. If it keeps happening, tell your administrator. | sign-in page | Orrby refused the person: not in the access group, a domain not accepted, or a name to link. | Look at **Administration** > **Journal** and at **To link**. |
 | Single sign-on did not work, for everyone, with an access group set | sign-in page | The token carries no groups: the scope `groups` is not requested (Dex, Keycloak, Authentik), or the provider is not set to send them. **Test** warns about it, and the Journal says "the groups claim is missing from the token" for each person. | Add `groups` to **Requested scopes**, or set the provider to send the groups claim. |
