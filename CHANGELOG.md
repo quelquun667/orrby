@@ -4,6 +4,10 @@ What changes in each version of Orrby, in plain words. The details are in
 the [documentation](docs/) and in each pull request. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+Versions up to 1.0.0 were made before this repository was public: their
+sections stay below, but their pull requests and comparisons are not
+published.
+
 ## [Unreleased]
 
 ## [1.0.0] - 2026-12-03
@@ -609,11 +613,4 @@ few minutes.
   back. An older Orrby refuses a newer database instead of damaging it.
 
 [Unreleased]: https://github.com/quelquun667/orrby/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/quelquun667/orrby/compare/v0.7.0...v1.0.0
-[0.7.0]: https://github.com/quelquun667/orrby/compare/v0.6.0...v0.7.0
-[0.6.0]: https://github.com/quelquun667/orrby/compare/v0.5.0...v0.6.0
-[0.5.0]: https://github.com/quelquun667/orrby/compare/v0.4.0...v0.5.0
-[0.4.0]: https://github.com/quelquun667/orrby/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/quelquun667/orrby/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/quelquun667/orrby/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/quelquun667/orrby/releases/tag/v0.1.0
+[1.0.0]: https://github.com/quelquun667/orrby/releases/tag/v1.0.0
