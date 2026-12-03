@@ -2106,11 +2106,16 @@ export interface AdminAddon {
  * or not, sorted by id. `toolsAvailable`: the Tools service answers, as of
  * its last check, which the server never waits for. `toolsChecking`: a check
  * runs, so `toolsAvailable` may change: ask again in a moment.
+ * `toolsUnneeded`: the Tools container answers and no added component needs
+ * it (Video previews and Convert removed, or never added): it keeps running
+ * for nothing, and the page shows the commands that stop it. Never true
+ * without a container (ORRBY_FFMPEG).
  */
 export interface AdminAddonsResponse {
 	addons: AdminAddon[];
 	toolsAvailable: boolean;
 	toolsChecking: boolean;
+	toolsUnneeded: boolean;
 }
 
 /** GET and PUT /admin/addons/{id}/settings. */

@@ -36,6 +36,7 @@
 	import { session } from '#lib/auth/session.svelte.ts';
 	import AddonCard from '#lib/components/admin/AddonCard.svelte';
 	import AddonRemoveDialog from '#lib/components/admin/AddonRemoveDialog.svelte';
+	import ToolsUnneeded from '#lib/components/admin/ToolsUnneeded.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
 	import { pending } from '#lib/forms/pending.svelte.ts';
@@ -419,6 +420,9 @@
 			<Button variant="secondary" size="sm" onclick={load}>{m.action_retry()}</Button>
 		</div>
 	{:else}
+		{#if list.toolsUnneeded}
+			<ToolsUnneeded />
+		{/if}
 		{#each [{ id: 'added', title: m.addons_added_title(), empty: m.addons_added_empty(), items: lists.added }, { id: 'available', title: m.addons_available_title(), empty: m.addons_available_empty(), items: lists.available }] as group (group.id)}
 			<section class="mt-6" aria-labelledby="addons-{group.id}">
 				<h3 id="addons-{group.id}" class="mb-2 text-lg font-bold">

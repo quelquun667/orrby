@@ -119,9 +119,22 @@ docker compose --profile outils up -d
 docker compose --profile outils ps
 ```
 
-`orrby-tools` shows `healthy` after a few seconds. To stop it, `docker compose --profile outils stop orrby-tools`. The image has the same tag as Orrby's (`ORRBY_IMAGE_TAG`): keep the two at the same version.
+`orrby-tools` shows `healthy` after a few seconds. To stop it, `docker compose --profile outils stop orrby-tools`: it starts again with the next `docker compose --profile outils up -d`. The image has the same tag as Orrby's (`ORRBY_IMAGE_TAG`): keep the two at the same version.
 
 The image holds ffmpeg and the Alpine libraries it needs, installed unchanged. Alpine's ffmpeg is built with GPL parts, so the image is distributed under the GPL: its notice and the list of its packages are in the image (`/usr/share/orrby-tools/`), and for each release the corresponding source (build recipes and upstream archives) is attached to the [GitHub release](https://github.com/quelquun667/orrby/releases) as `orrby-tools-<tag>-sources.tar`.
+
+#### Stop the Tools container
+
+Last checked: 2026-12-03, a copy of `deploy/docker-compose.yml` with `ORRBY_IMAGE_TAG=1.0.0` in its `.env` and the images pulled from `ghcr.io`, on amd64.
+
+When Video previews and Convert are both removed (or were never added), nothing uses the Tools container, which keeps running and holds memory. Administration > Components then says "The Tools container is no longer needed" and shows these two commands (Orrby never stops a container itself). Run them in the folder of the Compose file. They are written for the Compose file Orrby ships: a Tools container started another way is stopped the way it was started.
+
+```sh
+docker compose --profile outils rm -sf orrby-tools
+docker image rm $(docker compose --profile outils config --images | grep orrby-tools)
+```
+
+The first stops the container and removes it, and nothing else: the Orrby container, its volumes and its networks stay (checked: the Orrby container kept running, never restarted, and `/healthz` answered 200 after it; the output is `Container <project>-orrby-tools-1  Stopped`, then `Removed`). The second deletes the image, which takes about 150 MB on the disk (checked: `Untagged: ghcr.io/quelquun667/orrby-tools:1.0.0`, then `Deleted:` lines, exit 0). `docker compose config --images` gives the image name with the tag Compose uses, including an `ORRBY_IMAGE_TAG` set in `.env`. If you add Video previews or Convert again, start the container again with `docker compose --profile outils up -d`: Docker downloads the image again.
 
 ## Binary and systemd
 

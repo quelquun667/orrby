@@ -13,7 +13,8 @@
 		"addons[].state",
 		"addons[].version",
 		"toolsAvailable",
-		"toolsChecking"
+		"toolsChecking",
+		"toolsUnneeded"
 	],
 	"GET /admin/addons/{id}/impact": [
 		"counts",
@@ -36,6 +37,7 @@
 		"addons[].state",
 		"addons[].version",
 		"toolsAvailable",
-		"toolsChecking"
+		"toolsChecking",
+		"toolsUnneeded"
 	]
 }

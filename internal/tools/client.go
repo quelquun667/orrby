@@ -94,6 +94,9 @@ type Client struct {
 	tokens                    *Tokens
 	logger                    *slog.Logger
 	now                       func() time.Time
+	// remote: the service is a container of its own (NewClient), not the
+	// server that runs inside Orrby (NewLocalClient).
+	remote bool
 
 	mu       sync.Mutex
 	checked  time.Time
@@ -132,8 +135,18 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		MaxIdleConnsPerHost:   4,
 		IdleConnTimeout:       time.Minute,
 	}
-	return newClient(cfg, strings.TrimSuffix(cfg.ServiceURL, "/"), transport)
+	c, err := newClient(cfg, strings.TrimSuffix(cfg.ServiceURL, "/"), transport)
+	if err != nil {
+		return nil, err
+	}
+	c.remote = true
+	return c, nil
 }
+
+// Remote reports whether the Tools service is a container of its own, which
+// the administrator started and can stop, and not the one that runs inside
+// Orrby (ORRBY_FFMPEG). False for a nil client.
+func (c *Client) Remote() bool { return c != nil && c.remote }
 
 // NewLocalClient runs a Tools server inside Orrby with local (its programs,
 // limits, deadline and slots) and returns its client. Its allow list is set

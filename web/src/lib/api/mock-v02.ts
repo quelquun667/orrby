@@ -120,7 +120,15 @@ export interface V02State {
 	 * apply with 409 `addon_busy`, once; `fail` stops the next apply with a 500
 	 * at the first component that needs Tools, after the changes before it, once.
 	 */
-	demo?: 'error' | 'busy' | 'fail' | 'devices' | 'directory' | 'ntfsimport' | 'checking';
+	demo?:
+		| 'error'
+		| 'busy'
+		| 'fail'
+		| 'devices'
+		| 'directory'
+		| 'ntfsimport'
+		| 'checking'
+		| 'unneeded';
 	/** The ldap service account's password is saved (PUT /addons/ldap/password); the settings never carry it. */
 	ldapPasswordSet?: boolean;
 	/** The sso client secret is saved (PUT /addons/sso/secret); the settings never carry it. */
@@ -132,7 +140,8 @@ export interface V02State {
 /** The demo: Notes added two days ago, video previews available. */
 export function emptyV02(
 	nowMs: number,
-	demo?: 'error' | 'busy' | 'fail' | 'devices' | 'directory' | 'ntfsimport' | 'checking'
+	demo?:
+		'error' | 'busy' | 'fail' | 'devices' | 'directory' | 'ntfsimport' | 'checking' | 'unneeded'
 ): V02State {
 	return {
 		addons: [
@@ -181,6 +190,17 @@ export function emptyV02(
 						}
 					]
 				: []),
+			// `&addons=unneeded` (dev only): video previews were removed and the Tools container still answers.
+			...(demo === 'unneeded'
+				? [
+						{
+							id: 'videopreviews' as const,
+							state: 'removed' as const,
+							lastError: null,
+							addedAt: new Date(nowMs - 3 * DAY_MS).toISOString()
+						}
+					]
+				: []),
 			// `&addons=directory` (dev only): the directory and single sign-on components are added.
 			...(demo === 'directory'
 				? DIRECTORY_CATALOG.map((addon) => ({
@@ -192,7 +212,7 @@ export function emptyV02(
 				: [])
 		],
 		favorites: [],
-		toolsAvailable: false,
+		toolsAvailable: demo === 'unneeded',
 		...(demo === 'directory'
 			? {
 					settings: {
@@ -330,26 +350,33 @@ export function meAddons(v02: V02State): AddedAddon[] {
 
 /** GET /admin/addons. */
 export function adminAddons(v02: V02State): AdminAddonsResponse {
+	const catalog = [...ADDON_CATALOG, ...(v02.demo === 'directory' ? DIRECTORY_CATALOG : [])];
 	return {
-		addons: [...ADDON_CATALOG, ...(v02.demo === 'directory' ? DIRECTORY_CATALOG : [])].map(
-			(addon): AdminAddon => {
-				const row = v02.addons.find((r) => r.id === addon.id);
-				return {
-					id: addon.id,
-					nameKey: `addon_${addon.id}_name`,
-					descriptionKey: `addon_${addon.id}_description`,
-					version: addon.version,
-					state: row?.state ?? null,
-					lastError: row?.state === 'error' ? row.lastError : null,
-					idleCost: addon.idleCost,
-					needsTools: addon.needsTools,
-					addedAt: row?.addedAt ?? null
-				};
-			}
-		),
+		addons: catalog.map((addon): AdminAddon => {
+			const row = v02.addons.find((r) => r.id === addon.id);
+			return {
+				id: addon.id,
+				nameKey: `addon_${addon.id}_name`,
+				descriptionKey: `addon_${addon.id}_description`,
+				version: addon.version,
+				state: row?.state ?? null,
+				lastError: row?.state === 'error' ? row.lastError : null,
+				idleCost: addon.idleCost,
+				needsTools: addon.needsTools,
+				addedAt: row?.addedAt ?? null
+			};
+		}),
 		toolsAvailable: v02.toolsAvailable,
 		// The demo `checking`: the check never ends, so the page shows it and gives up polling.
-		toolsChecking: v02.demo === 'checking'
+		toolsChecking: v02.demo === 'checking',
+		// As the server decides: the container answers and no added component needs it.
+		toolsUnneeded:
+			v02.toolsAvailable &&
+			!catalog.some(
+				(addon) =>
+					addon.needsTools &&
+					v02.addons.some((row) => row.id === addon.id && row.state !== 'removed')
+			)
 	};
 }
 

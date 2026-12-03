@@ -19,6 +19,15 @@ import type {
 export const TOOLS_COMMAND = 'docker compose --profile outils up -d';
 
 /**
+ * The commands that stop and remove the Tools container, and only it, then
+ * delete its image (Orrby never does either; owner's decision, 2026-12-03).
+ * Both run in the folder of the Compose file, like the one that starts it.
+ */
+export const TOOLS_STOP_COMMAND = 'docker compose --profile outils rm -sf orrby-tools';
+export const TOOLS_IMAGE_COMMAND =
+	'docker image rm $(docker compose --profile outils config --images | grep orrby-tools)';
+
+/**
  * What an admin chose for one component on this page, not saved yet. An
  * erase keeps the state its card had when it was chosen (`from`, `addedAt`):
  * the server refuses it if the component was added or removed since, or
@@ -54,7 +63,8 @@ export const FIELDS_READ = [
 	'addons[].state',
 	'addons[].version',
 	'toolsAvailable',
-	'toolsChecking'
+	'toolsChecking',
+	'toolsUnneeded'
 ] as const;
 
 /** The fields of GET /admin/addons/{id}/impact the removal dialog reads. */

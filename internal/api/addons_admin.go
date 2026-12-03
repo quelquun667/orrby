@@ -220,6 +220,10 @@ type adminAddonsJSON struct {
 	// ToolsChecking: the Tools service is being checked, so toolsAvailable
 	// is the last answer, which may change (#344).
 	ToolsChecking bool `json:"toolsChecking"`
+	// ToolsUnneeded: the Tools container answers and no added component needs
+	// it, so it keeps running for nothing and the page says how to stop it
+	// (owner's decision, 2026-12-03: Orrby never stops a container itself).
+	ToolsUnneeded bool `json:"toolsUnneeded"`
 }
 
 // applyAddonsJSON is ApplyAddonsRequest.
@@ -346,17 +350,47 @@ func (s *Server) adminAddonsWith(infos []AddonInfo, toolsState func() (available
 	for _, a := range infos {
 		out.Addons = append(out.Addons, adminAddonOf(a, out.ToolsAvailable))
 	}
-	out.ToolsChecking = toolsAwaited(out.Addons, checking)
+	out.ToolsUnneeded = toolsUnneeded(s.tools.Remote(), out.ToolsAvailable, out.Addons)
+	out.ToolsChecking = toolsAwaited(out.Addons, checking, out.ToolsUnneeded)
 	return out
 }
 
+// toolsUnneeded decides whether the page tells the administrator that the
+// Tools container can go: it is a container of its own (container, not the
+// ffmpeg inside Orrby), it answers (answers, as of its last check), and no
+// component that needs it is listed as added, whatever its state (running,
+// waiting for Tools or in error: it comes back to use the container once
+// fixed). A component removed, with its data kept or not, or never added,
+// does not need it.
+func toolsUnneeded(container, answers bool, addons []adminAddonJSON) bool {
+	if !container || !answers {
+		return false
+	}
+	for _, a := range addons {
+		if !a.NeedsTools || a.State == nil {
+			continue
+		}
+		switch *a.State {
+		case "added", "waiting_tools", "error":
+			return false
+		}
+	}
+	return true
+}
+
 // toolsAwaited: the page has something to wait for only when a check of the
-// Tools service runs and a component of the list waits for that service
-// (#344). Otherwise the answer cannot change what the page shows, so the page
-// reads nothing again.
-func toolsAwaited(addons []adminAddonJSON, checking bool) bool {
+// Tools service runs and its answer can change what the page shows: a
+// component of the list waits for that service (#344), or the page says the
+// Tools container is no longer needed (unneeded). That notice comes from the
+// last answer, which nothing else asks again once no component uses the
+// service: after the container is stopped, the check is what takes the
+// notice away. Otherwise the page reads nothing again.
+func toolsAwaited(addons []adminAddonJSON, checking, unneeded bool) bool {
 	if !checking {
 		return false
+	}
+	if unneeded {
+		return true
 	}
 	for _, a := range addons {
 		if a.State != nil && *a.State == "waiting_tools" {
