@@ -2,6 +2,7 @@ import { api as realApi } from '#lib/api/index.ts';
 import type {
 	Api,
 	DuplicateGroup,
+	HistoryUsage,
 	StorageAge,
 	StorageFolderResponse,
 	StorageReport
@@ -45,6 +46,8 @@ export class StoragePageStore {
 	loadingMoreGroups = $state(false);
 	/** The ticked copies by group (`groupKey`). */
 	picks = $state.raw<Record<string, string[]>>({});
+	/** The room the old versions take, once asked (History component added); null before, or when it cannot be told. */
+	historyUsage = $state.raw<HistoryUsage | null>(null);
 
 	readonly #api: Api;
 	readonly #spaces: SpacesStore;
@@ -53,6 +56,9 @@ export class StoragePageStore {
 	#reportSeq = 0;
 	#folderSeq = 0;
 	#dupSeq = 0;
+	#historySeq = 0;
+	/** The History component is added: the room of the old versions is asked with the rest. */
+	#historyOn = false;
 
 	constructor(api: Api, spaces: SpacesStore) {
 		this.#api = api;
@@ -79,8 +85,18 @@ export class StoragePageStore {
 		await Promise.all([
 			this.#loadReport(false),
 			this.folder ? this.#loadFolder(this.folder.folder.id, false) : Promise.resolve(),
-			this.#loadDuplicates()
+			this.#loadDuplicates(),
+			this.#loadHistoryUsage()
 		]);
+	}
+
+	/**
+	 * Says whether the History component is added: only then is the room of
+	 * the old versions asked (and shown). Turned off, what was read is dropped.
+	 */
+	async showHistory(on: boolean): Promise<void> {
+		this.#historyOn = on;
+		await this.#loadHistoryUsage();
 	}
 
 	async setOlderThan(age: StorageAge): Promise<void> {
@@ -221,6 +237,21 @@ export class StoragePageStore {
 			} else {
 				this.folderStatus = 'error';
 			}
+		}
+	}
+
+	async #loadHistoryUsage(): Promise<void> {
+		const seq = ++this.#historySeq;
+		if (!this.#historyOn) {
+			this.historyUsage = null;
+			return;
+		}
+		try {
+			const usage = await this.#api.historyUsage();
+			if (seq === this.#historySeq) this.historyUsage = usage;
+		} catch {
+			// The line is an extra: when it cannot be told (the component was removed, a busy server), the page shows none.
+			if (seq === this.#historySeq) this.historyUsage = null;
 		}
 	}
 

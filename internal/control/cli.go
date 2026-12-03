@@ -229,8 +229,8 @@ func Main(args []string, env Env) int {
 		req.Config = cfg
 	}
 	path := SocketPath(env.DataDir)
-	if len(path) > maxPath {
-		_, _ = fmt.Fprintln(env.Stderr, msg(lang, "path_too_long", path, len(path), maxPath))
+	if n, limit, tooLong := PathTooLong(path); tooLong {
+		_, _ = fmt.Fprintln(env.Stderr, msg(lang, "path_too_long", path, n, limit))
 		return ExitFailed
 	}
 	if c.op == OpTwoFactorReset {

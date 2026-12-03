@@ -29,7 +29,7 @@ A folder follows its parent's permissions until you untick **Follow the parent f
 
 What is inside a folder you cannot open never shows: not in the listings, the search, Recent or links. The folder itself still shows in its parent, with its name, unless it is set to **Hide from people without access**: then its name leaves the listings and the search of those who cannot open it. Someone who may create files in the parent can still guess an exact name, by trying to use it.
 
-Only someone with full control changes the permissions of a folder (Orrby answers anyone else `403 forbidden`, "You need full control to change the permissions."), and nothing changes before **Save** (leaving the page first asks what to do with the changes). In a personal space, permissions cannot be changed, by the owner or by anyone else: share from a team space, or with a link.
+Only someone with full control changes the permissions of a folder (Orrby answers anyone else `403 forbidden`, "You need full control to change the permissions."), and nothing changes before **Save** (leaving the page first asks what to do with the changes). In a personal space, permissions cannot be changed, by the owner or by anyone else: the owner who tries through the API gets the same `403 forbidden`, with the words "Permissions cannot be changed in a personal space." (anyone else cannot reach the folder at all: `404 not_found`). Share from a team space, or with a link.
 
 ## Quotas
 

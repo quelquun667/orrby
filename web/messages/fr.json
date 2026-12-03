@@ -2164,6 +2164,26 @@
 	"stp_folders_hint": "Cliquez sur un dossier pour y descendre.",
 	"stp_folders_title": "Plus gros dossiers",
 	"stp_free": "{size} libres",
+	"stp_hist_bytes": "Anciennes versions : {size}, hors quota.",
+	"stp_hist_cap": "Elles sont gardées jusqu’à {cap} ; les plus anciennes partent d’abord.",
+	"stp_hist_floor": "L’historique remonte au {date}.",
+	"stp_hist_shared": "Tous les espaces sans quota ensemble : {size} sur {max}.",
+	"stp_hist_used": "Anciennes versions : {size} en {versions}, hors quota.",
+	"stp_hist_versions": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} version",
+				"countPlural=many": "{countText} de versions",
+				"countPlural=other": "{countText} versions"
+			}
+		}
+	],
 	"stp_loading": "Analyse de l’espace en cours…",
 	"stp_map_file": "Ouvrir {name} : {size}, {share}",
 	"stp_map_folder": "Descendre dans {name} : {size}, {share}",

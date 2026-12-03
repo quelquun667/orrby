@@ -6,6 +6,18 @@ the [documentation](docs/) and in each pull request. Versions follow
 
 ## [Unreleased]
 
+### Fixed
+
+- **Old versions on the Storage page**: with the Version history component
+  added, the Storage page now says how much room the old versions of the
+  space take, the cap that applies and how far back the history goes.
+- **Permissions in a personal space**: asking to change them through the API
+  now says "Permissions cannot be changed in a personal space." instead of
+  asking for full control.
+- **Long data folder**: when `ORRBY_DATA_DIR` is too long for the `orrby`
+  command's socket, Orrby's log and the command both say so, with the length
+  and what to do (a shorter folder, or a short symbolic link to it).
+
 ## [1.0.0] - 2026-12-03
 
 The first stable version of Orrby: from now on, an update keeps your data,

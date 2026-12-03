@@ -3,6 +3,7 @@ import type {
 	DuplicateGroup,
 	ExtensionUsage,
 	FileNode,
+	HistoryUsage,
 	StorageFolderResponse,
 	StorageReport
 } from '#lib/api/types.ts';
@@ -127,4 +128,46 @@ export function prunePicks(
 		if (kept.length > 0) next[groupKey(group)] = kept;
 	}
 	return next;
+}
+
+/** What the Storage page says about the old versions of one space (see `historyUsageView`). */
+export interface HistoryUsageView {
+	bytes: number;
+	/** Null for an administrator looking at another person's personal space: only the bytes are told. */
+	versions: number | null;
+	/** The oldest instant the history goes back to, in seconds; null when not told. */
+	floor: number | null;
+	/** The room the space's old versions may take together; null for a space without a quota. */
+	capBytes: number | null;
+	/** The spaces without a quota together and the cap they share: only an administrator is told. */
+	shared: { bytes: number; maxBytes: number } | null;
+}
+
+/**
+ * What GET /addons/history/usage says about the space looked at: the line of
+ * the answer, nothing more. The API already tells each person only what they
+ * may see (an administrator: every managed space, but the bytes alone of
+ * another person's personal space; anyone else: their own spaces and the
+ * shared ones they reach from the root), so a space with no line shows
+ * nothing, and the total of the spaces without a quota shows only when the
+ * answer carries it and the space is one of them.
+ */
+export function historyUsageView(
+	usage: HistoryUsage | null,
+	spaceId: number | undefined
+): HistoryUsageView | null {
+	if (usage === null || spaceId === undefined) return null;
+	const line = usage.spaces.find((s) => s.spaceId === spaceId);
+	if (line === undefined) return null;
+	const shared =
+		line.capBytes === null && usage.unquotedBytes !== null && usage.unquotedMaxBytes !== null
+			? { bytes: usage.unquotedBytes, maxBytes: usage.unquotedMaxBytes }
+			: null;
+	return {
+		bytes: line.bytes,
+		versions: line.versions,
+		floor: line.floor,
+		capBytes: line.capBytes,
+		shared
+	};
 }
