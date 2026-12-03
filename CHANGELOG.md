@@ -4,10 +4,21 @@ What changes in each version of Orrby, in plain words. The details are in
 the [documentation](docs/) and in each pull request. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+Versions up to 1.0.0 were made before this repository was public: their
+sections stay below, but their pull requests and comparisons are not
+published.
+
 ## [Unreleased]
 
 ### Fixed
 
+- **A long title no longer runs under the close button of a window**, most
+  visibly on a phone.
+- **Search with a command that matches** (for example `theme`) no longer says
+  "Nothing matches" above that command: it says that no file or folder
+  matches.
+- **The password page of a protected link** shows its card in the middle of
+  the page instead of against the left edge.
 - **Single sign-on, Test**: the test takes the client secret you have just
   typed, without saving it, instead of answering "No client secret is
   saved.".
@@ -621,11 +632,4 @@ few minutes.
   back. An older Orrby refuses a newer database instead of damaging it.
 
 [Unreleased]: https://github.com/quelquun667/orrby/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/quelquun667/orrby/compare/v0.7.0...v1.0.0
-[0.7.0]: https://github.com/quelquun667/orrby/compare/v0.6.0...v0.7.0
-[0.6.0]: https://github.com/quelquun667/orrby/compare/v0.5.0...v0.6.0
-[0.5.0]: https://github.com/quelquun667/orrby/compare/v0.4.0...v0.5.0
-[0.4.0]: https://github.com/quelquun667/orrby/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/quelquun667/orrby/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/quelquun667/orrby/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/quelquun667/orrby/releases/tag/v0.1.0
+[1.0.0]: https://github.com/quelquun667/orrby/releases/tag/v1.0.0

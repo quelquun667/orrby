@@ -1583,6 +1583,7 @@
 	"palette_cmd_storage": "Stockage",
 	"palette_cmd_theme": "Changer de thème",
 	"palette_description": "Saisissez au moins 2 caractères pour chercher dans vos fichiers, ou choisissez une commande.",
+	"palette_empty_files_title": "Aucun fichier ni dossier ne correspond à « {query} »",
 	"palette_empty_hint": "Vérifiez l’orthographe ou essayez un autre mot.",
 	"palette_empty_title": "Rien ne correspond à « {query} »",
 	"palette_error": "La recherche a échoué. Réessayez.",
