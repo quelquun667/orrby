@@ -1,11 +1,11 @@
 name: Long tests
 
 # The tests that skip themselves under -short (see .github/scripts/long-tests.sh),
-# with the race detector. They take about 25 minutes, and the self-hosted
-# runner does one job at a time, so they no longer run on each pull request:
-# they run on main after each merge that changes Go code, one run at a time
-# (a newer merge cancels the run of an older one), and by hand from the Actions
-# tab. They are not a required check (owner's decision, 2026-11-20).
+# with the race detector. They take about 25 minutes, so they do not run on
+# each pull request: they run on main after each merge that changes Go code,
+# one run at a time (a newer merge cancels the run of an older one), and by
+# hand from the Actions tab. They are not a required check (owner's decision,
+# 2026-11-20).
 on:
   push:
     branches: [main]
@@ -19,8 +19,8 @@ on:
       - ".github/workflows/long-tests.yml"
   workflow_dispatch:
 
-permissions:
-  contents: read
+# Nothing is granted by default; the job asks for what it needs.
+permissions: {}
 
 concurrency:
   group: long-tests
@@ -28,29 +28,19 @@ concurrency:
 
 jobs:
   long-tests:
-    # Some tests measure costs and times: the runner's other jobs make them
-    # slower, never wrong by themselves (they compare costs measured side by
-    # side).
+    # Some tests measure costs and times: a slow runner makes them slower,
+    # never wrong by themselves (they compare costs measured side by side).
     name: long-tests
-    runs-on: [self-hosted, orrby-ct]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Make room in the Go cache
-        # The race build of every package adds several GB to the Go cache,
-        # which this machine shares with other work: on 2026-11-23 two runs
-        # stopped on "No space left on device". Under 8 GB free, drop the
-        # entries unused for 90 minutes (Go refreshes an entry's date once an
-        # hour, so a build in progress keeps its entries).
-        run: |
-          cache=$(go env GOCACHE)
-          free_kb=$(df -Pk "$cache" | awk 'NR==2 {print $4}')
-          if [ "$free_kb" -lt 8000000 ]; then
-            find "$cache" -type f -mmin +90 -delete
-          fi
-          df -h "$cache"
       - name: Stub frontend build
         run: mkdir -p web/build && echo '<!doctype html><title>stub</title>' > web/build/200.html
       - name: List the long tests
