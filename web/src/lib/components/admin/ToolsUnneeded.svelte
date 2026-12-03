@@ -55,7 +55,7 @@
 	{#each commands as step (step.id)}
 		<p>{step.text()}</p>
 		<div class="flex flex-wrap items-center gap-2" data-command={step.id}>
-			<code class="min-w-0 rounded bg-card px-2 py-1.5 font-mono text-[0.8125rem] break-all">
+			<code class="rounded min-w-0 bg-card px-2 py-1.5 font-mono text-[0.8125rem] break-all">
 				{step.command}
 			</code>
 			<Button

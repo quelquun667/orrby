@@ -63,7 +63,8 @@ export const FIELDS_READ = [
 	'addons[].state',
 	'addons[].version',
 	'toolsAvailable',
-	'toolsChecking'
+	'toolsChecking',
+	'toolsUnneeded'
 ] as const;
 
 /** The fields of GET /admin/addons/{id}/impact the removal dialog reads. */

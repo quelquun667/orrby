@@ -6,6 +6,16 @@ the [documentation](docs/) and in each pull request. Versions follow
 
 ## [Unreleased]
 
+### New
+
+- **The Tools container can go**: when Video previews and Convert are both
+  removed (or were never added) and the Tools container still runs,
+  Administration > Components says it is no longer needed. It gives the
+  command that stops and removes only that container, the one that deletes
+  its image to free the room, and a "Copy the command" button for each.
+  Orrby still never starts or stops a container itself. See
+  [docs/installation.md](docs/installation.md#stop-the-tools-container).
+
 ## [1.0.0] - 2026-12-03
 
 The first stable version of Orrby: from now on, an update keeps your data,

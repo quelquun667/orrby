@@ -146,7 +146,15 @@ export interface MockOptions {
 	 * With a preset, a failing component: `error` (adding one that needs Tools
 	 * ends in the `error` state) or `busy` (the first apply answers 409).
 	 */
-	demoAddons?: 'error' | 'busy' | 'fail' | 'devices' | 'directory' | 'ntfsimport' | 'checking' | 'unneeded';
+	demoAddons?:
+		| 'error'
+		| 'busy'
+		| 'fail'
+		| 'devices'
+		| 'directory'
+		| 'ntfsimport'
+		| 'checking'
+		| 'unneeded';
 	/**
 	 * With a preset, Alex's old archives for the Storage page: old files,
 	 * duplicates and a file still waiting for its hash (mock-v02b.ts).

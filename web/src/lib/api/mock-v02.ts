@@ -120,7 +120,15 @@ export interface V02State {
 	 * apply with 409 `addon_busy`, once; `fail` stops the next apply with a 500
 	 * at the first component that needs Tools, after the changes before it, once.
 	 */
-	demo?: 'error' | 'busy' | 'fail' | 'devices' | 'directory' | 'ntfsimport' | 'checking' | 'unneeded';
+	demo?:
+		| 'error'
+		| 'busy'
+		| 'fail'
+		| 'devices'
+		| 'directory'
+		| 'ntfsimport'
+		| 'checking'
+		| 'unneeded';
 	/** The ldap service account's password is saved (PUT /addons/ldap/password); the settings never carry it. */
 	ldapPasswordSet?: boolean;
 	/** The sso client secret is saved (PUT /addons/sso/secret); the settings never carry it. */
@@ -132,7 +140,8 @@ export interface V02State {
 /** The demo: Notes added two days ago, video previews available. */
 export function emptyV02(
 	nowMs: number,
-	demo?: 'error' | 'busy' | 'fail' | 'devices' | 'directory' | 'ntfsimport' | 'checking' | 'unneeded'
+	demo?:
+		'error' | 'busy' | 'fail' | 'devices' | 'directory' | 'ntfsimport' | 'checking' | 'unneeded'
 ): V02State {
 	return {
 		addons: [
@@ -343,22 +352,20 @@ export function meAddons(v02: V02State): AddedAddon[] {
 export function adminAddons(v02: V02State): AdminAddonsResponse {
 	const catalog = [...ADDON_CATALOG, ...(v02.demo === 'directory' ? DIRECTORY_CATALOG : [])];
 	return {
-		addons: catalog.map(
-			(addon): AdminAddon => {
-				const row = v02.addons.find((r) => r.id === addon.id);
-				return {
-					id: addon.id,
-					nameKey: `addon_${addon.id}_name`,
-					descriptionKey: `addon_${addon.id}_description`,
-					version: addon.version,
-					state: row?.state ?? null,
-					lastError: row?.state === 'error' ? row.lastError : null,
-					idleCost: addon.idleCost,
-					needsTools: addon.needsTools,
-					addedAt: row?.addedAt ?? null
-				};
-			}
-		),
+		addons: catalog.map((addon): AdminAddon => {
+			const row = v02.addons.find((r) => r.id === addon.id);
+			return {
+				id: addon.id,
+				nameKey: `addon_${addon.id}_name`,
+				descriptionKey: `addon_${addon.id}_description`,
+				version: addon.version,
+				state: row?.state ?? null,
+				lastError: row?.state === 'error' ? row.lastError : null,
+				idleCost: addon.idleCost,
+				needsTools: addon.needsTools,
+				addedAt: row?.addedAt ?? null
+			};
+		}),
 		toolsAvailable: v02.toolsAvailable,
 		// The demo `checking`: the check never ends, so the page shows it and gives up polling.
 		toolsChecking: v02.demo === 'checking',

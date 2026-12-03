@@ -25,7 +25,12 @@ function memoryStorage(): Pick<Storage, 'getItem' | 'setItem'> {
 }
 
 async function setup(demo?: 'unneeded' | 'checking') {
-	mock = createMockApi({ latencyMs: 0, preset: 'ready', demoAddons: demo, storage: memoryStorage() });
+	mock = createMockApi({
+		latencyMs: 0,
+		preset: 'ready',
+		demoAddons: demo,
+		storage: memoryStorage()
+	});
 	vi.spyOn(api, 'adminAddons').mockImplementation(() => mock.adminAddons());
 	vi.spyOn(api, 'addonImpact').mockImplementation((id) => mock.addonImpact(id));
 	vi.spyOn(api, 'applyAddons').mockImplementation((request) => mock.applyAddons(request));
@@ -81,8 +86,12 @@ describe('the Tools container is no longer needed', () => {
 		const box = notice();
 		expect(box).toBeTruthy();
 		expect(box!.textContent).toContain(m.addons_tools_unneeded_title());
-		expect(box!.querySelector('[data-command="stop"]')!.textContent).toContain(TOOLS_STOP_COMMAND);
-		expect(box!.querySelector('[data-command="image"]')!.textContent).toContain(TOOLS_IMAGE_COMMAND);
+		expect(box!.querySelector('[data-command="stop"]')!.textContent).toContain(
+			TOOLS_STOP_COMMAND
+		);
+		expect(box!.querySelector('[data-command="image"]')!.textContent).toContain(
+			TOOLS_IMAGE_COMMAND
+		);
 	});
 
 	it('names only the Tools container in the stop command', () => {
@@ -100,7 +109,9 @@ describe('the Tools container is no longer needed', () => {
 			['stop', TOOLS_STOP_COMMAND],
 			['image', TOOLS_IMAGE_COMMAND]
 		] as const) {
-			const button = notice()!.querySelector<HTMLButtonElement>(`[data-command="${id}"] button`);
+			const button = notice()!.querySelector<HTMLButtonElement>(
+				`[data-command="${id}"] button`
+			);
 			expect(button!.textContent?.trim()).toBe(m.addons_tools_copy());
 			await click(button);
 			expect(writeText).toHaveBeenLastCalledWith(command);
