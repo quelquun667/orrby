@@ -1557,6 +1557,7 @@
 	"palette_cmd_storage": "Storage",
 	"palette_cmd_theme": "Switch theme",
 	"palette_description": "Type at least 2 characters to search your files, or pick a command.",
+	"palette_empty_files_title": "No file or folder matches “{query}”",
 	"palette_empty_hint": "Check the spelling or try another word.",
 	"palette_empty_title": "Nothing matches “{query}”",
 	"palette_error": "The search failed. Try again.",

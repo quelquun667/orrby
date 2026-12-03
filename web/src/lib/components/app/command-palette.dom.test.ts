@@ -337,7 +337,20 @@ describe('the states', () => {
 			nextCursor: null
 		});
 		expect(document.body.textContent).toContain(m.palette_empty_title({ query: 'zzz' }));
+		expect(document.body.textContent).not.toContain(
+			m.palette_empty_files_title({ query: 'zzz' })
+		);
 		expect(options()).toHaveLength(0);
+	});
+
+	it('speaks of files and folders only when a command matches, never of "nothing"', async () => {
+		open();
+		await type('trash', EMPTY);
+		expect(names()).toEqual([m.nav_trash()]);
+		expect(document.body.textContent).toContain(
+			m.palette_empty_files_title({ query: 'trash' })
+		);
+		expect(document.body.textContent).not.toContain(m.palette_empty_title({ query: 'trash' }));
 	});
 
 	it('shows an error with Retry, which asks again', async () => {
