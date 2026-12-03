@@ -1002,6 +1002,9 @@ describe('an erase asks who you are first (owner decision, 2026-12-03)', () => {
 		expect(server).not.toHaveBeenCalled();
 		expect(alert()!.dataset.failure).toBe('cancelled');
 		expect(alert()!.textContent).toContain(m.confirm_cancelled_note());
+		// A choice, not a failure: no red alert, no "did not go through".
+		expect(alert()!.getAttribute('role')).toBe('status');
+		expect(alert()!.textContent).not.toContain(m.addons_save_failed_title());
 		expect(card('notes')!.dataset.status).toBe('will_erase');
 		expect(pending.count).toBe(1);
 		const notes = (await mock.adminAddons()).addons.find((a) => a.id === 'notes')!;

@@ -348,7 +348,16 @@
 	<!-- Always there, so a screen reader announces what changes in it: the check of the Tools service, then its result (#344). -->
 	<p class="sr-only" role="status" data-tools-status>{toolsAnnouncement}</p>
 
-	{#if failure}
+	{#if failure?.kind === 'cancelled'}
+		<!-- Closing the confirmation is a choice, not a failure: a plain note, as the settings of this page and the other pages say it. -->
+		<p
+			role="status"
+			data-failure="cancelled"
+			class="mt-4 rounded-lg border border-border bg-secondary p-3 text-sm"
+		>
+			{m.confirm_cancelled_note()}
+		</p>
+	{:else if failure}
 		<div
 			role="alert"
 			data-failure={failure.kind}
@@ -391,8 +400,6 @@
 				<p>{m.addons_save_bad_request()}</p>
 			{:else if failure.kind === 'network'}
 				<p>{m.err_network()}</p>
-			{:else if failure.kind === 'cancelled'}
-				<p>{m.confirm_cancelled_note()}</p>
 			{:else if failure.kind === 'other'}
 				<p>{m.err_generic()}</p>
 			{/if}
