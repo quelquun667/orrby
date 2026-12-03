@@ -42,6 +42,14 @@ published.
   command's socket, Orrby's log and the command both say so, with the length
   and what to do (a shorter folder, or a short symbolic link to it).
 
+### Improved
+
+- **Erasing a component's data** asks you to confirm it is you, as the other
+  sensitive actions do: your password (and your code with two-step sign-in),
+  or your provider for a single sign-on account. Removing a component with
+  its data kept does not ask, nor does `orrby uninstall --erase` on the
+  server.
+
 ## [1.0.0] - 2026-12-03
 
 The first stable version of Orrby: from now on, an update keeps your data,

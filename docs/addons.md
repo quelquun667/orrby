@@ -100,6 +100,8 @@ The choice to erase stays unavailable until these counts are shown: when the req
 
 An erase can be undone only from the copy taken before it: stop Orrby and restore that file as described in the README, "Back up and restore".
 
+An erase also asks you to [confirm it is you](accounts.md#confirm-it-is-you) when your last sign-in or confirmation is more than 10 minutes old: on "Save", the window **Confirm it is you** opens (your password, and the code when two-step sign-in is on; the provider for an account that signs in with single sign-on), then the save goes on by itself. **Cancel** sends nothing: the page reads "Confirmation cancelled: nothing was changed." and the erase stays chosen. The whole save waits for it, the adds and removals saved with the erase included; the server refuses it with `403` `confirm_required` before it copies the database. Removing with the data kept never asks. `orrby uninstall --erase`, run on the server itself, does not ask.
+
 ### Erase the data of a removed component
 
 Last checked: 2026-11-18, on a binary built from `feat/v02-erase-removed` with `-tags addontest`, in a new data directory: `sample` and Notes added, given data, removed with their data kept, then erased (`sample` through `POST /api/v1/admin/addons/apply`, the request of the card; Notes with `orrby uninstall notes --erase --confirm notes`); `sqlite_master`, `node_links`, `secrets`, `addons` and `backups/` read before and after.

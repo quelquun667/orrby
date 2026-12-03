@@ -4,8 +4,8 @@ import type { Api, ConfirmReturn } from './types.ts';
 /*
  * The confirmed mode in the mock (#329), for `npm run dev:mock`, the tests
  * and the captures: `?demo-confirm=password`, `code` or `sso` makes the
- * sensitive actions (accounts, tokens, component settings, S3 keys, the
- * vault) answer 403 `confirm_required` until the session is confirmed, as
+ * sensitive actions (accounts, tokens, component settings, erasing a
+ * component's data, S3 keys, the vault) answer 403 `confirm_required` until the session is confirmed, as
  * the server does after 10 minutes. The password "wrong" and the code
  * "wrong" are refused. With `sso`, the "provider" is the page itself: the
  * browser comes back with `?confirm=ok`, and a `?confirm=<other value>` in
@@ -56,6 +56,11 @@ export function withConfirmDemo(
 		updateUser: guarded(api.updateUser),
 		deleteUser: guarded(api.deleteUser),
 		saveAddonSettings: guarded(api.saveAddonSettings),
+		// An erase of a component's data only: a plan that adds or keeps the data goes on.
+		applyAddons: (request) =>
+			request.changes.some((c) => c.data === 'erase')
+				? guarded(api.applyAddons)(request)
+				: api.applyAddons(request),
 		saveS3Keys: guarded(api.saveS3Keys),
 		resetVault: guarded(api.resetVault),
 		teams: {
