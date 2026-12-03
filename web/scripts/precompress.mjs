@@ -16,7 +16,7 @@ import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzipSync, constants } from 'node:zlib';
 
-const compressible = /\.(?:js|mjs|css|html|svg|json)$/;
+const compressible = /\.(?:js|mjs|css|html|svg|json|webmanifest)$/;
 
 async function* files(dir) {
 	for (const e of await readdir(dir, { withFileTypes: true })) {

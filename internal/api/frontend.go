@@ -2,6 +2,8 @@ package api
 
 import (
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"io/fs"
 	"mime"
@@ -9,6 +11,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -55,11 +58,20 @@ func frontendHandler(files fs.FS) http.Handler {
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			} else {
 				w.Header().Set("Cache-Control", "no-cache")
+				// No modification time in the embedded build: an ETag from the
+				// content lets the browser revalidate with a 304.
+				if tag := etagOf(files, name, acceptsGzip(r.Header.Get("Accept-Encoding"))); tag != "" {
+					w.Header().Set("ETag", tag)
+				}
 			}
 			if serveGzip(w, r, files, name) {
 				return
 			}
 			if gzOnly {
+				if etagMatches(r, w.Header().Get("ETag")) {
+					w.WriteHeader(http.StatusNotModified)
+					return
+				}
 				serveGunzipped(w, r, files, name)
 				return
 			}
@@ -103,6 +115,50 @@ func frontendHandler(files fs.FS) http.Handler {
 		h.Set("Content-Length", strconv.Itoa(len(body)))
 		_, _ = w.Write(body)
 	})
+}
+
+// etags memoizes etagOf: the build is embedded, so a file never changes.
+var etags sync.Map
+
+// etagOf is a strong validator for a file of the build, from the bytes the
+// server keeps (the gzip copy when there is one). The tag also says which
+// form is sent: the gzip copy, or the bytes decompressed or as stored.
+// Empty when the file cannot be read.
+func etagOf(files fs.FS, name string, gzip bool) string {
+	stored, hasGz := name+gzSuffix, true
+	if _, err := fs.Stat(files, stored); err != nil {
+		stored, hasGz = name, false
+	}
+	key := stored
+	v, ok := etags.Load(key)
+	if !ok {
+		b, err := fs.ReadFile(files, stored)
+		if err != nil {
+			return ""
+		}
+		sum := sha256.Sum256(b)
+		v = hex.EncodeToString(sum[:16])
+		etags.Store(key, v)
+	}
+	tag := v.(string)
+	if hasGz && !gzip {
+		tag += "-id"
+	}
+	return `"` + tag + `"`
+}
+
+// etagMatches reports whether If-None-Match names the tag (or is "*").
+func etagMatches(r *http.Request, tag string) bool {
+	if tag == "" {
+		return false
+	}
+	for part := range strings.SplitSeq(r.Header.Get("If-None-Match"), ",") {
+		part = strings.TrimPrefix(strings.TrimSpace(part), "W/")
+		if part == tag || part == "*" {
+			return true
+		}
+	}
+	return false
 }
 
 // serveGzip answers the gzip copy of name, if the build has one and the
