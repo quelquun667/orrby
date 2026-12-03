@@ -216,7 +216,7 @@
 			</div>
 		{:else if status === 'password'}
 			<form
-				class="grid max-w-sm gap-4 rounded-lg border border-border bg-card p-5 shadow-raised sm:p-6"
+				class="mx-auto grid max-w-sm gap-4 rounded-lg border border-border bg-card p-5 shadow-raised sm:p-6"
 				onsubmit={unlock}
 				data-testid="public-password"
 			>

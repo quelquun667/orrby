@@ -207,7 +207,7 @@
 
 <Dialog.Root bind:open={() => open, requestClose}>
 	<Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-xl">
-		<Dialog.Header class="pr-8">
+		<Dialog.Header>
 			<Dialog.Title class="break-words">
 				{m.access_title({ name: permissions.entry?.name ?? '' })}
 			</Dialog.Title>

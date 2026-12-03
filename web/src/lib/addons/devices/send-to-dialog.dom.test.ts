@@ -115,13 +115,17 @@ describe('the "Send to..." dialog with twenty devices', () => {
 
 	it('leaves room for the close button, which is 44 px wide on a touch screen', async () => {
 		await open(2);
-		const title = document.querySelector('[data-slot="dialog-title"]')!;
+		const header = document.querySelector('[data-slot="dialog-header"]')!;
+		const content = document.querySelector('[data-slot="dialog-content"]')!;
 		const close = document.querySelector(
 			'[data-slot="dialog-content"] > button[class*="absolute"]'
 		)!;
 		// Close button: 12 px from the edge, up to 44 px wide (size-11); the dialog pads 20 px (p-5).
+		// The header keeps the room, once for every dialog, when the content shows the button.
 		expect(close.className).toContain('pointer-coarse:size-11');
-		const padding = Number(/(?:^|\s)pe-(\d+)(?:\s|$)/.exec(title.className)?.[1] ?? 0) * 4;
+		expect(content.hasAttribute('data-close-button')).toBe(true);
+		const coarse = /group-data-\[close-button\]\/dialog:pointer-coarse:pe-(\d+)(?:\s|$)/;
+		const padding = Number(coarse.exec(header.className)?.[1] ?? 0) * 4;
 		expect(padding).toBeGreaterThanOrEqual(12 + 44 - 20);
 	});
 });

@@ -17,6 +17,7 @@
 		nav_my_files,
 		palette_description,
 		palette_empty_hint,
+		palette_empty_files_title,
 		palette_empty_title,
 		palette_error,
 		palette_footer_close,
@@ -309,8 +310,13 @@
 				</div>
 			{:else if search.status === 'ready' && found === 0}
 				<div class="px-2 pt-2 pb-3">
+					<!-- A command that matches is listed below: only the files and folders are empty. -->
 					<p class="font-semibold">
-						{palette_empty_title({ query: search.query.trim() })}
+						{#if rows.length > 0}
+							{palette_empty_files_title({ query: search.query.trim() })}
+						{:else}
+							{palette_empty_title({ query: search.query.trim() })}
+						{/if}
 					</p>
 					<p class="text-sm text-muted-foreground">{palette_empty_hint()}</p>
 				</div>

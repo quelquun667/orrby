@@ -85,9 +85,8 @@
 			class="flex max-h-[calc(100dvh-4.5rem)] min-h-0 flex-col gap-4 sm:max-h-[calc(100dvh-5rem)]"
 			{onsubmit}
 		>
-			<!-- pe-10: room for the close button, 44 px wide on a touch screen (12 px from the edge, 20 px of padding). -->
 			<Dialog.Header>
-				<Dialog.Title class="pe-10 break-words">{title}</Dialog.Title>
+				<Dialog.Title class="break-words">{title}</Dialog.Title>
 				<Dialog.Description>{m.addon_devices_sendto_description()}</Dialog.Description>
 			</Dialog.Header>
 
