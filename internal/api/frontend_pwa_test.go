@@ -85,3 +85,44 @@ func TestShellCSPNamesTheManifest(t *testing.T) {
 		t.Errorf("shell CSP %q lacks manifest-src 'self'", csp)
 	}
 }
+
+// The manifest and the icons carry a validator: the browser revalidates them
+// with If-None-Match and gets a 304 instead of the whole file again.
+func TestManifestAndIconsRevalidateWith304(t *testing.T) {
+	gzManifest := gzipOf(t, `{"name":"Orrby"}`)
+	h := frontendHandler(fstest.MapFS{
+		"200.html":                {Data: []byte("<!doctype html><title>shell</title>")},
+		"manifest.webmanifest.gz": {Data: gzManifest},
+		"icon-192.png":            {Data: []byte("png-bytes")},
+	})
+	for _, tc := range []struct{ path, accept string }{
+		{"/manifest.webmanifest", "gzip"},
+		{"/manifest.webmanifest", ""},
+		{"/icon-192.png", ""},
+	} {
+		get := func(inm string) *httptest.ResponseRecorder {
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.path, nil)
+			if tc.accept != "" {
+				req.Header.Set("Accept-Encoding", tc.accept)
+			}
+			if inm != "" {
+				req.Header.Set("If-None-Match", inm)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			return rec
+		}
+		first := get("")
+		tag := first.Header().Get("ETag")
+		if first.Code != http.StatusOK || tag == "" {
+			t.Fatalf("%s (%q): first answer %d, ETag %q", tc.path, tc.accept, first.Code, tag)
+		}
+		second := get(tag)
+		if second.Code != http.StatusNotModified || second.Body.Len() != 0 {
+			t.Errorf("%s (%q): with the ETag: %d, %d body bytes", tc.path, tc.accept, second.Code, second.Body.Len())
+		}
+		if other := get(`"other"`); other.Code != http.StatusOK {
+			t.Errorf("%s (%q): another tag got %d", tc.path, tc.accept, other.Code)
+		}
+	}
+}
