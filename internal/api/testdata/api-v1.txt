@@ -44,6 +44,7 @@ GET /api/v1/admin/addons response .addons[].needsTools boolean
 GET /api/v1/admin/addons response .addons[].state string nullable
 GET /api/v1/admin/addons response .addons[].version string
 GET /api/v1/admin/addons response .toolsAvailable boolean
+GET /api/v1/admin/addons response .toolsChecking boolean
 GET /api/v1/admin/addons response .toolsUnneeded boolean
 GET /api/v1/admin/addons/{id}/impact response . object
 GET /api/v1/admin/addons/{id}/impact response .counts array
@@ -92,8 +93,8 @@ GET /api/v1/admin/directory/conflicts response .conflicts[].local.id number
 GET /api/v1/admin/directory/conflicts response .conflicts[].local.isAdmin boolean
 GET /api/v1/admin/directory/conflicts response .conflicts[].local.name string
 GET /api/v1/admin/directory/conflicts response .conflicts[].local.source string optional
-GET /api/v1/admin/directory/conflicts response .conflicts[].source string
 GET /api/v1/admin/directory/conflicts response .conflicts[].sidTaken boolean
+GET /api/v1/admin/directory/conflicts response .conflicts[].source string
 GET /api/v1/admin/directory/conflicts response .conflicts[].wantedName string
 GET /api/v1/admin/directory/sync/held response . object
 GET /api/v1/admin/directory/sync/held response .held object
@@ -195,6 +196,7 @@ GET /api/v1/admin/links response .links[].lastReceivedAt string nullable
 GET /api/v1/admin/links response .links[].maxDownloads number nullable
 GET /api/v1/admin/links response .links[].maxFileBytes number nullable
 GET /api/v1/admin/links response .links[].maxFiles number nullable
+GET /api/v1/admin/links response .links[].optionsLocked boolean
 GET /api/v1/admin/links response .links[].state string
 GET /api/v1/admin/overview response . object
 GET /api/v1/admin/overview response .disk object
@@ -433,6 +435,10 @@ GET /api/v1/auth/me response .addons[].menu[].labelKey string
 GET /api/v1/auth/me response .addons[].menu[].path string
 GET /api/v1/auth/me response .addons[].state string
 GET /api/v1/auth/me response .canCreateLinks boolean
+GET /api/v1/auth/me response .confirm object
+GET /api/v1/auth/me response .confirm.method string
+GET /api/v1/auth/me response .confirm.needsCode boolean
+GET /api/v1/auth/me response .confirm.until string nullable
 GET /api/v1/auth/me response .user object
 GET /api/v1/auth/me response .user.createdAt string
 GET /api/v1/auth/me response .user.directoryMissingSince string optional
@@ -587,6 +593,7 @@ GET /api/v1/links response .links[].lastReceivedAt string nullable
 GET /api/v1/links response .links[].maxDownloads number nullable
 GET /api/v1/links response .links[].maxFileBytes number nullable
 GET /api/v1/links response .links[].maxFiles number nullable
+GET /api/v1/links response .links[].optionsLocked boolean
 GET /api/v1/links response .links[].state string
 GET /api/v1/links/{id}/received response . object
 GET /api/v1/links/{id}/received response .cursor string nullable
@@ -1446,6 +1453,7 @@ PATCH /api/v1/links/{id} response .lastReceivedAt string nullable
 PATCH /api/v1/links/{id} response .maxDownloads number nullable
 PATCH /api/v1/links/{id} response .maxFileBytes number nullable
 PATCH /api/v1/links/{id} response .maxFiles number nullable
+PATCH /api/v1/links/{id} response .optionsLocked boolean
 PATCH /api/v1/links/{id} response .state string
 PATCH /api/v1/nodes/{id} request . object
 PATCH /api/v1/nodes/{id} request .name string nullable
@@ -1519,6 +1527,7 @@ POST /api/v1/admin/addons/apply response .addons[].needsTools boolean
 POST /api/v1/admin/addons/apply response .addons[].state string nullable
 POST /api/v1/admin/addons/apply response .addons[].version string
 POST /api/v1/admin/addons/apply response .toolsAvailable boolean
+POST /api/v1/admin/addons/apply response .toolsChecking boolean
 POST /api/v1/admin/addons/apply response .toolsUnneeded boolean
 POST /api/v1/admin/checkup response . object
 POST /api/v1/admin/checkup response .checkedAt string(time)
@@ -1822,6 +1831,14 @@ POST /api/v1/auth/2fa/setup response . object
 POST /api/v1/auth/2fa/setup response .qr string
 POST /api/v1/auth/2fa/setup response .secret string
 POST /api/v1/auth/2fa/setup response .uri string
+POST /api/v1/auth/confirm request . object
+POST /api/v1/auth/confirm request .code string
+POST /api/v1/auth/confirm request .password string
+POST /api/v1/auth/confirm/sso request . object
+POST /api/v1/auth/confirm/sso request .code string
+POST /api/v1/auth/confirm/sso request .return string
+POST /api/v1/auth/confirm/sso response . object
+POST /api/v1/auth/confirm/sso response .url string
 POST /api/v1/auth/login request . object
 POST /api/v1/auth/login request .password string
 POST /api/v1/auth/login request .remember boolean
@@ -1927,6 +1944,7 @@ POST /api/v1/links response .link.lastReceivedAt string nullable
 POST /api/v1/links response .link.maxDownloads number nullable
 POST /api/v1/links response .link.maxFileBytes number nullable
 POST /api/v1/links response .link.maxFiles number nullable
+POST /api/v1/links response .link.optionsLocked boolean
 POST /api/v1/links response .link.state string
 POST /api/v1/links response .url string
 POST /api/v1/nodes request . object
@@ -2241,6 +2259,9 @@ error body . object
 error body .error object
 error body .error.attemptsLeft number nullable optional
 error body .error.code string
+error body .error.confirm object nullable optional
+error body .error.confirm.method string
+error body .error.confirm.needsCode boolean
 error body .error.fields object optional
 error body .error.fields.* string
 error body .error.findings array optional
@@ -2254,7 +2275,10 @@ error body .error.message string
 error busy
 error challenge_expired
 error code_unavailable
+error confirm_by_password
+error confirm_by_sso
 error confirm_mismatch
+error confirm_required
 error conflict
 error conflict_stale
 error directory_unavailable
@@ -2270,6 +2294,7 @@ error last_admin
 error link_disabled
 error link_from_settings
 error link_not_allowed
+error link_options_locked
 error link_password_required
 error link_password_wrong
 error link_unavailable
@@ -2312,6 +2337,7 @@ error too_large
 error too_many_tasks
 error unauthenticated
 error unavailable
+error user_deletion_running
 error validation
 error validation_failed
 error vault_changed
@@ -2362,6 +2388,7 @@ map (*Server).setupStatus done
 map (*Server).startChallenge twoFactor
 map (*Server).startChallenge twoFactor.expiresIn
 map (*Server).startChallenge twoFactor.token
+map (*Server).startSSOConfirm url
 map (*Server).startSSOLink url
 map (*Server).twoFactorEnable recoveryCodes
 map (*Server).twoFactorRecoveryCodes recoveryCodes
@@ -2486,6 +2513,8 @@ route POST /api/v1/auth/2fa/disable
 route POST /api/v1/auth/2fa/enable
 route POST /api/v1/auth/2fa/recovery-codes
 route POST /api/v1/auth/2fa/setup
+route POST /api/v1/auth/confirm
+route POST /api/v1/auth/confirm/sso
 route POST /api/v1/auth/login
 route POST /api/v1/auth/login/2fa
 route POST /api/v1/auth/logout

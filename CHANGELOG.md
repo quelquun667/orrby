@@ -10,9 +10,33 @@ published.
 
 ## [Unreleased]
 
-### Added
+## [1.1.0] - 2026-12-03
 
-- Orrby can be installed as an app on a phone or a computer (it needs an https address): it then opens in its own window. Nothing is kept for offline use ([Install as an app](docs/installation.md#install-as-an-app)).
+Orrby can now be installed as an app, asks you to confirm it is you before
+erasing a component's data, says when the Tools container is no longer
+needed, and fixes small things found after 1.0.
+
+### New
+
+- **Install as an app**: Orrby can be installed on a phone or a computer
+  (it needs an https address), and then opens in its own window. Nothing is
+  kept for offline use. See
+  [Install as an app](docs/installation.md#install-as-an-app).
+- **The Tools container can go**: when Video previews and Convert are both
+  removed (or were never added) and the Tools container still runs,
+  Administration > Components says it is no longer needed. It gives the
+  command that stops and removes only that container, the one that deletes
+  its image to free the room, and a "Copy the command" button for each.
+  Orrby still never starts or stops a container itself. See
+  [Stop the Tools container](docs/installation.md#stop-the-tools-container).
+
+### Improved
+
+- **Erasing a component's data** asks you to confirm it is you, as the other
+  sensitive actions do: your password (and your code with two-step sign-in),
+  or your provider for a single sign-on account. Removing a component with
+  its data kept does not ask, nor does `orrby uninstall --erase` on the
+  server.
 
 ### Fixed
 
@@ -42,23 +66,15 @@ published.
   command's socket, Orrby's log and the command both say so, with the length
   and what to do (a shorter folder, or a short symbolic link to it).
 
-### Improved
+### Upgrade
 
-- **Erasing a component's data** asks you to confirm it is you, as the other
-  sensitive actions do: your password (and your code with two-step sign-in),
-  or your provider for a single sign-on account. Removing a component with
-  its data kept does not ask, nor does `orrby uninstall --erase` on the
-  server.
-
-### New
-
-- **The Tools container can go**: when Video previews and Convert are both
-  removed (or were never added) and the Tools container still runs,
-  Administration > Components says it is no longer needed. It gives the
-  command that stops and removes only that container, the one that deletes
-  its image to free the room, and a "Copy the command" button for each.
-  Orrby still never starts or stops a container itself. See
-  [docs/installation.md](docs/installation.md#stop-the-tools-container).
+- The database stays at schema 37: the update takes no copy of it, and the
+  Compose file has not changed.
+- Going back to 1.0.0 is setting its tag again: 1.0.0 starts on the
+  database 1.1.0 left, with everything in it.
+- Erasing a component's data asks you to confirm it is you when you signed
+  in or confirmed more than 10 minutes ago, sessions opened with 1.0
+  included.
 
 ## [1.0.0] - 2026-12-03
 
@@ -662,5 +678,6 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/quelquun667/orrby/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/quelquun667/orrby/releases/tag/v1.0.0
