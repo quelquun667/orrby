@@ -1,23 +1,21 @@
 name: CI
 
-# Every job runs on the project's own machine (a self-hosted runner labelled
-# orrby-ct), not on GitHub's: the private repository's Actions minutes are
-# limited (owner's decision, 2026-11-17). Jobs there run one at a time.
+# Every job runs on GitHub-hosted runners (ubuntu-24.04). A first-time
+# contributor's pull request waits for a maintainer's approval before any job
+# runs, and its GITHUB_TOKEN is read-only.
 #
 # Pull requests into main only: main is protected and a branch must be up to
 # date with it before merging, so the merge commit is what the pull request
 # tested. A pull request into another branch (a stacked one) runs nothing: the
-# runner does one job at a time, and the stack is tested when its pull request
-# into main is (owner's decision, 2026-11-20). Run by hand from the Actions tab
-# when needed (owner's decision, 2026-11-17: the private repository's Actions
-# minutes are limited).
+# stack is tested when its pull request into main is (owner's decision,
+# 2026-11-20). Run by hand from the Actions tab when needed.
 on:
   pull_request:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
+# Nothing is granted by default; each job asks for what it needs.
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -29,7 +27,9 @@ jobs:
   # this workflow, or a run by hand, runs everything.
   changes:
     name: changes
-    runs-on: [self-hosted, orrby-ct]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     outputs:
       go: ${{ steps.diff.outputs.go }}
       web: ${{ steps.diff.outputs.web }}
@@ -38,9 +38,10 @@ jobs:
       tools: ${{ steps.diff.outputs.tools }}
       scripts: ${{ steps.diff.outputs.scripts }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - id: diff
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -64,15 +65,16 @@ jobs:
     name: backend
     needs: changes
     if: needs.changes.outputs.go == 'true'
-    runs-on: [self-hosted, orrby-ct]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          # The runner keeps ~/go/pkg/mod between runs; restoring GitHub's copy
-          # over it fails with "File exists".
-          cache: false
       - name: Download modules
         run: go mod download
       - name: Check generated sqlc code
@@ -90,7 +92,7 @@ jobs:
         # The binary embeds web/build; the frontend job checks the real build.
         run: mkdir -p web/build && echo '<!doctype html><title>stub</title>' > web/build/200.html
       - name: Lint
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.15.0
           # Also lints the files built only for tests (the sample addon).
@@ -100,7 +102,7 @@ jobs:
       - name: Test
         # -short skips the long tests (a million rows, deep trees, large
         # archives and images): the "Long tests" workflow runs them on main
-        # after each merge (issue #161).
+        # after each merge.
         run: go test -race -short -timeout 30m ./...
       - name: Test addons with the sample addon
         # The sample addon is built only with this tag, never in a release.
@@ -112,15 +114,16 @@ jobs:
     name: s3
     needs: changes
     if: needs.changes.outputs.s3 == 'true'
-    runs-on: [self-hosted, orrby-ct]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          # The runner keeps ~/go/pkg/mod between runs; restoring GitHub's copy
-          # over it fails with "File exists".
-          cache: false
       - name: Build MinIO
         # MinIO no longer publishes images: the official release, pinned,
         # built from its source.
@@ -154,13 +157,23 @@ jobs:
     name: frontend
     needs: changes
     if: needs.changes.outputs.web == 'true'
-    runs-on: [self-hosted, orrby-ct]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      # Some tests group sample dates by local day and were written in this
+      # time zone: two changes at 23:13 and 00:13 UTC fall on one day there,
+      # on two in UTC (web/src/lib/history/time-bar.dom.test.ts). GitHub's
+      # runners are in UTC.
+      TZ: Europe/Paris
     defaults:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -192,29 +205,36 @@ jobs:
     name: scripts
     needs: changes
     if: needs.changes.outputs.scripts == 'true'
-    runs-on: [self-hosted, orrby-ct]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Release notes
         run: .github/scripts/release-notes-test.sh
 
   docker:
     # The image's size and a start: when what goes into it changes (the
-    # Dockerfile, the dependencies, the Compose files, how Orrby starts). Releases build it
-    # anyway.
+    # Dockerfile, the dependencies, the Compose files, how Orrby starts).
+    # Releases build it anyway.
     name: docker
     needs: changes
     if: needs.changes.outputs.docker == 'true'
-    runs-on: [self-hosted, orrby-ct]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
-      # The daemon's own builder: its layer cache stays on the runner's
-      # machine between runs, without GitHub's cache service.
-      - uses: docker/setup-buildx-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The daemon's own builder: the image is loaded straight into it.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver: docker
       - name: Build image (no push)
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
@@ -231,9 +251,8 @@ jobs:
           echo "Image size: $((kb / 1000)) MB on disk, $((stored / 1000000)) MB stored"
           test "$kb" -lt 30000
       - name: Smoke test
-        # A name and a port of its own: the runner's machine is shared.
         env:
-          NAME: orrby-ci-${{ github.run_id }}
+          NAME: orrby-ci
         run: |
           docker run -d --name "$NAME" -p 127.0.0.1::8080 orrby:ci
           for i in $(seq 1 30); do
@@ -245,13 +264,6 @@ jobs:
           curl -fsS "http://127.0.0.1:$port/" | grep -q '<html'
           docker stop "$NAME"
           docker logs "$NAME"
-      - name: Clean up
-        if: always()
-        env:
-          NAME: orrby-ci-${{ github.run_id }}
-        run: |
-          docker rm -f "$NAME" 2>/dev/null || true
-          docker image rm orrby:ci 2>/dev/null || true
 
   tools:
     # The Tools image (ffmpeg, for the video previews): built, measured, and
@@ -260,12 +272,15 @@ jobs:
     name: tools
     needs: changes
     if: needs.changes.outputs.tools == 'true'
-    runs-on: [self-hosted, orrby-ct]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Image size (amd64; the release measures arm64)
-        # The runner's machine has no emulator for other architectures.
         run: |
           for arch in amd64; do
             docker buildx build -f tools/Dockerfile --platform "linux/$arch" --output "type=local,dest=$RUNNER_TEMP/fs-$arch" .
@@ -276,16 +291,8 @@ jobs:
         run: docker buildx build -f tools/Dockerfile --platform linux/amd64 --load -t orrby-tools:ci .
       - name: Test the image (sample videos, crafted files)
         run: tools/test-image.sh orrby-tools:ci
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          # The runner keeps ~/go/pkg/mod between runs; restoring GitHub's copy
-          # over it fails with "File exists".
-          cache: false
       - name: Test Orrby with the image (a video read through a job token)
         run: tools/test-with-orrby.sh orrby-tools:ci
-      - name: Remove the image
-        # Each run tags a new orrby-tools:ci and would leave the previous one
-        # dangling (about 150 MB) on the runner.
-        if: always()
-        run: docker image rm -f orrby-tools:ci || true

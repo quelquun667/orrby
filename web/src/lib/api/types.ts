@@ -622,10 +622,26 @@ export interface DirectoryConflict {
 	kind: 'user' | 'group';
 	source: 'ldap' | 'oidc';
 	wantedName: string;
-	/** The local account or group that holds the name; null once it is gone. */
-	local: { id: number; name: string; isAdmin: boolean; source?: 'local' | 'oidc' } | null;
+	/**
+	 * The local account or group that holds the name (or the SID); null once
+	 * it is gone. `directory` (sent since 1.1.0, #9): it already is the
+	 * directory's, so Link always answers 409 conflict_stale.
+	 */
+	local: {
+		id: number;
+		name: string;
+		isAdmin: boolean;
+		source?: 'local' | 'oidc' | 'ldap';
+		directory?: boolean;
+	} | null;
 	foundAt: string;
 	ignored: boolean;
+	/**
+	 * Sent since 1.1.0 (#9): the directory entry was not created because
+	 * `local`, another directory account or group, already carries its SID;
+	 * neither Link nor Rename can help.
+	 */
+	sidTaken?: boolean;
 }
 
 export interface DirectoryConflictList {
@@ -781,9 +797,10 @@ export type SsoTestProblem =
 export type SsoTestWarning = 'addon_sso_test_warn_groups_scope';
 
 /**
- * POST /api/v1/addons/sso/test {settings?} -> 200 (the saved settings
- * without a body; 422 addon_settings_invalid for invalid ones). It keeps
- * nothing. certificate: what the provider presented when Orrby does not
+ * POST /api/v1/addons/sso/test {settings?, secret?} -> 200 (the saved
+ * settings without a body; 422 addon_settings_invalid for invalid ones,
+ * addon_sso_secret_invalid for an invalid secret). A typed secret is taken
+ * instead of the saved one; it keeps nothing. certificate: what the provider presented when Orrby does not
  * trust it (import its CA in caCert); endpoints: what discovery found.
  */
 export interface SsoTestReport {
@@ -866,8 +883,8 @@ export interface DirectoryApi {
 	decideConflict(id: number, decision: DirectoryDecision): Promise<void>;
 	/** POST /addons/ldap/test { settings, password? } */
 	testLdap(settings: Record<string, unknown>, password?: string): Promise<LdapTestReport>;
-	/** POST /addons/sso/test { settings } (always 200; 422 addon_settings_invalid) */
-	testSso(settings: Record<string, unknown>): Promise<SsoTestReport>;
+	/** POST /addons/sso/test { settings, secret? } (200; 422 addon_settings_invalid, addon_sso_secret_invalid) */
+	testSso(settings: Record<string, unknown>, secret?: string): Promise<SsoTestReport>;
 	/** GET /addons/sso/status */
 	ssoStatus(): Promise<SsoStatus>;
 	/** PUT /addons/sso/secret { secret } (204; 422 addon_sso_secret_invalid, 409 addon_sso_not_configured) */

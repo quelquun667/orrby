@@ -156,6 +156,18 @@ export function mockDirectory(context: MockDirectoryContext): DirectoryApi {
 				wantedName: 'root',
 				foundAt: at(3 * HOUR),
 				ignored: false
+			},
+			{
+				// #9: a new person got the SID of a directory account that left
+				// (kept disabled): Link cannot work, the page only offers "Ignore".
+				id: 5,
+				kind: 'user' as const,
+				source: 'ldap' as const,
+				wantedName: 'tom',
+				local: { id: 90, name: 'emma', isAdmin: false, source: 'ldap', directory: true },
+				foundAt: at(3 * HOUR),
+				ignored: false,
+				sidTaken: true
 			}
 		].filter(Boolean) as DirectoryConflict[];
 		ldap.report = { ...held.report, conflicts: conflicts.length };
@@ -199,6 +211,8 @@ export function mockDirectory(context: MockDirectoryContext): DirectoryApi {
 				conflicts = conflicts.filter((c) => c.id !== id);
 			} else {
 				const local = conflict.local!;
+				// Like the server: a directory account or group is never linked.
+				if (local.directory) throw stale();
 				if (conflict.kind === 'user' && local.isAdmin) {
 					const others = context
 						.users()
@@ -272,15 +286,21 @@ export function mockDirectory(context: MockDirectoryContext): DirectoryApi {
 			};
 		},
 
-		async testSso(settings) {
+		async testSso(settings, secret) {
 			await context.delay();
 			context.admin();
 			const text = JSON.stringify(settings);
 			const broken = text.includes('broken') || text.includes('http://');
-			return broken
+			// Like the server: a typed secret stands for the saved one.
+			const noSecret = !secret && !ssoSecretSet.get();
+			return broken || noSecret
 				? {
 						ok: false,
-						problems: ['addon_sso_test_unreachable' as const],
+						problems: [
+							broken
+								? ('addon_sso_test_unreachable' as const)
+								: ('addon_sso_test_no_secret' as const)
+						],
 						warnings: [],
 						certificate: null,
 						endpoints: null

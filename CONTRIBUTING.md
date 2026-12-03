@@ -119,6 +119,11 @@ go test -race -tags addontest ./internal/addon/... ./internal/addons/...   # wit
   once the CI is green.
 - `main` is protected: the `backend`, `frontend`, `docker` and `title` checks
   must pass, with the branch up to date.
+- The CI (`.github/workflows/`) runs on GitHub-hosted runners. On a first
+  pull request from a new contributor, it waits until a maintainer approves the
+  run. Workflows use `pull_request`, never `pull_request_target`, grant each job
+  only the permissions it needs, and pin every action to a commit SHA (with its
+  version in a comment; Dependabot keeps them up to date).
 - Code, comments, commits and docs are in English.
 - Database migrations only add (see [Upgrade and roll back](docs/upgrade.md)).
   `TestMigrationsOnlyAdd` catches `DROP`, `DELETE`, renames and the like in an
