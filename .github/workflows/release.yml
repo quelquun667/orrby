@@ -6,11 +6,13 @@ name: Release
 # "Run workflow" (workflow_dispatch) is a dry run: everything is built and
 # measured, nothing is published (no release, no image push).
 #
-# It runs on the self-hosted runner of the CT (the hosted minutes of the account
-# are used up), like the CI. That machine is persistent and shared, so every job
-# removes what it made: its buildx builder, its temporary folders, its build
-# output. The runner needs no emulator (binfmt/QEMU): the arm64 images are
-# cross-built (see the image job), and BuildKit never runs an arm64 program.
+# It runs on GitHub-hosted runners (ubuntu-24.04, amd64), like the CI. No job
+# needs an emulator (binfmt/QEMU) or an arm64 runner: GoReleaser cross-compiles
+# the arm64 binary, and the arm64 images are cross-built (see the image job),
+# so BuildKit never runs an arm64 program.
+#
+# No job restores GitHub's cache (setup-go, setup-node, BuildKit): what is
+# published is built from the tag's tree and the pinned base images only.
 on:
   push:
     tags: ["v*"]
@@ -33,24 +35,25 @@ jobs:
     # checksums and the GitHub release, whose notes are the version's section
     # of CHANGELOG.md.
     name: binaries
-    runs-on: [self-hosted, orrby-ct]
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # GoReleaser reads the previous tag to describe the version.
           fetch-depth: 0
-      - uses: actions/setup-go@v7
+          # The release is made through the API with GITHUB_TOKEN: nothing is
+          # pushed with git.
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          # The runner keeps ~/go/pkg/mod between runs.
           cache: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          package-manager-cache: false
       - name: Release notes (the version's section of CHANGELOG.md)
         # A tag without its section in CHANGELOG.md stops here, before
         # anything is built or published. The dry run takes the newest
@@ -64,17 +67,12 @@ jobs:
           .github/scripts/release-notes-test.sh
           .github/scripts/release-notes.sh "$version" > "$RUNNER_TEMP/release-notes.md"
           cat "$RUNNER_TEMP/release-notes.md"
-      - uses: goreleaser/goreleaser-action@v7
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.20.2
           args: release --clean --release-notes ${{ runner.temp }}/release-notes.md ${{ github.ref_type != 'tag' && '--snapshot' || '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Clean up
-        # The runner keeps its workspace between jobs: the archives, the
-        # frontend build and node_modules would stay on its disk.
-        if: always()
-        run: rm -rf dist web/build web/node_modules
 
   image:
     # The multi-architecture image is built with docker buildx and the
@@ -89,24 +87,20 @@ jobs:
     # It waits for the binaries: if the release fails, no image is pushed.
     name: image
     needs: binaries
-    runs-on: [self-hosted, orrby-ct]
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           # A multi-architecture image needs a builder that can build several
           # platforms and push the manifest list: the daemon's own builder
           # (driver: docker, used by the CI for a single architecture) cannot.
-          # So a BuildKit container, with a name of its own: the runner's
-          # machine is shared and persistent, and the job removes this builder
-          # at its end (cleanup, with its state: keep-state is off). No cache
-          # export: GitHub's cache service is not used.
           driver: docker-container
-          name: orrby-release-image-${{ github.run_id }}-${{ github.run_attempt }}
-          cleanup: true
       - name: Image size (< 30 MB on disk, each architecture)
         # The root of the image, written to a folder, then measured as the CI
         # does (du -skx): nothing is run, so the arm64 image can be measured
@@ -119,7 +113,7 @@ jobs:
             test "$kb" -lt 30000
             rm -rf "$RUNNER_TEMP/fs-$arch"
           done
-      - uses: docker/metadata-action@v6
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: meta
         with:
           images: ${{ env.IMAGE }}
@@ -129,13 +123,13 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
           flavor: latest=auto
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: github.ref_type == 'tag'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -143,13 +137,6 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: VERSION=${{ github.ref_type == 'tag' && steps.meta.outputs.version || 'dry-run' }}
-      - name: Clean up
-        # Belt and braces: the builder is also removed by the setup action's
-        # own post step; the temporary folders by the runner.
-        if: always()
-        run: |
-          rm -rf "$RUNNER_TEMP"/fs-*
-          docker buildx rm --force "orrby-release-image-${{ github.run_id }}-${{ github.run_attempt }}" 2>/dev/null || true
 
   tools-image:
     # The Tools image (ffmpeg, for the video previews), from tools/Dockerfile.
@@ -161,26 +148,22 @@ jobs:
     # It waits for the binaries, which create the release the sources go to.
     name: tools-image
     needs: binaries
-    runs-on: [self-hosted, orrby-ct]
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
       packages: write
     env:
       TOOLS_IMAGE: ghcr.io/quelquun667/orrby-tools
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           # A multi-architecture image needs a builder that can build several
           # platforms and push the manifest list: the daemon's own builder
           # (driver: docker, used by the CI for a single architecture) cannot.
-          # So a BuildKit container, with a name of its own: the runner's
-          # machine is shared and persistent, and the job removes this builder
-          # at its end (cleanup, with its state: keep-state is off). No cache
-          # export: GitHub's cache service is not used.
           driver: docker-container
-          name: orrby-release-tools-${{ github.run_id }}-${{ github.run_attempt }}
-          cleanup: true
       - name: Image size and packages (each architecture)
         # The root of the image, written to a folder, as for the Orrby image:
         # nothing is run, so the arm64 image is measured on this amd64 machine.
@@ -217,7 +200,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "${{ github.ref_name }}" "$RUNNER_TEMP/orrby-tools-${{ github.ref_name }}-sources.tar" --clobber
-      - uses: docker/metadata-action@v6
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: meta
         with:
           images: ${{ env.TOOLS_IMAGE }}
@@ -225,13 +208,13 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
           flavor: latest=auto
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: github.ref_type == 'tag'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: tools/Dockerfile
@@ -240,11 +223,3 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: VERSION=${{ github.ref_type == 'tag' && steps.meta.outputs.version || 'dry-run' }}
-      - name: Clean up
-        # The runner's machine is shared and persistent: the tested image, the
-        # sources and the builder do not stay on its disk.
-        if: always()
-        run: |
-          rm -rf "$RUNNER_TEMP"/fs-* "$RUNNER_TEMP/tools" "$RUNNER_TEMP/sources" "$RUNNER_TEMP"/orrby-tools-*-sources.tar
-          docker rmi --force orrby-tools:release 2>/dev/null || true
-          docker buildx rm --force "orrby-release-tools-${{ github.run_id }}-${{ github.run_attempt }}" 2>/dev/null || true

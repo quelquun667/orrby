@@ -2,9 +2,9 @@
 
 Lightweight self-hosted cloud: what most people use in Nextcloud, for a fraction of the resources.
 
-https://github.com/user-attachments/assets/9bd573ca-5d2d-4807-aa41-ba9e1eca7cbd
+https://github.com/user-attachments/assets/65468474-8a11-4220-a125-022d77e51f47
 
-> **v1.0.0** is the first stable version: from now on, an update never breaks your data, your scripts, your setup or the links you have sent, and going back stays possible with the copy of the database it takes first ([Compatibility](docs/compatibility.md)). It also asks for your password again before sensitive actions, lets an administrator make single sign-on the only way in for linked accounts, and fixes what a security review of the whole code found. What changed is in [CHANGELOG.md](CHANGELOG.md); to update from 0.7.0, read [Upgrade and roll back](docs/upgrade.md).
+**v1.0.0** is the first stable version: an update never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)). [What changed](CHANGELOG.md) · [Upgrade from 0.7.0](docs/upgrade.md)
 
 ## What it does
 
