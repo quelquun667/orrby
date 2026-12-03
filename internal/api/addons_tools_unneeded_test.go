@@ -134,3 +134,27 @@ func TestAdminAddonsSaysWhenToolsIsUnneeded(t *testing.T) {
 		}
 	}
 }
+
+// The notice comes from the last answer of the Tools service, and once no
+// component uses the service nothing else asks it again: when a check runs,
+// the page reads again, so a stopped container takes the notice away.
+func TestToolsAwaitedWhileTheNoticeShows(t *testing.T) {
+	removed := []adminAddonJSON{listedAddon("videopreviews", true, "removed")}
+	cases := []struct {
+		name               string
+		checking, unneeded bool
+		addons             []adminAddonJSON
+		want               bool
+	}{
+		{"a check runs while the notice shows", true, true, removed, true},
+		{"no check runs", false, true, removed, false},
+		{"a check runs, no notice, nothing waits", true, false, removed, false},
+		{"a check runs, a component waits for Tools", true, false,
+			[]adminAddonJSON{listedAddon("videopreviews", true, "waiting_tools")}, true},
+	}
+	for _, tc := range cases {
+		if got := toolsAwaited(tc.addons, tc.checking, tc.unneeded); got != tc.want {
+			t.Errorf("%s: toolsAwaited = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

@@ -350,8 +350,8 @@ func (s *Server) adminAddonsWith(infos []AddonInfo, toolsState func() (available
 	for _, a := range infos {
 		out.Addons = append(out.Addons, adminAddonOf(a, out.ToolsAvailable))
 	}
-	out.ToolsChecking = toolsAwaited(out.Addons, checking)
 	out.ToolsUnneeded = toolsUnneeded(s.tools.Remote(), out.ToolsAvailable, out.Addons)
+	out.ToolsChecking = toolsAwaited(out.Addons, checking, out.ToolsUnneeded)
 	return out
 }
 
@@ -379,12 +379,18 @@ func toolsUnneeded(container, answers bool, addons []adminAddonJSON) bool {
 }
 
 // toolsAwaited: the page has something to wait for only when a check of the
-// Tools service runs and a component of the list waits for that service
-// (#344). Otherwise the answer cannot change what the page shows, so the page
-// reads nothing again.
-func toolsAwaited(addons []adminAddonJSON, checking bool) bool {
+// Tools service runs and its answer can change what the page shows: a
+// component of the list waits for that service (#344), or the page says the
+// Tools container is no longer needed (unneeded). That notice comes from the
+// last answer, which nothing else asks again once no component uses the
+// service: after the container is stopped, the check is what takes the
+// notice away. Otherwise the page reads nothing again.
+func toolsAwaited(addons []adminAddonJSON, checking, unneeded bool) bool {
 	if !checking {
 		return false
+	}
+	if unneeded {
+		return true
 	}
 	for _, a := range addons {
 		if a.State != nil && *a.State == "waiting_tools" {
