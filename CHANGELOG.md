@@ -10,13 +10,9 @@ published.
 
 ## [Unreleased]
 
-### Improved
+### Added
 
-- **Erasing a component's data** asks you to confirm it is you, as the other
-  sensitive actions do: your password (and your code with two-step sign-in),
-  or your provider for a single sign-on account. Removing a component with
-  its data kept does not ask, nor does `orrby uninstall --erase` on the
-  server.
+- Orrby can be installed as an app on a phone or a computer (it needs an https address): it then opens in its own window. Nothing is kept for offline use ([Install as an app](docs/installation.md#install-as-an-app)).
 
 ### Fixed
 
@@ -27,6 +23,32 @@ published.
   matches.
 - **The password page of a protected link** shows its card in the middle of
   the page instead of against the left edge.
+- **Single sign-on, Test**: the test takes the client secret you have just
+  typed, without saving it, instead of answering "No client secret is
+  saved.".
+- **To link**: a row whose SID another directory account already carries no
+  longer offers **Link**, which could not work, and says why, and what
+  frees the SID: deleting the disabled account that holds it. A row whose
+  name a directory account holds offers **Rename** and **Ignore** only.
+- **Single sign-on, client secret**: a secret made of spaces only is
+  refused, by **Test** and by **Save**.
+- **Old versions on the Storage page**: with the Version history component
+  added, the Storage page now says how much room the old versions of the
+  space take, the cap that applies and how far back the history goes.
+- **Permissions in a personal space**: asking to change them through the API
+  now says "Permissions cannot be changed in a personal space." instead of
+  asking for full control.
+- **Long data folder**: when `ORRBY_DATA_DIR` is too long for the `orrby`
+  command's socket, Orrby's log and the command both say so, with the length
+  and what to do (a shorter folder, or a short symbolic link to it).
+
+### Improved
+
+- **Erasing a component's data** asks you to confirm it is you, as the other
+  sensitive actions do: your password (and your code with two-step sign-in),
+  or your provider for a single sign-on account. Removing a component with
+  its data kept does not ask, nor does `orrby uninstall --erase` on the
+  server.
 
 ## [1.0.0] - 2026-12-03
 

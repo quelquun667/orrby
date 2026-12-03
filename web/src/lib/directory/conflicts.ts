@@ -23,7 +23,12 @@ export type ConflictAction = 'link' | 'rename' | 'ignore';
 export function actionsOf(conflict: DirectoryConflict): ConflictAction[] {
 	// An SSO identity is linked by the person, from their account (v0.7).
 	if (conflict.source === 'oidc') return ['ignore'];
-	return conflict.local ? ['link', 'rename', 'ignore'] : ['ignore'];
+	// #9: only what can work. A SID another directory account carries stays
+	// with it whatever its name; a directory account or group is never
+	// linked (the server answers 409 conflict_stale), only renamed.
+	if (!conflict.local || conflict.sidTaken) return ['ignore'];
+	if (conflict.local.directory) return ['rename', 'ignore'];
+	return ['link', 'rename', 'ignore'];
 }
 
 /** The sentence of a conflict; `source` and `kind` are its words ("The directory", "a local account"). */
@@ -31,6 +36,16 @@ export function rowText(conflict: DirectoryConflict, source: string, kind: strin
 	const name = conflict.wantedName;
 	if (conflict.source === 'oidc' && conflict.local)
 		return m.directory_row({ source, name, kind }) + ' ' + m.directory_row_oidc_self();
+	// #9: say why Link is not offered, in one sentence.
+	// Deleting the account that holds the SID frees it (its row goes with it,
+	// the next sync makes the new person's account): the advice is for an
+	// account only, a group is not tested that way.
+	if (conflict.local && conflict.sidTaken)
+		return conflict.kind === 'user'
+			? m.directory_row_sid_taken({ source, name, holder: conflict.local.name })
+			: m.directory_row_sid_taken_group({ source, name, holder: conflict.local.name });
+	if (conflict.local?.directory)
+		return m.directory_row_held_by_directory({ source, name, holder: conflict.local.name });
 	// An account the SSO created: linking it erases its SSO identities.
 	if (conflict.local?.source === 'oidc')
 		return m.directory_row({ source, name, kind }) + ' ' + m.directory_row_local_sso();

@@ -69,3 +69,12 @@ func Inherited(chain Chain) (entries []Entry, at []int) {
 	}
 	return entries, at
 }
+
+// InOwnPersonalSpace reports whether the space is a personal space and the
+// person is its owner: the one person who is told, when a change of
+// permissions is refused, that permissions cannot be changed there (owner's
+// decision, 2026-12-03). Anyone else who reaches such a node gets the plain
+// refusal, which tells nothing about the kind of space.
+func InOwnPersonalSpace(p Person, s Space) bool {
+	return s.Kind == Personal && p.UserID == s.OwnerID
+}

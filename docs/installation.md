@@ -236,6 +236,15 @@ The wizard runs a checkup before it creates anything, and Administration, Storag
 - **Disk size**, `Plan for at least 32 GB, or enlarge the disk`: with the files on the server's disk, a data disk under 32 GB is too small for a file cloud, whatever is free today (it is not checked with S3, where the files live elsewhere). Orrby works anyway. A disk of 32 GB or more shows `The disk is big enough.`
 - **HTTPS certificate**, status `Not checked`: with an `http` address in `ORRBY_BASE_URL` it says `Orrby's address is plain HTTP: passwords travel unencrypted.`; without `ORRBY_BASE_URL`, `Orrby does not know its public address: it did not check the certificate.` Orrby looks at the certificate of `ORRBY_BASE_URL` only, so with a plain http address there is nothing to check.
 
+## Install as an app
+
+Orrby can be put on the home screen of a phone, or in the apps of a computer, and then opens in its own window, without the address bar. It is only a window on your server: nothing is stored on the device for use offline, so with no connection to the server it shows nothing.
+
+A browser offers to install a site only when it is reached over **https**, or at `localhost`. An address such as `http://192.168.1.20:8080` is plain http: Chrome and Edge do not offer **Install**, and a phone's **Add to Home screen** is, as far as the browsers' documentation says (not tried here), only a shortcut that opens in the browser, address bar included. So first [put Orrby behind a reverse proxy with https](#behind-a-reverse-proxy). What is checked, and what is not:
+
+- Checked (2026-12-03, on a binary of this version, in headless Chromium on `http://127.0.0.1`, which counts as secure): the browser reads the manifest (`/manifest.webmanifest`, served without a login) and its icons, and reports no reason why the app cannot be installed. It was not checked in a browser with a screen, on a phone, or on iOS.
+- From the browsers' own documentation, not tried here: on Android, in Chrome, open the menu (three dots) and choose **Install app** (or **Add to Home screen**); on a computer, in Chrome or Edge, use the install icon at the right of the address bar, or the menu, **Install Orrby**; on an iPhone or iPad (iOS 16.4 or later), in Safari, tap **Share**, then **Add to Home Screen**. The iOS icon is `apple-touch-icon.png`.
+
 ## Behind a reverse proxy
 
 To reach Orrby with a domain name and https, put a reverse proxy (Caddy, nginx, Traefik) in front of it, and tell Orrby about it with two settings:

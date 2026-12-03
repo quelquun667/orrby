@@ -181,7 +181,7 @@
 			result =
 				id === 'ldap'
 					? await api.directory.testLdap(body, secretOf(id, draft) || undefined)
-					: await api.directory.testSso(body);
+					: await api.directory.testSso(body, secretOf(id, draft) || undefined);
 		} catch (error) {
 			if (error instanceof ApiError && error.status === 401) await expired();
 			else result = 'error';

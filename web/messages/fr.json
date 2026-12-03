@@ -2165,6 +2165,26 @@
 	"stp_folders_hint": "Cliquez sur un dossier pour y descendre.",
 	"stp_folders_title": "Plus gros dossiers",
 	"stp_free": "{size} libres",
+	"stp_hist_bytes": "Anciennes versions : {size}, hors quota.",
+	"stp_hist_cap": "Elles sont gardées jusqu’à {cap} ; les plus anciennes partent d’abord.",
+	"stp_hist_floor": "L’historique remonte au {date}.",
+	"stp_hist_shared": "Tous les espaces sans quota ensemble : {size} sur {max}.",
+	"stp_hist_used": "Anciennes versions : {size} en {versions}, hors quota.",
+	"stp_hist_versions": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} version",
+				"countPlural=many": "{countText} de versions",
+				"countPlural=other": "{countText} versions"
+			}
+		}
+	],
 	"stp_loading": "Analyse de l’espace en cours…",
 	"stp_map_file": "Ouvrir {name} : {size}, {share}",
 	"stp_map_folder": "Descendre dans {name} : {size}, {share}",
@@ -3672,6 +3692,9 @@
 	"directory_row_reserved": "{source} a « {name} ». Ce nom est réservé dans Orrby : aucun compte ne le prend. Changez-le à la source, ou ignorez-le.",
 	"directory_row_refused": "{source} a « {name} ». Orrby n’accepte pas ce nom : de 3 à 32 caractères, lettres minuscules sans accent, chiffres, « . », « _ » et « - », en commençant par une lettre. Changez-le à la source, ou ignorez-le.",
 	"directory_row_no_local": "{source} a le groupe « {name} ». Aucun groupe local ne porte plus ce nom.",
+	"directory_row_sid_taken": "{source} a « {name} », mais son SID est déjà celui de « {holder} », qui vient de l’annuaire : Relier ne peut pas marcher. Supprimez « {holder} » s’il ne revient pas, ou ignorez cette ligne.",
+	"directory_row_sid_taken_group": "{source} a « {name} », mais son SID est déjà celui de « {holder} », qui vient de l’annuaire : Relier ne peut pas marcher. Ignorez cette ligne.",
+	"directory_row_held_by_directory": "{source} a « {name} », mais ce nom est déjà celui de « {holder} », qui vient de l’annuaire : Relier ne peut pas marcher. Renommez-le, ou ignorez cette ligne.",
 	"users_filter_label": "Afficher",
 	"users_filter_all": "Tout le monde",
 	"users_filter_gone": "Disparus de l’annuaire",

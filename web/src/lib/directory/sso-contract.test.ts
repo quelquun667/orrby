@@ -26,6 +26,22 @@ function goJsonFields(source: string, struct: string): string[] {
 }
 
 describe('the SSO settings form and the server', () => {
+	it('sends a typed secret to Test only when there is one', async () => {
+		const bodies: string[] = [];
+		const api = createHttpApi(((_url: string, init: RequestInit) => {
+			bodies.push(String(init.body));
+			return Promise.resolve(
+				new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+			);
+		}) as unknown as typeof fetch);
+		await api.directory.testSso({ issuer: 'https://idp.test' }, 'typed');
+		await api.directory.testSso({ issuer: 'https://idp.test' });
+		expect(bodies).toEqual([
+			'{"settings":{"issuer":"https://idp.test"},"secret":"typed"}',
+			'{"settings":{"issuer":"https://idp.test"}}'
+		]);
+	});
+
 	it('edits exactly the fields of the server, the secret apart', () => {
 		const server = goJsonFields(SETTINGS_GO, 'Settings');
 		expect(server.length).toBeGreaterThan(5);
