@@ -1,0 +1,459 @@
+{
+	"duplicates": {
+		"groups": [
+			{
+				"copies": [
+					{
+						"createdAt": "2022-11-19T22:09:42Z",
+						"favorite": false,
+						"id": "p1",
+						"isDir": false,
+						"linkedByMe": false,
+						"mime": "image/jpeg",
+						"modifiedAt": "2022-11-19T22:09:42Z",
+						"name": "beach.jpg",
+						"parentId": "photos",
+						"path": [
+							{
+								"id": "photos",
+								"name": "Photos"
+							}
+						],
+						"shared": false,
+						"size": 3000,
+						"spaceId": 2,
+						"spaceKind": "personal",
+						"spaceName": "alex",
+						"thumbnail": "pending"
+					},
+					{
+						"createdAt": "2023-11-20T22:09:42Z",
+						"favorite": false,
+						"id": "p2",
+						"isDir": false,
+						"linkedByMe": false,
+						"mime": "image/jpeg",
+						"modifiedAt": "2023-11-20T22:09:42Z",
+						"name": "beach (2).jpg",
+						"parentId": "photos",
+						"path": [
+							{
+								"id": "photos",
+								"name": "Photos"
+							}
+						],
+						"shared": false,
+						"size": 3000,
+						"spaceId": 2,
+						"spaceKind": "personal",
+						"spaceName": "alex",
+						"thumbnail": "pending"
+					}
+				],
+				"sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				"size": 3000,
+				"wastedBytes": 3000
+			}
+		],
+		"hashing": 2,
+		"nextCursor": null,
+		"space": {
+			"id": 2,
+			"kind": "personal",
+			"name": "alex"
+		},
+		"wastedBytes": 3000
+	},
+	"folder": {
+		"children": [
+			{
+				"createdAt": "2026-11-22T22:09:42Z",
+				"favorite": false,
+				"id": "otx",
+				"isDir": false,
+				"linkedByMe": false,
+				"mime": "text/plain",
+				"modifiedAt": "2026-11-22T22:09:42Z",
+				"name": "open.txt",
+				"parentId": "open",
+				"shared": false,
+				"size": 50,
+				"spaceId": 200,
+				"thumbnail": "none",
+				"totalBytes": 50,
+				"totalFiles": 1
+			}
+		],
+		"folder": {
+			"childCount": 1,
+			"createdAt": "2026-11-22T22:09:42Z",
+			"favorite": false,
+			"id": "open",
+			"isDir": true,
+			"linkedByMe": false,
+			"mime": "",
+			"modifiedAt": "2026-11-22T22:09:42Z",
+			"name": "Open",
+			"parentId": "secret",
+			"shared": false,
+			"size": 0,
+			"spaceId": 200,
+			"thumbnail": "none",
+			"totalBytes": 50,
+			"totalFiles": 1
+		},
+		"partial": false,
+		"path": [
+			{
+				"id": "secret",
+				"name": "Secret"
+			}
+		],
+		"space": {
+			"id": 200,
+			"kind": "shared",
+			"name": "Team"
+		}
+	},
+	"report": {
+		"biggestFiles": [
+			{
+				"createdAt": "2023-11-20T22:09:42Z",
+				"favorite": false,
+				"id": "p2",
+				"isDir": false,
+				"linkedByMe": false,
+				"mime": "image/jpeg",
+				"modifiedAt": "2023-11-20T22:09:42Z",
+				"name": "beach (2).jpg",
+				"parentId": "photos",
+				"path": [
+					{
+						"id": "photos",
+						"name": "Photos"
+					}
+				],
+				"shared": false,
+				"size": 3000,
+				"spaceId": 2,
+				"spaceKind": "personal",
+				"spaceName": "alex",
+				"thumbnail": "pending"
+			},
+			{
+				"createdAt": "2022-11-19T22:09:42Z",
+				"favorite": false,
+				"id": "p1",
+				"isDir": false,
+				"linkedByMe": false,
+				"mime": "image/jpeg",
+				"modifiedAt": "2022-11-19T22:09:42Z",
+				"name": "beach.jpg",
+				"parentId": "photos",
+				"path": [
+					{
+						"id": "photos",
+						"name": "Photos"
+					}
+				],
+				"shared": false,
+				"size": 3000,
+				"spaceId": 2,
+				"spaceKind": "personal",
+				"spaceName": "alex",
+				"thumbnail": "pending"
+			},
+			{
+				"createdAt": "2026-11-22T22:09:42Z",
+				"favorite": false,
+				"id": "d1",
+				"isDir": false,
+				"linkedByMe": false,
+				"mime": "application/pdf",
+				"modifiedAt": "2026-11-22T22:09:42Z",
+				"name": "invoice.PDF",
+				"parentId": "docs",
+				"path": [
+					{
+						"id": "docs",
+						"name": "Docs"
+					}
+				],
+				"shared": false,
+				"size": 500,
+				"spaceId": 2,
+				"spaceKind": "personal",
+				"spaceName": "alex",
+				"thumbnail": "none"
+			},
+			{
+				"createdAt": "2026-11-22T22:09:42Z",
+				"favorite": false,
+				"id": "r1",
+				"isDir": false,
+				"linkedByMe": false,
+				"mime": "text/plain",
+				"modifiedAt": "2026-11-22T22:09:42Z",
+				"name": "notes.txt",
+				"parentId": null,
+				"path": [],
+				"shared": false,
+				"size": 100,
+				"spaceId": 2,
+				"spaceKind": "personal",
+				"spaceName": "alex",
+				"thumbnail": "none"
+			},
+			{
+				"createdAt": "2025-11-21T22:09:42Z",
+				"favorite": false,
+				"id": "q1",
+				"isDir": false,
+				"linkedByMe": false,
+				"mime": "",
+				"modifiedAt": "2025-11-21T22:09:42Z",
+				"name": "old-1.bin",
+				"parentId": "docs",
+				"path": [
+					{
+						"id": "docs",
+						"name": "Docs"
+					}
+				],
+				"shared": false,
+				"size": 42,
+				"spaceId": 2,
+				"spaceKind": "personal",
+				"spaceName": "alex",
+				"thumbnail": "none"
+			},
+			{
+				"createdAt": "2025-11-21T22:09:42Z",
+				"favorite": false,
+				"id": "q2",
+				"isDir": false,
+				"linkedByMe": false,
+				"mime": "",
+				"modifiedAt": "2025-11-21T22:09:42Z",
+				"name": "old-2.bin",
+				"parentId": "docs",
+				"path": [
+					{
+						"id": "docs",
+						"name": "Docs"
+					}
+				],
+				"shared": false,
+				"size": 42,
+				"spaceId": 2,
+				"spaceKind": "personal",
+				"spaceName": "alex",
+				"thumbnail": "none"
+			},
+			{
+				"createdAt": "2026-11-22T22:09:42Z",
+				"favorite": false,
+				"id": "e1",
+				"isDir": false,
+				"linkedByMe": false,
+				"mime": "",
+				"modifiedAt": "2026-11-22T22:09:42Z",
+				"name": "empty-1",
+				"parentId": null,
+				"path": [],
+				"shared": false,
+				"size": 0,
+				"spaceId": 2,
+				"spaceKind": "personal",
+				"spaceName": "alex",
+				"thumbnail": "none"
+			},
+			{
+				"createdAt": "2026-11-22T22:09:42Z",
+				"favorite": false,
+				"id": "e2",
+				"isDir": false,
+				"linkedByMe": false,
+				"mime": "",
+				"modifiedAt": "2026-11-22T22:09:42Z",
+				"name": "empty-2",
+				"parentId": null,
+				"path": [],
+				"shared": false,
+				"size": 0,
+				"spaceId": 2,
+				"spaceKind": "personal",
+				"spaceName": "alex",
+				"thumbnail": "none"
+			}
+		],
+		"categories": [
+			{
+				"bytes": 6000,
+				"category": "image",
+				"files": 2
+			},
+			{
+				"bytes": 0,
+				"category": "video",
+				"files": 0
+			},
+			{
+				"bytes": 0,
+				"category": "audio",
+				"files": 0
+			},
+			{
+				"bytes": 600,
+				"category": "document",
+				"files": 2
+			},
+			{
+				"bytes": 0,
+				"category": "archive",
+				"files": 0
+			},
+			{
+				"bytes": 84,
+				"category": "other",
+				"files": 4
+			},
+			{
+				"bytes": 700,
+				"category": "trash",
+				"files": 1
+			}
+		],
+		"computedAt": "2026-11-22T22:09:42Z",
+		"extensions": [
+			{
+				"bytes": 6000,
+				"extension": "jpg",
+				"files": 2
+			},
+			{
+				"bytes": 500,
+				"extension": "pdf",
+				"files": 1
+			},
+			{
+				"bytes": 100,
+				"extension": "txt",
+				"files": 1
+			},
+			{
+				"bytes": 84,
+				"extension": "bin",
+				"files": 2
+			},
+			{
+				"bytes": 0,
+				"extension": "",
+				"files": 2
+			}
+		],
+		"folders": [
+			{
+				"childCount": 2,
+				"createdAt": "2026-11-22T22:09:42Z",
+				"favorite": false,
+				"id": "photos",
+				"isDir": true,
+				"linkedByMe": false,
+				"mime": "",
+				"modifiedAt": "2026-11-22T22:09:42Z",
+				"name": "Photos",
+				"parentId": null,
+				"shared": false,
+				"size": 0,
+				"spaceId": 2,
+				"thumbnail": "none",
+				"totalBytes": 6000,
+				"totalFiles": 2
+			},
+			{
+				"childCount": 3,
+				"createdAt": "2026-11-22T22:09:42Z",
+				"favorite": false,
+				"id": "docs",
+				"isDir": true,
+				"linkedByMe": false,
+				"mime": "",
+				"modifiedAt": "2026-11-22T22:09:42Z",
+				"name": "Docs",
+				"parentId": null,
+				"shared": false,
+				"size": 0,
+				"spaceId": 2,
+				"thumbnail": "none",
+				"totalBytes": 584,
+				"totalFiles": 3
+			}
+		],
+		"old": {
+			"biggest": [
+				{
+					"createdAt": "2023-11-20T22:09:42Z",
+					"favorite": false,
+					"id": "p2",
+					"isDir": false,
+					"linkedByMe": false,
+					"mime": "image/jpeg",
+					"modifiedAt": "2023-11-20T22:09:42Z",
+					"name": "beach (2).jpg",
+					"parentId": "photos",
+					"path": [
+						{
+							"id": "photos",
+							"name": "Photos"
+						}
+					],
+					"shared": false,
+					"size": 3000,
+					"spaceId": 2,
+					"spaceKind": "personal",
+					"spaceName": "alex",
+					"thumbnail": "pending"
+				},
+				{
+					"createdAt": "2022-11-19T22:09:42Z",
+					"favorite": false,
+					"id": "p1",
+					"isDir": false,
+					"linkedByMe": false,
+					"mime": "image/jpeg",
+					"modifiedAt": "2022-11-19T22:09:42Z",
+					"name": "beach.jpg",
+					"parentId": "photos",
+					"path": [
+						{
+							"id": "photos",
+							"name": "Photos"
+						}
+					],
+					"shared": false,
+					"size": 3000,
+					"spaceId": 2,
+					"spaceKind": "personal",
+					"spaceName": "alex",
+					"thumbnail": "pending"
+				}
+			],
+			"bytes": 6000,
+			"files": 2,
+			"olderThan": "2y"
+		},
+		"partial": false,
+		"rootFiles": {
+			"bytes": 100,
+			"files": 3
+		},
+		"space": {
+			"id": 2,
+			"kind": "personal",
+			"name": "alex"
+		},
+		"totalBytes": 7384,
+		"totalFiles": 9
+	}
+}

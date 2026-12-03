@@ -1,0 +1,28 @@
+# Go
+/bin/
+/dist/
+*.test
+coverage.out
+
+# Frontend
+web/node_modules/
+web/build/
+web/.svelte-kit/
+
+# Runtime data
+/data/
+*.db
+*.db-*
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+
+# Core dumps a crashed test program may leave behind.
+core.[0-9]*

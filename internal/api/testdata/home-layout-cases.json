@@ -1,0 +1,1060 @@
+{
+ "_comment": "PUT /home/layout: what the web app sends and what the server answers. Read by home_layout_test.go (the real handler, then GET /home) and by web/src/lib/home/layout-cases.test.ts (the web app's own rules and the mock). A case with ops is a request the web app builds: from the template `from`, it applies each operation of Customize in turn.",
+ "cases": [
+  {
+   "name": "move Space down, from the personal template",
+   "from": "personal",
+   "ops": [
+    [
+     "down",
+     "space"
+    ]
+   ],
+   "body": {
+    "template": "personal",
+    "blocks": [
+     {
+      "id": "devices",
+      "hidden": false
+     },
+     {
+      "id": "space",
+      "hidden": false
+     },
+     {
+      "id": "recent",
+      "hidden": false
+     },
+     {
+      "id": "favorites",
+      "hidden": false
+     },
+     {
+      "id": "teamSpaces",
+      "hidden": true
+     },
+     {
+      "id": "quota",
+      "hidden": true
+     }
+    ]
+   },
+   "status": 200,
+   "layout": {
+    "template": "personal",
+    "blocks": [
+     {
+      "id": "devices",
+      "hidden": false
+     },
+     {
+      "id": "space",
+      "hidden": false
+     },
+     {
+      "id": "recent",
+      "hidden": false
+     },
+     {
+      "id": "favorites",
+      "hidden": false
+     },
+     {
+      "id": "teamSpaces",
+      "hidden": true
+     },
+     {
+      "id": "quota",
+      "hidden": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "hide Favorites and show My quota",
+   "from": "personal",
+   "ops": [
+    [
+     "hide",
+     "favorites"
+    ],
+    [
+     "show",
+     "quota"
+    ]
+   ],
+   "body": {
+    "template": "personal",
+    "blocks": [
+     {
+      "id": "space",
+      "hidden": false
+     },
+     {
+      "id": "devices",
+      "hidden": false
+     },
+     {
+      "id": "recent",
+      "hidden": false
+     },
+     {
+      "id": "favorites",
+      "hidden": true
+     },
+     {
+      "id": "teamSpaces",
+      "hidden": true
+     },
+     {
+      "id": "quota",
+      "hidden": false
+     }
+    ]
+   },
+   "status": 200,
+   "layout": {
+    "template": "personal",
+    "blocks": [
+     {
+      "id": "space",
+      "hidden": false
+     },
+     {
+      "id": "devices",
+      "hidden": false
+     },
+     {
+      "id": "recent",
+      "hidden": false
+     },
+     {
+      "id": "favorites",
+      "hidden": true
+     },
+     {
+      "id": "teamSpaces",
+      "hidden": true
+     },
+     {
+      "id": "quota",
+      "hidden": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "reset to the team template, then move My quota up",
+   "from": "personal",
+   "ops": [
+    [
+     "template",
+     "team"
+    ],
+    [
+     "up",
+     "quota"
+    ]
+   ],
+   "body": {
+    "template": "team",
+    "blocks": [
+     {
+      "id": "quota",
+      "hidden": false
+     },
+     {
+      "id": "teamSpaces",
+      "hidden": false
+     },
+     {
+      "id": "recent",
+      "hidden": false
+     },
+     {
+      "id": "favorites",
+      "hidden": false
+     },
+     {
+      "id": "space",
+      "hidden": true
+     },
+     {
+      "id": "devices",
+      "hidden": true
+     }
+    ]
+   },
+   "status": 200,
+   "layout": {
+    "template": "team",
+    "blocks": [
+     {
+      "id": "quota",
+      "hidden": false
+     },
+     {
+      "id": "teamSpaces",
+      "hidden": false
+     },
+     {
+      "id": "recent",
+      "hidden": false
+     },
+     {
+      "id": "favorites",
+      "hidden": false
+     },
+     {
+      "id": "space",
+      "hidden": true
+     },
+     {
+      "id": "devices",
+      "hidden": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "moving the first block up or the last one down changes nothing",
+   "from": "team",
+   "ops": [
+    [
+     "up",
+     "teamSpaces"
+    ],
+    [
+     "down",
+     "space"
+    ]
+   ],
+   "body": {
+    "template": "team",
+    "blocks": [
+     {
+      "id": "teamSpaces",
+      "hidden": false
+     },
+     {
+      "id": "quota",
+      "hidden": false
+     },
+     {
+      "id": "recent",
+      "hidden": false
+     },
+     {
+      "id": "favorites",
+      "hidden": false
+     },
+     {
+      "id": "space",
+      "hidden": true
+     },
+     {
+      "id": "devices",
+      "hidden": true
+     }
+    ]
+   },
+   "status": 200,
+   "layout": {
+    "template": "team",
+    "blocks": [
+     {
+      "id": "teamSpaces",
+      "hidden": false
+     },
+     {
+      "id": "quota",
+      "hidden": false
+     },
+     {
+      "id": "recent",
+      "hidden": false
+     },
+     {
+      "id": "favorites",
+      "hidden": false
+     },
+     {
+      "id": "space",
+      "hidden": true
+     },
+     {
+      "id": "devices",
+      "hidden": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "unknown ids ignored, a duplicate keeps its first place, a block left out goes back after its template predecessor",
+   "body": {
+    "template": "team",
+    "blocks": [
+     {
+      "id": "recent",
+      "hidden": true
+     },
+     {
+      "id": "weather",
+      "hidden": false
+     },
+     {
+      "id": "recent",
+      "hidden": false
+     },
+     {
+      "id": "teamSpaces",
+      "hidden": false
+     }
+    ]
+   },
+   "status": 200,
+   "layout": {
+    "template": "team",
+    "blocks": [
+     {
+      "id": "recent",
+      "hidden": true
+     },
+     {
+      "id": "favorites",
+      "hidden": false
+     },
+     {
+      "id": "space",
+      "hidden": true
+     },
+     {
+      "id": "devices",
+      "hidden": true
+     },
+     {
+      "id": "teamSpaces",
+      "hidden": false
+     },
+     {
+      "id": "quota",
+      "hidden": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "a layout that lacks blocks (saved before they existed) gets them back",
+   "body": {
+    "template": "personal",
+    "blocks": [
+     {
+      "id": "quota",
+      "hidden": false
+     }
+    ]
+   },
+   "status": 200,
+   "layout": {
+    "template": "personal",
+    "blocks": [
+     {
+      "id": "space",
+      "hidden": false
+     },
+     {
+      "id": "devices",
+      "hidden": false
+     },
+     {
+      "id": "recent",
+      "hidden": false
+     },
+     {
+      "id": "favorites",
+      "hidden": false
+     },
+     {
+      "id": "teamSpaces",
+      "hidden": true
+     },
+     {
+      "id": "quota",
+      "hidden": false
+     }
+    ]
+   }
+  },
+  {
+   "name": "an empty list is the template",
+   "body": {
+    "template": "team",
+    "blocks": []
+   },
+   "status": 200,
+   "layout": {
+    "template": "team",
+    "blocks": [
+     {
+      "id": "teamSpaces",
+      "hidden": false
+     },
+     {
+      "id": "quota",
+      "hidden": false
+     },
+     {
+      "id": "recent",
+      "hidden": false
+     },
+     {
+      "id": "favorites",
+      "hidden": false
+     },
+     {
+      "id": "space",
+      "hidden": true
+     },
+     {
+      "id": "devices",
+      "hidden": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "extra fields are ignored",
+   "body": {
+    "template": "personal",
+    "blocks": [
+     {
+      "id": "space",
+      "hidden": true,
+      "size": "wide"
+     }
+    ],
+    "theme": "dark"
+   },
+   "status": 200,
+   "layout": {
+    "template": "personal",
+    "blocks": [
+     {
+      "id": "space",
+      "hidden": true
+     },
+     {
+      "id": "devices",
+      "hidden": false
+     },
+     {
+      "id": "recent",
+      "hidden": false
+     },
+     {
+      "id": "favorites",
+      "hidden": false
+     },
+     {
+      "id": "teamSpaces",
+      "hidden": true
+     },
+     {
+      "id": "quota",
+      "hidden": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "no template",
+   "body": {
+    "blocks": []
+   },
+   "status": 422,
+   "fields": {
+    "template": "required"
+   }
+  },
+  {
+   "name": "template null",
+   "body": {
+    "template": null,
+    "blocks": []
+   },
+   "status": 422,
+   "fields": {
+    "template": "invalid"
+   }
+  },
+  {
+   "name": "unknown template",
+   "body": {
+    "template": "company",
+    "blocks": []
+   },
+   "status": 422,
+   "fields": {
+    "template": "invalid"
+   }
+  },
+  {
+   "name": "template not a string",
+   "body": {
+    "template": 3,
+    "blocks": []
+   },
+   "status": 422,
+   "fields": {
+    "template": "invalid"
+   }
+  },
+  {
+   "name": "no blocks",
+   "body": {
+    "template": "team"
+   },
+   "status": 422,
+   "fields": {
+    "blocks": "invalid"
+   }
+  },
+  {
+   "name": "blocks not a list",
+   "body": {
+    "template": "team",
+    "blocks": {
+     "id": "space",
+     "hidden": false
+    }
+   },
+   "status": 422,
+   "fields": {
+    "blocks": "invalid"
+   }
+  },
+  {
+   "name": "a block without hidden",
+   "body": {
+    "template": "team",
+    "blocks": [
+     {
+      "id": "space"
+     }
+    ]
+   },
+   "status": 422,
+   "fields": {
+    "blocks": "invalid"
+   }
+  },
+  {
+   "name": "an id that is not a string",
+   "body": {
+    "template": "team",
+    "blocks": [
+     {
+      "id": 3,
+      "hidden": false
+     }
+    ]
+   },
+   "status": 422,
+   "fields": {
+    "blocks": "invalid"
+   }
+  },
+  {
+   "name": "hidden that is not a boolean",
+   "body": {
+    "template": "team",
+    "blocks": [
+     {
+      "id": "space",
+      "hidden": "true"
+     }
+    ]
+   },
+   "status": 422,
+   "fields": {
+    "blocks": "invalid"
+   }
+  },
+  {
+   "name": "a block that is not an object",
+   "body": {
+    "template": "team",
+    "blocks": [
+     "space"
+    ]
+   },
+   "status": 422,
+   "fields": {
+    "blocks": "invalid"
+   }
+  },
+  {
+   "name": "51 blocks",
+   "body": {
+    "template": "team",
+    "blocks": [
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     }
+    ]
+   },
+   "status": 422,
+   "fields": {
+    "blocks": "invalid"
+   }
+  },
+  {
+   "name": "50 blocks are accepted",
+   "body": {
+    "template": "team",
+    "blocks": [
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     },
+     {
+      "id": "x",
+      "hidden": false
+     }
+    ]
+   },
+   "status": 200,
+   "layout": {
+    "template": "team",
+    "blocks": [
+     {
+      "id": "teamSpaces",
+      "hidden": false
+     },
+     {
+      "id": "quota",
+      "hidden": false
+     },
+     {
+      "id": "recent",
+      "hidden": false
+     },
+     {
+      "id": "favorites",
+      "hidden": false
+     },
+     {
+      "id": "space",
+      "hidden": true
+     },
+     {
+      "id": "devices",
+      "hidden": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "a null body",
+   "body": null,
+   "status": 422,
+   "fields": {
+    "template": "required",
+    "blocks": "invalid"
+   }
+  }
+ ]
+}

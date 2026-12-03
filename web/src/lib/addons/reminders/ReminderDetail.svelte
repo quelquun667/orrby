@@ -1,0 +1,276 @@
+<script lang="ts">
+	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
+	import FileIcon from '@lucide/svelte/icons/file';
+	import FolderIcon from '@lucide/svelte/icons/folder';
+	import LinkIcon from '@lucide/svelte/icons/link';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import XIcon from '@lucide/svelte/icons/x';
+	import { onMount } from 'svelte';
+	import { toast } from 'svelte-sonner';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
+	import LinkPicker from '../shared/LinkPicker.svelte';
+	import { errorMessage } from './errors.ts';
+	import type { RemindersFiles } from './files-port.ts';
+	import ReminderForm from './ReminderForm.svelte';
+	import type { Reminder, ReminderLink, RemindersApi, Repeat } from './types';
+	import { browserZone, defaultDue, MAX_NOTE_BYTES, noteBytes } from './view.ts';
+
+	/*
+	 * The open reminder: its fields with "Save", "Mark done" (a repeating one
+	 * moves to its next time), "Delete", and the files and folders it is
+	 * linked to, with "Link to a file or folder".
+	 */
+	let {
+		id,
+		api,
+		files,
+		now = () => new Date(),
+		onchanged,
+		onclose
+	}: {
+		id: string;
+		api: RemindersApi;
+		files: RemindersFiles;
+		now?: () => Date;
+		/** The reminder changed (null: deleted); the list reads itself again. */
+		onchanged: (reminder: Reminder | null) => void;
+		onclose: () => void;
+	} = $props();
+
+	let phase = $state<'loading' | 'ready' | 'failed'>('loading');
+	let current = $state.raw<Reminder | null>(null);
+	let title = $state('');
+	let note = $state('');
+	let hasDate = $state(false);
+	let date = $state('');
+	let time = $state('09:00');
+	let repeat = $state<Repeat>('none');
+	let busy = $state(false);
+	let links = $state.raw<ReminderLink[]>([]);
+	let picking = $state(false);
+
+	function show(r: Reminder) {
+		current = r;
+		title = r.title;
+		note = r.note ?? '';
+		hasDate = r.due !== null;
+		const due = r.due ?? defaultDue(now());
+		date = due.date;
+		time = due.time;
+		repeat = r.repeat;
+	}
+
+	async function loadLinks() {
+		try {
+			links = (await api.reminderLinks(id)).links;
+		} catch {
+			links = [];
+		}
+	}
+
+	onMount(async () => {
+		try {
+			show(await api.getReminder(id));
+			phase = 'ready';
+		} catch {
+			phase = 'failed';
+			return;
+		}
+		await loadLinks();
+	});
+
+	async function write(input: Parameters<RemindersApi['updateReminder']>[1], done?: string) {
+		busy = true;
+		try {
+			const r = await api.updateReminder(id, input);
+			show(r);
+			onchanged(r);
+			toast.success(done ?? m.reminders_saved());
+		} catch (error) {
+			toast.error(errorMessage(error) ?? m.reminders_save_failed());
+		} finally {
+			busy = false;
+		}
+	}
+
+	function save(event: SubmitEvent) {
+		event.preventDefault();
+		const due = hasDate ? { date, time, tz: current?.due?.tz ?? browserZone() } : null;
+		// The zone of the reminder is kept unless the date changes: then it is the browser's.
+		if (due && (due.date !== current?.due?.date || due.time !== current?.due?.time)) {
+			due.tz = browserZone();
+		}
+		void write({ title, note, due, repeat: hasDate ? repeat : 'none' });
+	}
+
+	async function remove() {
+		busy = true;
+		try {
+			await api.deleteReminder(id);
+			toast.success(m.reminders_deleted());
+			onchanged(null);
+			onclose();
+		} catch {
+			toast.error(m.reminders_delete_failed());
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function link(node: { id: string; name: string; isDir: boolean }) {
+		try {
+			await api.linkReminder(id, node.id);
+		} catch (error) {
+			toast.error(errorMessage(error) ?? m.reminders_link_failed());
+			throw error;
+		}
+		toast.success(m.reminders_link_done({ name: node.name }));
+		await loadLinks();
+	}
+
+	async function unlink(item: ReminderLink) {
+		try {
+			await api.unlinkReminder(id, item.linkId);
+			links = links.filter((l) => l.linkId !== item.linkId);
+		} catch {
+			toast.error(m.reminders_link_failed());
+		}
+	}
+
+	const stateText = (l: ReminderLink) =>
+		l.state === 'trashed'
+			? m.reminders_link_trashed()
+			: l.state === 'gone'
+				? m.reminders_link_gone()
+				: m.reminders_link_unavailable();
+</script>
+
+<div class="flex h-full min-h-0 flex-col" data-slot="reminder-detail">
+	<div class="flex items-center gap-2 border-b px-4 py-2">
+		<Button
+			variant="ghost"
+			size="icon"
+			class="md:hidden"
+			aria-label={m.reminders_back()}
+			onclick={onclose}
+		>
+			<ArrowLeftIcon aria-hidden="true" />
+		</Button>
+		<h2 class="min-w-0 flex-1 truncate font-semibold">{current?.title ?? ''}</h2>
+		{#if current}
+			<Button
+				variant="secondary"
+				size="sm"
+				disabled={busy}
+				onclick={() =>
+					write(
+						{ done: !current!.done },
+						current!.done
+							? m.reminders_saved()
+							: m.reminders_done_toast({ title: current!.title })
+					)}
+			>
+				{current.done ? m.reminders_mark_todo_short() : m.reminders_mark_done_short()}
+			</Button>
+			<Button
+				variant="ghost"
+				size="icon"
+				disabled={busy}
+				aria-label={m.reminders_delete()}
+				onclick={remove}
+			>
+				<Trash2Icon aria-hidden="true" />
+			</Button>
+		{/if}
+	</div>
+
+	<div class="min-h-0 flex-1 overflow-y-auto p-4">
+		{#if phase === 'loading'}
+			<p role="status" class="text-sm text-muted-foreground">{m.reminders_loading()}</p>
+		{:else if phase === 'failed'}
+			<p role="alert" class="text-sm text-destructive">{m.reminders_load_failed()}</p>
+		{:else}
+			<form class="grid max-w-xl gap-4" onsubmit={save}>
+				<ReminderForm
+					bind:title
+					bind:note
+					bind:hasDate
+					bind:date
+					bind:time
+					bind:repeat
+					idPrefix="edit"
+				/>
+				<div>
+					<Button
+						type="submit"
+						disabled={busy || title.trim() === '' || noteBytes(note) > MAX_NOTE_BYTES}
+					>
+						{m.action_save()}
+					</Button>
+				</div>
+			</form>
+
+			<section class="mt-6 grid max-w-xl gap-2" aria-label={m.reminders_links_heading()}>
+				<div class="flex items-center gap-2">
+					<h3 class="flex-1 text-sm font-semibold text-muted-foreground">
+						{m.reminders_links_heading()}
+					</h3>
+					<Button variant="secondary" size="sm" onclick={() => (picking = true)}>
+						<LinkIcon aria-hidden="true" />
+						{m.reminders_links_add()}
+					</Button>
+				</div>
+				{#if links.length === 0}
+					<p class="text-sm text-muted-foreground">{m.reminders_links_none()}</p>
+				{:else}
+					<ul class="grid gap-1" data-slot="reminder-links">
+						{#each links as l (l.linkId)}
+							{@const Icon = l.isDir ? FolderIcon : FileIcon}
+							<li
+								class="flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm"
+							>
+								<Icon
+									class="size-4 shrink-0 text-muted-foreground"
+									aria-hidden="true"
+								/>
+								{#if l.state === 'live'}
+									<button
+										type="button"
+										class="min-w-0 flex-1 truncate text-start hover:underline"
+										onclick={() =>
+											files
+												.open(l)
+												.catch(() =>
+													toast.error(m.reminders_link_failed())
+												)}
+									>
+										{l.name}
+										<span class="text-muted-foreground">{l.path}</span>
+									</button>
+								{:else}
+									<span class="min-w-0 flex-1 truncate">
+										{#if l.state === 'trashed'}{l.name} ·{/if}
+										<span class="text-muted-foreground">{stateText(l)}</span>
+									</span>
+								{/if}
+								<Button
+									variant="ghost"
+									size="icon"
+									aria-label={m.reminders_unlink({
+										name: l.name ?? stateText(l)
+									})}
+									onclick={() => unlink(l)}
+								>
+									<XIcon aria-hidden="true" />
+								</Button>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</section>
+		{/if}
+	</div>
+</div>
+
+<LinkPicker bind:open={picking} api={files.api} onpick={link} />

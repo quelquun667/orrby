@@ -1,0 +1,489 @@
+import type { CreateFolderRequest } from '#lib/api/types.ts';
+import type { UploadItem, UploadQueue, UploadTarget } from './contract.ts';
+import type { EngineHandle, UploadEngine } from './engine.ts';
+import { failureFromError, type Failure } from './failure.ts';
+import { planUpload, type PlannedFolder } from './plan.ts';
+import { SpeedMeter, secondsLeft } from './speed.ts';
+import { isActive, isFinished, summarize, type UploadSummary, type UploadTask } from './summary.ts';
+
+/** How many files are sent at the same time. */
+export const MAX_CONCURRENT = 3;
+
+/** How many folders of a drop are created at the same time. */
+export const FOLDER_CONCURRENCY = 6;
+
+/** The speed and time left on screen change at most this often (ms). */
+const DISPLAY_INTERVAL_MS = 500;
+
+export interface QueueDeps {
+	engine: UploadEngine;
+	/** Creates a folder and returns its id. Rejects with an ApiError. */
+	createFolder(request: CreateFolderRequest): Promise<{ id: string }>;
+	/**
+	 * The name a finished file has on the server (it may be "name (2).ext"),
+	 * read from its node id. Rejects when it cannot be read: the panel then
+	 * keeps the name the person sent.
+	 */
+	readName?(nodeId: string): Promise<string>;
+	now?: () => number;
+	maxConcurrent?: number;
+}
+
+/** What one `enqueue` call made: the folders to create once for all its files. */
+interface Batch {
+	target: UploadTarget;
+	folders: PlannedFolder[];
+	/** The ids of the folders created so far, by key. */
+	ids: Map<string, string>;
+	/** Why a folder could not be created, by key; its children share it. */
+	failures: Map<string, Failure>;
+	/** Folders are being created: a file whose folder failed is not failed yet. */
+	preparing: boolean;
+	/** The batch has files; when not, it only creates the dropped folders that hold none. */
+	hasFiles: boolean;
+	/** Keys of the folders asked for with no file in them, to say so when one fails. */
+	bare: Set<string>;
+	/** A retry came while the folders were being created: go over them once more. */
+	again: boolean;
+}
+
+/** What the queue keeps of a task besides what the panel shows. */
+interface Runtime {
+	task: UploadTask;
+	file: File;
+	replaceId?: string;
+	batch: Batch;
+	folderKey: string;
+	handle: EngineHandle | null;
+	meter: SpeedMeter;
+	shownAt: number;
+}
+
+/**
+ * The upload queue: folders first, then the files, at most `maxConcurrent` at
+ * once. Each task goes through queued, running, paused, done, failed or
+ * cancelled. The bytes are sent by the engine; this class only decides what
+ * runs, and keeps what the panel shows in `$state`.
+ */
+export class UploadQueueState implements UploadQueue {
+	tasks = $state<UploadTask[]>([]);
+
+	readonly #deps: QueueDeps;
+	readonly #now: () => number;
+	readonly #max: number;
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, no view reads it
+	readonly #runtimes = new Map<string, Runtime>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, no view reads it
+	readonly #listeners = new Set<(target: UploadTarget) => void>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, no view reads it
+	readonly #folderListeners = new Set<(failure: Failure) => void>();
+	#nextId = 1;
+
+	constructor(deps: QueueDeps) {
+		this.#deps = deps;
+		this.#now = deps.now ?? (() => Date.now());
+		this.#max = deps.maxConcurrent ?? MAX_CONCURRENT;
+	}
+
+	get summary(): UploadSummary {
+		return summarize(this.tasks);
+	}
+
+	/** Files that are lost if the page closes now. */
+	get hasActive(): boolean {
+		return this.tasks.some((task) => isActive(task.status));
+	}
+
+	get hasFinished(): boolean {
+		return this.tasks.some((task) => isFinished(task.status));
+	}
+
+	onChanged(listener: (target: UploadTarget) => void): () => void {
+		this.#listeners.add(listener);
+		return () => {
+			this.#listeners.delete(listener);
+		};
+	}
+
+	enqueue(items: UploadItem[], target: UploadTarget, folders: string[] = []): string[] {
+		if (items.length === 0 && folders.length === 0) return [];
+		const plan = planUpload(
+			items.map((item) => item.relativePath),
+			items.map((item) => item.file.name),
+			folders
+		);
+		const batch: Batch = {
+			target: { spaceId: target.spaceId, parentId: target.parentId },
+			folders: plan.folders,
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, no view reads it
+			ids: new Map(),
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, no view reads it
+			failures: new Map(),
+			preparing: false,
+			hasFiles: items.length > 0,
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, no view reads it
+			bare: new Set(planUpload([], [], folders).folders.map((folder) => folder.key)),
+			again: false
+		};
+		const created: UploadTask[] = plan.files.map((planned) => {
+			const item = items[planned.index];
+			return {
+				id: `upload-${this.#nextId++}`,
+				name: planned.name,
+				path: item.relativePath,
+				size: item.file.size,
+				type: item.file.type,
+				status: 'queued',
+				loaded: 0,
+				speed: 0,
+				remaining: null,
+				retrying: false,
+				finalizing: false,
+				failure: null
+			};
+		});
+		const start = this.tasks.length;
+		this.tasks.push(...created);
+		created.forEach((_, offset) => {
+			// Read back through the proxy so later changes are seen by the panel.
+			const task = this.tasks[start + offset];
+			this.#runtimes.set(task.id, {
+				task,
+				file: items[plan.files[offset].index].file,
+				replaceId: items[plan.files[offset].index].replaceId,
+				batch,
+				folderKey: plan.files[offset].folderKey,
+				handle: null,
+				meter: new SpeedMeter(),
+				shownAt: 0
+			});
+		});
+		if (plan.folders.length > 0) void this.#prepare(batch);
+		// Files that need no folder created go at once.
+		this.#pump();
+		return created.map((task) => task.id);
+	}
+
+	pause(id: string): void {
+		const rt = this.#runtimes.get(id);
+		if (!rt || (rt.task.status !== 'running' && rt.task.status !== 'queued')) return;
+		if (rt.task.status === 'running') rt.handle?.pause();
+		this.#setIdle(rt.task, 'paused');
+		this.#pump();
+	}
+
+	resume(id: string): void {
+		const rt = this.#runtimes.get(id);
+		if (!rt || rt.task.status !== 'paused') return;
+		rt.task.status = 'queued';
+		this.#pump();
+	}
+
+	cancel(id: string): void {
+		const rt = this.#runtimes.get(id);
+		if (!rt || !isActive(rt.task.status)) return;
+		const handle = rt.handle;
+		rt.handle = null;
+		this.#setIdle(rt.task, 'cancelled');
+		void handle?.cancel();
+		this.#pump();
+	}
+
+	retry(id: string): void {
+		const rt = this.#runtimes.get(id);
+		if (!rt || rt.task.status !== 'failed') return;
+		const folderFailed = rt.batch.failures.has(rt.folderKey);
+		rt.handle = null;
+		rt.meter.reset();
+		rt.task.status = 'queued';
+		rt.task.failure = null;
+		rt.task.loaded = 0;
+		if (folderFailed) {
+			if (rt.batch.preparing) rt.batch.again = true;
+			else void this.#prepare(rt.batch);
+		} else {
+			this.#pump();
+		}
+	}
+
+	/** Removes a finished row from the list. */
+	clear(id: string): void {
+		const rt = this.#runtimes.get(id);
+		if (!rt || !isFinished(rt.task.status)) return;
+		this.#runtimes.delete(id);
+		this.tasks = this.tasks.filter((task) => task.id !== id);
+	}
+
+	clearFinished(): void {
+		for (const task of this.tasks) {
+			if (isFinished(task.status)) this.#runtimes.delete(task.id);
+		}
+		this.tasks = this.tasks.filter((task) => !isFinished(task.status));
+	}
+
+	/** Puts a task in a state where nothing is sent, and forgets its speed. */
+	#setIdle(task: UploadTask, status: 'paused' | 'cancelled' | 'failed' | 'done'): void {
+		task.status = status;
+		task.speed = 0;
+		task.remaining = null;
+		task.retrying = false;
+		task.finalizing = false;
+	}
+
+	onFolderFailed(listener: (failure: Failure) => void): () => void {
+		this.#folderListeners.add(listener);
+		return () => {
+			this.#folderListeners.delete(listener);
+		};
+	}
+
+	#emitFolderFailed(failure: Failure): void {
+		for (const listener of this.#folderListeners) {
+			try {
+				listener(failure);
+			} catch {
+				// A listener that throws must not stop the others.
+			}
+		}
+	}
+
+	#emit(target: UploadTarget): void {
+		for (const listener of this.#listeners) {
+			try {
+				listener(target);
+			} catch {
+				// A listener that throws must not stop the others, nor the uploads.
+			}
+		}
+	}
+
+	/**
+	 * Creates the folders of a batch, a few at a time: the folders of one level
+	 * go together, a folder's children as soon as it exists. A file goes when
+	 * its own folder exists, without waiting for the rest of the tree.
+	 */
+	async #prepare(batch: Batch): Promise<void> {
+		batch.preparing = true;
+		do {
+			batch.again = false;
+			await this.#createFolders(batch);
+		} while (batch.again);
+		batch.preparing = false;
+		for (const key of batch.bare) {
+			const failure = batch.failures.get(key);
+			if (failure) {
+				this.#emitFolderFailed(failure);
+				break;
+			}
+		}
+		this.#pump();
+	}
+
+	/** One pass over the folders of a batch that do not exist yet. */
+	async #createFolders(batch: Batch): Promise<void> {
+		const pending = batch.folders.filter((folder) => !batch.ids.has(folder.key));
+		// A failure of an earlier pass is tried again; what lies below a folder that
+		// fails again gets that failure below.
+		for (const folder of pending) batch.failures.delete(folder.key);
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, no view reads it
+		const children = new Map<string, PlannedFolder[]>();
+		for (const folder of pending) {
+			const siblings = children.get(folder.parentKey);
+			if (siblings) siblings.push(folder);
+			else children.set(folder.parentKey, [folder]);
+		}
+		/** The folders whose parent exists, in the order to create them. */
+		const queue: PlannedFolder[] = pending.filter(
+			(folder) => folder.parentKey === '' || batch.ids.has(folder.parentKey)
+		);
+		let next = 0;
+		let inFlight = 0;
+		/** Gives a folder's failure to everything below it, which is not tried. */
+		const failBelow = (key: string, failure: Failure, failed: Set<string>): void => {
+			for (const child of children.get(key) ?? []) {
+				batch.failures.set(child.key, failure);
+				failed.add(child.key);
+				failBelow(child.key, failure, failed);
+			}
+		};
+
+		await new Promise<void>((resolve) => {
+			const create = async (folder: PlannedFolder): Promise<void> => {
+				const parentId =
+					folder.parentKey === ''
+						? batch.target.parentId
+						: (batch.ids.get(folder.parentKey) ?? null);
+				try {
+					const node = await this.#deps.createFolder({
+						spaceId: batch.target.spaceId,
+						parentId,
+						name: folder.name,
+						onConflict: folder.onConflict
+					});
+					batch.ids.set(folder.key, node.id);
+					queue.push(...(children.get(folder.key) ?? []));
+					this.#emit({ spaceId: batch.target.spaceId, parentId });
+				} catch (error) {
+					const failure = failureFromError(error);
+					batch.failures.set(folder.key, failure);
+					// Only the folders that failed just now: a file retried under an
+					// older failure must not be failed again by this one.
+					// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, no view reads it
+					const failed = new Set([folder.key]);
+					failBelow(folder.key, failure, failed);
+					this.#failQueuedUnder(batch, failed);
+					return;
+				}
+				// Its files may go now. Outside the try above: a throw from the engine is
+				// not a failure of the folder, which exists.
+				try {
+					this.#pump();
+				} catch {
+					// Nothing to record for the folder; the other folders go on.
+				}
+			};
+			const fill = (): void => {
+				// Nothing more to create when every file of the batch was cancelled.
+				if (next < queue.length && !this.#hasLiveTask(batch)) next = queue.length;
+				while (inFlight < FOLDER_CONCURRENCY && next < queue.length) {
+					const folder = queue[next++];
+					inFlight++;
+					void create(folder).finally(() => {
+						inFlight--;
+						fill();
+					});
+				}
+				if (inFlight === 0 && next >= queue.length) resolve();
+			};
+			fill();
+		});
+	}
+
+	/** Fails, at once, the queued files of a batch under the folders that just failed. */
+	#failQueuedUnder(batch: Batch, keys: ReadonlySet<string>): void {
+		for (const rt of this.#runtimes.values()) {
+			if (rt.batch !== batch || rt.task.status !== 'queued' || !keys.has(rt.folderKey))
+				continue;
+			const failure = batch.failures.get(rt.folderKey);
+			if (!failure) continue;
+			this.#setIdle(rt.task, 'failed');
+			rt.task.failure = failure;
+		}
+	}
+
+	#hasLiveTask(batch: Batch): boolean {
+		if (!batch.hasFiles) return true;
+		for (const rt of this.#runtimes.values()) {
+			if (rt.batch === batch && isActive(rt.task.status)) return true;
+		}
+		return false;
+	}
+
+	/** Learns the name the server gave the file ("name (2).ext"), for the panel to show. */
+	#readFinalName(task: UploadTask, nodeId: string | null): void {
+		const read = this.#deps.readName;
+		if (!read || !nodeId) return;
+		void read(nodeId).then(
+			(name) => {
+				task.finalName = name;
+			},
+			() => {}
+		);
+	}
+
+	/** Starts queued files while there is a free slot. */
+	#pump(): void {
+		let running = 0;
+		for (const task of this.tasks) if (task.status === 'running') running++;
+		for (const task of this.tasks) {
+			if (running >= this.#max) return;
+			if (task.status !== 'queued') continue;
+			const rt = this.#runtimes.get(task.id);
+			if (!rt) continue;
+			const { batch, folderKey } = rt;
+			if (folderKey !== '' && !batch.ids.has(folderKey)) {
+				// Its folder does not exist: it waits, or fails if it never will (a file
+				// resumed after its folder failed).
+				const failure = batch.failures.get(folderKey);
+				if (failure && !batch.preparing) {
+					this.#setIdle(task, 'failed');
+					task.failure = failure;
+				}
+				continue;
+			}
+			this.#start(rt);
+			running++;
+		}
+	}
+
+	#start(rt: Runtime): void {
+		const { task } = rt;
+		task.status = 'running';
+		task.speed = 0;
+		task.remaining = null;
+		task.retrying = false;
+		task.finalizing = false;
+		rt.meter.reset();
+		rt.shownAt = 0;
+		const parentId =
+			rt.folderKey === ''
+				? rt.batch.target.parentId
+				: (rt.batch.ids.get(rt.folderKey) ?? null);
+		const target = { spaceId: rt.batch.target.spaceId, parentId };
+		rt.handle ??= this.#deps.engine.create(
+			{
+				file: rt.file,
+				filename: task.name,
+				spaceId: target.spaceId,
+				parentId,
+				replaceId: rt.replaceId
+			},
+			{
+				onProgress: (loaded, total) => {
+					if (task.status !== 'running') return;
+					const now = this.#now();
+					task.loaded = loaded;
+					task.retrying = false;
+					task.finalizing = false;
+					rt.meter.add(now, loaded);
+					if (now - rt.shownAt >= DISPLAY_INTERVAL_MS) {
+						rt.shownAt = now;
+						task.speed = rt.meter.speed;
+						task.remaining = secondsLeft(total, loaded, task.speed);
+					}
+				},
+				onDone: (nodeId) => {
+					if (task.status !== 'running' && task.status !== 'paused') return;
+					task.loaded = task.size;
+					this.#setIdle(task, 'done');
+					rt.handle = null;
+					this.#readFinalName(task, nodeId);
+					this.#emit(target);
+					this.#pump();
+				},
+				onError: (failure) => {
+					if (task.status !== 'running') return;
+					this.#setIdle(task, 'failed');
+					task.failure = failure;
+					this.#pump();
+				},
+				onFinalizing: () => {
+					if (task.status !== 'running') return;
+					task.finalizing = true;
+					task.retrying = false;
+					task.speed = 0;
+					task.remaining = null;
+					rt.meter.reset();
+				},
+				onRetrying: () => {
+					if (task.status !== 'running') return;
+					task.retrying = true;
+					task.speed = 0;
+					task.remaining = null;
+					rt.meter.reset();
+				}
+			}
+		);
+		rt.handle.start();
+	}
+}

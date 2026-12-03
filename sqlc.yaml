@@ -1,0 +1,13 @@
+version: "2"
+sql:
+  - engine: sqlite
+    schema: internal/db/migrations
+    queries: internal/db/queries
+    gen:
+      go:
+        package: store
+        out: internal/db/store
+        emit_empty_slices: true
+        # FTS5 table: "fts" is not a plural (NodesNameFts, not NodesNameFt).
+        inflection_exclude_table_names:
+          - nodes_name_fts

@@ -1,0 +1,11 @@
+# Allowlist: only what the Tools image build needs enters the build context.
+*
+!go.mod
+!go.sum
+!cmd/orrby-tools
+!internal/tools
+!internal/logthrottle
+!internal/sysmem
+!internal/addons/convert/actions
+!tools/NOTICE
+!tools/licenses

@@ -1,0 +1,41 @@
+Orrby Tools image
+=================
+
+This image runs ffmpeg for Orrby (video posters and probes). It holds:
+
+- orrby-tools, Orrby's own small server (AGPL-3.0-only, licenses/AGPL-3.0.txt),
+  built from the Orrby repository at the tag of this image;
+- ffmpeg, ffprobe and the Alpine Linux packages they depend on, installed
+  unchanged from the Alpine 3.24 repositories. The list, with the exact version
+  and the license of each package, is packages.txt next to this file.
+
+The ffmpeg package of Alpine is built with --enable-gpl and --enable-version3
+(and with libx264, libx265 and others that are GPL): the ffmpeg in this image is
+distributed under the GNU General Public License, version 3 or later
+(licenses/GPL-3.0.txt). The other packages keep their own licenses, named in
+packages.txt; libraries under the LGPL are used as shared libraries.
+
+Corresponding source
+--------------------
+
+For each tag of this image, the complete corresponding source of everything
+listed in packages.txt is published as a file named
+orrby-tools-<tag>-sources.tar on the GitHub release of the same tag:
+
+  https://github.com/quelquun667/orrby/releases
+
+It holds, for each package, the Alpine build recipe (the APKBUILD and its
+patches, from the aports repository, at the version installed here) and the
+upstream source archives that the recipe downloads, checked against the
+checksums of the recipe, with a sources.txt that maps each installed package to
+its files. The source of orrby-tools is the Orrby repository at the same tag.
+
+To get the source of what you run, take the tag you pulled (or the label
+org.opencontainers.image.version of the image) and download the file above.
+This offer is not limited in time.
+
+No warranty
+-----------
+
+ffmpeg and the other programs are provided without warranty, as their licenses
+say. The images are built by .github/workflows/release.yml.

@@ -1,0 +1,103 @@
+import { ApiError } from './client.ts';
+import type { Task, TasksResponse } from './types.ts';
+
+/*
+ * The task queue in `npm run dev:mock` (#228). Empty, unless the address has
+ * `&tasks=demo`: then a conversion runs (a little further at each poll), one
+ * failed and one is done, so the Activity panel can be seen without a real
+ * task kind.
+ */
+
+function demoTasks(now: number): Task[] {
+	const base = { kind: 'convert.image', createdAt: now - 60_000, startedAt: now - 50_000 };
+	return [
+		{
+			...base,
+			id: 3,
+			state: 'running',
+			progress: 0.42,
+			errorCode: null,
+			finishedAt: null,
+			input: { id: 'demo-video', name: 'Vacances 2026.mov', parentId: null, spaceId: 1 },
+			output: null
+		},
+		{
+			...base,
+			id: 2,
+			state: 'failed',
+			progress: 0.1,
+			errorCode: 'failed',
+			finishedAt: now - 30_000,
+			input: { id: 'demo-sound', name: 'Interview.flac', parentId: null, spaceId: 1 },
+			output: null
+		},
+		{
+			...base,
+			id: 1,
+			state: 'done',
+			progress: 1,
+			errorCode: null,
+			finishedAt: now - 20_000,
+			input: { id: 'demo-photo', name: 'Plage.png', parentId: null, spaceId: 1 },
+			output: { id: 'demo-photo-webp', name: 'Plage.webp', parentId: null, spaceId: 1 }
+		}
+	];
+}
+
+class MockTasks {
+	#tasks: Task[] | null = null;
+
+	get #all(): Task[] {
+		if (this.#tasks === null) {
+			const demo = new URLSearchParams(globalThis.location?.search).get('tasks') === 'demo';
+			this.#tasks = demo ? demoTasks(Date.now()) : [];
+		}
+		return this.#tasks;
+	}
+
+	#find(id: number): Task {
+		const task = this.#all.find((t) => t.id === id);
+		if (!task) throw new ApiError(404, 'not_found', 'No such task.');
+		return task;
+	}
+
+	list(since?: number): TasksResponse {
+		const now = Date.now();
+		for (const task of this.#all) {
+			// A slow conversion: it moves a little at each poll, never quite ends.
+			if (task.state === 'running') task.progress = Math.min(0.95, task.progress + 0.01);
+		}
+		const tasks = this.#all.filter(
+			(t) =>
+				!since ||
+				t.state === 'queued' ||
+				t.state === 'running' ||
+				(t.finishedAt ?? t.createdAt) >= since
+		);
+		return { tasks: structuredClone(tasks), cursor: now };
+	}
+
+	cancel(id: number): void {
+		const task = this.#find(id);
+		if (task.state !== 'queued' && task.state !== 'running') {
+			throw new ApiError(409, 'conflict', 'The task can no longer do that.');
+		}
+		Object.assign(task, { state: 'cancelled', finishedAt: Date.now() });
+	}
+
+	retry(id: number): Task {
+		const task = this.#find(id);
+		if (task.state !== 'failed')
+			throw new ApiError(409, 'conflict', 'The task can no longer do that.');
+		Object.assign(task, {
+			state: 'running',
+			progress: 0,
+			errorCode: null,
+			startedAt: Date.now(),
+			finishedAt: null
+		});
+		return structuredClone(task);
+	}
+}
+
+export const mockTasks = new MockTasks();

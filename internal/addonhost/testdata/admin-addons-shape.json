@@ -1,0 +1,41 @@
+{
+	"GET /admin/addons": [
+		"addons",
+		"addons[].addedAt",
+		"addons[].descriptionKey",
+		"addons[].id",
+		"addons[].idleCost",
+		"addons[].idleCost.memoryBytes",
+		"addons[].idleCost.tasks",
+		"addons[].lastError",
+		"addons[].nameKey",
+		"addons[].needsTools",
+		"addons[].state",
+		"addons[].version",
+		"toolsAvailable",
+		"toolsChecking"
+	],
+	"GET /admin/addons/{id}/impact": [
+		"counts",
+		"counts[].count",
+		"counts[].labelKey",
+		"id",
+		"warnings"
+	],
+	"POST /admin/addons/apply": [
+		"addons",
+		"addons[].addedAt",
+		"addons[].descriptionKey",
+		"addons[].id",
+		"addons[].idleCost",
+		"addons[].idleCost.memoryBytes",
+		"addons[].idleCost.tasks",
+		"addons[].lastError",
+		"addons[].nameKey",
+		"addons[].needsTools",
+		"addons[].state",
+		"addons[].version",
+		"toolsAvailable",
+		"toolsChecking"
+	]
+}

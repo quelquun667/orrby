@@ -1,0 +1,7 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/figtree';
+@import '../lib/styles/tokens.css';
+@import '../lib/styles/theme.css';
+@import '../lib/styles/components.css';
+@import '../lib/styles/shell.css';
+@import '../lib/styles/viewer.css';

@@ -1,0 +1,111 @@
+import { ApiError } from '#lib/api/client.ts';
+import type { DirectoryConflict, DirectoryDecision } from '#lib/api/types.ts';
+import { validateUsername } from '#lib/auth/rules.ts';
+import * as m from '#lib/paraglide/messages.js';
+
+/*
+ * The pure parts of the "To link" page (#306): what a choice needs before it
+ * is accepted, and what a refusal of the server means for the person. The
+ * rules are the core's (internal/api/directory.go, types.ts
+ * "DirectoryConflict"): an administrator is linked only with its name typed,
+ * a name taken is refused, and nothing is sent before "Save".
+ */
+
+export type ConflictAction = 'link' | 'rename' | 'ignore';
+
+/**
+ * What an administrator can choose for a conflict. Link and Rename act on
+ * the local account or group that holds the name: a conflict without one (a
+ * reserved name such as admin or root, a group no local one holds any more)
+ * can only be ignored here, and its name changed at the source. So can a
+ * name Orrby refuses as a username (#329).
+ */
+export function actionsOf(conflict: DirectoryConflict): ConflictAction[] {
+	// An SSO identity is linked by the person, from their account (v0.7).
+	if (conflict.source === 'oidc') return ['ignore'];
+	return conflict.local ? ['link', 'rename', 'ignore'] : ['ignore'];
+}
+
+/** The sentence of a conflict; `source` and `kind` are its words ("The directory", "a local account"). */
+export function rowText(conflict: DirectoryConflict, source: string, kind: string): string {
+	const name = conflict.wantedName;
+	if (conflict.source === 'oidc' && conflict.local)
+		return m.directory_row({ source, name, kind }) + ' ' + m.directory_row_oidc_self();
+	// An account the SSO created: linking it erases its SSO identities.
+	if (conflict.local?.source === 'oidc')
+		return m.directory_row({ source, name, kind }) + ' ' + m.directory_row_local_sso();
+	if (conflict.local) return m.directory_row({ source, name, kind });
+	if (conflict.kind !== 'user') return m.directory_row_no_local({ source, name });
+	// A name Orrby refuses as a username is listed here, not held (#329).
+	return validateUsername(name) === null
+		? m.directory_row_reserved({ source, name })
+		: m.directory_row_refused({ source, name });
+}
+
+/** Linking an administrator account asks its name typed (422 `confirmName` otherwise). */
+export function needsTypedName(conflict: DirectoryConflict): boolean {
+	return conflict.kind === 'user' && conflict.local?.isAdmin === true;
+}
+
+/** Whether what was typed confirms the link (compared exactly, as the server does). */
+export function linkConfirmed(conflict: DirectoryConflict, typed: string): boolean {
+	return !needsTypedName(conflict) || typed === conflict.local?.name;
+}
+
+/** The names of the local accounts and groups, to refuse a rename to a name taken (case does not count). */
+export function renameProblem(
+	conflict: DirectoryConflict,
+	name: string,
+	taken: readonly string[]
+): 'taken' | 'required' | null {
+	const wanted = name.trim().toLowerCase();
+	if (wanted === '') return 'required';
+	if (wanted === conflict.wantedName.toLowerCase()) return 'taken';
+	return taken.some((other) => other.toLowerCase() === wanted) ? 'taken' : null;
+}
+
+/** The decisions still to send, with the conflict of each, in the list's order. */
+export function stepsOf(
+	conflicts: readonly DirectoryConflict[],
+	decisions: Readonly<Record<number, DirectoryDecision>>
+): { conflict: DirectoryConflict; decision: DirectoryDecision }[] {
+	return conflicts.flatMap((conflict) =>
+		conflict.id in decisions ? [{ conflict, decision: decisions[conflict.id] }] : []
+	);
+}
+
+export type Refusal =
+	'rescue' | 'deleting' | 'stale' | 'fromSettings' | 'taken' | 'other' | 'session' | 'cancelled';
+
+/** What a refusal of the server is, to tell it in words. */
+export function refusalOf(error: unknown): Refusal {
+	if (!(error instanceof ApiError)) return 'other';
+	if (error.status === 401) return 'session';
+	if (error.code === 'cancelled') return 'cancelled';
+	if (error.code === 'rescue_admin') return 'rescue';
+	// #329: the account, or the administrator's, is being deleted.
+	if (error.code === 'user_deletion_running') return 'deleting';
+	if (error.code === 'conflict_stale' || error.status === 404) return 'stale';
+	if (error.code === 'link_from_settings') return 'fromSettings';
+	if (error.status === 422 && error.fields?.name) return 'taken';
+	return 'other';
+}
+
+export function refusalText(refusal: Refusal): string {
+	switch (refusal) {
+		case 'cancelled':
+			return m.confirm_cancelled_note();
+		case 'rescue':
+			return m.directory_rescue();
+		case 'deleting':
+			return m.admin_error_deletion_running();
+		case 'stale':
+			return m.directory_stale();
+		case 'fromSettings':
+			return m.directory_from_settings();
+		case 'taken':
+			return m.directory_rename_taken();
+		default:
+			return m.directory_failed();
+	}
+}

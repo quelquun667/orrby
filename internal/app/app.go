@@ -1,0 +1,352 @@
+// Package app starts and stops Orrby: it opens the database, runs the core
+// migrations, builds the services, starts the background tasks and the
+// HTTP server, and on a stop shuts them down in order. cmd/orrby reads the
+// configuration and calls Run.
+package app
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/addonhost"
+	"github.com/quelquun667/orrby/internal/addons/all"
+	"github.com/quelquun667/orrby/internal/api"
+	"github.com/quelquun667/orrby/internal/config"
+	"github.com/quelquun667/orrby/internal/control"
+	"github.com/quelquun667/orrby/internal/db"
+	"github.com/quelquun667/orrby/internal/db/store"
+	"github.com/quelquun667/orrby/internal/scheduler"
+	"github.com/quelquun667/orrby/internal/secrets"
+	"github.com/quelquun667/orrby/internal/space"
+	"github.com/quelquun667/orrby/internal/storage"
+	"github.com/quelquun667/orrby/internal/sysmem"
+	"github.com/quelquun667/orrby/web"
+)
+
+const (
+	// shutdownGrace is how long running requests may finish on a stop.
+	shutdownGrace = 15 * time.Second
+	// handlersWait bounds the wait, once the connections are closed, for the
+	// handlers still running (an upload being finished) before the database
+	// closes.
+	handlersWait = 15 * time.Second
+	// tasksWait bounds the wait for the background tasks, once cancelled.
+	// They stop at their next check of the context (a sweep between two
+	// objects, a preview between two jobs): seconds, not minutes.
+	tasksWait = 15 * time.Second
+)
+
+// Options are what Run needs from cmd/orrby.
+type Options struct {
+	Config  config.Config
+	Logger  *slog.Logger
+	Version string
+	// Listener, when set, serves instead of listening on Config.Port
+	// (tests). Run closes it.
+	Listener net.Listener
+
+	// For the tests of this package (not settable from outside): tasksWait
+	// replaces the bound of the same name, and afterTasks runs once the
+	// core's tasks are started, to add a task of its own to the scheduler.
+	tasksWait  time.Duration
+	afterTasks func(sched *scheduler.Scheduler, database *sql.DB)
+	// addons replaces the compiled addons (all.Addons()) when not nil.
+	addons []addon.Addon
+	// startTimeout replaces addonhost.DefaultStartTimeout when not zero.
+	startTimeout time.Duration
+}
+
+// Run runs Orrby until ctx ends (a signal), then stops it in order: the
+// HTTP server (running requests get their grace time), the addons, the
+// core's background tasks, the mounted spaces, and last the database. An
+// error before or while serving stops it the same way.
+//
+// ctx is taken before the migration: a stop (docker stop) interrupts the
+// copy taken before migrating cleanly instead of killing it half-written.
+func Run(ctx context.Context, o Options) (err error) {
+	cfg, logger := o.Config, o.Logger
+	if err := config.PrepareDataDir(cfg.DataDir); err != nil {
+		return err
+	}
+	if strings.HasPrefix(cfg.BaseURL, "https://") {
+		logger.Info("ORRBY_BASE_URL is https: session cookies are Secure, so Orrby must be opened over https",
+			"base_url", cfg.BaseURL)
+	}
+
+	// The steps below register their stop with defer: on a return, at any
+	// point, what was started stops in the reverse order, so the database
+	// closes last.
+
+	// Read-only first: a database Orrby refuses is left as it was, before
+	// Open switches it to WAL.
+	backupDir := filepath.Join(cfg.DataDir, "backups")
+	if err := db.CheckBeforeOpen(ctx, cfg.DBPath(), backupDir); err != nil {
+		return err
+	}
+	database, err := db.Open(cfg.DBPath(), db.WithLogger(logger))
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := database.Close(); err != nil {
+			logger.Error("close database", "error", err.Error())
+		}
+	}()
+	schemaVersion, err := db.Migrate(ctx, database, backupDir, logger)
+	if err != nil {
+		return err
+	}
+	// Counted once the migrations succeeded: a copy taken before a failed
+	// migration is reused only while this counter has not moved.
+	boots, err := db.RecordBoot(ctx, database)
+	if err != nil {
+		return err
+	}
+	logger.Info("database ready", "path", cfg.DBPath(), "schema_version", schemaVersion, "boot_count", boots)
+
+	// A key that is missing, unusable or does not match the stored secrets
+	// locks them and is logged, not fatal: the files must stay reachable.
+	vault, err := secrets.Open(ctx, database, logger, cfg.SecretKeyPath())
+	if err != nil {
+		return err
+	}
+
+	// The storage chosen at setup (local until then). S3 keys that cannot be
+	// read (store locked, store reset) do not stop Orrby: file requests answer
+	// 503 storage_unavailable, and an admin repairs it in Administration >
+	// Storage, which swaps the storage in without a restart. S3 is not
+	// contacted here: a service that is down shows in the checkup.
+	chosen, status, err := storage.Select(ctx, store.New(database), vault, filepath.Join(cfg.DataDir, "files"))
+	if err != nil {
+		return err
+	}
+	if status.State == storage.StateReady {
+		logger.Info("storage ready", "kind", status.Kind)
+	} else {
+		logger.Error("storage unavailable: file requests fail until an admin repairs it in Administration > Storage",
+			"kind", status.Kind, "state", string(status.State))
+	}
+	blobs := storage.NewHolder(chosen, status)
+
+	// The mounted spaces: opened, scanned when the last scan did not end,
+	// watched and rescanned every hour, until the shutdown. They keep their
+	// own scans and watchers, out of the scheduler. They stop after the HTTP
+	// server and the background tasks (nothing uses them any more) and
+	// before the database closes (a scan writes the index).
+	mounts := space.NewManager(space.ManagerConfig{
+		DB: database, MountsDir: cfg.MountsDir, DataDir: cfg.DataDir, Logger: logger,
+	})
+	// Not ctx: a signal must not stop them before the HTTP server has
+	// finished its requests; the deferred stopMounts does, after it.
+	mountsCtx, stopMounts := context.WithCancel(context.WithoutCancel(ctx))
+	mountsDone := make(chan struct{})
+	go func() {
+		defer close(mountsDone)
+		// Start blocks until mountsCtx ends, then waits for the scans.
+		if err := mounts.Start(mountsCtx); err != nil && !errors.Is(err, context.Canceled) {
+			logger.Error("mounted spaces", "error", err.Error())
+		}
+	}()
+	defer func() {
+		stopMounts()
+		<-mountsDone
+	}()
+
+	// The background work. The heavy-job slots are shared by the previews
+	// and the addons (Host.HeavySlot). An addon whose tasks panic too often
+	// is put in error by the registry; the core's own tasks are only logged
+	// and keep running. The registry is set before any group exists.
+	var addons *addonhost.Registry
+	sched := scheduler.New(scheduler.Options{Logger: logger, OnTooManyPanics: func(owner string) {
+		addons.TooManyPanics(owner)
+	}})
+	slots := scheduler.NewSlots(cfg.HeavyJobs)
+	defer func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), cmp.Or(o.tasksWait, tasksWait))
+		defer cancel()
+		if err := sched.Stop(stopCtx); err != nil {
+			logger.Error("background tasks still running at shutdown: closing the database anyway",
+				"error", err.Error())
+		}
+	}()
+
+	compiled := o.addons
+	if compiled == nil {
+		compiled = all.Addons()
+	}
+	// The task queue (#228): at most ORRBY_HEAVY_JOBS tasks at once, each in
+	// a heavy-job slot shared with previews and hashes. Addons register
+	// their kinds through their Host.
+	taskQueue := newTaskQueue(cfg, database, logger, slots)
+	addons = addonhost.New(addonhost.Options{
+		DB: database, Logger: logger, Addons: compiled, Scheduler: sched, Slots: slots,
+		Secrets: vault, Tasks: taskQueue, StartTimeout: o.startTimeout, BackupDir: backupDir,
+	})
+
+	// The Tools service, or the local ffmpeg, and the internal listener it
+	// reads files from. A listener that cannot start is logged, not fatal:
+	// only the video previews wait.
+	toolsClient, toolsLn := setupTools(ctx, cfg, logger)
+
+	memTotal := memoryLimit(logger, cfg.HeavyJobs)
+	apiServer, err := api.NewServer(api.Options{
+		Logger:         logger,
+		DB:             database,
+		BaseURL:        cfg.BaseURL,
+		MountsDir:      cfg.MountsDir,
+		TrustedProxies: cfg.TrustedProxies,
+		Storage:        blobs,
+		DataDir:        cfg.DataDir,
+		Version:        o.Version,
+		SchemaVersion:  schemaVersion,
+		SecretKeyPath:  cfg.SecretKeyPath(),
+		UploadDir:      filepath.Join(cfg.DataDir, "uploads"),
+		Secrets:        vault,
+		Mounts:         mounts,
+		MemoryTotal:    memTotal,
+		HeavySlots:     slots,
+		Addons:         addons,
+		HashMaxMBps:    cfg.HashMaxMBps,
+		Tools:          toolsClient,
+		Tasks:          taskQueue,
+	})
+	if err != nil {
+		if toolsLn != nil {
+			_ = toolsLn.Close()
+		}
+		return err
+	}
+	// The computations a request leaves running for the next ones (GET
+	// /home, the Storage page) end before the scheduler, the mounted spaces
+	// and the database stop.
+	defer apiServer.Close()
+	if toolsLn != nil {
+		stopTools := serveTools(toolsLn, apiServer.ToolsHandler(), logger)
+		defer stopTools()
+	}
+	core := sched.Group(coreOwner)
+	if err := startCoreTasks(core, apiServer, logger); err != nil {
+		return err
+	}
+	if toolsClient != nil {
+		// Logs at boot whether jobs can run (Available logs a change).
+		if err := core.Go("tools check", func(ctx context.Context) { apiServer.ToolsAvailable(ctx) }); err != nil {
+			return err
+		}
+	}
+	// The added addons start after the core's tasks: an addon that fails is
+	// put in error and Orrby serves anyway. Their deferred stop runs once the
+	// HTTP server has stopped, before the scheduler stops.
+	if err := addons.Boot(ctx, apiServer); err != nil {
+		logger.Error("addons not started: Orrby runs without them", "error", err.Error())
+	}
+	defer addons.Stop()
+	// The local command (orrby install, uninstall and list, #119), once the
+	// added addons run. A socket that cannot be created is logged, not
+	// fatal: only the command waits. It stops at the shutdown, before the
+	// addons.
+	// Before it, the changes saved while Orrby was stopped, under the lock
+	// a command takes to save one: held until the socket listens, so that a
+	// command never saves a change once they were read.
+	// Then the lock is kept shared until Run returns, with or without the
+	// socket: a command that finds no socket then knows Orrby runs, and
+	// saves nothing for a start that may come much later.
+	ctlAdmin := controlAdmin{reg: addons, srv: apiServer}
+	bootLock, locked := control.LockPending(cfg.DataDir, logger)
+	if locked {
+		control.ApplyPending(ctx, control.PendingOptions{DataDir: cfg.DataDir, Admin: ctlAdmin, Logger: logger})
+	}
+	ctl, ctlErr := control.Start(control.Options{
+		Path: control.SocketPath(cfg.DataDir), Admin: ctlAdmin,
+		Logger: logger, Lang: control.LangFromEnv(),
+	})
+	defer bootLock.Running(logger)()
+	if ctlErr != nil {
+		logger.Error("control socket not started: orrby install, uninstall and list cannot reach this Orrby",
+			"error", ctlErr.Error())
+	} else {
+		logger.Info("control socket ready", "path", control.SocketPath(cfg.DataDir))
+		defer ctl.Close()
+	}
+	if o.afterTasks != nil {
+		o.afterTasks(sched, database)
+	}
+
+	handlers := &handlerTracker{}
+	srv := &http.Server{
+		Addr:    net.JoinHostPort("", strconv.Itoa(cfg.Port)),
+		Handler: refuseOnAddr(toolsGuardIP(cfg, toolsLn), handlers.wrap(apiServer.Handler(web.Build()))),
+		// A slow or stalled client cannot hold a connection forever. Upload
+		// and download routes will set their own deadlines through
+		// http.ResponseController (download and upload do).
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	serveErr := make(chan error, 1)
+	go func() {
+		addr := srv.Addr
+		if o.Listener != nil {
+			addr = o.Listener.Addr().String()
+		}
+		logger.Info("orrby listening", "version", o.Version, "addr", addr)
+		logSetupCode(logger, apiServer.SetupCode(), cfg.BaseURL)
+		if o.Listener != nil {
+			serveErr <- srv.Serve(o.Listener)
+			return
+		}
+		serveErr <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serveErr:
+		return err
+	case <-ctx.Done():
+	}
+
+	// Graceful shutdown: stop accepting connections, let running requests
+	// finish, then the deferred stops above, in reverse order.
+	logger.Info("shutting down")
+	// No new command while the requests finish.
+	if ctl != nil {
+		ctl.Close()
+	}
+	// The background tasks are cancelled with the signal, as in 0.1, not
+	// after the drain: an hourly pass or a new preview must not start while
+	// the requests finish (up to shutdownGrace + handlersWait). The deferred
+	// Stop below then only waits for them.
+	sched.Cancel()
+	stopServer(srv, handlers, logger, shutdownGrace, handlersWait)
+	if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
+		logger.Warn("HTTP server", "error", err.Error())
+	}
+	logger.Info("stopped")
+	return nil
+}
+
+// memoryLimit reads the memory of the machine or its container, sets the
+// soft limit of the Go runtime from it (unless GOMEMLIMIT says otherwise),
+// and returns it (0: unknown).
+func memoryLimit(logger *slog.Logger, heavyJobs int) int64 {
+	total := sysmem.Total()
+	if total > 0 && os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(sysmem.GoLimit(total))
+	}
+	logger.Info("memory", "total", total, "go_limit", debug.SetMemoryLimit(-1),
+		"preview_memory", sysmem.PreviewMemory(total), "preview_max_pixels", sysmem.MaxPixels(total),
+		"heavy_jobs", heavyJobs)
+	return total
+}

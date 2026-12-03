@@ -1,0 +1,619 @@
+# Changelog
+
+What changes in each version of Orrby, in plain words. The details are in
+the [documentation](docs/) and in each pull request. Versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-03
+
+The first stable version of Orrby: from now on, an update keeps your data,
+your scripts, your setup and the links you have sent, and you can always go
+back with the copy it takes first. It also asks you to confirm it is you
+before sensitive actions, and fixes many things found while checking it.
+
+### New
+
+- **Linked accounts without a password**: in the settings of the single
+  sign-on component, an administrator can decide that the accounts linked to
+  it sign in through the provider only. Off by default; the local rescue
+  administrator always keeps the password, and the passwords work again if
+  single sign-on stops working. See [docs/sso.md](docs/sso.md).
+- **Confirm it is you**: creating an API token, changing accounts and roles,
+  the directory and single sign-on settings, and resetting the secrets vault
+  or the S3 keys ask for your password again (and your code, with two-step
+  sign-in) when you signed in more than 10 minutes ago. Accounts without a
+  password confirm at their single sign-on provider. A single sign-on
+  sign-in where you typed nothing (the provider remembered you) counts as
+  no confirmation, nor does turning on two-step sign-in long after typing
+  the password.
+
+### Improved
+
+- **What an update keeps**: from 1.0, an update never breaks your database,
+  your scripts, your setup or the links you have sent, and going back stays
+  possible with the copy of the database it takes before changing it. What is
+  kept, and what is not, is in [docs/compatibility.md](docs/compatibility.md).
+- **The Components page opens at once**: when the Tools service is not
+  running, the page no longer waits several seconds for it to answer. It shows
+  what was last known, says "Checking..." on the components that wait for the
+  Tools service, and updates by itself when the check ends.
+
+### Fixed
+
+- `orrby admin reset-password` and `orrby secrets reset` work again (they
+  answered "not available" since 0.7.0); see [docs/accounts.md](docs/accounts.md).
+- **Sessions**: changing your password or two-step sign-in gives your browser
+  a new session cookie (a copy of the old one stops working), and that change,
+  a sign-out or a disabled or deleted account stops what the old session still
+  had running: nothing it started is saved, and a sign-in begun with the old
+  password no longer opens a session. Losing the administrator role stops only
+  the administration requests in progress. Revoking an API token stops its
+  requests too. Over https, the cookies are
+  named `__Host-…`. API answers are no longer kept in the browser's cache.
+- **Share links**: after a password change, My account lists the links you
+  made in the last 30 days, to turn them off. Without the right to share an
+  item, you can only turn its links off. A shared zip stops when its link is
+  turned off or gets a new password. One visitor can no longer close a link to
+  everyone (an IPv6 connection counts as one visitor), nor cancel other
+  people's single sign-ons.
+- **Rules set during an upload** apply at its end: a file type refused
+  meanwhile is refused, and a token that may only read never finishes an
+  upload. A restore from the trash or the history leaves such a file as it is.
+- **Mounted spaces**: a `.Trash` folder (a Windows share, a USB disk) is no
+  longer taken for the trash, and a `.trash` Orrby did not make blocks
+  deleting with a message, named by the storage checkup. Symbolic links are
+  no longer shown or followed. Deleting for good no longer leaves empty
+  folders or stops at one stuck item; a FIFO no longer hangs a download; a
+  failed upload removes only its own file; a failed "Replace" puts the old
+  file back.
+- **Deleting an account** always shows in the Journal, even when it fails,
+  and blocks any other change to that account meanwhile. The last local
+  administrator stays one, two administrators cannot delete each other at
+  once, and an administrator who loses the role mid-way erases nothing.
+- **Directory (AD/LDAP)**: a first sign-in no longer makes anyone an
+  administrator (the next sync does, with its brake), and a name Orrby refuses
+  or a SID already taken goes to **To link** instead of holding every sync.
+- A team or mounted space closed at its root but open below now shows in the
+  list, with only the folders that lead to yours.
+- **Faster**: a search of two letters (0.5 ms instead of 136 ms beside
+  100,000 files), folders in spaces with many access rights (more than three
+  minutes before), and folders of 1,000 subfolders (under a second).
+- **Components and WebDAV**: a component can no longer set a cookie or clear
+  the site's data; a page stored in a space no longer runs through the drive;
+  a WebDAV upload under about 16 KB per second is cut. `orrby install`, `orrby
+  list` and Save on Components no longer wait 5 s without the Tools container.
+
+### Upgrade
+
+- The database moves to schema 37 by itself at start-up, after a copy of it
+  (see "Upgrade and roll back" in the README).
+- You stay signed in, but your first sensitive action after the update (an
+  API token, for example) asks for your password once, and your code with
+  two-step sign-in. A single sign-on begun just before the update has to be
+  started again.
+- Mounted spaces keep their trash: Orrby adopts the `.trash` folder it made
+  and marks it (`.trash/.orrby-trash-mark`).
+- "Linked accounts without a password" is off until an administrator turns it
+  on.
+- Going back to 0.7.0 means putting back the copy made by the update: what
+  was done since is lost.
+
+## [0.7.0] - 2026-11-27
+
+Orrby with your company directory: sign in with Active Directory or LDAP, or
+with single sign-on, and bring in the folder permissions of a Windows share.
+Each one is a component you add only if you need it.
+
+### New
+
+- **Directory (Active Directory or LDAP)**: Administration > Components >
+  Directory (AD/LDAP). People sign in with their usual name and password, and
+  the groups you choose are synced every hour by default, nested groups
+  included; a group of the directory can make its members administrators.
+  The connection is always encrypted (LDAPS or StartTLS, with your own
+  certificate authority if needed), and Test says what is wrong in plain
+  words. A sync that would disable many accounts at once is held until an
+  administrator applies it. Someone removed or disabled in the directory is
+  disabled in Orrby, files kept, and listed "Gone from the directory". Orrby
+  never writes to the directory. See [docs/directory.md](docs/directory.md).
+- **Names that exist on both sides are never merged**: "To link" lets an
+  administrator link, rename or ignore each one. Names such as "admin" or
+  "root" are never given to an account from the directory or from single
+  sign-on, and one local administrator with a password always stays. Two
+  server commands help when locked out: `orrby admin reset-password` and
+  `orrby secrets reset`.
+- **Single sign-on (OpenID Connect)**: Administration > Components > Single
+  sign-on (SSO), with Entra ID, Keycloak, Authentik or another provider.
+  Nobody gets in until an access group or a list of accepted email domains
+  says who may, and the provider never makes anyone an administrator. The
+  sign-in page shows "Sign in with" and the provider's name in each person's
+  language, and says why when a sign-in cannot start. Refused sign-ins are in
+  the Journal with their reason. It needs `ORRBY_BASE_URL`. See
+  [docs/sso.md](docs/sso.md).
+- **Link your account to single sign-on**: My account > Single sign-on, with
+  your password (and your code) and a new sign-in at the provider; its button
+  then opens your account, whether Orrby or the directory created it. My
+  account shows which identity is linked.
+- **Import the permissions of a Windows share**: run the
+  `Export-OrrbyRights.ps1` script on the Windows server, send its file in
+  Administration > Components > Import Windows rights, read the preview, then
+  apply. Orrby never gives more than Windows does: a refusal becomes a cap
+  (nothing, or read only), and a folder that a cap cannot express is locked
+  for administrators only. Only a full export without errors is applied, and
+  the Journal names each folder that changed. The script has not run on a
+  real Windows server yet. See [docs/windows-rights.md](docs/windows-rights.md).
+- **Follow the directory's password rule**: with the directory component,
+  "Follow the directory's rule" in Administration > Security takes the
+  domain's minimum length and complexity for local accounts, kept up to date
+  at every sync. The rule of links never follows it.
+
+### Changed
+
+- **Password rules** can now ask for at least 1 to 4 kinds of character out
+  of four, next to the kinds they already require by name.
+- **The Journal** names only the settings of a component that really changed.
+
+### Upgrade
+
+- The database moves to schema 35 by itself at start-up, after a copy of it
+  (see "Upgrade and roll back" in the README).
+- Nothing changes until you add one of the three new components. Single
+  sign-on needs `ORRBY_BASE_URL` set to the public address of Orrby.
+- Your accounts stay as they are. An account of the directory, or a person
+  signing in with single sign-on, whose name is already taken in Orrby is
+  never merged with it: it waits in "To link", and the local account keeps
+  signing in with its Orrby password meanwhile.
+- Going back to 0.6.0 means putting back the copy made by the update: what
+  the directory and single sign-on brought (accounts, groups, linked
+  identities) and the new components are then lost.
+
+## [0.6.0] - 2026-11-26
+
+Orrby for a team: groups and team spaces, permissions per folder, quotas per
+person, group and department, file type rules, an audit log, an overview of
+the server, personal API tokens, and Orrby as a drive.
+
+### New
+
+- **Groups and team spaces**: Administration > Groups gathers people, and
+  Administration > Team spaces gives each department its own space (HR,
+  accounting...), with who can open it and at what level. A deleted team space
+  can be restored for 30 days, as it was, then it is erased for good.
+- **Permissions per folder**: "Permissions" in the menu of a file or a folder
+  says who can reach it, for people and groups: drop only, read, edit or full
+  control. A folder can stop inheriting from its parent, keeping the current
+  access or starting empty. What is inside a folder you cannot open stays out
+  of your listings, search, recent files and links, and the folder itself can
+  be hidden from those who cannot open it. A click on a person shows the level
+  they end up with and where it comes from. Nothing changes before you press
+  Save.
+- **Quotas**: Administration > Quotas and filtering sets the server's default
+  quota, when to warn (at 90 % unless you choose otherwise) and what happens
+  when a quota is full: refuse new files, or only warn. A group's quota is the
+  default of each of its members, a person's own quota comes first, and a team
+  space has its own: a file sent there counts in the space's quota, not in the
+  sender's. The My quota block of the Home page says where your quota comes
+  from, and a team space near its quota, at it or over it says so at the top
+  of its file list (with the figures for those who reach the whole space).
+- **File type rules**: the same tab refuses kinds of files, by extension or by
+  type, on the whole server, for a group or in one team space; a group or a
+  team space can allow again exactly what the server refuses. A refused file
+  is refused before it is sent, and the reason is said in plain words.
+- **Personal API tokens**: My account > API tokens makes a token for a script
+  or for the drive, read only or read and write, ending in 30, 90, 180 days or
+  1 year (90 by default), shown once. A token never acts as an administrator
+  and never changes rights or passwords, and never makes or changes a link (it
+  can disable one). Changing your password, or an administrator resetting it
+  or disabling your account, revokes every token of the account;
+  administrators see and revoke everyone's tokens.
+- **Journal**: Administration > Journal tells who did what (sign-ins, rights,
+  settings, refused uploads). It is kept 180 days unless you choose otherwise;
+  a shorter retention takes effect only after 7 days, and the CSV export opens
+  safely in a spreadsheet.
+- **Overview**: Administration now opens on an overview of the server: the
+  disk and what was added in 30 days, who takes the most room, what to watch
+  (quotas near their limit), the uploads refused in 30 days and the team
+  spaces.
+- **Orrby as a drive (WebDAV)**: mount your spaces in Windows, macOS or Linux
+  with your username and an API token. Files follow the same rules as in the
+  app (access, quotas, file types, trash), a file being replaced stays until
+  the new one has arrived, a copy cut off midway leaves nothing behind, and
+  large folders open quickly. See [docs/webdav.md](docs/webdav.md).
+
+### Changed
+
+- **Password rules**: Administration > Security sets how long a password must
+  be and which kinds of characters it needs, for accounts and for links.
+  Anyone can change their own password from My account, with the current one;
+  every other session and every API token of the account then stop working. An
+  administrator changes their own password there too, not from the Users page.
+  A session that types a wrong current password five times is signed out, so a
+  stolen session can never lock its owner out. A password made before the
+  rules is still accepted; once it has been used to sign in, a band on every
+  page asks for a new one, until it is changed or closed for the session.
+- **Replace in a mounted space** now does what it does elsewhere: the old file
+  goes to the space's trash and the new one takes its name (it used to make
+  "name (2)").
+- **Lighter opening**: the app sends about 4 KiB less JavaScript than 0.5.0
+  when it opens, with the team features in.
+
+### Fixed
+
+- **Search and hidden folders**: thousands of matching names in a folder you
+  cannot open no longer give you an empty page of results; search skips them
+  from the start.
+- Deleting a group or an account now also forgets its "Create links" setting,
+  so a group created later never inherits it.
+
+### Upgrade
+
+- The database moves to schema 33 by itself at start-up, after a copy of it
+  (see "Upgrade and roll back" in the README).
+- Shared spaces made before 0.6 had no quota of their own: a file sent to one
+  had to fit in the quota of the person who sent it, without counting in it
+  afterwards. They are now team spaces with no limit of their own until an
+  administrator gives them one in Administration > Team spaces.
+
+## [0.5.0] - 2026-11-25
+
+Links to share a file or a folder with anyone, links to receive files from
+anyone, a Devices component to send a file to your other devices, and a
+faster explorer.
+
+### New
+
+- **Share with a link**: "Share" in the menu of a file or a folder makes a
+  link that works without an account, ending in 1 day, 7 days, 30 days, on a
+  date or never, with an optional password and an optional limit of
+  downloads. A link's password has at least 8 characters, with an upper-case
+  letter, a lower-case letter, a digit and a special character, and the
+  dialog says which of them is missing. The person who opens it sees the
+  file, or the folder with its sub-folders, can preview and download them,
+  and never sees your hidden folders; a link that no longer works shows one
+  neutral page. A download counts once per visitor and per file for 6 hours,
+  whether they preview it, download it or resume it; on a link with a limit,
+  the page of a file shows a button before the preview, because the preview
+  counts, and when the last allowed download was just taken the page says
+  the link no longer works. A link stops at once when it expires, when you
+  can no longer change the item, or when an administrator takes away your
+  right to create links. Its address never appears in the server's logs, and
+  a disabled link forgets it.
+- **Drop links**: the same "Share" menu on a folder can make a link that lets
+  anyone send files into it, without an account and without seeing what the
+  folder holds or what others sent. It ends in 7 days unless you choose
+  otherwise, and can have a password, a number of files and a size per file.
+  The person who opens it chooses or drops files, can give a name, and
+  watches each file go; a file cut off by a bad connection continues where it
+  stopped, only through the same link. The files land in the folder
+  ("name (2)" when the name is taken) and count in the quota of the space's
+  owner. Each link takes a limited number of new files per hour, holds at
+  most 10 uploads in progress and half the free disk, and an upload left
+  idle an hour gives its room back; a visitor is told the room left in steps
+  of 64 MB, never to the byte, and the name a visitor gives never appears in
+  the server's logs.
+- **The Shared page** lists your links: copy, change or disable them, see why
+  one stopped in plain words, how many downloads a share link had, and for a
+  drop link how many files arrived and when, with who sent them and a link to
+  each in its folder.
+- **Who may create links**: an administrator chooses, on the Users page,
+  everyone or only the people allowed, as the server's default and for each
+  person; an administrator can see and disable every link.
+- **Devices** (a component): send a file from one of your devices to another,
+  at once. Every browser signed in to your account is a device, with a name
+  you can change. Drop a file on a device in the "Devices" button, or choose
+  "Send to..." in a file's menu (the list scrolls when you have many
+  devices, and an offline one says when it was last seen); the other device
+  is told, shows a preview for pictures, and can save the file in a folder,
+  download it or decline it. A device that was closed gets its files when it
+  comes back, and a file nobody takes is deleted after 24 hours; while it
+  waits, it counts in your quota, and the Devices window lists the files you
+  sent that still wait, even after a reload. A send that stops for 2 minutes
+  is cut off and frees its room at once; a slow connection that keeps
+  sending is never cut. On the Home page, a "Devices" block shows the server
+  in 3D with your devices around it, online or not, and the one you are on
+  marked: drop a file on a device, or press it and choose the file, and the
+  send is shown going through the server. It only appears once Devices is
+  added, and "Customize" moves and hides it like the other blocks.
+
+### Improved
+
+- Going back to a folder or opening one again is faster: the folder shows in
+  about 70 ms instead of about 110 on a slow computer, and every list draws
+  its rows a little faster.
+
+### Fixed
+
+- An upload left idle for an hour no longer holds room on the disk: before,
+  someone who announced a big upload and sent nothing kept the room of
+  everyone for a day. When it continues, it takes its room back first, and
+  is refused if the room went to someone else. A file is also checked
+  against the quota again when its last byte arrives, so an upload left
+  idle can no longer take you past your quota.
+- Sign-in: when the server limits sign-ins, the page says "Too many sign-in
+  attempts" and how long to wait, instead of claiming that attempts failed.
+
+### Upgrading from 0.4.0
+
+- The Docker Compose file, `deploy/docker-compose.yml`, has not changed since
+  0.4.0: set `ORRBY_IMAGE_TAG=0.5.0` (or keep `latest`), then run
+  `docker compose pull` and `docker compose up -d`.
+- Orrby copies its database before updating it
+  (`orrby-28-to-31-<date>.db` in `/data/backups`) and goes from schema 28 to
+  31, which adds tables for the links, the files received through them, the
+  permission to create links, and the files a component keeps (the files
+  Devices holds while they wait). No file or account changes.
+- Who may create links after the update: everyone on an installation made
+  "For me and my family", only the people an administrator allows on one
+  made "For a team". Change it in Administration > Users.
+- A copied link starts with `ORRBY_BASE_URL` when it is set, otherwise with
+  the address your browser used. Behind a reverse proxy, set
+  `ORRBY_BASE_URL` to the public address, so links work outside your network.
+- The update adds no component: add Devices from Administration >
+  Components, or with `docker exec orrby orrby install devices`. Each open
+  page keeps a connection to the server (a WebSocket): Caddy lets it
+  through by itself; with nginx, add `proxy_http_version 1.1;`,
+  `proxy_set_header Upgrade $http_upgrade;` and
+  `proxy_set_header Connection "upgrade";` to the `location` block.
+- Going back to 0.4.0 means restoring the copy, and what was done since is
+  lost: links stop working, the list of received files and the devices are
+  forgotten, and a file waiting for a device is lost. The files received
+  through a drop link stay in storage, but 0.4.0 does not list them. A 0.4.0
+  refuses the new database instead of damaging it. Every step:
+  [Upgrade and roll back](docs/upgrade.md#from-040-to-050).
+
+## [0.4.0] - 2026-11-22
+
+A Calendar, conversions of pictures, videos and sounds, one zip for a whole
+selection, and a panel that shows the longer work Orrby does for you.
+
+### New
+
+- **Calendar**: a new component for your own events, by month, by week or as
+  a list of what is coming. An event can last all day or several days, repeat
+  every day, week, month or year at the same time even when the clocks
+  change, until a day you choose or without end, and you can change or
+  delete just one of its repeats. Link it to files and folders, from the
+  event or from the file ("+ Link"): they show it in their details. Nobody
+  else sees your calendar.
+- **Download as a zip**: select several files and folders, or a single
+  folder, then Download: one zip, made while it is sent. Only what you may
+  open is in it; up to 1,000 selected items, at most 50,000 items and 100 GB
+  in all, and two zips per account at once. It works behind a reverse proxy
+  too, however many items are selected. Names that Windows refuses or that
+  could mislead are made plain, and a zip that cannot be finished stops with
+  an error rather than a short file.
+- **Convert** (a component): turns a picture into a JPG, PNG or WebP (smaller
+  if you ask), a video into an MP4 and a sound into an MP3, saved next to
+  the original, which is never changed. It needs the Tools container; the
+  conversions run in the Activity panel and count in your quota. Choose
+  "Convert..." in the menu of a file, or in the bar above a selection of
+  files of the same kind; when it is done, Show opens the folder with the
+  result marked for a moment. A conversion that cannot run says why in plain
+  words. A picture too large for the memory of the Tools container is
+  refused with the limit in megapixels; the documentation says how to give
+  the container more memory.
+- **Activity panel**: the upload panel is now called Activity. Besides your
+  uploads, it shows the longer work Orrby does for you in the background
+  (conversions), with its progress, Cancel and Retry,
+  and Show to open the folder of the result. Finished work leaves the list
+  after a week.
+  When a component is removed, its work still waiting shows as unavailable,
+  and Retry works once the component is added again.
+
+### Improved
+
+- **A lighter image**: the Orrby image takes about 23 MB on disk, where it took
+  30 MB. It no longer carries the package manager of the system it is built
+  on, nor the libraries that only that and a download over HTTPS from inside
+  the container used. Orrby, its health check and `docker exec orrby orrby ...`
+  work as before.
+
+### Fixed
+
+- **Ctrl+click and Shift+click select several files again**: with the mouse,
+  each click picked only the row you clicked. Now Ctrl (or Cmd) adds a row to
+  the selection or takes it off, and Shift picks everything from the selected
+  row to the one you click.
+
+### Upgrading from 0.3.0
+
+- Take the new Docker Compose file, `deploy/docker-compose.yml` (it changed
+  in one place since 0.3.0, the memory of the Tools container, see below; keep
+  your own `docker-compose.override.yml`), then run `docker compose pull` and
+  `docker compose up -d`.
+- Orrby copies its database before updating it
+  (`orrby-27-to-28-<date>.db` in `/data/backups`) and goes from schema 27 to
+  28, which adds one table, for the list of the work shown in Activity. No
+  file or account changes. A component you already had updates its own tables
+  at the first start; the copy of the database covers that too.
+- The update adds no component: add Calendar and Convert from
+  Administration > Components, or with
+  `docker exec orrby orrby install calendar` and
+  `docker exec orrby orrby install convert`.
+- Convert needs the Tools container, the one that already makes the posters of
+  Video previews: start it with `docker compose --profile outils up -d`. Its
+  memory is a ceiling that decides how large a picture can be converted: the
+  Compose file of 0.4.0 gives it 1 GB instead of 512 MB, so take the new file
+  or change `mem_limit` and `memswap_limit` in yours.
+  [The documentation](docs/addons.md#memory-of-the-tools-container) says
+  what each value allows and how to raise it.
+- The Orrby image no longer has `apk` (the package manager), and its `wget`
+  does not speak HTTPS any more: only a command you ran by hand inside the
+  container with `docker exec` is concerned. The health check and
+  `docker exec orrby orrby ...` work as before.
+- Going back to 0.3.0 means restoring the copy, and what was done since is
+  lost (the work listed in Activity, calendar events). A 0.3.0 refuses the new
+  database instead of damaging it. Every step:
+  [Upgrade and roll back](docs/upgrade.md#from-030-to-040).
+
+## [0.3.0] - 2026-11-20
+
+Two-step sign-in, a time machine for your folders, and Reminders.
+
+### New
+
+- **Two-step sign-in**: turn it on in your account, then sign in with your
+  password and a 6-digit code from an app on your phone; 10 recovery codes
+  help if the phone is lost. An administrator can turn it off for someone
+  who lost both, from the Users page.
+- **Version history and time machine** (a component): see a folder as it was
+  on any day of the last 30 days, and bring back a file, an old version of it,
+  or the whole folder. Old versions do not count in your space, and
+  Administration > Components sets how long they are kept. It starts recording
+  the day it is added.
+- **Reminders** (a component): things to do, with a date and a time if you want,
+  and a repeat every day, week, month or year that keeps the same time when the
+  clocks change. Lists for today, what is planned and what is done, a count of
+  the late ones in the menu, search with Ctrl+K, and links to your files and
+  folders.
+
+### Improved
+
+- **Linked notes in the viewer**: the Information panel of a file you are
+  looking at lists the notes linked to it, with "+ Link", like the explorer.
+- **Notes grouped by linked folder** appear at once, without reading each
+  note's links one by one.
+- **Searching Notes and Reminders stays fast** when many people use them: the
+  search looks only through your own.
+- **Moving between folders is quicker**: going back to a folder, or opening one
+  you have seen before, shows it sooner, on a computer and on a phone.
+
+### Fixed
+
+- **"Add to favorites"** no longer overflows the Information panel.
+- **A small file never shows "0 %"** on the Storage page: it reads "< 1 %".
+- **Notes have a title in the top bar on phones.**
+- **Enter confirms a dialog again**: in a few dialogs (adding a folder that
+  already exists on the server, resetting the vault), pressing Enter in a field
+  closed the dialog instead of confirming it.
+
+### Upgrading from 0.2.0
+
+- Take the new Docker Compose file, `deploy/docker-compose.yml` (keep your own
+  `docker-compose.override.yml`), then run `docker compose pull` and
+  `docker compose up -d`.
+- Orrby copies its database before updating it
+  (`orrby-25-to-27-<date>.db` in `/data/backups`) and goes from schema 25 to 27:
+  26 adds two-step sign-in, 27 adds the tables of Version history. They only
+  add tables and triggers and change no file or account. On a test server with 300 files it took a fraction of a second.
+- The update adds no component: add Version history and Reminders from
+  Administration > Components if you want them. Nothing is recorded before
+  Version history is added, and adding it takes a moment on a very large
+  server.
+- A component you already had (Notes, Video previews) updates its own tables
+  at the first start; the copy of the database covers that too.
+- Going back to 0.2.0 means restoring the copy, and what was done since is
+  lost (two-step sign-in, old versions, reminders). A 0.2.0 refuses the new
+  database instead of damaging it. Every step:
+  [Upgrade and roll back](docs/upgrade.md).
+
+## [0.2.0] - 2026-11-18
+
+Components you add when you need them (the first two: Notes and video
+previews), quick search, favorites, a Storage page, and a much faster explorer.
+
+### New
+
+- **Components**: add only what you need, from Administration > Components or
+  with the `orrby install` command, without restarting Orrby. Removing one
+  keeps its data, unless you choose to erase it.
+- **Notes** (a component): private notes with notebooks, tags and pins,
+  written in Markdown and saved as you type. A note can be linked to a file or
+  a folder, and the file's details show its notes.
+- **Video previews** (a component): videos get a picture and their length. It
+  needs the Tools container, an optional second container that does this work
+  apart from Orrby.
+- **Quick search** (Ctrl+K): find a file or a folder by name in all your
+  spaces as you type, and run the common commands from the keyboard.
+- **Favorites and Recent**: put a star on a file or a folder to find it again;
+  Recent lists the files changed lately.
+- **Storage page**: see what takes the room (by type, the biggest files and
+  folders, a map of the folders), find duplicates and old files, and move them
+  to the trash.
+- **Your own home page**: choose its blocks and their order; it follows you to
+  any browser.
+- **The viewer plays audio and video**, shows Markdown files formatted, and
+  lists what is inside a ZIP or TAR archive.
+
+### Improved
+
+- **The explorer is much faster.** Most actions show before the server
+  confirms them, and on a slow computer a folder of 10,000 files opens in
+  about half a second, where 0.1.0 took tens of seconds or made the browser
+  crash.
+- **Uploading a large folder is faster.**
+- **The first scan of a folder that already exists on the server** (movies, a
+  NAS) is about three times faster.
+- **A component that fails never stops Orrby**: the rest keeps working, and
+  Administration says what went wrong.
+
+### Security
+
+- Reviewed before the release: the Tools container answers only Orrby, notes
+  have a limit per account so nobody can fill the disk, the size of a shared
+  folder no longer gives away the folders hidden from you, and searches and
+  refused requests can no longer flood the server or its logs.
+
+### Upgrading from 0.1.0
+
+- Take the new Docker Compose file, `deploy/docker-compose.yml` (keep your own
+  `docker-compose.override.yml`), then run `docker compose pull` and
+  `docker compose up -d`. To have video previews, run
+  `docker compose --profile outils up -d` instead.
+- Orrby copies its database before updating it. The first start takes a little
+  longer while it builds the search index (about 1 second per 100,000 files).
+- The update adds no component: add the ones you want afterwards.
+- Thumbnails are now made one at a time by default, to keep the server
+  responsive; 0.1.0 made two at a time on a machine with more than two cores.
+  `ORRBY_HEAVY_JOBS=2` gives that back.
+- Going back to 0.1.0 means restoring that copy, and what was done since is
+  lost. Every step: [Upgrade and roll back](docs/upgrade.md).
+
+## [0.1.0] - 2026-11-16
+
+The first version: your own cloud for your files, installed with Docker in a
+few minutes.
+
+### New
+
+- **Quick install**: one Docker image (or one program) and a setup wizard in
+  the browser. A one-time code printed in the server's logs proves that you
+  are the one setting it up.
+- **Your files where you want them**: on the server's disk or on S3-compatible
+  storage, plus folders that already exist on the server (movies, music, a
+  NAS), shown as they are, without copying them.
+- **Files**: folders, rename, move, download, and a trash that empties itself
+  after 30 days.
+- **Uploads that resume**: a large upload goes on where it stopped after a cut.
+  When a name is already taken, you choose: replace, keep both, or skip.
+- **Previews**: thumbnails of images, and a viewer for images, PDF files, text
+  and code.
+- **Home page**: the room your files take, by kind, and your recent files.
+- **Explorer**: list and grid, several files selected at once, keyboard
+  shortcuts, and drag and drop to upload or move.
+- **Accounts**: an administrator and users, and sessions that can be ended.
+- **In French and English**, with light and dark themes, and on a phone.
+- **Documentation**: install, settings, backup and restore, upgrade.
+
+### Security
+
+- Passwords are stored in a form that cannot be read back, failed sign-ins
+  are slowed down without locking the account's owner out, and stored secrets
+  (such as S3 keys) are encrypted.
+
+### Upgrading
+
+- Before each update that changes the database, Orrby copies it, so you can go
+  back. An older Orrby refuses a newer database instead of damaging it.
+
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/quelquun667/orrby/compare/v0.7.0...v1.0.0
+[0.7.0]: https://github.com/quelquun667/orrby/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/quelquun667/orrby/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/quelquun667/orrby/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/quelquun667/orrby/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/quelquun667/orrby/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/quelquun667/orrby/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/quelquun667/orrby/releases/tag/v0.1.0

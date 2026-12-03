@@ -1,0 +1,115 @@
+import { afterSave } from './guard.ts';
+
+/*
+ * The meeting point of a screen that holds pending changes and the things
+ * that must know about them: the save bar and the leave guard. The screen
+ * registers a source (how many changes, how to save them, how to drop them)
+ * while it is open; one source at a time, because one screen is open at a time.
+ */
+
+export interface PendingSource {
+	/** The number of changes not saved yet. */
+	readonly count: number;
+	/** Applies the changes. Whatever fails stays pending, so `count` tells how it went. */
+	save(): Promise<void>;
+	/** Drops every change. */
+	discard(): void;
+}
+
+/** What leaving the page does, once the person has answered. */
+export type LeaveAction = () => Promise<void> | void;
+
+class PendingChanges {
+	#source = $state.raw<PendingSource | null>(null);
+	/** A save is running. */
+	saving = $state(false);
+	/** Goes up each time something asks the save bar to draw the eye (see `nudge`). */
+	nudges = $state(0);
+	/** From the top of the save bar to the bottom of the window, in px; 0 while it is not shown. The toasts sit above it. */
+	barRoom = $state(0);
+	/** True while an approved way out runs, so the leave guard does not ask a second time. */
+	leaving = false;
+	/** An action that leaves the page (signing out), waiting for the person's answer. */
+	#waiting = $state.raw<LeaveAction | null>(null);
+
+	get waiting(): LeaveAction | null {
+		return this.#waiting;
+	}
+
+	get count(): number {
+		return this.#source?.count ?? 0;
+	}
+
+	/** Takes the place of the current source; the returned function gives it back. */
+	register(source: PendingSource): () => void {
+		this.#source = source;
+		return () => {
+			if (this.#source === source) {
+				this.#source = null;
+				this.saving = false;
+			}
+		};
+	}
+
+	/** Saves. Returns true when nothing is left pending afterwards. */
+	async save(): Promise<boolean> {
+		const source = this.#source;
+		if (!source || this.saving) return false;
+		this.saving = true;
+		try {
+			await source.save();
+		} finally {
+			this.saving = false;
+		}
+		return afterSave(source.count) === 'leave';
+	}
+
+	discard(): void {
+		this.#source?.discard();
+	}
+
+	/**
+	 * A change was just added to the pending list from a dialog: the save bar
+	 * draws the eye for a moment, so the person sees that it is not done yet.
+	 */
+	nudge(): void {
+		this.nudges++;
+	}
+
+	/**
+	 * Runs an action that makes the person leave the page (signing out) once
+	 * the pending changes are dealt with. With nothing pending it runs at once;
+	 * otherwise the leave guard asks first, and the action only runs on "Save
+	 * and leave" (when everything was saved) or "Leave without saving".
+	 * "Stay" never runs it.
+	 */
+	askBeforeLeaving(action: LeaveAction): void {
+		if (this.count <= 0) void action();
+		else this.#waiting = action;
+	}
+
+	/** The guard's answer to a waiting action: run it or drop it. */
+	settleWaiting(run: boolean): LeaveAction | null {
+		const action = this.#waiting;
+		this.#waiting = null;
+		return run ? action : null;
+	}
+
+	/** The session is over: what is pending is lost, passwords included. */
+	abandon(): void {
+		this.#waiting = null;
+		this.#source?.discard();
+	}
+}
+
+export const pending = new PendingChanges();
+
+/** Room the toasts keep under them, in px: above the save bar when it shows (sonner's own defaults otherwise). */
+export function toastOffsets(barRoom: number): {
+	offset: { bottom: number } | undefined;
+	mobileOffset: { bottom: number } | undefined;
+} {
+	if (!(barRoom > 0)) return { offset: undefined, mobileOffset: undefined };
+	const bottom = Math.round(barRoom) + 12;
+	return { offset: { bottom }, mobileOffset: { bottom } };
+}

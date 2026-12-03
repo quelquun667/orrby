@@ -1,0 +1,125 @@
+/*
+ * The look of rendered Markdown: the preview of a .md file and the Notes share it
+ * (the reset of Tailwind leaves no margins, sizes or bullets).
+ */
+.markdown-body {
+	font-size: 0.9375rem;
+	line-height: 1.65;
+	overflow-wrap: anywhere;
+}
+.markdown-body :is(h1, h2, h3, h4, h5, h6) {
+	margin: 1.5em 0 0.5em;
+	font-weight: 700;
+	line-height: 1.25;
+}
+.markdown-body > :first-child {
+	margin-top: 0;
+}
+.markdown-body h1 {
+	font-size: 1.75rem;
+	padding-bottom: 0.3em;
+	border-bottom: 1px solid var(--border);
+}
+.markdown-body h2 {
+	font-size: 1.375rem;
+	padding-bottom: 0.3em;
+	border-bottom: 1px solid var(--border);
+}
+.markdown-body h3 {
+	font-size: 1.125rem;
+}
+.markdown-body :is(p, ul, ol, blockquote, pre, table, hr) {
+	margin: 0 0 1em;
+}
+.markdown-body :is(ul, ol) {
+	padding-inline-start: 1.75em;
+}
+.markdown-body ul {
+	list-style: disc;
+}
+.markdown-body ol {
+	list-style: decimal;
+}
+.markdown-body li > :is(ul, ol) {
+	margin-bottom: 0;
+}
+/* A task: its box replaces the bullet, in a tight list (li > input) or a loose one (li > p > input). */
+.markdown-body li:has(> input[type='checkbox'], > p:first-child > input[type='checkbox']) {
+	list-style: none;
+	margin-inline-start: -1.4em;
+}
+.markdown-body input[type='checkbox'] {
+	margin-inline-end: 0.5em;
+	vertical-align: -0.1em;
+}
+.markdown-body a {
+	color: var(--primary-ink);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+.markdown-body :is(strong, th) {
+	font-weight: 700;
+}
+.markdown-body em {
+	font-style: italic;
+}
+.markdown-body blockquote {
+	padding-inline-start: 1em;
+	border-inline-start: 3px solid var(--border-strong);
+	color: var(--muted-foreground);
+}
+.markdown-body code {
+	font-family: var(--font-mono, ui-monospace, monospace);
+	font-size: 0.875em;
+	padding: 0.15em 0.35em;
+	border-radius: 4px;
+	background: var(--muted);
+}
+.markdown-body pre {
+	overflow-x: auto;
+	padding: 0.85em 1em;
+	border-radius: 6px;
+	background: var(--muted);
+	line-height: 1.5;
+}
+.markdown-body pre code {
+	padding: 0;
+	background: none;
+	font-size: 0.8125rem;
+}
+.markdown-body table {
+	display: block;
+	overflow-x: auto;
+	border-collapse: collapse;
+}
+.markdown-body :is(th, td) {
+	padding: 0.4em 0.8em;
+	border: 1px solid var(--border-strong);
+}
+.markdown-body th {
+	background: var(--muted);
+}
+.markdown-body [align='center'] {
+	text-align: center;
+}
+.markdown-body [align='right'] {
+	text-align: end;
+}
+.markdown-body hr {
+	border: 0;
+	border-top: 1px solid var(--border-strong);
+}
+.markdown-body img {
+	display: inline-block;
+	max-width: 100%;
+}
+.markdown-body :is(.md-remote-image, .md-image-text) {
+	display: inline-block;
+	padding: 0.05em 0.5em;
+	border: 1px dashed var(--border-strong);
+	border-radius: 4px;
+	font-size: 0.875em;
+}
+.markdown-body .md-image-text {
+	color: var(--muted-foreground);
+}

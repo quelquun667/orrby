@@ -1,0 +1,83 @@
+package auth
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func TestNewSetupCode(t *testing.T) {
+	group := `[` + setupCodeAlphabet + `]{4}`
+	format := regexp.MustCompile(`^` + group + `-` + group + `-` + group + `$`)
+	seen := map[string]bool{}
+	used := map[rune]bool{}
+	for range 500 {
+		code, err := NewSetupCode()
+		if err != nil {
+			t.Fatalf("NewSetupCode() error = %v", err)
+		}
+		if !format.MatchString(code) {
+			t.Fatalf("code %q does not look like XXXX-XXXX-XXXX from the alphabet", code)
+		}
+		if seen[code] {
+			t.Fatalf("code %q came twice in 500 draws", code)
+		}
+		seen[code] = true
+		for _, r := range strings.ReplaceAll(code, "-", "") {
+			used[r] = true
+		}
+	}
+	// 6,000 characters drawn: every one of the 31 letters and digits shows up.
+	if len(used) != len(setupCodeAlphabet) {
+		t.Errorf("%d distinct characters used, want all %d", len(used), len(setupCodeAlphabet))
+	}
+}
+
+func TestSetupCodeAlphabetHasNoLookAlikes(t *testing.T) {
+	for _, r := range "01ILO" {
+		if strings.ContainsRune(setupCodeAlphabet, r) {
+			t.Errorf("alphabet contains look-alike %q", r)
+		}
+	}
+	if len(setupCodeAlphabet) != 31 {
+		t.Errorf("alphabet has %d characters, want 31", len(setupCodeAlphabet))
+	}
+}
+
+func TestNormalizeSetupCode(t *testing.T) {
+	for typed, want := range map[string]string{
+		"K7QM-4XJ2-PR8T":           "K7QM4XJ2PR8T",
+		"k7qm4xj2pr8t":             "K7QM4XJ2PR8T",
+		" k7qm - 4xj2 - pr8t ":     "K7QM4XJ2PR8T",
+		"K7QM\t4XJ2\tPR8T":         "K7QM4XJ2PR8T",
+		"K7QM\u00a04XJ2PR8T":       "K7QM4XJ2PR8T",
+		"K7QM\u00854XJ2PR8T":       "K7QM4XJ2PR8T",
+		"K7QM\u20134XJ2\u2014PR8T": "K7QM4XJ2PR8T",
+		"K7QM\u22124XJ2\u2010PR8T": "K7QM4XJ2PR8T",
+		"":                         "",
+	} {
+		if got := NormalizeSetupCode(typed); got != want {
+			t.Errorf("NormalizeSetupCode(%q) = %q, want %q", typed, got, want)
+		}
+	}
+}
+
+func TestSetupCodeMatches(t *testing.T) {
+	const code = "K7QM-4XJ2-PR8T"
+	for _, typed := range []string{"K7QM-4XJ2-PR8T", "k7qm4xj2pr8t", " K7QM 4XJ2 PR8T "} {
+		if !SetupCodeMatches(code, typed) {
+			t.Errorf("SetupCodeMatches(%q) = false, want true", typed)
+		}
+	}
+	for _, typed := range []string{"", "K7QM-4XJ2-PR8U", "K7QM-4XJ2-PR8", "K7QM-4XJ2-PR8TT", "K7QM-4XJ2", "K7QM-4XJ2-PR8T" + strings.Repeat(" ", 60)} {
+		if SetupCodeMatches(code, typed) {
+			t.Errorf("SetupCodeMatches(%q) = true, want false", typed)
+		}
+	}
+	// Once setup is done the code is empty, and nothing matches it.
+	for _, typed := range []string{"", "-", " "} {
+		if SetupCodeMatches("", typed) {
+			t.Errorf("SetupCodeMatches(\"\", %q) = true, want false", typed)
+		}
+	}
+}

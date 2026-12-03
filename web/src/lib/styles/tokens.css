@@ -1,0 +1,160 @@
+/*
+ * Orrby design tokens (art direction B, "Clair").
+ *
+ * Raw values live here and only here: components use the Tailwind names
+ * mapped in theme.css (bg-card, text-muted-foreground, ...), never a hex.
+ * The names follow shadcn-svelte so its components work unchanged. Beware:
+ * shadcn's "accent" is the hover background; the brand colour is "primary".
+ *
+ * Colours are plain hex on purpose: tokens.test.ts reads this file and
+ * checks every text pair for WCAG AA contrast in both themes.
+ */
+
+:root {
+	--background: #eef1f5;
+	--foreground: #131a2b;
+	--card: #ffffff;
+	--card-foreground: #131a2b;
+	--popover: #ffffff;
+	--popover-foreground: #131a2b;
+
+	/* Brand: teal blue. -soft is the tinted background of selected items,
+	   -ink the brand colour for text and icons on light surfaces. */
+	--primary: #0e7490;
+	--primary-foreground: #ffffff;
+	--primary-soft: #e7f1f4;
+	--primary-ink: #0e7490;
+
+	--secondary: #eef1f5;
+	--secondary-foreground: #131a2b;
+	--muted: #eef1f5;
+	--muted-foreground: #4f5a6e;
+	--accent: #e4e8ef;
+	--accent-foreground: #131a2b;
+
+	/* Red is for destructive actions only. */
+	--destructive: #b93a2e;
+	--destructive-foreground: #ffffff;
+	--destructive-soft: #f8ebea;
+	--success: #1d7a4c;
+	--success-soft: #e1f2e8;
+	--warning: #9a5800;
+	--warning-soft: #f3ebe0;
+
+	--border: #e2e6ed;
+	--border-strong: #cdd4df;
+	--input: #7d889a;
+	--ring: #0e7490;
+
+	--sidebar: #eef1f5;
+	--sidebar-foreground: #131a2b;
+	--sidebar-primary: #0e7490;
+	--sidebar-primary-foreground: #ffffff;
+	--sidebar-accent: #e4e8ef;
+	--sidebar-accent-foreground: #131a2b;
+	--sidebar-border: #e2e6ed;
+	--sidebar-ring: #0e7490;
+
+	/* File type colours: icon colour and the tinted chip behind it. */
+	--file-pdf: #d0453a;
+	--file-pdf-soft: #f8e5e3;
+	--file-doc: #5d7285;
+	--file-doc-soft: #e8ebee;
+	--file-image: #8a63d2;
+	--file-image-soft: #efe9f9;
+	--file-video: #d6407a;
+	--file-video-soft: #f9e4ec;
+	--file-code: #3f8f3a;
+	--file-code-soft: #e4efe3;
+	--file-sheet: #1f8a65;
+	--file-sheet-soft: #e0efe9;
+	--file-archive: #9e6d00;
+	--file-archive-soft: #f5eedc;
+
+	--scrim: rgb(13 18 25 / 0.4);
+	--overlay-shadow: 0 16px 40px rgb(20 30 50 / 0.16);
+	--raised-shadow: 0 1px 2px rgb(20 30 50 / 0.06), 0 1px 1px rgb(20 30 50 / 0.04);
+
+	/* Motion: 120-250 ms, never linear, never over 300 ms. */
+	--duration-fast: 120ms;
+	--duration-base: 180ms;
+	--duration-slow: 250ms;
+	--easing-out: cubic-bezier(0.22, 1, 0.36, 1);
+	/* A light spring (about 8 % overshoot), for menus, dialogs and toasts. */
+	--easing-spring: linear(
+		0,
+		0.21 6%,
+		0.62 15%,
+		0.93 25%,
+		1.06 34%,
+		1.08 40%,
+		1.05 50%,
+		1.01 62%,
+		0.99 75%,
+		1
+	);
+}
+
+/* Dark is its own palette, not an inversion: the brand gets lighter, and
+   file colours are mixed with white so they stay readable on dark chips. */
+.dark {
+	--background: #0d1219;
+	--foreground: #e6ebf3;
+	--card: #151b25;
+	--card-foreground: #e6ebf3;
+	--popover: #1b2230;
+	--popover-foreground: #e6ebf3;
+
+	--primary: #569eb1;
+	--primary-foreground: #0b0f17;
+	--primary-soft: #132f3d;
+	--primary-ink: #87bac8;
+
+	--secondary: #0d1219;
+	--secondary-foreground: #e6ebf3;
+	--muted: #0d1219;
+	--muted-foreground: #9aa5b7;
+	--accent: #1f2733;
+	--accent-foreground: #e6ebf3;
+
+	--destructive: #f07b70;
+	--destructive-foreground: #0b0f17;
+	--destructive-soft: #382a31;
+	--success: #62c391;
+	--success-soft: #15281f;
+	--warning: #f0b357;
+	--warning-soft: #3c362e;
+
+	--border: #252e3c;
+	--border-strong: #344052;
+	--input: #66717f;
+	--ring: #569eb1;
+
+	--sidebar: #0d1219;
+	--sidebar-foreground: #e6ebf3;
+	--sidebar-primary: #569eb1;
+	--sidebar-primary-foreground: #0b0f17;
+	--sidebar-accent: #1f2733;
+	--sidebar-accent-foreground: #e6ebf3;
+	--sidebar-border: #252e3c;
+	--sidebar-ring: #569eb1;
+
+	--file-pdf: #df8179;
+	--file-pdf-soft: #392d34;
+	--file-doc: #919fac;
+	--file-doc-soft: #2b333d;
+	--file-image: #af95e0;
+	--file-image-soft: #313147;
+	--file-video: #e37da5;
+	--file-video-soft: #3a2d3c;
+	--file-code: #7cb379;
+	--file-code-soft: #283634;
+	--file-sheet: #67af96;
+	--file-sheet-soft: #243639;
+	--file-archive: #d6af5a;
+	--file-archive-soft: #38362f;
+
+	--scrim: rgb(0 0 0 / 0.6);
+	--overlay-shadow: 0 16px 40px rgb(0 0 0 / 0.55);
+	--raised-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+}

@@ -1,0 +1,811 @@
+[
+	{
+		"id": "data.owner",
+		"status": "ok",
+		"reason": ""
+	},
+	{
+		"id": "data.owner",
+		"status": "unchecked",
+		"reason": "measure_failed"
+	},
+	{
+		"id": "data.owner",
+		"status": "warning",
+		"reason": "open_to_others"
+	},
+	{
+		"id": "data.owner",
+		"status": "warning",
+		"reason": "other_owner"
+	},
+	{
+		"id": "data.writable",
+		"status": "ok",
+		"reason": ""
+	},
+	{
+		"id": "data.writable",
+		"status": "problem",
+		"reason": "not_writable"
+	},
+	{
+		"id": "data.writable",
+		"status": "unchecked",
+		"reason": "measure_failed"
+	},
+	{
+		"id": "disk.free",
+		"status": "ok",
+		"reason": "",
+		"backend": "local"
+	},
+	{
+		"id": "disk.free",
+		"status": "ok",
+		"reason": "",
+		"backend": "s3"
+	},
+	{
+		"id": "disk.free",
+		"status": "problem",
+		"reason": "very_low",
+		"backend": "local"
+	},
+	{
+		"id": "disk.free",
+		"status": "problem",
+		"reason": "very_low",
+		"backend": "s3"
+	},
+	{
+		"id": "disk.free",
+		"status": "unchecked",
+		"reason": "measure_failed"
+	},
+	{
+		"id": "disk.size",
+		"status": "ok",
+		"reason": ""
+	},
+	{
+		"id": "disk.size",
+		"status": "unchecked",
+		"reason": "measure_failed"
+	},
+	{
+		"id": "disk.size",
+		"status": "warning",
+		"reason": "small"
+	},
+	{
+		"id": "https.certificate",
+		"status": "ok",
+		"reason": ""
+	},
+	{
+		"id": "https.certificate",
+		"status": "problem",
+		"reason": "expired"
+	},
+	{
+		"id": "https.certificate",
+		"status": "problem",
+		"reason": "expires_soon"
+	},
+	{
+		"id": "https.certificate",
+		"status": "problem",
+		"reason": "untrusted"
+	},
+	{
+		"id": "https.certificate",
+		"status": "problem",
+		"reason": "wrong_name"
+	},
+	{
+		"id": "https.certificate",
+		"status": "unchecked",
+		"reason": "clock_behind"
+	},
+	{
+		"id": "https.certificate",
+		"status": "unchecked",
+		"reason": "no_base_url"
+	},
+	{
+		"id": "https.certificate",
+		"status": "unchecked",
+		"reason": "plain_http"
+	},
+	{
+		"id": "https.certificate",
+		"status": "unchecked",
+		"reason": "unreachable"
+	},
+	{
+		"id": "https.certificate",
+		"status": "warning",
+		"reason": "expires_soon"
+	},
+	{
+		"id": "mount.7.data_dir",
+		"status": "ok",
+		"reason": ""
+	},
+	{
+		"id": "mount.7.data_dir",
+		"status": "problem",
+		"reason": "inside"
+	},
+	{
+		"id": "mount.7.data_dir",
+		"status": "unchecked",
+		"reason": "skipped"
+	},
+	{
+		"id": "mount.7.indexed",
+		"status": "ok",
+		"reason": ""
+	},
+	{
+		"id": "mount.7.indexed",
+		"status": "problem",
+		"reason": "error"
+	},
+	{
+		"id": "mount.7.indexed",
+		"status": "unchecked",
+		"reason": "scanning"
+	},
+	{
+		"id": "mount.7.indexed",
+		"status": "unchecked",
+		"reason": "skipped"
+	},
+	{
+		"id": "mount.7.indexed",
+		"status": "warning",
+		"reason": "skipped"
+	},
+	{
+		"id": "mount.7.present",
+		"status": "ok",
+		"reason": ""
+	},
+	{
+		"id": "mount.7.present",
+		"status": "problem",
+		"reason": "bad_path"
+	},
+	{
+		"id": "mount.7.present",
+		"status": "problem",
+		"reason": "contains_data"
+	},
+	{
+		"id": "mount.7.present",
+		"status": "problem",
+		"reason": "inside_data"
+	},
+	{
+		"id": "mount.7.present",
+		"status": "problem",
+		"reason": "is_data"
+	},
+	{
+		"id": "mount.7.present",
+		"status": "problem",
+		"reason": "missing"
+	},
+	{
+		"id": "mount.7.present",
+		"status": "problem",
+		"reason": "not_dir"
+	},
+	{
+		"id": "mount.7.present",
+		"status": "problem",
+		"reason": "not_under_mounts"
+	},
+	{
+		"id": "mount.7.present",
+		"status": "problem",
+		"reason": "offline"
+	},
+	{
+		"id": "mount.7.present",
+		"status": "problem",
+		"reason": "replaced"
+	},
+	{
+		"id": "mount.7.present",
+		"status": "problem",
+		"reason": "suspect_empty"
+	},
+	{
+		"id": "mount.7.present",
+		"status": "problem",
+		"reason": "unverified"
+	},
+	{
+		"id": "mount.7.readable",
+		"status": "ok",
+		"reason": ""
+	},
+	{
+		"id": "mount.7.readable",
+		"status": "problem",
+		"reason": "denied"
+	},
+	{
+		"id": "mount.7.readable",
+		"status": "unchecked",
+		"reason": "skipped"
+	},
+	{
+		"id": "mount.7.trash",
+		"status": "problem",
+		"reason": "taken"
+	},
+	{
+		"id": "mount.7.watch",
+		"status": "ok",
+		"reason": ""
+	},
+	{
+		"id": "mount.7.watch",
+		"status": "unchecked",
+		"reason": "off"
+	},
+	{
+		"id": "mount.7.watch",
+		"status": "unchecked",
+		"reason": "skipped"
+	},
+	{
+		"id": "mount.7.watch",
+		"status": "warning",
+		"reason": "partial"
+	},
+	{
+		"id": "mount.7.watch",
+		"status": "warning",
+		"reason": "unsupported"
+	},
+	{
+		"id": "mount.7.writable",
+		"status": "ok",
+		"reason": ""
+	},
+	{
+		"id": "mount.7.writable",
+		"status": "problem",
+		"reason": "not_writable"
+	},
+	{
+		"id": "mount.7.writable",
+		"status": "unchecked",
+		"reason": "not_tried"
+	},
+	{
+		"id": "mount.7.writable",
+		"status": "unchecked",
+		"reason": "read_only_space"
+	},
+	{
+		"id": "mount.7.writable",
+		"status": "unchecked",
+		"reason": "skipped"
+	},
+	{
+		"id": "proxy.trusted",
+		"status": "ok",
+		"reason": "declared"
+	},
+	{
+		"id": "proxy.trusted",
+		"status": "ok",
+		"reason": "direct"
+	},
+	{
+		"id": "proxy.trusted",
+		"status": "warning",
+		"reason": "undeclared"
+	},
+	{
+		"id": "s3.bucket",
+		"status": "ok",
+		"reason": ""
+	},
+	{
+		"id": "s3.bucket",
+		"status": "problem",
+		"reason": "access_key"
+	},
+	{
+		"id": "s3.bucket",
+		"status": "problem",
+		"reason": "denied"
+	},
+	{
+		"id": "s3.bucket",
+		"status": "problem",
+		"reason": "dns"
+	},
+	{
+		"id": "s3.bucket",
+		"status": "problem",
+		"reason": "mismatch"
+	},
+	{
+		"id": "s3.bucket",
+		"status": "problem",
+		"reason": "no_bucket"
+	},
+	{
+		"id": "s3.bucket",
+		"status": "problem",
+		"reason": "not_s3"
+	},
+	{
+		"id": "s3.bucket",
+		"status": "problem",
+		"reason": "other"
+	},
+	{
+		"id": "s3.bucket",
+		"status": "problem",
+		"reason": "refused"
+	},
+	{
+		"id": "s3.bucket",
+		"status": "problem",
+		"reason": "signature"
+	},
+	{
+		"id": "s3.bucket",
+		"status": "problem",
+		"reason": "time_skewed"
+	},
+	{
+		"id": "s3.bucket",
+		"status": "problem",
+		"reason": "timeout"
+	},
+	{
+		"id": "s3.bucket",
+		"status": "problem",
+		"reason": "tls"
+	},
+	{
+		"id": "s3.bucket",
+		"status": "problem",
+		"reason": "wrong_region"
+	},
+	{
+		"id": "s3.bucket",
+		"status": "unchecked",
+		"reason": "skipped"
+	},
+	{
+		"id": "s3.clock",
+		"status": "ok",
+		"reason": ""
+	},
+	{
+		"id": "s3.clock",
+		"status": "problem",
+		"reason": "skewed"
+	},
+	{
+		"id": "s3.clock",
+		"status": "unchecked",
+		"reason": "no_date"
+	},
+	{
+		"id": "s3.clock",
+		"status": "warning",
+		"reason": "skewed"
+	},
+	{
+		"id": "s3.credentials",
+		"status": "ok",
+		"reason": ""
+	},
+	{
+		"id": "s3.credentials",
+		"status": "problem",
+		"reason": "access_key"
+	},
+	{
+		"id": "s3.credentials",
+		"status": "problem",
+		"reason": "denied"
+	},
+	{
+		"id": "s3.credentials",
+		"status": "problem",
+		"reason": "dns"
+	},
+	{
+		"id": "s3.credentials",
+		"status": "problem",
+		"reason": "mismatch"
+	},
+	{
+		"id": "s3.credentials",
+		"status": "problem",
+		"reason": "no_bucket"
+	},
+	{
+		"id": "s3.credentials",
+		"status": "problem",
+		"reason": "not_s3"
+	},
+	{
+		"id": "s3.credentials",
+		"status": "problem",
+		"reason": "other"
+	},
+	{
+		"id": "s3.credentials",
+		"status": "problem",
+		"reason": "refused"
+	},
+	{
+		"id": "s3.credentials",
+		"status": "problem",
+		"reason": "signature"
+	},
+	{
+		"id": "s3.credentials",
+		"status": "problem",
+		"reason": "time_skewed"
+	},
+	{
+		"id": "s3.credentials",
+		"status": "problem",
+		"reason": "timeout"
+	},
+	{
+		"id": "s3.credentials",
+		"status": "problem",
+		"reason": "tls"
+	},
+	{
+		"id": "s3.credentials",
+		"status": "problem",
+		"reason": "wrong_region"
+	},
+	{
+		"id": "s3.credentials",
+		"status": "unchecked",
+		"reason": "skipped"
+	},
+	{
+		"id": "s3.delete",
+		"status": "ok",
+		"reason": ""
+	},
+	{
+		"id": "s3.delete",
+		"status": "problem",
+		"reason": "access_key"
+	},
+	{
+		"id": "s3.delete",
+		"status": "problem",
+		"reason": "denied"
+	},
+	{
+		"id": "s3.delete",
+		"status": "problem",
+		"reason": "dns"
+	},
+	{
+		"id": "s3.delete",
+		"status": "problem",
+		"reason": "mismatch"
+	},
+	{
+		"id": "s3.delete",
+		"status": "problem",
+		"reason": "no_bucket"
+	},
+	{
+		"id": "s3.delete",
+		"status": "problem",
+		"reason": "not_s3"
+	},
+	{
+		"id": "s3.delete",
+		"status": "problem",
+		"reason": "other"
+	},
+	{
+		"id": "s3.delete",
+		"status": "problem",
+		"reason": "refused"
+	},
+	{
+		"id": "s3.delete",
+		"status": "problem",
+		"reason": "signature"
+	},
+	{
+		"id": "s3.delete",
+		"status": "problem",
+		"reason": "time_skewed"
+	},
+	{
+		"id": "s3.delete",
+		"status": "problem",
+		"reason": "timeout"
+	},
+	{
+		"id": "s3.delete",
+		"status": "problem",
+		"reason": "tls"
+	},
+	{
+		"id": "s3.delete",
+		"status": "problem",
+		"reason": "wrong_region"
+	},
+	{
+		"id": "s3.delete",
+		"status": "unchecked",
+		"reason": "skipped"
+	},
+	{
+		"id": "s3.keys",
+		"status": "problem",
+		"reason": "keys_missing"
+	},
+	{
+		"id": "s3.keys",
+		"status": "problem",
+		"reason": "misconfigured"
+	},
+	{
+		"id": "s3.keys",
+		"status": "problem",
+		"reason": "vault_locked"
+	},
+	{
+		"id": "s3.reach",
+		"status": "ok",
+		"reason": ""
+	},
+	{
+		"id": "s3.reach",
+		"status": "problem",
+		"reason": "access_key"
+	},
+	{
+		"id": "s3.reach",
+		"status": "problem",
+		"reason": "denied"
+	},
+	{
+		"id": "s3.reach",
+		"status": "problem",
+		"reason": "dns"
+	},
+	{
+		"id": "s3.reach",
+		"status": "problem",
+		"reason": "mismatch"
+	},
+	{
+		"id": "s3.reach",
+		"status": "problem",
+		"reason": "no_bucket"
+	},
+	{
+		"id": "s3.reach",
+		"status": "problem",
+		"reason": "not_s3"
+	},
+	{
+		"id": "s3.reach",
+		"status": "problem",
+		"reason": "other"
+	},
+	{
+		"id": "s3.reach",
+		"status": "problem",
+		"reason": "refused"
+	},
+	{
+		"id": "s3.reach",
+		"status": "problem",
+		"reason": "signature"
+	},
+	{
+		"id": "s3.reach",
+		"status": "problem",
+		"reason": "time_skewed"
+	},
+	{
+		"id": "s3.reach",
+		"status": "problem",
+		"reason": "timeout"
+	},
+	{
+		"id": "s3.reach",
+		"status": "problem",
+		"reason": "tls"
+	},
+	{
+		"id": "s3.reach",
+		"status": "problem",
+		"reason": "wrong_region"
+	},
+	{
+		"id": "s3.reach",
+		"status": "unchecked",
+		"reason": "skipped"
+	},
+	{
+		"id": "s3.read",
+		"status": "ok",
+		"reason": ""
+	},
+	{
+		"id": "s3.read",
+		"status": "problem",
+		"reason": "access_key"
+	},
+	{
+		"id": "s3.read",
+		"status": "problem",
+		"reason": "denied"
+	},
+	{
+		"id": "s3.read",
+		"status": "problem",
+		"reason": "dns"
+	},
+	{
+		"id": "s3.read",
+		"status": "problem",
+		"reason": "mismatch"
+	},
+	{
+		"id": "s3.read",
+		"status": "problem",
+		"reason": "no_bucket"
+	},
+	{
+		"id": "s3.read",
+		"status": "problem",
+		"reason": "not_s3"
+	},
+	{
+		"id": "s3.read",
+		"status": "problem",
+		"reason": "other"
+	},
+	{
+		"id": "s3.read",
+		"status": "problem",
+		"reason": "refused"
+	},
+	{
+		"id": "s3.read",
+		"status": "problem",
+		"reason": "signature"
+	},
+	{
+		"id": "s3.read",
+		"status": "problem",
+		"reason": "time_skewed"
+	},
+	{
+		"id": "s3.read",
+		"status": "problem",
+		"reason": "timeout"
+	},
+	{
+		"id": "s3.read",
+		"status": "problem",
+		"reason": "tls"
+	},
+	{
+		"id": "s3.read",
+		"status": "problem",
+		"reason": "wrong_region"
+	},
+	{
+		"id": "s3.read",
+		"status": "unchecked",
+		"reason": "skipped"
+	},
+	{
+		"id": "s3.write",
+		"status": "ok",
+		"reason": ""
+	},
+	{
+		"id": "s3.write",
+		"status": "problem",
+		"reason": "access_key"
+	},
+	{
+		"id": "s3.write",
+		"status": "problem",
+		"reason": "denied"
+	},
+	{
+		"id": "s3.write",
+		"status": "problem",
+		"reason": "dns"
+	},
+	{
+		"id": "s3.write",
+		"status": "problem",
+		"reason": "mismatch"
+	},
+	{
+		"id": "s3.write",
+		"status": "problem",
+		"reason": "no_bucket"
+	},
+	{
+		"id": "s3.write",
+		"status": "problem",
+		"reason": "not_s3"
+	},
+	{
+		"id": "s3.write",
+		"status": "problem",
+		"reason": "other"
+	},
+	{
+		"id": "s3.write",
+		"status": "problem",
+		"reason": "refused"
+	},
+	{
+		"id": "s3.write",
+		"status": "problem",
+		"reason": "signature"
+	},
+	{
+		"id": "s3.write",
+		"status": "problem",
+		"reason": "time_skewed"
+	},
+	{
+		"id": "s3.write",
+		"status": "problem",
+		"reason": "timeout"
+	},
+	{
+		"id": "s3.write",
+		"status": "problem",
+		"reason": "tls"
+	},
+	{
+		"id": "s3.write",
+		"status": "problem",
+		"reason": "wrong_region"
+	},
+	{
+		"id": "s3.write",
+		"status": "unchecked",
+		"reason": "skipped"
+	},
+	{
+		"id": "secrets.key",
+		"status": "ok",
+		"reason": "saved"
+	},
+	{
+		"id": "secrets.key",
+		"status": "problem",
+		"reason": "locked"
+	}
+]

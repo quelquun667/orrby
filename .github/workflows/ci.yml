@@ -1,0 +1,291 @@
+name: CI
+
+# Every job runs on the project's own machine (a self-hosted runner labelled
+# orrby-ct), not on GitHub's: the private repository's Actions minutes are
+# limited (owner's decision, 2026-11-17). Jobs there run one at a time.
+#
+# Pull requests into main only: main is protected and a branch must be up to
+# date with it before merging, so the merge commit is what the pull request
+# tested. A pull request into another branch (a stacked one) runs nothing: the
+# runner does one job at a time, and the stack is tested when its pull request
+# into main is (owner's decision, 2026-11-20). Run by hand from the Actions tab
+# when needed (owner's decision, 2026-11-17: the private repository's Actions
+# minutes are limited).
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Which parts a pull request touches. A job that is not needed is skipped,
+  # and a skipped job counts as passed for the required checks. A change to
+  # this workflow, or a run by hand, runs everything.
+  changes:
+    name: changes
+    runs-on: [self-hosted, orrby-ct]
+    outputs:
+      go: ${{ steps.diff.outputs.go }}
+      web: ${{ steps.diff.outputs.web }}
+      s3: ${{ steps.diff.outputs.s3 }}
+      docker: ${{ steps.diff.outputs.docker }}
+      tools: ${{ steps.diff.outputs.tools }}
+      scripts: ${{ steps.diff.outputs.scripts }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE" ]; then
+            files=".github/workflows/ci.yml"
+          else
+            files="$(git diff --name-only "$BASE"...HEAD)"
+          fi
+          echo "$files"
+          has() { printf '%s\n' "$files" | grep -qE "$1" && echo true || echo false; }
+          all='^\.github/workflows/ci\.yml$'
+          echo "go=$(has "$all|\.go$|^go\.(mod|sum)$|^internal/|^cmd/|^sqlc\.ya?ml$|^\.golangci\.ya?ml$")" >> "$GITHUB_OUTPUT"
+          echo "web=$(has "$all|^web/")" >> "$GITHUB_OUTPUT"
+          echo "s3=$(has "$all|^go\.(mod|sum)$|^internal/(storage|api)/")" >> "$GITHUB_OUTPUT"
+          echo "docker=$(has "$all|^Dockerfile$|^\.dockerignore$|^deploy/|^compose|^go\.(mod|sum)$|^web/package(-lock)?\.json$")" >> "$GITHUB_OUTPUT"
+          echo "tools=$(has "$all|^tools/|^internal/tools/")" >> "$GITHUB_OUTPUT"
+          echo "scripts=$(has "$all|^\.github/scripts/release-notes")" >> "$GITHUB_OUTPUT"
+
+  backend:
+    name: backend
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: [self-hosted, orrby-ct]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          # The runner keeps ~/go/pkg/mod between runs; restoring GitHub's copy
+          # over it fails with "File exists".
+          cache: false
+      - name: Download modules
+        run: go mod download
+      - name: Check generated sqlc code
+        # Fails when internal/db/store is out of date: run `make gen` and commit.
+        env:
+          SQLC_VERSION: 1.31.1
+          SQLC_SHA256: 497ae4fcdfa64c5b0c311ffe4c2bd991e43991e82e5367792ed78bc2dca27354
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/sqlc.tar.gz" \
+            "https://github.com/sqlc-dev/sqlc/releases/download/v${SQLC_VERSION}/sqlc_${SQLC_VERSION}_linux_amd64.tar.gz"
+          echo "${SQLC_SHA256}  $RUNNER_TEMP/sqlc.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/sqlc.tar.gz" -C "$RUNNER_TEMP" sqlc
+          "$RUNNER_TEMP/sqlc" diff
+      - name: Stub frontend build
+        # The binary embeds web/build; the frontend job checks the real build.
+        run: mkdir -p web/build && echo '<!doctype html><title>stub</title>' > web/build/200.html
+      - name: Lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          # Also lints the files built only for tests (the sample addon).
+          args: --build-tags=addontest
+      - name: Check vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+      - name: Test
+        # -short skips the long tests (a million rows, deep trees, large
+        # archives and images): the "Long tests" workflow runs them on main
+        # after each merge (issue #161).
+        run: go test -race -short -timeout 30m ./...
+      - name: Test addons with the sample addon
+        # The sample addon is built only with this tag, never in a release.
+        run: go test -race -timeout 30m -count=1 -tags addontest ./internal/addon/... ./internal/addons/... ./internal/addonhost/... ./internal/app/...
+
+  s3:
+    # The S3 storage against a real MinIO: internal/storage and the upload
+    # tests that read ORRBY_TEST_S3_* (skipped in the backend job).
+    name: s3
+    needs: changes
+    if: needs.changes.outputs.s3 == 'true'
+    runs-on: [self-hosted, orrby-ct]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          # The runner keeps ~/go/pkg/mod between runs; restoring GitHub's copy
+          # over it fails with "File exists".
+          cache: false
+      - name: Build MinIO
+        # MinIO no longer publishes images: the official release, pinned,
+        # built from its source.
+        env:
+          MINIO_RELEASE: RELEASE.2025-10-15T17-29-55Z
+        run: GOFLAGS=-mod=mod GOBIN="$RUNNER_TEMP/bin" go install -trimpath "github.com/minio/minio@${MINIO_RELEASE}"
+      - name: Start MinIO
+        run: |
+          echo "ORRBY_TEST_S3_ENDPOINT=http://127.0.0.1:19000" >> "$GITHUB_ENV"
+          echo "ORRBY_TEST_S3_ACCESS_KEY=orrbyci" >> "$GITHUB_ENV"
+          secret="$(openssl rand -hex 20)"
+          echo "::add-mask::$secret"
+          echo "ORRBY_TEST_S3_SECRET_KEY=$secret" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/minio-data"
+          MINIO_ROOT_USER=orrbyci MINIO_ROOT_PASSWORD="$secret" MINIO_BROWSER=off \
+            nohup "$RUNNER_TEMP/bin/minio" server --quiet --address 127.0.0.1:19000 "$RUNNER_TEMP/minio-data" > "$RUNNER_TEMP/minio.log" 2>&1 &
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:19000/minio/health/ready && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:19000/minio/health/ready
+      - name: Stub frontend build
+        run: mkdir -p web/build && echo '<!doctype html><title>stub</title>' > web/build/200.html
+      - name: Test against MinIO
+        run: go test -race -count=1 -run 'S3|Minio|Upload' ./internal/storage/ ./internal/api/
+      - name: MinIO log
+        if: failure()
+        run: cat "$RUNNER_TEMP/minio.log"
+
+  frontend:
+    name: frontend
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: [self-hosted, orrby-ct]
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Lint (Prettier, ESLint)
+        run: npm run lint
+      - name: Type check (svelte-check)
+        run: npm run check
+      - name: Test (Vitest)
+        run: npm test
+      - name: Audit dependencies
+        # Fails on a high or critical advisory outside the list in
+        # scripts/audit.mjs (owner's decision, 2026-11-17).
+        run: node scripts/audit.mjs
+      - name: Build
+        run: npm run build
+      - name: JS budget (opening)
+        # Prints the files loaded at opening and fails above 200 KiB gzip.
+        run: npm run budget
+      - name: JS budget script against the real build
+        # The script's tests skip without a build; run them on this one.
+        run: npx vitest --run scripts/js-budget.test.ts
+
+  scripts:
+    # The checks of the release workflow's scripts, when they change. Not a
+    # required check: a release runs them again before it publishes anything.
+    name: scripts
+    needs: changes
+    if: needs.changes.outputs.scripts == 'true'
+    runs-on: [self-hosted, orrby-ct]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Release notes
+        run: .github/scripts/release-notes-test.sh
+
+  docker:
+    # The image's size and a start: when what goes into it changes (the
+    # Dockerfile, the dependencies, the Compose files, how Orrby starts). Releases build it
+    # anyway.
+    name: docker
+    needs: changes
+    if: needs.changes.outputs.docker == 'true'
+    runs-on: [self-hosted, orrby-ct]
+    steps:
+      - uses: actions/checkout@v7
+      # The daemon's own builder: its layer cache stays on the runner's
+      # machine between runs, without GitHub's cache service.
+      - uses: docker/setup-buildx-action@v4
+        with:
+          driver: docker
+      - name: Build image (no push)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          push: false
+          tags: orrby:ci
+      # Add-ons are compiled in and stay dormant until added, so their only
+      # idle cost is disk space. The size is measured inside the container,
+      # because what `docker image inspect` reports depends on the image store
+      # (compressed with containerd, uncompressed with overlay2).
+      - name: Check image size (< 30 MB on disk)
+        run: |
+          stored=$(docker image inspect orrby:ci --format '{{.Size}}')
+          kb=$(docker run --rm --user 0 --entrypoint du orrby:ci -skx / | cut -f1)
+          echo "Image size: $((kb / 1000)) MB on disk, $((stored / 1000000)) MB stored"
+          test "$kb" -lt 30000
+      - name: Smoke test
+        # A name and a port of its own: the runner's machine is shared.
+        env:
+          NAME: orrby-ci-${{ github.run_id }}
+        run: |
+          docker run -d --name "$NAME" -p 127.0.0.1::8080 orrby:ci
+          for i in $(seq 1 30); do
+            [ "$(docker inspect "$NAME" --format '{{.State.Health.Status}}')" = healthy ] && break
+            sleep 1
+          done
+          docker inspect "$NAME" --format '{{.State.Health.Status}}' | grep -qx healthy
+          port="$(docker port "$NAME" 8080/tcp | sed -n 1p | sed 's/.*://')"
+          curl -fsS "http://127.0.0.1:$port/" | grep -q '<html'
+          docker stop "$NAME"
+          docker logs "$NAME"
+      - name: Clean up
+        if: always()
+        env:
+          NAME: orrby-ci-${{ github.run_id }}
+        run: |
+          docker rm -f "$NAME" 2>/dev/null || true
+          docker image rm orrby:ci 2>/dev/null || true
+
+  tools:
+    # The Tools image (ffmpeg, for the video previews): built, measured, and
+    # tested with sample videos and crafted files (tools/test-image.sh), then
+    # with Orrby reading a video through a job token (tools/test-with-orrby.sh).
+    name: tools
+    needs: changes
+    if: needs.changes.outputs.tools == 'true'
+    runs-on: [self-hosted, orrby-ct]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Image size (amd64; the release measures arm64)
+        # The runner's machine has no emulator for other architectures.
+        run: |
+          for arch in amd64; do
+            docker buildx build -f tools/Dockerfile --platform "linux/$arch" --output "type=local,dest=$RUNNER_TEMP/fs-$arch" .
+            echo "linux/$arch: $(($(du -skx "$RUNNER_TEMP/fs-$arch" | cut -f1) / 1000)) MB on disk"
+            rm -rf "$RUNNER_TEMP/fs-$arch"
+          done
+      - name: Build the image
+        run: docker buildx build -f tools/Dockerfile --platform linux/amd64 --load -t orrby-tools:ci .
+      - name: Test the image (sample videos, crafted files)
+        run: tools/test-image.sh orrby-tools:ci
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          # The runner keeps ~/go/pkg/mod between runs; restoring GitHub's copy
+          # over it fails with "File exists".
+          cache: false
+      - name: Test Orrby with the image (a video read through a job token)
+        run: tools/test-with-orrby.sh orrby-tools:ci
+      - name: Remove the image
+        # Each run tags a new orrby-tools:ci and would leave the previous one
+        # dangling (about 150 MB) on the runner.
+        if: always()
+        run: docker image rm -f orrby-tools:ci || true

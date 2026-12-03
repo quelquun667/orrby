@@ -1,0 +1,642 @@
+<script lang="ts">
+	import FileIcon from '@lucide/svelte/icons/file';
+	import FolderIcon from '@lucide/svelte/icons/folder';
+	import LinkIcon from '@lucide/svelte/icons/link';
+	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import XIcon from '@lucide/svelte/icons/x';
+	import { tick } from 'svelte';
+	import { toast } from 'svelte-sonner';
+	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
+	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import { focusFirstControl } from '#lib/components/ui/dialog/focus.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import { getLocale } from '#lib/i18n/locale.ts';
+	import * as m from '#lib/paraglide/messages.js';
+	import LinkPicker from '../shared/LinkPicker.svelte';
+	import { errorMessage } from './errors.ts';
+	import type { CalendarFiles } from './files-port.ts';
+	import type { CalendarApi, CalendarEvent, Colour, EventLink, Repeat, WallClock } from './types';
+	import {
+		browserZone,
+		COLOURS,
+		defaultTimes,
+		type DialogTarget,
+		losesExceptions,
+		MAX_DESCRIPTION_BYTES,
+		midnight,
+		moveSeries,
+		REPEATS,
+		textBytes
+	} from './view.ts';
+
+	/*
+	 * The box of an event, to create one or change one. For an occurrence of a
+	 * repeating event, "This event" or "All events" says what Save and Delete
+	 * touch. The focus starts on the title, Tab stays in the box, Enter saves,
+	 * and the focus goes back to what opened it when it closes. Its fields
+	 * scroll between a fixed title and a fixed row of buttons, so that Save
+	 * and Delete stay in view on a short screen.
+	 *
+	 * From "+ Link" > "Link an event" of a file (LinkEventDialog), a new event
+	 * starts with the item's name as its title and is linked to it once made.
+	 */
+	let {
+		open = $bindable(false),
+		target,
+		api,
+		files,
+		now = () => new Date(),
+		linkTo = null,
+		onchanged
+	}: {
+		open: boolean;
+		target: DialogTarget;
+		api: CalendarApi;
+		files: CalendarFiles;
+		now?: () => Date;
+		/** A new event is linked to this file or folder once made, and titled after it. */
+		linkTo?: { nodeId: string; name: string } | null;
+		/** Something was saved or deleted: the view reads itself again. */
+		onchanged: () => void;
+	} = $props();
+
+	let phase = $state<'loading' | 'ready' | 'failed'>('ready');
+	let shown = $state.raw<CalendarEvent | null>(null);
+	let title = $state('');
+	let place = $state('');
+	let description = $state('');
+	let colour = $state<Colour>('teal');
+	let allDay = $state(false);
+	let startDate = $state('');
+	let startTime = $state('09:00');
+	let endDate = $state('');
+	let endTime = $state('10:00');
+	let repeat = $state<Repeat>('none');
+	/** The last day of a repeating event, "" for none. */
+	let until = $state('');
+	let scope = $state<'one' | 'all'>('one');
+	let busy = $state(false);
+	let links = $state.raw<EventLink[]>([]);
+	let picking = $state(false);
+	let turn = 0;
+	let confirmOpen = $state(false);
+
+	const editing = $derived(target.kind === 'edit');
+	const oneOfMany = $derived(shown !== null && shown.occurrence !== null);
+
+	function fill(e: CalendarEvent | null, day: string) {
+		shown = e;
+		const times = e ?? defaultTimes(day, now());
+		title = e?.title ?? linkTo?.name.slice(0, 300) ?? '';
+		place = e?.place ?? '';
+		description = e?.description ?? '';
+		colour = e?.colour ?? 'teal';
+		allDay = e?.allDay ?? false;
+		startDate = times.start.date;
+		startTime = e?.allDay ? '09:00' : times.start.time;
+		endDate = times.end.date;
+		endTime = e?.allDay ? '10:00' : times.end.time;
+		repeat = e?.repeat ?? 'none';
+		until = e?.until ?? '';
+		scope = 'one';
+		links = [];
+	}
+
+	async function loadLinks(id: string) {
+		try {
+			links = (await api.eventLinks(id)).links;
+		} catch {
+			links = [];
+		}
+	}
+
+	// A fresh box each time it opens.
+	$effect(() => {
+		if (!open) return;
+		const t = target;
+		const mine = ++turn;
+		if (t.kind === 'new') {
+			fill(null, t.day);
+			phase = 'ready';
+			return;
+		}
+		phase = 'loading';
+		api.getEvent(t.id, t.occurrence).then(
+			(e) => {
+				if (mine !== turn) return;
+				fill(e, e.start.date);
+				phase = 'ready';
+				void loadLinks(t.id);
+				// The box opened on "Loading": its focus goes to the title now
+				// there is one, unless the person already moved it.
+				void tick().then(() => {
+					const title = document.getElementById('event-title');
+					const box = title?.closest('[data-slot="dialog-content"]');
+					const at = document.activeElement;
+					if (
+						title &&
+						box &&
+						(!box.contains(at) ||
+							at?.closest('[data-slot="event-actions"]') ||
+							at === box)
+					)
+						title.focus();
+				});
+			},
+			() => {
+				if (mine === turn) phase = 'failed';
+			}
+		);
+	});
+
+	/**
+	 * How many occurrences changed on their own saving would drop: only when
+	 * "all" is what is saved and the start, the all-day or the repeat changes.
+	 */
+	const lost = $derived.by(() => {
+		if (!shown || target.kind !== 'edit' || (oneOfMany && scope === 'one')) return 0;
+		const start: WallClock = { date: startDate, time: allDay ? '00:00' : startTime };
+		return losesExceptions(shown, { allDay, repeat, start }) ? (shown.exceptions ?? 0) : 0;
+	});
+
+	/** What deleting touches: one date, the whole series, or an event that does not repeat. */
+	const deleting = $derived<'one' | 'series' | 'event'>(
+		oneOfMany && scope === 'one' ? 'one' : shown && shown.repeat !== 'none' ? 'series' : 'event'
+	);
+	const confirmText = $derived.by(() => {
+		const name = shown?.title ?? title;
+		if (deleting === 'one') {
+			const day = new Intl.DateTimeFormat(getLocale(), {
+				weekday: 'long',
+				day: 'numeric',
+				month: 'long'
+			}).format(midnight(shown?.start.date ?? startDate));
+			return {
+				title: m.calendar_delete_title_one(),
+				text: m.calendar_delete_text_one({ title: name, day }),
+				label: m.calendar_delete_one()
+			};
+		}
+		return deleting === 'series'
+			? {
+					title: m.calendar_delete_title_series(),
+					text: m.calendar_delete_text_series({ title: name }),
+					label: m.calendar_delete()
+				}
+			: {
+					title: m.calendar_delete_title_event(),
+					text: m.calendar_delete_text_event({ title: name }),
+					label: m.calendar_delete()
+				};
+	});
+	const confirmExtra = $derived(
+		deleting === 'series' && (shown?.exceptions ?? 0) > 0
+			? m.calendar_delete_series_extra({ count: shown?.exceptions ?? 0 })
+			: undefined
+	);
+
+	const tooLong = $derived(textBytes(description) > MAX_DESCRIPTION_BYTES);
+
+	async function submit(event: SubmitEvent) {
+		event.preventDefault();
+		busy = true;
+		let start: WallClock = { date: startDate, time: allDay ? '00:00' : startTime };
+		let end: WallClock = { date: endDate, time: allDay ? '00:00' : endTime };
+		const fields = {
+			title,
+			place,
+			description,
+			colour,
+			allDay,
+			tz: shown?.tz ?? browserZone()
+		};
+		try {
+			if (target.kind === 'new') {
+				const made = await api.createEvent({
+					...fields,
+					start,
+					end,
+					repeat,
+					...(repeat !== 'none' && until !== '' ? { until } : {})
+				});
+				if (linkTo) await api.linkEvent(made.id, linkTo.nodeId);
+			} else if (oneOfMany && scope === 'one') {
+				await api.updateEvent(target.id, { ...fields, start, end }, shown?.occurrence);
+			} else {
+				if (oneOfMany && shown) {
+					// "All" from one occurrence: the series moves by what it moved.
+					const series = await api.getEvent(target.id);
+					({ start, end } = moveSeries(series.start, shown.start, { start, end }));
+				}
+				await api.updateEvent(target.id, {
+					...fields,
+					start,
+					end,
+					repeat,
+					until: repeat === 'none' ? '' : until
+				});
+			}
+			toast.success(
+				linkTo && target.kind === 'new'
+					? m.calendar_linkdialog_created({ name: linkTo.name })
+					: m.calendar_saved()
+			);
+			open = false;
+			onchanged();
+		} catch (error) {
+			toast.error(errorMessage(error) ?? m.calendar_save_failed());
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function remove() {
+		if (target.kind !== 'edit') return;
+		busy = true;
+		try {
+			await api.deleteEvent(
+				target.id,
+				oneOfMany && scope === 'one' ? shown?.occurrence : null
+			);
+			toast.success(m.calendar_deleted());
+			open = false;
+			onchanged();
+		} catch (error) {
+			toast.error(errorMessage(error) ?? m.calendar_delete_failed());
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function link(node: { id: string; name: string }) {
+		if (target.kind !== 'edit') return;
+		try {
+			await api.linkEvent(target.id, node.id);
+			toast.success(m.calendar_link_done({ name: node.name }));
+		} catch (error) {
+			toast.error(errorMessage(error) ?? m.calendar_link_failed());
+			throw error;
+		}
+		await loadLinks(target.id);
+	}
+
+	async function unlink(item: EventLink) {
+		if (target.kind !== 'edit') return;
+		try {
+			await api.unlinkEvent(target.id, item.linkId);
+			links = links.filter((l) => l.linkId !== item.linkId);
+		} catch {
+			toast.error(m.calendar_link_failed());
+		}
+	}
+
+	const stateText = (l: EventLink) =>
+		l.state === 'trashed'
+			? m.calendar_link_trashed()
+			: l.state === 'gone'
+				? m.calendar_link_gone()
+				: m.calendar_link_unavailable();
+
+	const repeatLabel: Record<Repeat, () => string> = {
+		none: m.calendar_repeat_none,
+		daily: m.calendar_repeat_daily,
+		weekly: m.calendar_repeat_weekly,
+		monthly: m.calendar_repeat_monthly,
+		yearly: m.calendar_repeat_yearly
+	};
+	const colourLabel: Record<Colour, () => string> = {
+		teal: m.calendar_colour_teal,
+		blue: m.calendar_colour_blue,
+		green: m.calendar_colour_green,
+		amber: m.calendar_colour_amber,
+		red: m.calendar_colour_red,
+		violet: m.calendar_colour_violet,
+		grey: m.calendar_colour_grey
+	};
+
+	const field =
+		'h-9 min-w-0 rounded-md border border-input bg-secondary px-2 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-50 pointer-coarse:h-11 pointer-coarse:text-base';
+</script>
+
+<Dialog.Root bind:open>
+	<Dialog.Content
+		onOpenAutoFocus={focusFirstControl}
+		class="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-lg"
+	>
+		<form class="flex min-h-0 flex-1 flex-col gap-4" data-slot="event-dialog" onsubmit={submit}>
+			<Dialog.Header>
+				<Dialog.Title>{editing ? m.calendar_edit() : m.calendar_new()}</Dialog.Title>
+				{#if oneOfMany}
+					<Dialog.Description>{m.calendar_repeating_hint()}</Dialog.Description>
+				{/if}
+			</Dialog.Header>
+			<!-- The fields scroll; the title above and the buttons below stay. -->
+			<div
+				class="-mx-5 -my-1 grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-5 py-1 sm:-mx-6 sm:px-6"
+				data-slot="event-fields"
+			>
+				{#if phase === 'loading'}
+					<p role="status" class="text-sm text-muted-foreground">
+						{m.calendar_loading()}
+					</p>
+				{:else if phase === 'failed'}
+					<p role="alert" class="text-sm text-destructive">{m.calendar_load_failed()}</p>
+				{:else}
+					<label class="grid gap-1 text-sm font-medium" for="event-title">
+						{m.calendar_field_title()}
+						<Input id="event-title" maxlength={300} required bind:value={title} />
+					</label>
+					<label class="flex items-center gap-2 text-sm font-medium">
+						<input
+							type="checkbox"
+							class="size-4 accent-primary"
+							bind:checked={allDay}
+						/>
+						{m.calendar_field_all_day()}
+					</label>
+					<div class="grid grid-cols-2 gap-2">
+						<label class="grid gap-1 text-sm" for="event-start-date">
+							{m.calendar_field_start()}
+							<input
+								id="event-start-date"
+								type="date"
+								min="2000-01-01"
+								max="2999-12-31"
+								required
+								class={field}
+								bind:value={startDate}
+								onchange={() => {
+									if (endDate < startDate) endDate = startDate;
+								}}
+							/>
+						</label>
+						<label class="grid gap-1 text-sm" for="event-start-time">
+							<span class={allDay ? 'opacity-50' : ''}>
+								{m.calendar_field_time()}
+							</span>
+							<input
+								id="event-start-time"
+								type="time"
+								required={!allDay}
+								disabled={allDay}
+								class={field}
+								bind:value={startTime}
+							/>
+						</label>
+						<label class="grid gap-1 text-sm" for="event-end-date">
+							{m.calendar_field_end()}
+							<input
+								id="event-end-date"
+								type="date"
+								min="2000-01-01"
+								max="2999-12-31"
+								required
+								class={field}
+								bind:value={endDate}
+							/>
+						</label>
+						<label class="grid gap-1 text-sm" for="event-end-time">
+							<span class={allDay ? 'opacity-50' : ''}>
+								{m.calendar_field_time()}
+							</span>
+							<input
+								id="event-end-time"
+								type="time"
+								required={!allDay}
+								disabled={allDay}
+								class={field}
+								bind:value={endTime}
+							/>
+						</label>
+					</div>
+					<div class="grid grid-cols-2 gap-2">
+						<label class="grid gap-1 text-sm" for="event-repeat">
+							{m.calendar_repeat_label()}
+							<select
+								id="event-repeat"
+								class={field}
+								disabled={oneOfMany && scope === 'one'}
+								bind:value={repeat}
+							>
+								{#each REPEATS as r (r)}
+									<option value={r}>{repeatLabel[r]()}</option>
+								{/each}
+							</select>
+						</label>
+						{#if repeat !== 'none'}
+							<label class="grid gap-1 text-sm" for="event-until">
+								{m.calendar_field_until()}
+								<input
+									id="event-until"
+									type="date"
+									min={oneOfMany ? '2000-01-01' : startDate}
+									max="2999-12-31"
+									class={field}
+									disabled={oneOfMany && scope === 'one'}
+									aria-describedby="event-until-hint"
+									bind:value={until}
+								/>
+							</label>
+							<p
+								id="event-until-hint"
+								class="col-span-2 text-xs text-muted-foreground"
+							>
+								{m.calendar_until_hint()}
+							</p>
+						{/if}
+					</div>
+					<label class="grid gap-1 text-sm font-medium" for="event-place">
+						{m.calendar_field_place()}
+						<Input id="event-place" maxlength={300} bind:value={place} />
+					</label>
+					<fieldset class="grid gap-1 text-sm">
+						<legend class="mb-1 font-medium">{m.calendar_field_colour()}</legend>
+						<div class="flex flex-wrap gap-2">
+							{#each Object.entries(COLOURS) as [name, hex] (name)}
+								<label
+									class="grid size-8 cursor-pointer place-items-center rounded-full ring-offset-2 ring-offset-background has-checked:ring-2 has-checked:ring-ring has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:size-10"
+									style="background: {hex}"
+									title={colourLabel[name as Colour]()}
+								>
+									<input
+										type="radio"
+										name="event-colour"
+										value={name}
+										class="sr-only"
+										aria-label={colourLabel[name as Colour]()}
+										bind:group={colour}
+									/>
+								</label>
+							{/each}
+						</div>
+					</fieldset>
+					<label class="grid gap-1 text-sm font-medium" for="event-description">
+						{m.calendar_field_description()}
+						<textarea
+							id="event-description"
+							rows="3"
+							class="min-h-16 rounded-md border border-input bg-secondary px-2 py-1.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 pointer-coarse:text-base"
+							aria-invalid={tooLong}
+							bind:value={description}></textarea>
+						{#if tooLong}
+							<span role="alert" class="text-xs text-destructive">
+								{m.calendar_error_description_too_long()}
+							</span>
+						{/if}
+					</label>
+					{#if oneOfMany}
+						<fieldset
+							class="grid gap-1 rounded-md border p-3 text-sm"
+							data-slot="scope"
+						>
+							<legend class="px-1 font-medium">{m.calendar_scope_label()}</legend>
+							<label class="flex items-center gap-2">
+								<input
+									type="radio"
+									name="event-scope"
+									value="one"
+									class="size-4 accent-primary"
+									bind:group={scope}
+								/>
+								{m.calendar_scope_one()}
+							</label>
+							<label class="flex items-center gap-2">
+								<input
+									type="radio"
+									name="event-scope"
+									value="all"
+									class="size-4 accent-primary"
+									bind:group={scope}
+								/>
+								{m.calendar_scope_all()}
+							</label>
+						</fieldset>
+					{/if}
+					{#if lost > 0}
+						<p
+							role="status"
+							class="flex items-start gap-2 rounded-md bg-warning-soft p-3 text-sm text-warning"
+							data-slot="exceptions-warning"
+						>
+							<TriangleAlertIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+							{m.calendar_exceptions_warning({ count: lost })}
+						</p>
+					{/if}
+					{#if editing}
+						<section class="grid gap-2" aria-label={m.calendar_links_heading()}>
+							<div class="flex items-center gap-2">
+								<h3 class="flex-1 text-sm font-semibold text-muted-foreground">
+									{m.calendar_links_heading()}
+								</h3>
+								<Button
+									type="button"
+									variant="secondary"
+									size="sm"
+									onclick={() => (picking = true)}
+								>
+									<LinkIcon aria-hidden="true" />
+									{m.calendar_links_add()}
+								</Button>
+							</div>
+							{#if links.length === 0}
+								<p class="text-sm text-muted-foreground">
+									{m.calendar_links_none()}
+								</p>
+							{:else}
+								<ul class="grid gap-1" data-slot="event-links">
+									{#each links as l (l.linkId)}
+										{@const Icon = l.isDir ? FolderIcon : FileIcon}
+										<li
+											class="flex items-center gap-2 rounded-md border px-2 py-1 text-sm"
+										>
+											<Icon
+												class="size-4 shrink-0 text-muted-foreground"
+												aria-hidden="true"
+											/>
+											{#if l.state === 'live'}
+												<button
+													type="button"
+													class="min-w-0 flex-1 truncate text-start hover:underline"
+													onclick={() => {
+														open = false;
+														files
+															.open(l)
+															.catch(() =>
+																toast.error(
+																	m.calendar_link_failed()
+																)
+															);
+													}}
+												>
+													{l.name}
+													<span class="text-muted-foreground">
+														{l.path}
+													</span>
+												</button>
+											{:else}
+												<span
+													class="min-w-0 flex-1 truncate text-muted-foreground"
+												>
+													{stateText(l)}
+												</span>
+											{/if}
+											<Button
+												type="button"
+												variant="ghost"
+												size="icon"
+												aria-label={m.calendar_unlink({
+													name: l.name ?? stateText(l)
+												})}
+												onclick={() => unlink(l)}
+											>
+												<XIcon aria-hidden="true" />
+											</Button>
+										</li>
+									{/each}
+								</ul>
+							{/if}
+						</section>
+					{/if}
+				{/if}
+			</div>
+			<Dialog.Footer class="shrink-0 gap-2 border-t pt-4" data-slot="event-actions">
+				{#if editing && phase === 'ready'}
+					<Button
+						type="button"
+						variant="ghost"
+						class="text-destructive sm:me-auto"
+						disabled={busy}
+						onclick={() => (confirmOpen = true)}
+					>
+						<Trash2Icon aria-hidden="true" />
+						{oneOfMany && scope === 'one'
+							? m.calendar_delete_one()
+							: m.calendar_delete()}
+					</Button>
+				{/if}
+				<Dialog.Close type="button" class={buttonVariants({ variant: 'ghost' })}>
+					{m.action_cancel()}
+				</Dialog.Close>
+				<Button
+					type="submit"
+					disabled={busy || phase !== 'ready' || title.trim() === '' || tooLong}
+				>
+					{editing ? m.action_save() : m.calendar_create()}
+				</Button>
+			</Dialog.Footer>
+		</form>
+	</Dialog.Content>
+</Dialog.Root>
+
+<ConfirmDialog
+	bind:open={confirmOpen}
+	title={confirmText.title}
+	description={confirmText.text}
+	confirmLabel={confirmText.label}
+	extra={confirmExtra}
+	onconfirm={remove}
+/>
+
+<LinkPicker bind:open={picking} api={files.api} onpick={link} />

@@ -1,0 +1,61 @@
+import { createHttpApi } from './client.ts';
+import { createMockApi } from './mock.ts';
+import type { Api } from './types.ts';
+
+/** True under `npm run dev:mock`: the UI runs on the in-memory API. */
+export const MOCK_API = import.meta.env.VITE_ORRBY_MOCK_API === '1';
+
+/** The API the app talks to: the mock in `dev:mock`, the Go server otherwise. */
+export const api: Api = MOCK_API
+	? createMockApi({
+			preset: presetFromUrl(),
+			demoStorage: demoStorageFromUrl(),
+			demoMounts: new URLSearchParams(globalThis.location?.search).get('mounts') === 'demo',
+			demoAddons: demoAddonsFromUrl(),
+			demoConfirm: demoConfirmFromUrl(),
+			// Old files and duplicates for the Storage page; `&cleanup=none` leaves them out.
+			demoCleanup: new URLSearchParams(globalThis.location?.search).get('cleanup') !== 'none'
+		})
+	: createHttpApi();
+
+/** `?mock=ready` or `?mock=login` opens a screen with setup already done (dev:mock only). */
+function presetFromUrl(): 'ready' | 'login' | undefined {
+	const value = new URLSearchParams(globalThis.location?.search).get('mock');
+	return value === 'ready' || value === 'login' ? value : undefined;
+}
+
+/** `&demo-confirm=password`, `code` or `sso`: sensitive actions ask a confirmation first (dev:mock only). */
+function demoConfirmFromUrl(): 'password' | 'code' | 'sso' | undefined {
+	const value = new URLSearchParams(globalThis.location?.search).get('demo-confirm');
+	return value === 'password' || value === 'code' || value === 'sso' ? value : undefined;
+}
+
+/** `&storage=s3`, `s3-locked` or `s3-down` sets the demo up on S3 (dev:mock only). */
+function demoStorageFromUrl(): 'local' | 's3' | 's3-locked' | 's3-down' | undefined {
+	const value = new URLSearchParams(globalThis.location?.search).get('storage');
+	return value === 's3' || value === 's3-locked' || value === 's3-down' ? value : undefined;
+}
+
+/** `&addons=error`, `busy` or `fail` makes a component fail, `devices` adds the Devices component (dev:mock only). */
+function demoAddonsFromUrl():
+	'error' | 'busy' | 'fail' | 'devices' | 'directory' | 'ntfsimport' | 'checking' | undefined {
+	const value = new URLSearchParams(globalThis.location?.search).get('addons');
+	return value === 'error' ||
+		value === 'busy' ||
+		value === 'fail' ||
+		value === 'devices' ||
+		value === 'directory' ||
+		value === 'ntfsimport' ||
+		value === 'checking'
+		? value
+		: undefined;
+}
+
+export {
+	ApiError,
+	isCancelled,
+	onConfirmRequired,
+	onPasswordChangeRequired,
+	retryAfterConfirm
+} from './client.ts';
+export type * from './types.ts';

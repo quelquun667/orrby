@@ -1,0 +1,57 @@
+/*
+ * The coloured text of the viewer. `shiki` is given one theme that only names
+ * CSS variables; they are set here, for both modes, on the colours of the
+ * card the text sits on (all pass the AA contrast against it). Imported from
+ * routes/layout.css.
+ */
+
+:root {
+	--shiki-foreground: var(--card-foreground);
+	--shiki-background: transparent;
+	--shiki-token-constant: #0b6e8f;
+	--shiki-token-string: #1d7a4c;
+	--shiki-token-string-expression: #1d7a4c;
+	--shiki-token-comment: #5d6b80;
+	--shiki-token-keyword: #8a3fb0;
+	--shiki-token-parameter: #9a5800;
+	--shiki-token-function: #1a5fb4;
+	--shiki-token-punctuation: #4f5a6e;
+	--shiki-token-link: #0e7490;
+}
+
+.dark {
+	--shiki-token-constant: #6fc3de;
+	--shiki-token-string: #7fd3a4;
+	--shiki-token-string-expression: #7fd3a4;
+	--shiki-token-comment: #8e9ab0;
+	--shiki-token-keyword: #c79bea;
+	--shiki-token-parameter: #f0b357;
+	--shiki-token-function: #8ab8f0;
+	--shiki-token-punctuation: #aab4c5;
+	--shiki-token-link: #87bac8;
+}
+
+/* One block per line, numbered by a counter, so a long line scrolls instead of wrapping. */
+.viewer-lines {
+	counter-reset: line;
+	tab-size: 4;
+	color: var(--shiki-foreground);
+}
+
+.viewer-line {
+	display: block;
+	min-height: 1.25rem;
+	padding-inline-end: 1rem;
+	counter-increment: line;
+}
+
+.viewer-line::before {
+	content: counter(line);
+	display: inline-block;
+	/* Two tab stops wide (tab-size 4), so a tab in the code lands on a stop after the gutter. */
+	width: 8ch;
+	padding-inline-end: 0.75rem;
+	text-align: end;
+	color: var(--muted-foreground);
+	user-select: none;
+}

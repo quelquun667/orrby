@@ -1,0 +1,393 @@
+# Upgrade and roll back
+
+Last checked: 2026-12-03, with Docker Compose and the `deploy/docker-compose.yml` of `main` at f40c179: the image of the tag `v0.7.0` (schema 35) updated to an image built from `main` (schema 37), put back by the copy, then updated again; both images were built locally and tagged, so there was no `docker compose pull`. The trial used the project name `rel100` (volume `rel100_data`, where yours is `orrby_data`), the container name `rel100-orrby` and port 18480 in place of `orrby` and 8080. "Without Docker" was not run. The sections "From X to Y" below keep the date and the trial of their own update: they were not run again.
+
+## From 0.7.0 to 1.0.0
+
+Last checked: 2026-12-03, on amd64, with Docker Compose: the 0.7.0 image (built from the tag `v0.7.0`) and the 1.0.0 image (built from `main` at f40c179), with the Compose file of `main`, which is identical to the one of 0.7.0. The images were built locally and tagged, so there was no pull. One override file named the image and the container, put the container on the host network (`network_mode: host`, `ORRBY_PORT=18480`, `ORRBY_BASE_URL=http://127.0.0.1:18480`, `ORRBY_TOOLS_LISTEN` empty: the test directory and the test provider listened only on 127.0.0.1 of the host), and mounted a folder of the host on `/mnt/shared`; the project name was `rel100` (so its volume was `rel100_data`, where yours is `orrby_data`).
+
+1. Back up first ([Back up and restore](backup-restore.md)) and note that you run 0.7.0.
+2. The Compose file has not changed since 0.7.0: keep yours and your `docker-compose.override.yml`.
+3. Set `ORRBY_IMAGE_TAG=1.0.0`, then `docker compose pull` and `docker compose up -d` (with `--profile outils` when you run the Tools container). In the trial (local images, no pull): `ORRBY_IMAGE_TAG=1.0.0 docker compose -p rel100 up -d` recreated the container in 0.43 s, and `/healthz` answered 200 at 0.54 s.
+4. Read the log. Orrby copies the database first (`orrby-35-to-37-<date>.db` in `/data/backups`), then migrates from schema 35 to 37. Wait for `database ready` with `schema_version` 37:
+
+   ```sh
+   docker logs orrby | grep -E 'copying|copied|database ready|listening'
+   ```
+
+5. You stay signed in, but a session opened before 1.0 counts as not confirmed: its first sensitive action (creating an API token, changing accounts or roles, the settings of the directory or of single sign-on, resetting the secrets vault or the S3 keys) asks for the password once, and the code with two-step sign-in. API tokens, passwords, two-step sign-in, links, groups and permissions stay as they are.
+6. Mounted spaces keep their trash: at its first start, 1.0 adopts the `.trash` folder at the root of each mounted space it may write to, and writes its mark in it (a read-only space gets none: Orrby writes nothing on its disk) (`.trash/.orrby-trash-mark`). From then on, a `.trash` without that mark is not taken for Orrby's.
+7. "Linked accounts without a password" (single sign-on) is off after the update: the accounts linked to single sign-on keep their password.
+
+Measured in the Docker trial:
+
+- 0.7.0, `up -d` in 0.40 s, set up with the code from `docker logs`, with a managed storage and the mounted folder: the administrator "alex" with two-step sign-in, and "emma" and "lucas"; three files uploaded by tus (a 5 MiB file of random bytes, SHA-256 `75b65d7e4d4c1888...`, a text file at the root, and a CSV in a folder "Projects"); a team space "HR" with `write` for "emma" and `read` for "lucas", where "emma" uploaded a CSV by tus; a share link of the 5 MiB file with a password, and a drop link on "Projects" where a visitor sent a file; an API token of "alex"; Notes added, with one note; two files of the mounted space put in the trash from Orrby; Directory set for the test Active Directory (Samba 4) and synced (3 accounts and 3 groups created, "alex", "emma" and "lucas" in To link); single sign-on set for the test provider (Dex 2.46.1), and "chloe", an account of the directory, linked to it from My account. The browser sessions of "alex" and "emma" were kept for after the update.
+- Updating to 1.0.0: the copy (a 684,032 bytes database, a copy of 679,936 bytes) took 31 ms, `database ready` at schema 37 came 10 ms after it, `orrby listening` 59 ms later. The mark appeared in the `.trash` of the mounted space at that start.
+- Found again: the four files with the same SHA-256 (the CSV of "HR" read by "emma"); "HR" with the same access ("lucas" listed it and was refused an upload, `403 forbidden`); the share link (page 200, the password accepted, a download without a session with the same SHA-256) and the drop link (page 200, a visitor's upload accepted); the token (200 on `/api/v1/spaces`); the note; two-step sign-in of "alex" (his sign-in asked for the code); "chloe" signing in with her directory password and with the Dex button; a sync of the directory (0.03 s). Both files of the mounted space were listed in the trash: one was restored to its place, put in the trash again (with the mark still there) and deleted for good; later the trash was emptied (each step answered 200 or 204, and the files left the disk).
+- The sessions of 0.7.0 still answered 200. Creating an API token with them answered `403 confirm_required` (`"method": "password"`, `"needsCode": true` for "alex", `false` for "emma"); after `POST /api/v1/auth/confirm` with the password (and the code for "alex"), the same request answered 201. The setting "Linked accounts without a password" was off, and "chloe" signed in with her password.
+- Memory (`docker stats`, 3 samples 10 s apart, from 20 s after a start with no request): a fresh start with no component 32.3 to 33.2 MiB; fresh with Notes 32.3 to 33.1 MiB; the trial server (Notes, Directory set and synced, single sign-on) 33.7 to 34.0 MiB.
+- Image: 27.4 MB on disk (`du -skx /` in the container, as the CI: 27,444 kB, under the limit of 30,000 kB); the 0.7.0 image measured 27,180 kB the same way.
+
+To go back to 0.7.0: 0.7.0 refuses a database at schema 37 and changes nothing, exit code 1, with the message `database schema 37 comes from a newer version of Orrby (this one knows up to 35): run that newer version, or restore a copy from /data/backups: see "Upgrade and roll back" in the README`; Docker started it again and again (9 restarts in about 35 seconds), so stop it first. In the trial, following [Roll back](#roll-back) with the copy `orrby-35-to-37-<date>.db` (`docker compose stop`, 0.06 s; the `docker run ... alpine:3.24 sh -c` of step 2, 0.24 s; then `ORRBY_IMAGE_TAG=0.7.0 docker compose up -d`, `/healthz` 200 after 0.24 s) gave `database ready` at schema 35 with 0.7.0 and everything as it was before the update: the sessions, the files and their SHA-256, "HR" and its access, both links, the token, the note, two-step sign-in, "chloe" with her password and with Dex, the sync, and both files in the trash of the mounted space. Lost: what was done with 1.0 (the two tokens made after the confirmation, the visitor's second file), and the file deleted for good from the mounted trash with 1.0, which 0.7.0 still lists while the disk no longer has it. The log said `orphan sweep held`, as described in [Roll back](#roll-back). The mark stays in `.trash`: 0.7.0 ignores it (it is listed nowhere), and when 1.0 was started again on the copy, it adopted the `.trash` once more and wrote a new mark. The details of the new columns are in [Schemas 36 and 37](#schemas-36-and-37-trash-mark-and-confirmed-sessions).
+
+## From 0.6.0 to 0.7.0
+
+Last checked: 2026-11-27, on amd64, with Docker Compose: the 0.6.0 image (built from the tag `v0.6.0`) and the 0.7.0 image (built from `main` at f9a82d3), with the Compose file of `main`, which is identical to the one of 0.6.0. The images were built locally and tagged, so there was no pull; the trial used an override file to name the container and publish port 18480, and the project name `rel070` (so its volume was `rel070_data`, where yours is `orrby_data`). The test directory and the test provider of single sign-on listened only on 127.0.0.1 of the host, so for them a second override put the container on the host network (`network_mode: host`, `ORRBY_PORT=18470`, `ORRBY_BASE_URL=http://127.0.0.1:18470`, `ORRBY_TOOLS_LISTEN` empty); your Orrby reaches your domain controller and your provider over the network, without this.
+
+1. Back up first ([Back up and restore](backup-restore.md)) and note that you run 0.6.0.
+2. The Compose file has not changed since 0.6.0: keep yours and your `docker-compose.override.yml`.
+3. Set `ORRBY_IMAGE_TAG=0.7.0`, then `docker compose pull` and `docker compose up -d` (with `--profile outils` when you run the Tools container). In the trial (local images, no pull): `ORRBY_IMAGE_TAG=<0.7.0 image> docker compose -p rel070 up -d` recreated the container in 1.27 s, and `/healthz` answered 200 at 1.40 s.
+4. Read the log. Orrby copies the database first (`orrby-33-to-35-<date>.db` in `/data/backups`), then migrates from schema 33 to 35. Wait for `database ready` with `schema_version` 35:
+
+   ```sh
+   docker logs orrby | grep -E 'copying|copied|database ready|listening'
+   ```
+
+5. Accounts: nothing changes for them. Passwords, sessions, two-step sign-in, API tokens, groups and permissions stay as they are, and nobody signs in through a directory or single sign-on before an administrator adds and sets the component.
+6. No component is added by the update. To sign in with Active Directory or LDAP, add Directory (AD/LDAP): Administration > Components, or `docker exec orrby orrby install ldap` ([Directory](directory.md)). Single sign-on is the component Single sign-on (SSO), `orrby install sso`, and needs `ORRBY_BASE_URL` ([Single sign-on](sso.md)). Adding or removing a component copies the database first (`orrby-before-addons-<date>.db` in `/data/backups`).
+7. A local account is never merged with an account of the directory or an identity of single sign-on that has the same name: the name waits in Administration > Users > To link, where an administrator links it, renames the local account or ignores it. Until then the local account signs in with its Orrby password only. An identity of single sign-on is linked by the person, from My account > Single sign-on.
+
+Measured in the Docker trial:
+
+- 0.6.0, `up -d` in 0.81 s, set up with the code from `docker logs`: the administrator "alex" and two people, "emma" and "lucas" (three names that are also in the test directory); a folder "Projects" and three files uploaded by tus (a 5 MiB file of random bytes, SHA-256 `7eb016a1542def79...`, and a CSV in the folder, a text file at the root); a team space "HR" with `write` (edit) for "emma" and `read` for "lucas", where "emma" uploaded the CSV by tus; a share link of the 5 MiB file (without options); an API token of "alex" (read and write, 90 days); the account rule changed to ask for a digit (`PATCH /api/v1/admin/password-rules`).
+- Updating to 0.7.0: the copy (a 548,864 bytes database, a copy of 544,768 bytes) took 20 ms, `database ready` at schema 35 came 30 ms after it, `orrby listening` 47 ms later. The four files read back with the same SHA-256 (the CSV of "HR" read by "emma"). "HR" was listed in Administration > Team spaces with the same access; "lucas" listed it and was refused an upload (`403 forbidden`). The share link's page answered 200, and a download without a session gave the same SHA-256. The token answered 200 on `/api/v1/spaces`. The account rule still asked for a digit (0.7.0 adds `minKinds`, 0 by default). "alex", "emma" and "lucas" signed in (200), and `orrby list` showed every component "not added".
+- Directory: `docker exec ... orrby install ldap` returned in 0.21 s (`ldap added.`). Set for the test Active Directory (Samba 4, LDAPS with its own certificate authority, a service account, the groups `Orrby`, `RH` and `Compta`, the administrators group `OrrbyAdmins`), Test found 8 people. The first sync took 0.04 s: 3 accounts created ("chloe", "hugo", and "sarah" through a nested group) and the 3 groups; a disabled account and an account in none of the groups were not created. "alex", "emma" and "lucas" were not merged: they were listed in To link (source `ldap`, with the local account), stayed `local`, and signed in with their Orrby password; the directory password of "alex" was refused (401). "chloe" signed in with her directory password (200).
+- Single sign-on: `orrby install sso` returned in 0.08 s. Set for the test provider (Dex 2.46.1, issuer `https://127.0.0.1:5556/dex`, its certificate authority, the access group `Orrby`, the scopes `openid email profile groups`), Test said the trial succeeded. Without the `groups` scope, Dex sent no groups and every sign-in was refused (`sso sign-in refused` with `reason` `access_group` in the log), although Test said the same. With it, "alex" (local), "chloe" and "sarah" (from the directory) were each refused with `reason` `to_link` and listed in To link (source `oidc`); no account was made or merged. "chloe" then signed in with her password, linked her identity from My account > Single sign-on (her password, then Dex), and signed in with the Dex button; her line left To link.
+- Memory (`docker stats`, 3 samples 10 s apart, from 20 s after a start): a fresh start with no component 30.5 to 30.7 MiB; Directory set and synced, after a restart with no request, 32.4 to 32.6 MiB; the same just after a sync (run with a session opened before the restart), 33.8 to 33.9 MiB; Directory and single sign-on after a sync, 33.5 to 33.7 MiB. A sign-in with a password raises it for a while (argon2): 46 to 55 MiB after six of them.
+- Image: 27.2 MB on disk (`du -skx /` in the container, as the CI: 27,180 kB, under the limit of 30,000 kB); the 0.6.0 image measured 25.6 MB the same way.
+
+To go back to 0.6.0: 0.6.0 refuses a database at schema 35 and changes nothing, exit code 1, with the message `database schema 35 comes from a newer version of Orrby (this one knows up to 33): run that newer version, or restore a copy from /data/backups: see "Upgrade and roll back" in the README`; with `restart: unless-stopped`, Docker starts it again and again (the trial counted 6 restarts in 5 seconds), so stop it first. In the trial, following [Roll back](#roll-back) with the copy `orrby-33-to-35-<date>.db` (`docker compose stop`, 0.06 s; the `docker run ... alpine:3.24 sh -c` of step 2 with the volume of the project, 0.24 s; then `ORRBY_IMAGE_TAG=0.6.0 docker compose up -d`, `/healthz` 200 after 0.34 s) gave `database ready` at schema 33 with 0.6.0, the four files with the same SHA-256, "HR" with its access ("lucas" still refused an upload), the share link and its download, the token, the account rule, and "alex", "emma" and "lucas" signing in. Everything done since the update is lost: the accounts and groups made by the directory and their personal spaces ("chloe" got 401), the To link list, the linked identities of single sign-on, and the components added with their settings and secrets (`/api/v1/addons/ldap/status` answered `404 addon_not_found`). `/data/backups` also held three `orrby-before-addons-<date>.db`, one for each component added: they are at schema 35, so they cannot take you back to 0.6.0. The log said `orphan sweep held`, as described in [Roll back](#roll-back). The details of the new tables are in [Schemas 34 and 35](#schemas-34-and-35-directory-and-single-sign-on).
+
+## From 0.5.0 to 0.6.0
+
+Last checked: 2026-11-26, on amd64, with Docker Compose: the 0.5.0 image (built from the tag `v0.5.0`) and the 0.6.0 image (built from `main` at d77f287), with the Compose file of `main`, which is identical to the one of 0.5.0. The images were built locally and tagged, so there was no pull; the trial used an override file to name the container and publish port 18460, and the project name `rel060` (so its volume was `rel060_data`, where yours is `orrby_data`).
+
+1. Back up first ([Back up and restore](backup-restore.md)) and note that you run 0.5.0.
+2. The Compose file has not changed since 0.5.0: keep yours and your `docker-compose.override.yml`.
+3. Set `ORRBY_IMAGE_TAG=0.6.0`, then `docker compose pull` and `docker compose up -d` (with `--profile outils` when you run the Tools container). In the trial (local images, no pull): `ORRBY_IMAGE_TAG=<0.6.0 image> docker compose -p rel060 up -d` recreated the container in 0.45 s.
+4. Read the log. Orrby copies the database first (`orrby-31-to-33-<date>.db` in `/data/backups`), then migrates from schema 31 to 33. Wait for `database ready` with `schema_version` 33:
+
+   ```sh
+   docker logs orrby | grep -E 'copying|copied|database ready|listening'
+   ```
+
+5. Shared spaces: a space without an owner made before 0.6 (a shared space) becomes a team space, with its files and its permissions, and appears in Administration > Team spaces. It has **no limit of its own** until an administrator gives it one there. In 0.5.0 a file sent to such a space had to fit in the quota of the person who sent it, without counting in it afterwards; from 0.6.0 it counts in the space's quota, never in the sender's, so the people who send files there get that room back for their own uploads.
+6. Passwords: the rules stay those of 0.5.0 (10 characters for an account, 8 with the four kinds of characters for a link) until an administrator changes them in Administration > Security. A stricter rule never locks anyone out: an old password still signs in, and My account asks for a new one ([Password rules](teams.md#password-rules)).
+7. No component is added by the update. To mount Orrby as a drive, add Network drive (WebDAV): Administration > Components, or `docker exec orrby orrby install webdav`; then each person makes an API token in My account ([Mount Orrby as a drive](webdav.md)).
+
+Measured in the Docker trial:
+
+- 0.5.0, started in 0.37 s, set up with the code from `docker logs`: the administrator "alex" and two people, "sam" and "robin"; a folder and three files (a 5 MiB file of random bytes, a text file and a CSV) uploaded by tus; a share link of the 5 MiB file and a drop link on the folder (both without options), and a visitor without a session who sent a 1,048,699 bytes file through the drop link by tus; Notes added by `docker exec ... orrby install notes` and one note.
+- 0.5.0 refused an 8-character password with no digit for "sam" (`too_short`: 0.5.0 asks for 10 characters), so "sam" got an 11-letter password with no digit.
+- 0.5.0 has no API to make a shared space, nor to set a quota: with the container stopped, the trial added them to a copy of `orrby.db` with SQL (a `managed` space "Team" without an owner, `write` for "sam" and `read` for "robin" on its root, a quota of 3 MiB for "sam") and put the copy back. "sam" then sent a 1 MiB file into "Team" by tus: accepted, and "sam" still used 0 bytes; a 4 MiB file was refused (`413 quota_exceeded`) by the 3 MiB quota of "sam".
+- Updating to 0.6.0: the copy (a 577,536 bytes database, a copy of 573,440 bytes) took 16 ms, `database ready` at schema 33 came 28 ms after it, `orrby listening` 62 ms later, and the container was running 0.45 s after the command. The four files read back with the same SHA-256 (the 1 MiB file of "Team" included), and the note was there. The share link still worked: `/s/<token>` answered 200 (with `Referrer-Policy: no-referrer`), and a download without a session gave the same SHA-256; the drop link's page answered 200 and its list of received files named the visitor's file.
+- "Team" was listed in Administration > Team spaces with its 1,048,576 bytes, no quota and the access of "sam" and "robin". "sam" still used 0 bytes with a quota of 3 MiB, and the 4 MiB file refused by 0.5.0 was now accepted in "Team".
+- With the account rule changed to ask for a digit (`PATCH /api/v1/admin/password-rules`), "sam" signed in with the old password (200), and the answer carried `"passwordChangeAsked": true` (it was absent before the rule changed).
+- An API token made by "alex" (`POST /api/v1/account/tokens`, read and write, 90 days, 49 characters): `curl -H "Authorization: Bearer <token>" .../api/v1/spaces` answered 200, and making a link with it answered `403 token_not_allowed`.
+- `docker exec ... orrby install webdav` returned after 5.1 s (`webdav added.`; installing Notes on 0.5.0 also took 5.1 s in this trial). `curl -u alex:<token> -X PROPFIND -H "Depth: 1" .../api/v1/addons/webdav/` answered 207 with the space `alex/`, and `.../webdav/alex/Projects/` listed the 5 MiB file, the visitor's file and the CSV with their sizes. "Team" answered 404 to the token of "alex": an administrator's token is never an administrator, and "alex" had no permission on "Team".
+- After `docker restart`, `/healthz` answered 200 within 0.47 s.
+
+To go back to 0.5.0: 0.5.0 refuses a database at schema 33 and changes nothing, exit code 1, with the message `database schema 33 comes from a newer version of Orrby (this one knows up to 31): run that newer version, or restore a copy from /data/backups: see "Upgrade and roll back" in the README`; with `restart: unless-stopped`, Docker starts it again and again (the trial counted 6 restarts in 5 seconds), so stop it first. In the trial, following [Roll back](#roll-back) with the copy `orrby-31-to-33-<date>.db` (`docker compose stop`, a `docker run ... alpine:3.24 sh -c` that puts the copy in place of `orrby.db` as in step 2, with the volume of the project, 0.27 s, then `ORRBY_IMAGE_TAG=0.5.0 docker compose up -d`) gave `database ready` at schema 31 with 0.5.0, the four files back with the same SHA-256, the note there, "sam" signing in, and the drive gone (`addon_not_found`). Everything done since the update is lost: groups, team space settings and quotas, permissions, file type rules, password rules, the journal, API tokens (a drive mounted with one stops working), and the components added since. A file sent since the update (here the 4 MiB file of "Team") stays in the storage, not listed by 0.5.0: see [Roll back](#roll-back) for when it is deleted. The details of the new tables are in [Schemas 32 and 33](#schemas-32-and-33-teams).
+
+## From 0.4.0 to 0.5.0
+
+Last checked: 2026-11-24, on amd64, with Docker Compose: the 0.4.0 image (built from the tag `v0.4.0`) and the 0.5.0 image (built from `main` at 8d0cdeb, the same code as the release), with the Compose file of `main`, which is identical to the one of 0.4.0. The images were built locally and tagged, so there was no pull; the trial used an override file to name the container and publish port 18430, and the project name `orrby-v05trial` (so its volume was `orrby-v05trial_data`, where yours is `orrby_data`).
+
+1. Back up first ([Back up and restore](backup-restore.md)) and note that you run 0.4.0.
+2. The Compose file has not changed since 0.4.0: keep yours and your `docker-compose.override.yml`.
+3. Set `ORRBY_IMAGE_TAG=0.5.0`, then `docker compose pull` and `docker compose up -d` (with `--profile outils` when you run the Tools container). In the trial (local images, no pull): `ORRBY_IMAGE_TAG=v05trial-050 docker compose -p orrby-v05trial up -d` recreated the container in 0.42 s.
+4. Read the log. Orrby copies the database first (`orrby-28-to-31-<date>.db` in `/data/backups`), then migrates from schema 28 to 31. Wait for `database ready` with `schema_version` 31:
+
+   ```sh
+   docker logs orrby | grep -E 'copying|copied|database ready|listening'
+   ```
+
+5. Who may create links: the update writes the server's default from the setup's audience, everyone for "For me and my family", only the people allowed for "For a team". Change it, and the setting of each person, in Administration > Users ([Share links and drop links](links.md)).
+6. A copied link starts with `ORRBY_BASE_URL` when it is set, otherwise with the address the browser used: behind a reverse proxy, set `ORRBY_BASE_URL` to the public address ([ORRBY_BASE_URL](configuration.md#orrby_base_url)).
+7. No component is added by the update. Devices: Administration > Components, or `docker exec orrby orrby install devices` ([Devices](addons.md#devices)). Adding it makes a copy `orrby-before-addons-<date>.db` first. Each open page of Orrby keeps a WebSocket to `/api/v1/addons/devices/ws`: Caddy passes it as it is; nginx needs `proxy_http_version 1.1;`, `proxy_set_header Upgrade $http_upgrade;` and `proxy_set_header Connection "upgrade";` in the `location` block (not run for this page).
+
+Measured in the Docker trial: 0.4.0 started in 0.75 s and set up with the code from `docker logs`; a folder and six files (a 5 MiB file of random bytes and five small ones: a text file, a list, a CSV, a JSON file and a file of one byte) uploaded by tus; Notes and Reminders added by `docker exec ... orrby install` (0.10 s and 0.08 s); two notes and one reminder. Updating to 0.5.0: the copy (a 585,728 bytes database, a copy of 581,632 bytes) took 13 ms, `database ready` at schema 31 came 5 ms after it, `orrby listening` 70 ms after the start, and the container was running 0.42 s after the command; the six files read back with the same SHA-256, and the two notes and the reminder were there. A share link of the 5 MiB file, made without options (it ends in 7 days): its page `/s/<token>` answered 200 (with `Referrer-Policy: no-referrer`), and a download without a session gave the same SHA-256. A drop link on the folder (7 days by default): a visitor without a session uploaded a 1,048,699 bytes file by tus through `/api/v1/public/<token>/upload`; it landed in the folder with the same SHA-256 and the link's list of received files named it, with the name the visitor gave. `docker exec ... orrby install devices` took 0.10 s (`devices added.`), `install calendar` 0.07 s and `install convert` 0.08 s (Convert waits for the Tools container, which the trial did not start). After `docker restart`, `/healthz` answered 200 within 0.41 s.
+
+To go back to 0.4.0: 0.4.0 refuses a database at schema 31 and changes nothing, exit code 1, with the message `database schema 31 comes from a newer version of Orrby (this one knows up to 28): run that newer version, or restore a copy from /data/backups: see "Upgrade and roll back" in the README`; with `restart: unless-stopped`, Docker starts it again and again (the trial counted 6 restarts in 5 seconds), so stop it first. In the trial, following [Roll back](#roll-back) with the copy `orrby-28-to-31-<date>.db` (`docker compose stop`, the `docker run ... alpine:3.24 sh -c` command of step 2 with the volume of the project, 0.27 s, then `ORRBY_IMAGE_TAG=0.4.0 docker compose up -d`) gave `database ready` at schema 28 with 0.4.0, the six files back with the same SHA-256, the two notes and the reminder there, and Devices gone (`addon_not_found`; the components were Notes and Reminders again). Everything done since the update is lost: the links (their addresses stop working), the list of received files, the devices and the files waiting for them, and the components added since. The files received through a drop link stay in the storage, not listed by 0.4.0: see [Roll back](#roll-back) for when they are deleted. The details of the new tables are in [Schemas 29 to 31](#schemas-29-to-31-links-and-files-of-components).
+
+## From 0.3.0 to 0.4.0
+
+Last checked: 2026-11-21, on amd64, with Docker Compose: the 0.3.0 image (built from the tag `v0.3.0`, in 64 s) with the Compose file of 0.3.0, then the 0.4.0 image (built from `main` at 7260114, the same code as the release, in 53 s) and the Compose file of `main`, which was then identical to the one of 0.3.0 (the memory of the Tools container went from 512 MB to 1 GB after the trial, on 2026-11-22). The Tools image was built from `main` with `docker build -f tools/Dockerfile` (29 s). The images were built locally and tagged, so there was no pull; the trial used an override file to name the container and publish port 18095.
+
+1. Back up first ([Back up and restore](backup-restore.md)) and note that you run 0.3.0.
+2. Take the new `deploy/docker-compose.yml` and keep your `docker-compose.override.yml`. The file changed in one place since 0.3.0: the Tools container has 1 GB of memory instead of 512 MB (`mem_limit` and `memswap_limit`), which lets Convert take larger pictures; if you keep your own copy, change those two lines in it.
+3. Set `ORRBY_IMAGE_TAG=0.4.0`, then `docker compose pull` and `docker compose up -d` (with `--profile outils` when you run the Tools container). In the trial (local images, no pull): `ORRBY_IMAGE_TAG=v04trial-main docker compose up -d` recreated the container in 0.57 s.
+4. Read the log. Orrby copies the database first (`orrby-27-to-28-<date>.db` in `/data/backups`), migrates from schema 27 to 28, and the components already added update their own tables when they start. Wait for `database ready` with `schema_version` 28:
+
+   ```sh
+   docker logs orrby | grep -E 'copying|copied|database ready|listening'
+   ```
+
+5. No component is added by the update. Calendar and Convert: Administration > Components, or `docker exec orrby orrby install calendar` and `docker exec orrby orrby install convert` ([Components](addons.md)). Adding one makes a copy `orrby-before-addons-<date>.db` first.
+6. Convert needs the Tools container: `docker compose --profile outils up -d`. Wait until `docker compose --profile outils ps` shows it `healthy` (about 10 seconds) before converting: right after it started, a conversion was refused with `tools_missing` ("Conversions need the Tools service") and Convert's status said it was not available; a moment later both were fine. Its memory is the `mem_limit` of `deploy/docker-compose.yml` and decides how large a picture can be converted: [Memory of the Tools container](addons.md#memory-of-the-tools-container).
+7. The Orrby image no longer has `apk`, and its `wget` does not speak HTTPS. The health check (`wget` on `http://127.0.0.1:8080/healthz`) and `docker exec orrby orrby ...` are not concerned.
+
+Measured in the Docker trial: 0.3.0 set up with the code from `docker logs`, a folder, a 5 MiB file and five small ones uploaded (tus: a text file, a list, a CSV, a 103 KB PNG, a 2 KB MP4), Notes and Reminders added by `docker exec ... orrby install` (0.17 s and 0.10 s), two notes (one linked to the folder) and one reminder. Updating to 0.4.0: the copy (a 565,248 bytes database, a copy of 561,152 bytes) took 14 ms, `database ready` at schema 28 came 4 ms after it, `orrby listening` 60 ms after the start, and the container was running 0.57 s after the command; the six files read back with the same SHA-256, the two notes, their link to the folder and the reminder were there, and the list of tasks answered empty. `docker exec ... orrby install calendar` took 0.21 s and `install convert` 0.14 s, each with its copy (Convert answered "waits for the Tools container"); a weekly event was created and listed. `docker compose --profile outils up -d` started the Tools container in 0.38 s. With it healthy, a 103 KB PNG became an 8,248 bytes JPG and the 2 KB MP4 became `sample (2).mp4` (the name `sample.mp4` was taken), both done 1.32 s after the request. A zip of three files (44 bytes, 0.16 s) and the zip of the whole folder (8 files and 1 folder, 5,359,041 bytes, 0.13 s) passed Python's `zipfile.testzip()`, and the three small files in the first had the same SHA-256 as the originals.
+
+To go back to 0.3.0: 0.3.0 refuses a database at schema 28 and changes nothing, exit code 1, with the message `database schema 28 comes from a newer version of Orrby (this one knows up to 27): run that newer version, or restore a copy from /data/backups: see "Upgrade and roll back" in the README`; with `restart: unless-stopped`, Docker starts it again and again (the trial counted 6 restarts in 5 seconds), so stop it first. In the trial, following [Roll back](#roll-back) with the copy `orrby-27-to-28-<date>.db` (`docker compose stop`, the `docker run ... alpine:3.24 sh -c` command of step 2 with the volume of the project, 0.39 s, then `ORRBY_IMAGE_TAG=0.3.0 docker compose up -d`) gave `database ready` at schema 27 with 0.3.0, the six files back with the same SHA-256, the two notes and the reminder there, and Calendar gone (`addon_not_found`; the list of components had no Calendar and no Convert). Everything done since the update is lost: calendar events, the Convert component, and the list of the work shown in Activity. The details of the new table are in [Schema 28](#schema-28-task-queue).
+
+## From 0.2.0 to 0.3.0
+
+Last checked: 2026-11-20, on amd64, with Docker Compose: the 0.2.0 image (built from the tag `v0.2.0`) with the Compose file of 0.2.0, then the 0.3.0 image (built from `main` at 4f07d64, the same code as the release) and the Compose file of `main`, which is identical to the one of 0.2.0. On 2026-11-19 the same update had been checked on the release binary of 0.2.0 replaced by a binary built from `main`, with a mounted space of 303 files.
+
+1. Back up first ([Back up and restore](backup-restore.md)) and note that you run 0.2.0.
+2. Take the new `deploy/docker-compose.yml` and keep your `docker-compose.override.yml` (the file did not change between 0.2.0 and 0.3.0).
+3. Set `ORRBY_IMAGE_TAG=0.3.0`, then `docker compose pull` and `docker compose up -d` (with `--profile outils` when you run the Tools container). In the trial (local images, no pull): `ORRBY_IMAGE_TAG=0.3.0 docker compose up -d` recreated the container in 0.4 s.
+4. Read the log. Orrby copies the database first (`orrby-25-to-27-<date>.db` in `/data/backups`), migrates from schema 25 to 27, and the components already added update their own tables when they start (Notes builds a new search index of its notes; Video previews a table of refused sources). Wait for `database ready` with `schema_version` 27:
+
+   ```sh
+   docker logs orrby | grep -E 'copying|copied|database ready|listening'
+   ```
+
+5. No component is added by the update. Version history and Reminders: Administration > Components, or `docker exec orrby orrby install history` and `docker exec orrby orrby install reminders` ([Components](addons.md)). Adding them makes a copy `orrby-before-addons-<date>.db` first.
+
+Measured in the Docker trial: 0.2.0 set up with the code from `docker logs`, a folder, a 5 MiB file and three small ones uploaded (tus), Notes added by `docker exec … orrby install notes` with three notes, one linked to the folder. Updating to 0.3.0: the copy (405,504 bytes) took 10 ms, `database ready` at schema 27 came 16 ms after it started, the container was running 0.4 s after the command; all four files read back with the same SHA-256, and the notes and the link to the folder were there. `docker exec … orrby install history` took 0.08 s and `install reminders` 0.10 s, each with its copy; a reminder was created, the spaces showed `history: true`. Two-step sign-in was turned on (10 recovery codes): after it, the password alone gave only the challenge (200 with `twoFactor`), and no session (`/auth/me` answered 401).
+
+To go back to 0.2.0: 0.2.0 refuses a database at schema 27 and changes nothing, exit code 1, with the message `database schema 27 comes from a newer version of Orrby (this one knows up to 25): run that newer version, or restore a copy from <data>/backups`; with `restart: unless-stopped`, Docker starts it again and again (the trial counted 5 restarts in 5 seconds), so stop it first. In the trial, following [Roll back](#roll-back) with the copy `orrby-25-to-27-<date>.db` (`docker compose stop`, the `docker run … alpine:3.24 sh -c` command of step 2 with the volume of the project, then `ORRBY_IMAGE_TAG=0.2.0 docker compose up -d`) gave `database ready` at schema 25 with 0.2.0, the files back with the same SHA-256, the notes there, and the two-step sign-in endpoints answering 404. Everything done since the update is lost: two-step sign-in (the account signs in with its password alone again), reminders and old versions. The details of the new tables are in [Schema 27](#schema-27-version-history).
+
+## From 0.1.0 to 0.2.0
+
+Last checked: 2026-11-18, with the 0.1.0 release binary replaced by a binary built from `main` (4ca6e51) on the same data folder, once with local storage (300 files, a mounted space, a trash) and once with S3 storage (MinIO), then back to 0.1.0 by the copy. The same day, the Docker Compose route was checked too: an image at schema 14 with the 0.1.0 compose file, then the 0.2.0 image and compose file (database copy, files unchanged, `tools-secret` volume made and the Tools container accepted), the old image refused on the upgraded database, and back by the copy with the commands below.
+
+1. Back up first ([Back up and restore](backup-restore.md)) and note that you run 0.1.0.
+2. Take the new `deploy/docker-compose.yml` and keep your `docker-compose.override.yml`. The new file declares the `tools-secret` volume and `init: true` for the Tools container; if you run Tools, you need both ([the details](#tools-container-shared-secret-02)).
+3. Set `ORRBY_IMAGE_TAG=0.2.0`, then `docker compose pull` and `docker compose up -d` (with `--profile outils` when you run the Tools container).
+4. Read the log. Orrby copies the database first (`orrby-14-to-25-<date>.db` in `/data/backups`) and migrates from schema 14 to 25: the migrations only add tables and triggers, and one builds the index of names for search (about 1 second per 100,000 files and folders: [the part below](#schemas-15-to-19-name-index-and-change-feed)). Wait for `database ready` with `schema_version` 25.
+5. No component is added by the update: Administration > Components, or `docker exec orrby orrby install notes` ([Components](addons.md)).
+
+Measured in that trial: from the line that starts the copy to `database ready`, 28 ms with 300 files (20 ms with S3); every file read back with the same SHA-256, the trash, favorites, search, the storage report and a mounted space worked, and Notes could be added and linked to a file.
+
+To go back to 0.1.0: 0.1.0 refuses a database at schema 25 and changes nothing ("database schema 25 comes from a newer version of Orrby"), so follow [Roll back](#roll-back) with the copy `orrby-14-to-25-<date>.db`. What was done in Orrby since the update (favorites, notes, a restored trash item) is lost, and the files added since stay in the storage, as described there.
+
+## Upgrade
+
+1. Back up first (see [Back up and restore](backup-restore.md)), and note the version you run now: that is the tag to go back to. Orrby writes it in its log when it starts, and shows it in Administration, About (the same page gives the data folder and the schema number of the database, which "Read the logs" below also explains):
+
+   ```sh
+   docker logs orrby | grep 'orrby listening'
+   ```
+
+   ```
+   "msg":"orrby listening","version":"1.0.0","addr":":8080"
+   ```
+
+   The `version` of a published image is its tag (`1.0.0`, set by `.github/workflows/release.yml`); an image you built yourself shows the `VERSION` build argument, which `make docker` sets to the commit it was built from (`9ce2cfe`); a plain `docker build .` gives `dev`. If you run `latest`, write that version in `ORRBY_IMAGE_TAG` now, so you always know it. The published versions are on the [releases page](https://github.com/quelquun667/orrby/releases); each release is tagged with its full version (`0.2.0`) and its minor version (`0.2`) on the image.
+
+2. Set the new tag, in your shell or in a `.env` file next to `docker-compose.yml`, then pull and restart:
+
+   ```sh
+   export ORRBY_IMAGE_TAG=<new version>
+   docker compose pull
+   docker compose up -d
+   ```
+
+3. Read the logs: `docker logs orrby`. When the new version changes the database schema, Orrby copies the database before migrating it:
+
+   ```
+   "msg":"copying the database before migrating","size_bytes":684032,"dir":"/data/backups","from_schema":35,"to_schema":37
+   "msg":"database copied before migrating","backup":"/data/backups/orrby-35-to-37-20261203T073444Z.db","from_schema":35,"to_schema":37
+   "msg":"database ready","path":"/data/orrby.db","schema_version":37,"boot_count":2
+   ```
+
+   The copy is named `orrby-<old schema>-to-<new schema>-<UTC date and time>.db`. The schema your database is at is the `schema_version` of the `database ready` line, at every start (`docker logs orrby | grep 'database ready'`). Orrby keeps the last 3 copies, plus the one taken before the update in progress. Each migration is applied whole or not at all, but an update that runs several keeps the ones that succeeded before the one that failed. The server does not start, the log says why and names the copy, and the copy is still there. An older version of Orrby then refuses the partly migrated database: to run it again, restore the copy (see "Roll back").
+
+An update that does not change the schema takes no copy. These copies only protect the database, in the same volume: they do not replace the backup of step 1.
+
+### Without Docker (binary and systemd)
+
+Not run for this page. Back up first ([Back up and restore](backup-restore.md#without-docker-binary-and-systemd)), download the new archive and check it as in [Installation](installation.md#binary-and-systemd), then replace the program and restart. Keep the previous program, to be able to go back:
+
+```sh
+sudo systemctl stop orrby
+sudo cp /usr/local/bin/orrby /usr/local/bin/orrby.old
+sudo install -m 0755 orrby /usr/local/bin/orrby
+sudo systemctl start orrby
+journalctl -u orrby | grep -E 'copied before migrating|database ready'
+```
+
+The copies of the database taken before a migration are in `/var/lib/orrby/backups`. To go back, replace `orrby.db` by the copy as in "Roll back" below (with the service stopped, and `chown orrby:orrby` on the file), and put `orrby.old` back as `/usr/local/bin/orrby`.
+
+## Roll back
+
+You can go back to the version you ran before, as long as the update took a copy (a line `database copied before migrating` in its logs). The older version has to get the database as it was, so the new database is replaced by the copy. **What was done in Orrby since the update is lost** (files added, folders and users created, settings changed). Files that you purged from the trash since the update are gone from the disk, and the restored database still lists them: they can be missing.
+
+The files added since the update are still in the storage, but the copy does not name them. Orrby does not delete them: the storage holds a marker written by the newer database, and while it does not match the database, the daily cleanup of the objects nothing names deletes nothing and logs `orphan sweep held` with `the storage was last swept by another database`. Keep the newer database aside (step 2 below copies it to `/data/before-rollback/`): if you go back to the newer version with it, those files come back. Once you are sure you will not, remove the marker; the next cleanup (an hour after a start, then every day) deletes the objects nothing names and older than 24 hours:
+
+```sh
+docker run --rm -v orrby_data:/data alpine:3.24 rm /data/files/objects/00/00000000-0000-0000-0000-000000000000
+```
+
+With S3 storage, the marker is the object `<prefix>00000000-0000-0000-0000-000000000000` of the bucket: delete it with the tool you use for the bucket. Checked on 2026-11-29 on a running image: after the rollback the log said `orphan sweep held` with `the storage was last swept by another database`, and the command above removed the marker (the tests of `internal/api/orphans_marker_test.go` cover the sweep itself). A backup made after the last start, put back before the next start or cleanup, matches the marker: the files added after that backup are then deleted 24 hours later.
+
+1. Stop Orrby and list the copies:
+
+   ```sh
+   docker compose --profile outils stop
+   docker run --rm -v orrby_data:/data alpine:3.24 ls -l /data/backups
+   ```
+
+2. Choose the copy named `orrby-<schema you go back to>-to-<schema you left>-...`, the one dated just before the update (here `orrby-35-to-37-20261203T073444Z.db`), and put it in place of `orrby.db`. Remove `orrby.db-wal` and `orrby.db-shm` too: they belong to the database you replace, and Orrby would apply them to the copy.
+
+   ```sh
+   COPY=orrby-35-to-37-20261203T073444Z.db
+   docker run --rm -e COPY=$COPY -v orrby_data:/data alpine:3.24 sh -c '
+     mkdir -p /data/before-rollback &&
+     cp /data/orrby.db* /data/before-rollback/ &&
+     cp /data/backups/$COPY /data/orrby.db &&
+     rm -f /data/orrby.db-wal /data/orrby.db-shm &&
+     chown 1000:1000 /data/orrby.db &&
+     chmod 600 /data/orrby.db'
+   ```
+
+   Leave `secret.key` where it is: it is the same key before and after.
+
+3. Set the old tag and start:
+
+   ```sh
+   export ORRBY_IMAGE_TAG=<old version>
+   docker compose up -d
+   docker logs orrby
+   ```
+
+   The log shows `database ready` with the old `schema_version`, and `http://<server-ip>:8080/healthz` answers 200.
+
+Do not start an older Orrby on the migrated database without these steps. Orrby refuses a database from a newer version: it stops with exit code 1 and `database schema 37 comes from a newer version of Orrby (this one knows up to 35): run that newer version, or restore a copy from /data/backups: see "Upgrade and roll back" in the README`, and leaves the database untouched. With the Compose file's `restart: unless-stopped`, Docker starts that older container again and again (`docker compose ps` shows `Restarting (1)`) and the same message fills the log: stop it with `docker compose stop orrby`, then either run the newer version again, or roll back as above.
+
+To undo a rollback you made too early, restore the backup taken in step 1 of the upgrade ([Restore](backup-restore.md#restore)).
+
+## Tools container: shared secret (0.2)
+
+This part concerns an installation that runs the Tools container (`docker compose --profile outils up -d`) and updates to 0.2.
+
+Last checked: 2026-11-18, by the tests of `internal/tools/secret_test.go` and `tools/test-image.sh`, and with the binary and the Tools image built from the same branch.
+
+From 0.2 the Tools container answers only the jobs that carry a secret Orrby writes at each start into a volume both containers mount (`tools-secret`). The Compose file of 0.2 declares that volume and an init for the Tools container (`init: true`). With the Compose file of an earlier version the images still update, but the Tools container has no secret: it refuses every job (`no_secret`), Orrby logs `tools: the Tools service refuses Orrby's shared secret: video previews wait for it; both containers must mount the tools-secret volume (docs/upgrade.md)` and video previews wait. Nothing else changes, no data is touched.
+
+Take the new `deploy/docker-compose.yml` (keep your `docker-compose.override.yml` as it is), then recreate both containers:
+
+```sh
+docker compose --profile outils up -d
+```
+
+When Orrby starts, or when a component that needs Tools is added, it checks the container and says `tools: the Tools service is ready (the sample video was read through a job token)`. If Orrby was already running when Tools started, that line comes at the next of these two events; recreating Orrby (`docker compose --profile outils up -d --force-recreate orrby`) gives it at once.
+
+## Schemas 15 to 19: name index and change feed
+
+This part concerns the update from 0.1.0 (schema 14) to 0.2 (schema 19 or later).
+
+Last checked: 2026-11-16, by the tests of `internal/db/v02schema_test.go` with `ORRBY_V02_NODES=100000`, on a container with 4 shared cores; the first scan on 2026-11-17, by `internal/space/scanbench_test.go` with `ORRBY_SCAN_NODES=100000`, on the same machine.
+
+These migrations only add tables and triggers. One of them fills the index of names (used by search) with every file and folder already known, so the first start after the update takes longer than the usual second: 1.0 s for 100,000 files and folders on the machine above, copy of the database included, and in proportion for more. Wait for `database ready` in the log before you open Orrby.
+
+From schema 19 on, each file or folder added, changed, renamed, moved, trashed, restored or deleted writes into the name index and the change feed as it happens. Measured on 100,000 items on the same machine:
+
+- the first scan of a folder already on the server (a mounted space) of 100,000 files uses 20 s of processor time, against 16 s without these triggers and 49 s with 0.1.0, which wrote each item with its own statement;
+- deleting a space of 101,000 items took 5.5 s instead of 1.8 s, in one transaction: other changes wait for it.
+
+To roll back to 0.1.0, follow [Roll back](#roll-back) with the copy named `orrby-14-to-<schema>-<UTC date and time>.db`, where `<schema>` is the schema of the version you updated to (25 since the schemas below): 0.1.0 refuses a database at schema 15 or later.
+
+## Schemas 36 and 37: trash mark and confirmed sessions
+
+Last checked: 2026-12-03, against the migrations `00036_mount_trash_mark.sql` and `00037_session_confirmed.sql`, and on an image built from `main` (f40c179) updated from 0.7.0, put back by the copy and updated again (see "From 0.7.0 to 1.0.0" above); not yet on a release image.
+
+- Schema 36: `trash_mark` on `mounts`, the secret of the file `.trash/.orrby-trash-mark` that Orrby writes in the trash of a mounted space. It is empty until the first start of 1.0, which adopts the `.trash` already there and writes the mark; it never changes afterwards.
+- Schema 37: `confirmed_at` on `sessions`, when the person last proved it was them (the sign-in, a password change, two-step sign-in turned on or off, or `POST /api/v1/auth/confirm`). Sessions opened before have none, so their first sensitive action asks for a confirmation.
+- Only additions; the update copies the database first (`orrby-35-to-37-<UTC date and time>.db`, one copy for the two migrations). 0.7 refuses a database at schema 37: to go back, follow [Roll back](#roll-back) with that copy.
+
+## Schemas 34 and 35: directory and single sign-on
+
+Last checked: 2026-11-27, against the migrations `00034_directory.sql` and `00035_identity_name.sql`, and on an image built from `main` (f9a82d3) updated from 0.6.0 and put back by the copy (see "From 0.6.0 to 0.7.0" above); not yet on a release image.
+
+- Schema 34: on users, `display_name` and `email` (what the directory or the provider says), `disabled_by` (`admin` or `directory`: a sync enables again only an account it disabled itself, and an account disabled before 0.7 counts as disabled by an administrator), `directory_seen_at` and `directory_missing_since` (the "Gone from the directory" list), `directory_sid` (the Windows SID, for the import of Windows rights) and `must_change_password` (set by `orrby admin reset-password`); on groups, `directory_seen_at`, `directory_missing_since` and `directory_sid`; the tables `user_identities` (an account linked to an identity of single sign-on, always by issuer and subject, never by email or name), `directory_conflicts` (the To link list; a trigger deletes the lines of a local account when it is deleted) and `directory_sync_changes` (the accounts each applied sync disabled, kept 24 hours, so that many small syncs are held like one big one). Existing accounts and groups are not changed.
+- Schema 35: `name` on `user_identities`, the name the provider gave when the identity was linked, shown in My account and the Journal.
+- Only additions; the update copies the database first (`orrby-33-to-35-<UTC date and time>.db`, one copy for the two migrations). 0.6 refuses a database at schema 35: to go back, follow [Roll back](#roll-back) with that copy.
+
+## Schemas 32 and 33: teams
+
+Last checked: 2026-11-26, against the migrations `00032_teams.sql` and `00033_tasks_by_token.sql`, and on an image built from `main` (d77f287) updated from 0.5.0 and put back by the copy (see "From 0.5.0 to 0.6.0" above); not yet on a release image.
+
+- Schema 32: quotas of people (`quota_unlimited`, `quota_alert_percent`, `quota_full_mode`), of groups (`quota_bytes` and the same three) and of team spaces (`quota_bytes`, `quota_alert_percent`, `quota_full_mode`); `deleted_at` on spaces (a deleted team space is kept 30 days); `password_changed_at` and `password_outside_rule_at` on users; the tables `file_type_rules`, `audit_log` (the journal) and `api_tokens` (only the SHA-256 of each token); triggers that check the settings of the teams, and that forget the "Create links" setting of a deleted group or person. A space without an owner made before 0.6 is a team space as it is: it is not changed, and its quota is empty (no limit).
+- Schema 33: `by_token` on `tasks`, so that a task asked for with an API token runs with the rights of that token, never as an administrator.
+- Only additions; the update copies the database first (`orrby-31-to-33-<UTC date and time>.db`, one copy for the two migrations). 0.5 refuses a database at schema 33: to go back, follow [Roll back](#roll-back) with that copy.
+
+## Schemas 29 to 31: links and files of components
+
+Last checked: 2026-11-24, against the migrations `00029_addon_blobs.sql`, `00030_share_links.sql` and `00031_link_received.sql`, and on an image built from `main` (8d0cdeb) updated from 0.4.0 and put back by the copy (see "From 0.4.0 to 0.5.0" above); not yet on a release image.
+
+- Schema 29: `addon_blobs` and `addon_blob_saves`, the whole files a component holds for a while (Devices: a file on its way to another device), counted in the quota of their owner ([Files a component keeps outside the person's files](addons.md#files-a-component-keeps-outside-the-persons-files)).
+- Schema 30: `share_links` (share and drop links: item, kind, end date, password hash, limits and counters, disabled date) and `link_permissions` (the setting "Create links" of a person or a group), and the settings key `link_creation_default`, written from the setup's audience.
+- Schema 31: `link_received`, one row per file that arrived through a drop link (the file, the name the visitor gave, its size and the date).
+- Only additions; the update copies the database first (`orrby-28-to-31-<UTC date and time>.db`, one copy for the three migrations). 0.4 refuses a database at schema 31: to go back, follow [Roll back](#roll-back) with that copy.
+
+## Schema 28: task queue
+
+Last checked: 2026-11-21, by `TestTasksUpgradeFrom27` (`internal/db/tasks_upgrade_test.go`) and on an image built from `main` (7260114) updated from 0.3.0 and put back by the copy (see "From 0.3.0 to 0.4.0" above); not yet on a release image.
+
+- One new table, `tasks` (owner, kind, state, progress, input and output file, error code, dates in Unix milliseconds), and its indexes. Nothing else changes; the update copies the database first (`orrby-27-to-28-<UTC date and time>.db`).
+- A task left running by a stop is queued again at the next start. Finished tasks are removed a week after they ended, by an hourly core task.
+- 0.3 refuses a database at schema 28: to go back, follow [Roll back](#roll-back) with that copy. Tasks created since are lost.
+
+## Schema 27: version history
+
+This part concerns the update to 0.3 from schema 25 or lower.
+
+Last checked: 2026-11-19, by `internal/db/history_upgrade_test.go` (a schema 25 database with 100,000 files, then the migration and the add of the component) and `internal/addonhost/history_restart_test.go`, and on a binary and then an image built from `main` (4f07d64) updated from 0.2.0 (see "From 0.2.0 to 0.3.0" above); not yet on a release image.
+
+- **Nothing is recorded before the component is added.** The migration adds the history tables and their triggers, and changes no existing row: until an administrator adds Version history (Administration > Components, or `orrby install history`), the triggers write nothing. On the test database, the migration took of the order of 0.5 to 1 s (it varies with the load of the server).
+- **Adding it writes one line per file or folder** of every managed space (the starting state of the timeline), in one transaction: the database is held for writing meanwhile, of the order of 0.5 to 1 s for 100,000 files and folders (it varies with the load of the server). Uploads and renames made during it wait, then go through. Restarting Orrby does not write it again: the timeline keeps its start until the component is removed.
+- **Rolling back to the copy taken before the update erases the history**: that copy has no history tables. The old contents kept for the history are then named by nothing in the database, and the storage marker keeps them, as for the files added since the update (see [Roll back](#roll-back)).
+- **0.3 brings schema 26 too** (two-factor sign-in). A database already at 27 refuses a 26 that arrives after it: the start stops with `detected 1 missing (out-of-order) migration lower than database version (27): version 26`. Update to a release (which carries both), never from a build of one branch to a build of another.
+
+The rollback copy of this update is named `orrby-25-to-27-<UTC date and time>.db` (from the schema you had to the last one of the release); 0.2 refuses a database at schema 26 or 27.
+
+## Schema 25: posters of components
+
+This part concerns the update to 0.2 from schema 24 or lower.
+
+Last checked: 2026-11-18, by `internal/db/v02schemad_test.go`, `internal/api/addon_thumbs_test.go` and `internal/addonhost/videopreviews_test.go`, and on the release binary in Docker with the Video previews component.
+
+This migration only adds two triggers, and changes no existing row:
+
+- `thumbnails_addon_content`: when the content of a file changes, the thumbnails a component made of it (a video poster) are deleted, and the file shows none until the component makes a new one;
+- `node_changes_type`: when Orrby reads from a file's content a type other than the one it had (a file of a mounted space is first named by its extension), the change feed gets a `content` row, so a component that follows videos learns of it.
+
+The rollback copy of this update is named `orrby-24-to-25-<UTC date and time>.db`; 0.2 builds at schema 24 refuse a database at schema 25.
+
+## Schema 24: files queued for their content hash
+
+This part concerns the update to 0.2 from schema 23 or lower.
+
+Last checked: 2026-11-17, by `internal/db/v02schemac_test.go` and `internal/api/hashes_test.go`, and on the binary with a mounted folder.
+
+This migration only adds two triggers: a file is queued for its content hash when another live file of the same space has its size (the only files that can be duplicates), when it lands, changes, is restored or is moved. It changes no existing row and reads no file: the files already there are queued when the Storage page asks for duplicates. Each new or changed file pays at most four lookups in the size index, however many files share its size.
+
+The first scan of a mounted space keeps the figures of the part [Schemas 15 to 19](#schemas-15-to-19-name-index-and-change-feed): measured again at schema 24 on 2026-11-18 with `internal/space/scanbench_test.go` and `ORRBY_SCAN_NODES=100000`, alternating with and without these two triggers, it used 20.5 and 20.6 s of processor time with them and 21.4 and 20.5 s without. The files of that measure are empty, and empty files are never queued: a scan of files of many equal sizes also pays the queue's rows.
+
+## Schemas 20 to 23: content hashes, preferences and the largest files
+
+This part concerns the update to 0.2 from schema 19 or lower.
+
+Last checked: 2026-11-16, by `internal/db/v02schemab_test.go` and `internal/space/scanbench_test.go` with 100,000 files, on a container with 4 shared cores.
+
+These migrations only add: a queue for the background hashing of files, the preferences of each account (the layout of the home page), an index of the files of each space by size (the largest files of the Storage page), and the addon that made a thumbnail, if any. They change no existing row: from schema 19, 100,000 files migrate in 0.35 s, copy of the database included.
+
+A file whose content changes loses its stored hash until it is hashed again. The figures of the first scan in the part above were measured at schema 23: they include these migrations.
+
+## Schema 13: account and space ids never given out twice
+
+This part concerns only a database made by an image built before commit d3a30da (2026-11-16), at schema 12 or lower: every published release starts at schema 14 or later. The `database ready` line tells your schema.
+
+Last checked: 2026-11-16, by the tests of `internal/db/ids_migrate_test.go` and `internal/db/ids_guards_test.go` (a process killed during the migration, a full disk, a failed statement) and on a database made by the binary of `main`.
+
+Schema 13 rebuilds the `users` and `spaces` tables so that the id of a deleted account or space is never given to a new one (issue #75). It is the only migration that rewrites tables instead of only adding to them. It runs in one transaction:
+
+- If Orrby is stopped or killed, or the disk fills up, during the migration, the transaction of this migration is rolled back: the database keeps every migration before 13 that already ran (from schema 11, it is left at 12), the log shows the error and the name of the copy, and the next start runs the migration again. To go back to the older version instead, restore the copy. Free some space first if the disk was full.
+- If the log says `CHECK constraint failed` (a rule of `users` or `spaces`, or `integrity_check_is_ok`), these two tables already held a row that breaks a rule of the schema. Every start fails the same way, and the copy holds the same row: roll back as below, and open an issue with the log line. A defect in another table does not stop this migration.
+- If Orrby still does not start after that, roll back as above with the copy named `orrby-<old schema>-to-<new schema>-<UTC date and time>.db` (from schema 11 to 14: `orrby-11-to-14-...db`).
+
+An account or space deleted before this update, if it was the newest one, can still see its id given once more to the next account or space created: before schema 13 SQLite kept no trace of it. Every id given from schema 13 on is never given again.

@@ -1,0 +1,2505 @@
+# The shapes of /api/v1 that clients may rely on (docs/compatibility.md).
+# Written by: go test ./internal/api -run TestAPIV1Compat -update
+DELETE /api/v1/admin/spaces/{id} request . object
+DELETE /api/v1/admin/spaces/{id} request .confirmName string
+DELETE /api/v1/admin/storage/mounts/{id} request . object
+DELETE /api/v1/admin/storage/mounts/{id} request .confirm string
+GET /api/v1/account/sso response . object
+GET /api/v1/account/sso response .canLink boolean
+GET /api/v1/account/sso response .canUnlink boolean
+GET /api/v1/account/sso response .enabled boolean
+GET /api/v1/account/sso response .identity string optional
+GET /api/v1/account/sso response .label string
+GET /api/v1/account/sso response .linked boolean
+GET /api/v1/account/sso response .linkedAt string optional
+GET /api/v1/account/sso response .needsCode boolean
+GET /api/v1/account/sso response .passwordOff boolean
+GET /api/v1/account/tokens response . object
+GET /api/v1/account/tokens response .tokens array
+GET /api/v1/account/tokens response .tokens[] object
+GET /api/v1/account/tokens response .tokens[].createdAt string
+GET /api/v1/account/tokens response .tokens[].expiresAt string
+GET /api/v1/account/tokens response .tokens[].id number
+GET /api/v1/account/tokens response .tokens[].lastUsedAt string nullable
+GET /api/v1/account/tokens response .tokens[].name string
+GET /api/v1/account/tokens response .tokens[].revokedAt string nullable
+GET /api/v1/account/tokens response .tokens[].scope string
+GET /api/v1/account/tokens response .tokens[].state string
+GET /api/v1/admin/about response . object
+GET /api/v1/admin/about response .dataDir string
+GET /api/v1/admin/about response .schemaVersion number
+GET /api/v1/admin/about response .version string
+GET /api/v1/admin/addons response . object
+GET /api/v1/admin/addons response .addons array
+GET /api/v1/admin/addons response .addons[] object
+GET /api/v1/admin/addons response .addons[].addedAt string nullable
+GET /api/v1/admin/addons response .addons[].descriptionKey string
+GET /api/v1/admin/addons response .addons[].id string
+GET /api/v1/admin/addons response .addons[].idleCost object
+GET /api/v1/admin/addons response .addons[].idleCost.memoryBytes number
+GET /api/v1/admin/addons response .addons[].idleCost.tasks number
+GET /api/v1/admin/addons response .addons[].lastError string nullable
+GET /api/v1/admin/addons response .addons[].nameKey string
+GET /api/v1/admin/addons response .addons[].needsTools boolean
+GET /api/v1/admin/addons response .addons[].state string nullable
+GET /api/v1/admin/addons response .addons[].version string
+GET /api/v1/admin/addons response .toolsAvailable boolean
+GET /api/v1/admin/addons/{id}/impact response . object
+GET /api/v1/admin/addons/{id}/impact response .counts array
+GET /api/v1/admin/addons/{id}/impact response .counts[] object
+GET /api/v1/admin/addons/{id}/impact response .counts[].count number
+GET /api/v1/admin/addons/{id}/impact response .counts[].labelKey string
+GET /api/v1/admin/addons/{id}/impact response .id string
+GET /api/v1/admin/addons/{id}/impact response .warnings array
+GET /api/v1/admin/addons/{id}/impact response .warnings[] string
+GET /api/v1/admin/addons/{id}/settings response . object
+GET /api/v1/admin/addons/{id}/settings response .id string
+GET /api/v1/admin/addons/{id}/settings response .settings any
+GET /api/v1/admin/audit response . object
+GET /api/v1/admin/audit response .events array
+GET /api/v1/admin/audit response .events[] object
+GET /api/v1/admin/audit response .events[].action string
+GET /api/v1/admin/audit response .events[].actor object nullable
+GET /api/v1/admin/audit response .events[].actor.id number
+GET /api/v1/admin/audit response .events[].actor.name string
+GET /api/v1/admin/audit response .events[].at string
+GET /api/v1/admin/audit response .events[].details any
+GET /api/v1/admin/audit response .events[].id number
+GET /api/v1/admin/audit response .events[].ip string
+GET /api/v1/admin/audit response .events[].space object nullable
+GET /api/v1/admin/audit response .events[].space.id number
+GET /api/v1/admin/audit response .events[].space.name string
+GET /api/v1/admin/audit response .events[].target object nullable
+GET /api/v1/admin/audit response .events[].target.id string
+GET /api/v1/admin/audit response .events[].target.kind string
+GET /api/v1/admin/audit response .events[].target.label string
+GET /api/v1/admin/audit response .nextBefore number nullable
+GET /api/v1/admin/audit/settings response . object
+GET /api/v1/admin/audit/settings response .inForceDays number
+GET /api/v1/admin/audit/settings response .pendingFrom string nullable
+GET /api/v1/admin/audit/settings response .retentionDays number
+GET /api/v1/admin/directory/conflicts response . object
+GET /api/v1/admin/directory/conflicts response .conflicts array
+GET /api/v1/admin/directory/conflicts response .conflicts[] object
+GET /api/v1/admin/directory/conflicts response .conflicts[].foundAt string
+GET /api/v1/admin/directory/conflicts response .conflicts[].id number
+GET /api/v1/admin/directory/conflicts response .conflicts[].ignored boolean
+GET /api/v1/admin/directory/conflicts response .conflicts[].kind string
+GET /api/v1/admin/directory/conflicts response .conflicts[].local object nullable
+GET /api/v1/admin/directory/conflicts response .conflicts[].local.id number
+GET /api/v1/admin/directory/conflicts response .conflicts[].local.isAdmin boolean
+GET /api/v1/admin/directory/conflicts response .conflicts[].local.name string
+GET /api/v1/admin/directory/conflicts response .conflicts[].local.source string optional
+GET /api/v1/admin/directory/conflicts response .conflicts[].source string
+GET /api/v1/admin/directory/conflicts response .conflicts[].wantedName string
+GET /api/v1/admin/directory/sync/held response . object
+GET /api/v1/admin/directory/sync/held response .held object
+GET /api/v1/admin/directory/sync/held response .held.heldAt string
+GET /api/v1/admin/directory/sync/held response .held.report object
+GET /api/v1/admin/directory/sync/held response .held.report.adminsGranted number
+GET /api/v1/admin/directory/sync/held response .held.report.adminsRevoked number
+GET /api/v1/admin/directory/sync/held response .held.report.conflicts number
+GET /api/v1/admin/directory/sync/held response .held.report.created number
+GET /api/v1/admin/directory/sync/held response .held.report.disabled number
+GET /api/v1/admin/directory/sync/held response .held.report.groupsCreated number
+GET /api/v1/admin/directory/sync/held response .held.report.groupsUpdated number
+GET /api/v1/admin/directory/sync/held response .held.report.held boolean
+GET /api/v1/admin/directory/sync/held response .held.report.heldFor array
+GET /api/v1/admin/directory/sync/held response .held.report.heldFor[] string
+GET /api/v1/admin/directory/sync/held response .held.report.membersRemoved number
+GET /api/v1/admin/directory/sync/held response .held.report.missing number
+GET /api/v1/admin/directory/sync/held response .held.report.reenabled number
+GET /api/v1/admin/directory/sync/held response .held.report.rejected number
+GET /api/v1/admin/directory/sync/held response .held.report.updated number
+GET /api/v1/admin/directory/sync/held response .held.report.wouldDisable number
+GET /api/v1/admin/file-types response . object
+GET /api/v1/admin/file-types response .refused30d number
+GET /api/v1/admin/file-types response .rules array
+GET /api/v1/admin/file-types response .rules[] object
+GET /api/v1/admin/file-types response .rules[].createdAt string
+GET /api/v1/admin/file-types response .rules[].effect string
+GET /api/v1/admin/file-types response .rules[].groupId number nullable
+GET /api/v1/admin/file-types response .rules[].id number
+GET /api/v1/admin/file-types response .rules[].kind string
+GET /api/v1/admin/file-types response .rules[].pattern string
+GET /api/v1/admin/file-types response .rules[].scope string
+GET /api/v1/admin/file-types response .rules[].spaceId number nullable
+GET /api/v1/admin/groups response . object
+GET /api/v1/admin/groups response .groups array
+GET /api/v1/admin/groups response .groups[] object
+GET /api/v1/admin/groups response .groups[].createdAt string
+GET /api/v1/admin/groups response .groups[].directoryMissingSince string optional
+GET /api/v1/admin/groups response .groups[].id number
+GET /api/v1/admin/groups response .groups[].linkPermission string
+GET /api/v1/admin/groups response .groups[].memberCount number
+GET /api/v1/admin/groups response .groups[].name string
+GET /api/v1/admin/groups response .groups[].quota object
+GET /api/v1/admin/groups response .groups[].quota.alertPercent number nullable
+GET /api/v1/admin/groups response .groups[].quota.bytes number nullable
+GET /api/v1/admin/groups response .groups[].quota.fullMode string nullable
+GET /api/v1/admin/groups response .groups[].quota.unlimited boolean
+GET /api/v1/admin/groups response .groups[].source string
+GET /api/v1/admin/groups/{id} response . object
+GET /api/v1/admin/groups/{id} response .access array
+GET /api/v1/admin/groups/{id} response .access[] object
+GET /api/v1/admin/groups/{id} response .access[].level string
+GET /api/v1/admin/groups/{id} response .access[].nodeId string nullable
+GET /api/v1/admin/groups/{id} response .access[].path string
+GET /api/v1/admin/groups/{id} response .access[].spaceId number
+GET /api/v1/admin/groups/{id} response .access[].spaceName string
+GET /api/v1/admin/groups/{id} response .createdAt string
+GET /api/v1/admin/groups/{id} response .directoryMissingSince string optional
+GET /api/v1/admin/groups/{id} response .id number
+GET /api/v1/admin/groups/{id} response .linkPermission string
+GET /api/v1/admin/groups/{id} response .memberCount number
+GET /api/v1/admin/groups/{id} response .members array
+GET /api/v1/admin/groups/{id} response .members[] object
+GET /api/v1/admin/groups/{id} response .members[].disabled boolean
+GET /api/v1/admin/groups/{id} response .members[].id number
+GET /api/v1/admin/groups/{id} response .members[].source string
+GET /api/v1/admin/groups/{id} response .members[].username string
+GET /api/v1/admin/groups/{id} response .name string
+GET /api/v1/admin/groups/{id} response .quota object
+GET /api/v1/admin/groups/{id} response .quota.alertPercent number nullable
+GET /api/v1/admin/groups/{id} response .quota.bytes number nullable
+GET /api/v1/admin/groups/{id} response .quota.fullMode string nullable
+GET /api/v1/admin/groups/{id} response .quota.unlimited boolean
+GET /api/v1/admin/groups/{id} response .source string
+GET /api/v1/admin/links response . object
+GET /api/v1/admin/links response .cursor string nullable
+GET /api/v1/admin/links response .links array
+GET /api/v1/admin/links response .links[] object
+GET /api/v1/admin/links response .links[].createdAt string
+GET /api/v1/admin/links response .links[].createdBy object
+GET /api/v1/admin/links response .links[].createdBy.id number
+GET /api/v1/admin/links response .links[].createdBy.username string
+GET /api/v1/admin/links response .links[].disabledAt string nullable
+GET /api/v1/admin/links response .links[].downloads number
+GET /api/v1/admin/links response .links[].expiresAt string nullable
+GET /api/v1/admin/links response .links[].filesReceived number
+GET /api/v1/admin/links response .links[].hasPassword boolean
+GET /api/v1/admin/links response .links[].id number
+GET /api/v1/admin/links response .links[].item object nullable
+GET /api/v1/admin/links response .links[].item.id string
+GET /api/v1/admin/links response .links[].item.isDir boolean
+GET /api/v1/admin/links response .links[].item.mime string
+GET /api/v1/admin/links response .links[].item.name string
+GET /api/v1/admin/links response .links[].item.parentId string nullable
+GET /api/v1/admin/links response .links[].item.size number
+GET /api/v1/admin/links response .links[].item.spaceId number
+GET /api/v1/admin/links response .links[].kind string
+GET /api/v1/admin/links response .links[].lastReceivedAt string nullable
+GET /api/v1/admin/links response .links[].maxDownloads number nullable
+GET /api/v1/admin/links response .links[].maxFileBytes number nullable
+GET /api/v1/admin/links response .links[].maxFiles number nullable
+GET /api/v1/admin/links response .links[].state string
+GET /api/v1/admin/overview response . object
+GET /api/v1/admin/overview response .disk object
+GET /api/v1/admin/overview response .disk.freeBytes number
+GET /api/v1/admin/overview response .disk.growth30dBytes number nullable
+GET /api/v1/admin/overview response .disk.totalBytes number
+GET /api/v1/admin/overview response .disk.usedBytes number
+GET /api/v1/admin/overview response .findings array
+GET /api/v1/admin/overview response .findings[] object
+GET /api/v1/admin/overview response .findings[].id string
+GET /api/v1/admin/overview response .findings[].params object optional
+GET /api/v1/admin/overview response .findings[].params.* any
+GET /api/v1/admin/overview response .findings[].reason string optional
+GET /api/v1/admin/overview response .findings[].status string
+GET /api/v1/admin/overview response .refused30d object
+GET /api/v1/admin/overview response .refused30d.fileType number
+GET /api/v1/admin/overview response .refused30d.quota number
+GET /api/v1/admin/overview response .split object
+GET /api/v1/admin/overview response .split.personalBytes number
+GET /api/v1/admin/overview response .split.teamBytes number
+GET /api/v1/admin/overview response .split.versionsAndTrashBytes number
+GET /api/v1/admin/overview response .teamSpaces array
+GET /api/v1/admin/overview response .teamSpacesBytes number
+GET /api/v1/admin/overview response .teamSpaces[] object
+GET /api/v1/admin/overview response .teamSpaces[].id number
+GET /api/v1/admin/overview response .teamSpaces[].kind string
+GET /api/v1/admin/overview response .teamSpaces[].limitBytes number nullable
+GET /api/v1/admin/overview response .teamSpaces[].name string
+GET /api/v1/admin/overview response .teamSpaces[].state string
+GET /api/v1/admin/overview response .teamSpaces[].usedBytes number
+GET /api/v1/admin/overview response .topGroups array
+GET /api/v1/admin/overview response .topGroups[] object
+GET /api/v1/admin/overview response .topGroups[].id number
+GET /api/v1/admin/overview response .topGroups[].kind string
+GET /api/v1/admin/overview response .topGroups[].limitBytes number nullable
+GET /api/v1/admin/overview response .topGroups[].name string
+GET /api/v1/admin/overview response .topGroups[].state string
+GET /api/v1/admin/overview response .topGroups[].usedBytes number
+GET /api/v1/admin/overview response .topUsers array
+GET /api/v1/admin/overview response .topUsers[] object
+GET /api/v1/admin/overview response .topUsers[].id number
+GET /api/v1/admin/overview response .topUsers[].kind string
+GET /api/v1/admin/overview response .topUsers[].limitBytes number nullable
+GET /api/v1/admin/overview response .topUsers[].name string
+GET /api/v1/admin/overview response .topUsers[].state string
+GET /api/v1/admin/overview response .topUsers[].usedBytes number
+GET /api/v1/admin/overview response .watch array
+GET /api/v1/admin/overview response .watch[] object
+GET /api/v1/admin/overview response .watch[].id number
+GET /api/v1/admin/overview response .watch[].kind string
+GET /api/v1/admin/overview response .watch[].limitBytes number nullable
+GET /api/v1/admin/overview response .watch[].name string
+GET /api/v1/admin/overview response .watch[].state string
+GET /api/v1/admin/overview response .watch[].usedBytes number
+GET /api/v1/admin/password-rules response . object
+GET /api/v1/admin/password-rules response .accounts object
+GET /api/v1/admin/password-rules response .accounts.digit boolean
+GET /api/v1/admin/password-rules response .accounts.lower boolean
+GET /api/v1/admin/password-rules response .accounts.minKinds number
+GET /api/v1/admin/password-rules response .accounts.minLength number
+GET /api/v1/admin/password-rules response .accounts.special boolean
+GET /api/v1/admin/password-rules response .accounts.upper boolean
+GET /api/v1/admin/password-rules response .directory object nullable
+GET /api/v1/admin/password-rules response .directory.complex boolean
+GET /api/v1/admin/password-rules response .directory.minLength number
+GET /api/v1/admin/password-rules response .directory.readAt string(time)
+GET /api/v1/admin/password-rules response .directoryAvailable boolean
+GET /api/v1/admin/password-rules response .flagOutsideRule boolean
+GET /api/v1/admin/password-rules response .followDirectory boolean
+GET /api/v1/admin/password-rules response .links object
+GET /api/v1/admin/password-rules response .links.digit boolean
+GET /api/v1/admin/password-rules response .links.lower boolean
+GET /api/v1/admin/password-rules response .links.minKinds number
+GET /api/v1/admin/password-rules response .links.minLength number
+GET /api/v1/admin/password-rules response .links.special boolean
+GET /api/v1/admin/password-rules response .links.upper boolean
+GET /api/v1/admin/quotas response . object
+GET /api/v1/admin/quotas response .alertPercent number
+GET /api/v1/admin/quotas response .defaultBytes number nullable
+GET /api/v1/admin/quotas response .fullMode string
+GET /api/v1/admin/settings response . object
+GET /api/v1/admin/settings response .homeDiskForQuotaUsers boolean
+GET /api/v1/admin/settings response .linkCreation string
+GET /api/v1/admin/spaces response . object
+GET /api/v1/admin/spaces response .spaces array
+GET /api/v1/admin/spaces response .spaces[] object
+GET /api/v1/admin/spaces response .spaces[].access array
+GET /api/v1/admin/spaces response .spaces[].access[] object
+GET /api/v1/admin/spaces response .spaces[].access[].level string
+GET /api/v1/admin/spaces response .spaces[].access[].principal object
+GET /api/v1/admin/spaces response .spaces[].access[].principal.id number
+GET /api/v1/admin/spaces response .spaces[].access[].principal.kind string
+GET /api/v1/admin/spaces response .spaces[].access[].principal.name string
+GET /api/v1/admin/spaces response .spaces[].createdAt string
+GET /api/v1/admin/spaces response .spaces[].deletedAt string nullable
+GET /api/v1/admin/spaces response .spaces[].effectiveQuota object nullable
+GET /api/v1/admin/spaces response .spaces[].effectiveQuota.alertPercent number
+GET /api/v1/admin/spaces response .spaces[].effectiveQuota.fullMode string
+GET /api/v1/admin/spaces response .spaces[].effectiveQuota.groupId number nullable optional
+GET /api/v1/admin/spaces response .spaces[].effectiveQuota.limitBytes number nullable
+GET /api/v1/admin/spaces response .spaces[].effectiveQuota.source string
+GET /api/v1/admin/spaces response .spaces[].effectiveQuota.state string
+GET /api/v1/admin/spaces response .spaces[].effectiveQuota.usedBytes number
+GET /api/v1/admin/spaces response .spaces[].id number
+GET /api/v1/admin/spaces response .spaces[].name string
+GET /api/v1/admin/spaces response .spaces[].purgeAt string nullable
+GET /api/v1/admin/spaces response .spaces[].quota object
+GET /api/v1/admin/spaces response .spaces[].quota.alertPercent number nullable
+GET /api/v1/admin/spaces response .spaces[].quota.bytes number nullable
+GET /api/v1/admin/spaces response .spaces[].quota.fullMode string nullable
+GET /api/v1/admin/spaces response .spaces[].quota.unlimited boolean
+GET /api/v1/admin/spaces response .spaces[].usedBytes number
+GET /api/v1/admin/storage response . object
+GET /api/v1/admin/storage response .availableMounts array
+GET /api/v1/admin/storage response .availableMounts[] object
+GET /api/v1/admin/storage response .availableMounts[].mountedSpaceId number optional
+GET /api/v1/admin/storage response .availableMounts[].name string
+GET /api/v1/admin/storage response .availableMounts[].path string
+GET /api/v1/admin/storage response .availableMounts[].problem string optional
+GET /api/v1/admin/storage response .availableMounts[].readOnlyFs boolean
+GET /api/v1/admin/storage response .backend string
+GET /api/v1/admin/storage response .dataDir string
+GET /api/v1/admin/storage response .mode string
+GET /api/v1/admin/storage response .mounts array
+GET /api/v1/admin/storage response .mounts[] object
+GET /api/v1/admin/storage response .mounts[].access array
+GET /api/v1/admin/storage response .mounts[].access[] object
+GET /api/v1/admin/storage response .mounts[].access[].level string
+GET /api/v1/admin/storage response .mounts[].access[].userId number
+GET /api/v1/admin/storage response .mounts[].id number
+GET /api/v1/admin/storage response .mounts[].name string
+GET /api/v1/admin/storage response .mounts[].path string
+GET /api/v1/admin/storage response .mounts[].readOnly boolean
+GET /api/v1/admin/storage response .mounts[].scan object
+GET /api/v1/admin/storage response .mounts[].scan.bytes number
+GET /api/v1/admin/storage response .mounts[].scan.dirs number
+GET /api/v1/admin/storage response .mounts[].scan.error string optional
+GET /api/v1/admin/storage response .mounts[].scan.files number
+GET /api/v1/admin/storage response .mounts[].scan.finishedAt string(time) nullable
+GET /api/v1/admin/storage response .mounts[].scan.offline array optional
+GET /api/v1/admin/storage response .mounts[].scan.offline[] string
+GET /api/v1/admin/storage response .mounts[].scan.problem string optional
+GET /api/v1/admin/storage response .mounts[].scan.skipped object
+GET /api/v1/admin/storage response .mounts[].scan.skipped.* number
+GET /api/v1/admin/storage response .mounts[].scan.startedAt string(time) nullable
+GET /api/v1/admin/storage response .mounts[].scan.state string
+GET /api/v1/admin/storage response .mounts[].scan.watch string
+GET /api/v1/admin/storage response .mounts[].showHidden boolean
+GET /api/v1/admin/storage response .orphanSweep object nullable optional
+GET /api/v1/admin/storage response .orphanSweep.at number
+GET /api/v1/admin/storage response .orphanSweep.deleted number
+GET /api/v1/admin/storage response .orphanSweep.held string optional
+GET /api/v1/admin/storage response .orphanSweep.kept number
+GET /api/v1/admin/storage response .orphanSweep.seen number
+GET /api/v1/admin/storage response .s3 object nullable optional
+GET /api/v1/admin/storage response .s3.accessKeySet boolean
+GET /api/v1/admin/storage response .s3.bucket string
+GET /api/v1/admin/storage response .s3.endpoint string
+GET /api/v1/admin/storage response .s3.pathStyle boolean
+GET /api/v1/admin/storage response .s3.prefix string
+GET /api/v1/admin/storage response .s3.region string
+GET /api/v1/admin/storage response .s3.secretKeySet boolean
+GET /api/v1/admin/storage response .state string
+GET /api/v1/admin/storage response .vault object
+GET /api/v1/admin/storage response .vault.fingerprint string
+GET /api/v1/admin/storage response .vault.keyPath string
+GET /api/v1/admin/storage response .vault.locked boolean
+GET /api/v1/admin/storage response .vault.reason string
+GET /api/v1/admin/storage response .vault.secrets array
+GET /api/v1/admin/storage response .vault.secrets[] object
+GET /api/v1/admin/storage response .vault.secrets[].name string
+GET /api/v1/admin/storage response .vault.secrets[].updatedAt string(time)
+GET /api/v1/admin/tokens response . object
+GET /api/v1/admin/tokens response .tokens array
+GET /api/v1/admin/tokens response .tokens[] object
+GET /api/v1/admin/tokens response .tokens[].createdAt string
+GET /api/v1/admin/tokens response .tokens[].expiresAt string
+GET /api/v1/admin/tokens response .tokens[].id number
+GET /api/v1/admin/tokens response .tokens[].lastUsedAt string nullable
+GET /api/v1/admin/tokens response .tokens[].name string
+GET /api/v1/admin/tokens response .tokens[].revokedAt string nullable
+GET /api/v1/admin/tokens response .tokens[].scope string
+GET /api/v1/admin/tokens response .tokens[].state string
+GET /api/v1/admin/tokens response .tokens[].user object
+GET /api/v1/admin/tokens response .tokens[].user.id number
+GET /api/v1/admin/tokens response .tokens[].user.username string
+GET /api/v1/admin/users response . object
+GET /api/v1/admin/users response .users array
+GET /api/v1/admin/users response .users[] object
+GET /api/v1/admin/users response .users[].createdAt string
+GET /api/v1/admin/users response .users[].directoryMissingSince string optional
+GET /api/v1/admin/users response .users[].disabled boolean
+GET /api/v1/admin/users response .users[].disabledBy string optional
+GET /api/v1/admin/users response .users[].displayName string optional
+GET /api/v1/admin/users response .users[].effectiveQuota any optional
+GET /api/v1/admin/users response .users[].email string optional
+GET /api/v1/admin/users response .users[].groupIds array optional
+GET /api/v1/admin/users response .users[].groupIds[] number
+GET /api/v1/admin/users response .users[].id number
+GET /api/v1/admin/users response .users[].isAdmin boolean
+GET /api/v1/admin/users response .users[].lastLoginAt string nullable
+GET /api/v1/admin/users response .users[].linkPermission object nullable optional
+GET /api/v1/admin/users response .users[].linkPermission.effective boolean
+GET /api/v1/admin/users response .users[].linkPermission.setting string
+GET /api/v1/admin/users response .users[].linkPermission.source string
+GET /api/v1/admin/users response .users[].mustChangePassword boolean optional
+GET /api/v1/admin/users response .users[].passwordChangeAsked boolean optional
+GET /api/v1/admin/users response .users[].quota any optional
+GET /api/v1/admin/users response .users[].quotaBytes number nullable
+GET /api/v1/admin/users response .users[].source string
+GET /api/v1/admin/users response .users[].twoFactor boolean
+GET /api/v1/admin/users response .users[].usedBytes number
+GET /api/v1/admin/users response .users[].username string
+GET /api/v1/admin/users/{id}/access response . object
+GET /api/v1/admin/users/{id}/access response .items array
+GET /api/v1/admin/users/{id}/access response .items[] object
+GET /api/v1/admin/users/{id}/access response .items[].level string
+GET /api/v1/admin/users/{id}/access response .items[].name string
+GET /api/v1/admin/users/{id}/access response .items[].nodeId string nullable
+GET /api/v1/admin/users/{id}/access response .items[].path string
+GET /api/v1/admin/users/{id}/access response .items[].spaceId number
+GET /api/v1/auth/2fa response . object
+GET /api/v1/auth/2fa response .available boolean
+GET /api/v1/auth/2fa response .enabled boolean
+GET /api/v1/auth/2fa response .enabledAt string
+GET /api/v1/auth/2fa response .recoveryCodesLeft number
+GET /api/v1/auth/me response . object
+GET /api/v1/auth/me response .addons array
+GET /api/v1/auth/me response .addons[] object
+GET /api/v1/auth/me response .addons[].id string
+GET /api/v1/auth/me response .addons[].menu array
+GET /api/v1/auth/me response .addons[].menu[] object
+GET /api/v1/auth/me response .addons[].menu[].icon string
+GET /api/v1/auth/me response .addons[].menu[].id string
+GET /api/v1/auth/me response .addons[].menu[].labelKey string
+GET /api/v1/auth/me response .addons[].menu[].path string
+GET /api/v1/auth/me response .addons[].state string
+GET /api/v1/auth/me response .canCreateLinks boolean
+GET /api/v1/auth/me response .user object
+GET /api/v1/auth/me response .user.createdAt string
+GET /api/v1/auth/me response .user.directoryMissingSince string optional
+GET /api/v1/auth/me response .user.disabled boolean
+GET /api/v1/auth/me response .user.disabledBy string optional
+GET /api/v1/auth/me response .user.displayName string optional
+GET /api/v1/auth/me response .user.effectiveQuota any optional
+GET /api/v1/auth/me response .user.email string optional
+GET /api/v1/auth/me response .user.groupIds array optional
+GET /api/v1/auth/me response .user.groupIds[] number
+GET /api/v1/auth/me response .user.id number
+GET /api/v1/auth/me response .user.isAdmin boolean
+GET /api/v1/auth/me response .user.lastLoginAt string nullable
+GET /api/v1/auth/me response .user.linkPermission object nullable optional
+GET /api/v1/auth/me response .user.linkPermission.effective boolean
+GET /api/v1/auth/me response .user.linkPermission.setting string
+GET /api/v1/auth/me response .user.linkPermission.source string
+GET /api/v1/auth/me response .user.mustChangePassword boolean optional
+GET /api/v1/auth/me response .user.passwordChangeAsked boolean optional
+GET /api/v1/auth/me response .user.quota any optional
+GET /api/v1/auth/me response .user.quotaBytes number nullable
+GET /api/v1/auth/me response .user.source string
+GET /api/v1/auth/me response .user.twoFactor boolean
+GET /api/v1/auth/me response .user.usedBytes number
+GET /api/v1/auth/me response .user.username string
+GET /api/v1/auth/password-rules response . object
+GET /api/v1/auth/password-rules response .accounts object
+GET /api/v1/auth/password-rules response .accounts.digit boolean
+GET /api/v1/auth/password-rules response .accounts.lower boolean
+GET /api/v1/auth/password-rules response .accounts.minKinds number
+GET /api/v1/auth/password-rules response .accounts.minLength number
+GET /api/v1/auth/password-rules response .accounts.special boolean
+GET /api/v1/auth/password-rules response .accounts.upper boolean
+GET /api/v1/auth/password-rules response .flagOutsideRule boolean
+GET /api/v1/auth/password-rules response .links object
+GET /api/v1/auth/password-rules response .links.digit boolean
+GET /api/v1/auth/password-rules response .links.lower boolean
+GET /api/v1/auth/password-rules response .links.minKinds number
+GET /api/v1/auth/password-rules response .links.minLength number
+GET /api/v1/auth/password-rules response .links.special boolean
+GET /api/v1/auth/password-rules response .links.upper boolean
+GET /api/v1/auth/sso response . object
+GET /api/v1/auth/sso response .enabled boolean
+GET /api/v1/auth/sso response .label string
+GET /api/v1/favorites response . object
+GET /api/v1/favorites response .favorites array
+GET /api/v1/favorites response .favorites[] object
+GET /api/v1/favorites response .favorites[].childCount number nullable optional
+GET /api/v1/favorites response .favorites[].createdAt string optional
+GET /api/v1/favorites response .favorites[].favorite boolean
+GET /api/v1/favorites response .favorites[].favoritedAt string
+GET /api/v1/favorites response .favorites[].id string
+GET /api/v1/favorites response .favorites[].isDir boolean
+GET /api/v1/favorites response .favorites[].linkedByMe boolean
+GET /api/v1/favorites response .favorites[].mime string
+GET /api/v1/favorites response .favorites[].modifiedAt string optional
+GET /api/v1/favorites response .favorites[].name string
+GET /api/v1/favorites response .favorites[].parentId string nullable
+GET /api/v1/favorites response .favorites[].passage boolean optional
+GET /api/v1/favorites response .favorites[].path array
+GET /api/v1/favorites response .favorites[].path[] object
+GET /api/v1/favorites response .favorites[].path[].id string
+GET /api/v1/favorites response .favorites[].path[].name string
+GET /api/v1/favorites response .favorites[].path[].passage boolean optional
+GET /api/v1/favorites response .favorites[].shared boolean
+GET /api/v1/favorites response .favorites[].size number
+GET /api/v1/favorites response .favorites[].spaceId number
+GET /api/v1/favorites response .favorites[].spaceKind string
+GET /api/v1/favorites response .favorites[].spaceName string
+GET /api/v1/favorites response .favorites[].thumbnail string
+GET /api/v1/home response . object
+GET /api/v1/home response .audience string
+GET /api/v1/home response .disk object nullable
+GET /api/v1/home response .disk.freeBytes number
+GET /api/v1/home response .disk.totalBytes number
+GET /api/v1/home response .layout object
+GET /api/v1/home response .layout.blocks array
+GET /api/v1/home response .layout.blocks[] object
+GET /api/v1/home response .layout.blocks[].hidden boolean
+GET /api/v1/home response .layout.blocks[].id string
+GET /api/v1/home response .layout.template string
+GET /api/v1/home response .recent array
+GET /api/v1/home response .recent[] object
+GET /api/v1/home response .recent[].childCount number nullable optional
+GET /api/v1/home response .recent[].createdAt string optional
+GET /api/v1/home response .recent[].favorite boolean
+GET /api/v1/home response .recent[].id string
+GET /api/v1/home response .recent[].isDir boolean
+GET /api/v1/home response .recent[].linkedByMe boolean
+GET /api/v1/home response .recent[].mime string
+GET /api/v1/home response .recent[].modifiedAt string optional
+GET /api/v1/home response .recent[].name string
+GET /api/v1/home response .recent[].parentId string nullable
+GET /api/v1/home response .recent[].passage boolean optional
+GET /api/v1/home response .recent[].path array
+GET /api/v1/home response .recent[].path[] object
+GET /api/v1/home response .recent[].path[].id string
+GET /api/v1/home response .recent[].path[].name string
+GET /api/v1/home response .recent[].path[].passage boolean optional
+GET /api/v1/home response .recent[].shared boolean
+GET /api/v1/home response .recent[].size number
+GET /api/v1/home response .recent[].spaceId number
+GET /api/v1/home response .recent[].spaceKind string
+GET /api/v1/home response .recent[].spaceName string
+GET /api/v1/home response .recent[].thumbnail string
+GET /api/v1/home response .spaces array
+GET /api/v1/home response .spaces[] object
+GET /api/v1/home response .spaces[].id number
+GET /api/v1/home response .spaces[].kind string
+GET /api/v1/home response .spaces[].name string
+GET /api/v1/home response .spaces[].usedBytes number nullable
+GET /api/v1/home response .usage object
+GET /api/v1/home response .usage.categories array
+GET /api/v1/home response .usage.categories[] object
+GET /api/v1/home response .usage.categories[].bytes number
+GET /api/v1/home response .usage.categories[].category string
+GET /api/v1/home response .usage.categories[].files number
+GET /api/v1/home response .usage.effectiveQuota object nullable optional
+GET /api/v1/home response .usage.effectiveQuota.alertPercent number
+GET /api/v1/home response .usage.effectiveQuota.fullMode string
+GET /api/v1/home response .usage.effectiveQuota.groupId number nullable optional
+GET /api/v1/home response .usage.effectiveQuota.limitBytes number nullable
+GET /api/v1/home response .usage.effectiveQuota.source string
+GET /api/v1/home response .usage.effectiveQuota.state string
+GET /api/v1/home response .usage.effectiveQuota.usedBytes number
+GET /api/v1/home response .usage.quotaBytes number nullable
+GET /api/v1/home response .usage.usedBytes number
+GET /api/v1/links response . object
+GET /api/v1/links response .cursor string nullable
+GET /api/v1/links response .links array
+GET /api/v1/links response .links[] object
+GET /api/v1/links response .links[].createdAt string
+GET /api/v1/links response .links[].createdBy object
+GET /api/v1/links response .links[].createdBy.id number
+GET /api/v1/links response .links[].createdBy.username string
+GET /api/v1/links response .links[].disabledAt string nullable
+GET /api/v1/links response .links[].downloads number
+GET /api/v1/links response .links[].expiresAt string nullable
+GET /api/v1/links response .links[].filesReceived number
+GET /api/v1/links response .links[].hasPassword boolean
+GET /api/v1/links response .links[].id number
+GET /api/v1/links response .links[].item object nullable
+GET /api/v1/links response .links[].item.id string
+GET /api/v1/links response .links[].item.isDir boolean
+GET /api/v1/links response .links[].item.mime string
+GET /api/v1/links response .links[].item.name string
+GET /api/v1/links response .links[].item.parentId string nullable
+GET /api/v1/links response .links[].item.size number
+GET /api/v1/links response .links[].item.spaceId number
+GET /api/v1/links response .links[].kind string
+GET /api/v1/links response .links[].lastReceivedAt string nullable
+GET /api/v1/links response .links[].maxDownloads number nullable
+GET /api/v1/links response .links[].maxFileBytes number nullable
+GET /api/v1/links response .links[].maxFiles number nullable
+GET /api/v1/links response .links[].state string
+GET /api/v1/links/{id}/received response . object
+GET /api/v1/links/{id}/received response .cursor string nullable
+GET /api/v1/links/{id}/received response .files array
+GET /api/v1/links/{id}/received response .files[] object
+GET /api/v1/links/{id}/received response .files[].node object nullable
+GET /api/v1/links/{id}/received response .files[].node.id string
+GET /api/v1/links/{id}/received response .files[].node.isDir boolean
+GET /api/v1/links/{id}/received response .files[].node.mime string
+GET /api/v1/links/{id}/received response .files[].node.name string
+GET /api/v1/links/{id}/received response .files[].node.parentId string nullable
+GET /api/v1/links/{id}/received response .files[].node.size number
+GET /api/v1/links/{id}/received response .files[].node.spaceId number
+GET /api/v1/links/{id}/received response .files[].receivedAt string
+GET /api/v1/links/{id}/received response .files[].size number
+GET /api/v1/links/{id}/received response .files[].uploaderName string nullable
+GET /api/v1/links/{id}/url response . object
+GET /api/v1/links/{id}/url response .url string
+GET /api/v1/nodes/{id} response . object
+GET /api/v1/nodes/{id} response .node object
+GET /api/v1/nodes/{id} response .node.childCount number nullable optional
+GET /api/v1/nodes/{id} response .node.createdAt string optional
+GET /api/v1/nodes/{id} response .node.favorite boolean
+GET /api/v1/nodes/{id} response .node.id string
+GET /api/v1/nodes/{id} response .node.isDir boolean
+GET /api/v1/nodes/{id} response .node.linkedByMe boolean
+GET /api/v1/nodes/{id} response .node.mime string
+GET /api/v1/nodes/{id} response .node.modifiedAt string optional
+GET /api/v1/nodes/{id} response .node.name string
+GET /api/v1/nodes/{id} response .node.parentId string nullable
+GET /api/v1/nodes/{id} response .node.passage boolean optional
+GET /api/v1/nodes/{id} response .node.shared boolean
+GET /api/v1/nodes/{id} response .node.size number
+GET /api/v1/nodes/{id} response .node.spaceId number
+GET /api/v1/nodes/{id} response .node.thumbnail string
+GET /api/v1/nodes/{id} response .path array
+GET /api/v1/nodes/{id} response .path[] object
+GET /api/v1/nodes/{id} response .path[].id string
+GET /api/v1/nodes/{id} response .path[].name string
+GET /api/v1/nodes/{id} response .path[].passage boolean optional
+GET /api/v1/nodes/{id}/access response . object
+GET /api/v1/nodes/{id}/access response .canChange boolean
+GET /api/v1/nodes/{id}/access response .entries array
+GET /api/v1/nodes/{id}/access response .entries[] object
+GET /api/v1/nodes/{id}/access response .entries[].level string
+GET /api/v1/nodes/{id}/access response .entries[].principal object
+GET /api/v1/nodes/{id}/access response .entries[].principal.id number
+GET /api/v1/nodes/{id}/access response .entries[].principal.kind string
+GET /api/v1/nodes/{id}/access response .entries[].principal.name string
+GET /api/v1/nodes/{id}/access response .hidden boolean
+GET /api/v1/nodes/{id}/access response .inherit boolean
+GET /api/v1/nodes/{id}/access response .inherited array
+GET /api/v1/nodes/{id}/access response .inherited[] object
+GET /api/v1/nodes/{id}/access response .inherited[].fromName string
+GET /api/v1/nodes/{id}/access response .inherited[].fromNodeId string nullable
+GET /api/v1/nodes/{id}/access response .inherited[].level string
+GET /api/v1/nodes/{id}/access response .inherited[].principal object
+GET /api/v1/nodes/{id}/access response .inherited[].principal.id number
+GET /api/v1/nodes/{id}/access response .inherited[].principal.kind string
+GET /api/v1/nodes/{id}/access response .inherited[].principal.name string
+GET /api/v1/nodes/{id}/access response .level string
+GET /api/v1/nodes/{id}/access response .mounted boolean
+GET /api/v1/nodes/{id}/access response .nodeId string
+GET /api/v1/nodes/{id}/access response .spaceId number
+GET /api/v1/nodes/{id}/access/explain response . object
+GET /api/v1/nodes/{id}/access/explain response .groups array
+GET /api/v1/nodes/{id}/access/explain response .groups[] object
+GET /api/v1/nodes/{id}/access/explain response .groups[].id number
+GET /api/v1/nodes/{id}/access/explain response .groups[].name string
+GET /api/v1/nodes/{id}/access/explain response .hidden boolean
+GET /api/v1/nodes/{id}/access/explain response .level string
+GET /api/v1/nodes/{id}/access/explain response .nodeId string
+GET /api/v1/nodes/{id}/access/explain response .source object
+GET /api/v1/nodes/{id}/access/explain response .source.* any
+GET /api/v1/nodes/{id}/access/explain response .stopsAt object nullable
+GET /api/v1/nodes/{id}/access/explain response .stopsAt.name string
+GET /api/v1/nodes/{id}/access/explain response .stopsAt.nodeId string
+GET /api/v1/nodes/{id}/access/explain response .userId number
+GET /api/v1/nodes/{id}/archive response . object
+GET /api/v1/nodes/{id}/archive response .encrypted boolean
+GET /api/v1/nodes/{id}/archive response .entries array
+GET /api/v1/nodes/{id}/archive response .entries[] object
+GET /api/v1/nodes/{id}/archive response .entries[].encrypted boolean
+GET /api/v1/nodes/{id}/archive response .entries[].isDir boolean
+GET /api/v1/nodes/{id}/archive response .entries[].modifiedAt string nullable
+GET /api/v1/nodes/{id}/archive response .entries[].name string
+GET /api/v1/nodes/{id}/archive response .entries[].size number
+GET /api/v1/nodes/{id}/archive response .format string
+GET /api/v1/nodes/{id}/archive response .truncated boolean
+GET /api/v1/nodes/{id}/children response . object
+GET /api/v1/nodes/{id}/children response .access string
+GET /api/v1/nodes/{id}/children response .children array
+GET /api/v1/nodes/{id}/children response .children[] object
+GET /api/v1/nodes/{id}/children response .children[].childCount number nullable optional
+GET /api/v1/nodes/{id}/children response .children[].createdAt string optional
+GET /api/v1/nodes/{id}/children response .children[].favorite boolean
+GET /api/v1/nodes/{id}/children response .children[].id string
+GET /api/v1/nodes/{id}/children response .children[].isDir boolean
+GET /api/v1/nodes/{id}/children response .children[].linkedByMe boolean
+GET /api/v1/nodes/{id}/children response .children[].mime string
+GET /api/v1/nodes/{id}/children response .children[].modifiedAt string optional
+GET /api/v1/nodes/{id}/children response .children[].name string
+GET /api/v1/nodes/{id}/children response .children[].parentId string nullable
+GET /api/v1/nodes/{id}/children response .children[].passage boolean optional
+GET /api/v1/nodes/{id}/children response .children[].shared boolean
+GET /api/v1/nodes/{id}/children response .children[].size number
+GET /api/v1/nodes/{id}/children response .children[].spaceId number
+GET /api/v1/nodes/{id}/children response .children[].thumbnail string
+GET /api/v1/nodes/{id}/children response .folder object nullable
+GET /api/v1/nodes/{id}/children response .folder.childCount number nullable optional
+GET /api/v1/nodes/{id}/children response .folder.createdAt string optional
+GET /api/v1/nodes/{id}/children response .folder.favorite boolean
+GET /api/v1/nodes/{id}/children response .folder.id string
+GET /api/v1/nodes/{id}/children response .folder.isDir boolean
+GET /api/v1/nodes/{id}/children response .folder.linkedByMe boolean
+GET /api/v1/nodes/{id}/children response .folder.mime string
+GET /api/v1/nodes/{id}/children response .folder.modifiedAt string optional
+GET /api/v1/nodes/{id}/children response .folder.name string
+GET /api/v1/nodes/{id}/children response .folder.parentId string nullable
+GET /api/v1/nodes/{id}/children response .folder.passage boolean optional
+GET /api/v1/nodes/{id}/children response .folder.shared boolean
+GET /api/v1/nodes/{id}/children response .folder.size number
+GET /api/v1/nodes/{id}/children response .folder.spaceId number
+GET /api/v1/nodes/{id}/children response .folder.thumbnail string
+GET /api/v1/nodes/{id}/children response .path array
+GET /api/v1/nodes/{id}/children response .path[] object
+GET /api/v1/nodes/{id}/children response .path[].id string
+GET /api/v1/nodes/{id}/children response .path[].name string
+GET /api/v1/nodes/{id}/children response .path[].passage boolean optional
+GET /api/v1/nodes/{id}/children response .space object
+GET /api/v1/nodes/{id}/children response .space.access string
+GET /api/v1/nodes/{id}/children response .space.history boolean
+GET /api/v1/nodes/{id}/children response .space.id number
+GET /api/v1/nodes/{id}/children response .space.kind string
+GET /api/v1/nodes/{id}/children response .space.name string
+GET /api/v1/nodes/{id}/children response .space.quotaBytes number nullable
+GET /api/v1/nodes/{id}/children response .space.quotaState string optional
+GET /api/v1/nodes/{id}/children response .space.quotaUsedBytes number nullable optional
+GET /api/v1/nodes/{id}/children response .space.readOnly boolean
+GET /api/v1/nodes/{id}/children response .space.scan object nullable optional
+GET /api/v1/nodes/{id}/children response .space.scan.files number
+GET /api/v1/nodes/{id}/children response .space.scan.state string
+GET /api/v1/nodes/{id}/children response .space.usedBytes number nullable
+GET /api/v1/nodes/{id}/entries response . object
+GET /api/v1/nodes/{id}/entries response .children array
+GET /api/v1/nodes/{id}/entries response .children[] object
+GET /api/v1/nodes/{id}/entries response .children[].childCount number nullable optional
+GET /api/v1/nodes/{id}/entries response .children[].createdAt string optional
+GET /api/v1/nodes/{id}/entries response .children[].favorite boolean
+GET /api/v1/nodes/{id}/entries response .children[].id string
+GET /api/v1/nodes/{id}/entries response .children[].isDir boolean
+GET /api/v1/nodes/{id}/entries response .children[].linkedByMe boolean
+GET /api/v1/nodes/{id}/entries response .children[].mime string
+GET /api/v1/nodes/{id}/entries response .children[].modifiedAt string optional
+GET /api/v1/nodes/{id}/entries response .children[].name string
+GET /api/v1/nodes/{id}/entries response .children[].parentId string nullable
+GET /api/v1/nodes/{id}/entries response .children[].passage boolean optional
+GET /api/v1/nodes/{id}/entries response .children[].shared boolean
+GET /api/v1/nodes/{id}/entries response .children[].size number
+GET /api/v1/nodes/{id}/entries response .children[].spaceId number
+GET /api/v1/nodes/{id}/entries response .children[].thumbnail string
+GET /api/v1/nodes/{id}/entries response .next string
+GET /api/v1/nodes/{id}/links response . object
+GET /api/v1/nodes/{id}/links response .groups array
+GET /api/v1/nodes/{id}/links response .groups[] object
+GET /api/v1/nodes/{id}/links response .groups[].addon string
+GET /api/v1/nodes/{id}/links response .groups[].items array
+GET /api/v1/nodes/{id}/links response .groups[].items[] object
+GET /api/v1/nodes/{id}/links response .groups[].items[].id string
+GET /api/v1/nodes/{id}/links response .groups[].items[].path string
+GET /api/v1/nodes/{id}/links response .groups[].items[].title string
+GET /api/v1/nodes/{id}/links response .unavailable array
+GET /api/v1/nodes/{id}/links response .unavailable[] string
+GET /api/v1/principals response . object
+GET /api/v1/principals response .principals array
+GET /api/v1/principals response .principals[] object
+GET /api/v1/principals response .principals[].id number
+GET /api/v1/principals response .principals[].kind string
+GET /api/v1/principals response .principals[].name string
+GET /api/v1/public/{token}/ response . object
+GET /api/v1/public/{token}/ response .downloadsLimited boolean
+GET /api/v1/public/{token}/ response .expiresAt string nullable
+GET /api/v1/public/{token}/ response .filesLeft number nullable
+GET /api/v1/public/{token}/ response .folderName string
+GET /api/v1/public/{token}/ response .item object
+GET /api/v1/public/{token}/ response .item.id string
+GET /api/v1/public/{token}/ response .item.isDir boolean
+GET /api/v1/public/{token}/ response .item.mime string
+GET /api/v1/public/{token}/ response .item.modifiedAt string
+GET /api/v1/public/{token}/ response .item.name string
+GET /api/v1/public/{token}/ response .item.size number
+GET /api/v1/public/{token}/ response .item.thumbnail string
+GET /api/v1/public/{token}/ response .kind string
+GET /api/v1/public/{token}/ response .maxFileBytes number nullable
+GET /api/v1/public/{token}/ response .passwordRequired boolean
+GET /api/v1/public/{token}/children response . object
+GET /api/v1/public/{token}/children response .folder object
+GET /api/v1/public/{token}/children response .folder.id string
+GET /api/v1/public/{token}/children response .folder.isDir boolean
+GET /api/v1/public/{token}/children response .folder.mime string
+GET /api/v1/public/{token}/children response .folder.modifiedAt string
+GET /api/v1/public/{token}/children response .folder.name string
+GET /api/v1/public/{token}/children response .folder.size number
+GET /api/v1/public/{token}/children response .folder.thumbnail string
+GET /api/v1/public/{token}/children response .items array
+GET /api/v1/public/{token}/children response .items[] object
+GET /api/v1/public/{token}/children response .items[].id string
+GET /api/v1/public/{token}/children response .items[].isDir boolean
+GET /api/v1/public/{token}/children response .items[].mime string
+GET /api/v1/public/{token}/children response .items[].modifiedAt string
+GET /api/v1/public/{token}/children response .items[].name string
+GET /api/v1/public/{token}/children response .items[].size number
+GET /api/v1/public/{token}/children response .items[].thumbnail string
+GET /api/v1/public/{token}/children response .path array
+GET /api/v1/public/{token}/children response .path[] object
+GET /api/v1/public/{token}/children response .path[].* string
+GET /api/v1/public/{token}/children response .truncated boolean
+GET /api/v1/recent response . object
+GET /api/v1/recent response .items array
+GET /api/v1/recent response .items[] object
+GET /api/v1/recent response .items[].childCount number nullable optional
+GET /api/v1/recent response .items[].createdAt string optional
+GET /api/v1/recent response .items[].favorite boolean
+GET /api/v1/recent response .items[].id string
+GET /api/v1/recent response .items[].isDir boolean
+GET /api/v1/recent response .items[].linkedByMe boolean
+GET /api/v1/recent response .items[].mime string
+GET /api/v1/recent response .items[].modifiedAt string optional
+GET /api/v1/recent response .items[].name string
+GET /api/v1/recent response .items[].parentId string nullable
+GET /api/v1/recent response .items[].passage boolean optional
+GET /api/v1/recent response .items[].path array
+GET /api/v1/recent response .items[].path[] object
+GET /api/v1/recent response .items[].path[].id string
+GET /api/v1/recent response .items[].path[].name string
+GET /api/v1/recent response .items[].path[].passage boolean optional
+GET /api/v1/recent response .items[].shared boolean
+GET /api/v1/recent response .items[].size number
+GET /api/v1/recent response .items[].spaceId number
+GET /api/v1/recent response .items[].spaceKind string
+GET /api/v1/recent response .items[].spaceName string
+GET /api/v1/recent response .items[].thumbnail string
+GET /api/v1/recent response .nextCursor string nullable
+GET /api/v1/search response . object
+GET /api/v1/search response .addons array
+GET /api/v1/search response .addons[] object
+GET /api/v1/search response .addons[].addon string
+GET /api/v1/search response .addons[].items array
+GET /api/v1/search response .addons[].items[] object
+GET /api/v1/search response .addons[].items[].detail string nullable
+GET /api/v1/search response .addons[].items[].id string
+GET /api/v1/search response .addons[].items[].path string
+GET /api/v1/search response .addons[].items[].title string
+GET /api/v1/search response .files array
+GET /api/v1/search response .files[] object
+GET /api/v1/search response .files[].childCount number nullable optional
+GET /api/v1/search response .files[].createdAt string optional
+GET /api/v1/search response .files[].favorite boolean
+GET /api/v1/search response .files[].id string
+GET /api/v1/search response .files[].isDir boolean
+GET /api/v1/search response .files[].linkedByMe boolean
+GET /api/v1/search response .files[].mime string
+GET /api/v1/search response .files[].modifiedAt string optional
+GET /api/v1/search response .files[].name string
+GET /api/v1/search response .files[].parentId string nullable
+GET /api/v1/search response .files[].passage boolean optional
+GET /api/v1/search response .files[].path array
+GET /api/v1/search response .files[].path[] object
+GET /api/v1/search response .files[].path[].id string
+GET /api/v1/search response .files[].path[].name string
+GET /api/v1/search response .files[].path[].passage boolean optional
+GET /api/v1/search response .files[].shared boolean
+GET /api/v1/search response .files[].size number
+GET /api/v1/search response .files[].spaceId number
+GET /api/v1/search response .files[].spaceKind string
+GET /api/v1/search response .files[].spaceName string
+GET /api/v1/search response .files[].thumbnail string
+GET /api/v1/search response .folders array
+GET /api/v1/search response .folders[] object
+GET /api/v1/search response .folders[].childCount number nullable optional
+GET /api/v1/search response .folders[].createdAt string optional
+GET /api/v1/search response .folders[].favorite boolean
+GET /api/v1/search response .folders[].id string
+GET /api/v1/search response .folders[].isDir boolean
+GET /api/v1/search response .folders[].linkedByMe boolean
+GET /api/v1/search response .folders[].mime string
+GET /api/v1/search response .folders[].modifiedAt string optional
+GET /api/v1/search response .folders[].name string
+GET /api/v1/search response .folders[].parentId string nullable
+GET /api/v1/search response .folders[].passage boolean optional
+GET /api/v1/search response .folders[].path array
+GET /api/v1/search response .folders[].path[] object
+GET /api/v1/search response .folders[].path[].id string
+GET /api/v1/search response .folders[].path[].name string
+GET /api/v1/search response .folders[].path[].passage boolean optional
+GET /api/v1/search response .folders[].shared boolean
+GET /api/v1/search response .folders[].size number
+GET /api/v1/search response .folders[].spaceId number
+GET /api/v1/search response .folders[].spaceKind string
+GET /api/v1/search response .folders[].spaceName string
+GET /api/v1/search response .folders[].thumbnail string
+GET /api/v1/search response .nextCursor string nullable
+GET /api/v1/search response .unavailable array
+GET /api/v1/search response .unavailable[] string
+GET /api/v1/setup/mounts response . object
+GET /api/v1/setup/mounts response .mounts array
+GET /api/v1/setup/mounts response .mounts[] object
+GET /api/v1/setup/mounts response .mounts[].name string
+GET /api/v1/setup/mounts response .mounts[].path string
+GET /api/v1/setup/mounts response .mounts[].problem string optional
+GET /api/v1/setup/mounts response .mounts[].readOnlyFs boolean
+GET /api/v1/setup/status response . object
+GET /api/v1/setup/status response .done boolean
+GET /api/v1/spaces response . object
+GET /api/v1/spaces response .spaces array
+GET /api/v1/spaces response .spaces[] object
+GET /api/v1/spaces response .spaces[].access string
+GET /api/v1/spaces response .spaces[].history boolean
+GET /api/v1/spaces response .spaces[].id number
+GET /api/v1/spaces response .spaces[].kind string
+GET /api/v1/spaces response .spaces[].name string
+GET /api/v1/spaces response .spaces[].quotaBytes number nullable
+GET /api/v1/spaces response .spaces[].quotaState string optional
+GET /api/v1/spaces response .spaces[].quotaUsedBytes number nullable optional
+GET /api/v1/spaces response .spaces[].readOnly boolean
+GET /api/v1/spaces response .spaces[].scan object nullable optional
+GET /api/v1/spaces response .spaces[].scan.files number
+GET /api/v1/spaces response .spaces[].scan.state string
+GET /api/v1/spaces response .spaces[].usedBytes number nullable
+GET /api/v1/spaces/{id}/children response . object
+GET /api/v1/spaces/{id}/children response .access string
+GET /api/v1/spaces/{id}/children response .children array
+GET /api/v1/spaces/{id}/children response .children[] object
+GET /api/v1/spaces/{id}/children response .children[].childCount number nullable optional
+GET /api/v1/spaces/{id}/children response .children[].createdAt string optional
+GET /api/v1/spaces/{id}/children response .children[].favorite boolean
+GET /api/v1/spaces/{id}/children response .children[].id string
+GET /api/v1/spaces/{id}/children response .children[].isDir boolean
+GET /api/v1/spaces/{id}/children response .children[].linkedByMe boolean
+GET /api/v1/spaces/{id}/children response .children[].mime string
+GET /api/v1/spaces/{id}/children response .children[].modifiedAt string optional
+GET /api/v1/spaces/{id}/children response .children[].name string
+GET /api/v1/spaces/{id}/children response .children[].parentId string nullable
+GET /api/v1/spaces/{id}/children response .children[].passage boolean optional
+GET /api/v1/spaces/{id}/children response .children[].shared boolean
+GET /api/v1/spaces/{id}/children response .children[].size number
+GET /api/v1/spaces/{id}/children response .children[].spaceId number
+GET /api/v1/spaces/{id}/children response .children[].thumbnail string
+GET /api/v1/spaces/{id}/children response .folder object nullable
+GET /api/v1/spaces/{id}/children response .folder.childCount number nullable optional
+GET /api/v1/spaces/{id}/children response .folder.createdAt string optional
+GET /api/v1/spaces/{id}/children response .folder.favorite boolean
+GET /api/v1/spaces/{id}/children response .folder.id string
+GET /api/v1/spaces/{id}/children response .folder.isDir boolean
+GET /api/v1/spaces/{id}/children response .folder.linkedByMe boolean
+GET /api/v1/spaces/{id}/children response .folder.mime string
+GET /api/v1/spaces/{id}/children response .folder.modifiedAt string optional
+GET /api/v1/spaces/{id}/children response .folder.name string
+GET /api/v1/spaces/{id}/children response .folder.parentId string nullable
+GET /api/v1/spaces/{id}/children response .folder.passage boolean optional
+GET /api/v1/spaces/{id}/children response .folder.shared boolean
+GET /api/v1/spaces/{id}/children response .folder.size number
+GET /api/v1/spaces/{id}/children response .folder.spaceId number
+GET /api/v1/spaces/{id}/children response .folder.thumbnail string
+GET /api/v1/spaces/{id}/children response .path array
+GET /api/v1/spaces/{id}/children response .path[] object
+GET /api/v1/spaces/{id}/children response .path[].id string
+GET /api/v1/spaces/{id}/children response .path[].name string
+GET /api/v1/spaces/{id}/children response .path[].passage boolean optional
+GET /api/v1/spaces/{id}/children response .space object
+GET /api/v1/spaces/{id}/children response .space.access string
+GET /api/v1/spaces/{id}/children response .space.history boolean
+GET /api/v1/spaces/{id}/children response .space.id number
+GET /api/v1/spaces/{id}/children response .space.kind string
+GET /api/v1/spaces/{id}/children response .space.name string
+GET /api/v1/spaces/{id}/children response .space.quotaBytes number nullable
+GET /api/v1/spaces/{id}/children response .space.quotaState string optional
+GET /api/v1/spaces/{id}/children response .space.quotaUsedBytes number nullable optional
+GET /api/v1/spaces/{id}/children response .space.readOnly boolean
+GET /api/v1/spaces/{id}/children response .space.scan object nullable optional
+GET /api/v1/spaces/{id}/children response .space.scan.files number
+GET /api/v1/spaces/{id}/children response .space.scan.state string
+GET /api/v1/spaces/{id}/children response .space.usedBytes number nullable
+GET /api/v1/spaces/{id}/entries response . object
+GET /api/v1/spaces/{id}/entries response .children array
+GET /api/v1/spaces/{id}/entries response .children[] object
+GET /api/v1/spaces/{id}/entries response .children[].childCount number nullable optional
+GET /api/v1/spaces/{id}/entries response .children[].createdAt string optional
+GET /api/v1/spaces/{id}/entries response .children[].favorite boolean
+GET /api/v1/spaces/{id}/entries response .children[].id string
+GET /api/v1/spaces/{id}/entries response .children[].isDir boolean
+GET /api/v1/spaces/{id}/entries response .children[].linkedByMe boolean
+GET /api/v1/spaces/{id}/entries response .children[].mime string
+GET /api/v1/spaces/{id}/entries response .children[].modifiedAt string optional
+GET /api/v1/spaces/{id}/entries response .children[].name string
+GET /api/v1/spaces/{id}/entries response .children[].parentId string nullable
+GET /api/v1/spaces/{id}/entries response .children[].passage boolean optional
+GET /api/v1/spaces/{id}/entries response .children[].shared boolean
+GET /api/v1/spaces/{id}/entries response .children[].size number
+GET /api/v1/spaces/{id}/entries response .children[].spaceId number
+GET /api/v1/spaces/{id}/entries response .children[].thumbnail string
+GET /api/v1/spaces/{id}/entries response .next string
+GET /api/v1/storage/duplicates response . object
+GET /api/v1/storage/duplicates response .groups array
+GET /api/v1/storage/duplicates response .groups[] object
+GET /api/v1/storage/duplicates response .groups[].copies array
+GET /api/v1/storage/duplicates response .groups[].copies[] object
+GET /api/v1/storage/duplicates response .groups[].copies[].childCount number nullable optional
+GET /api/v1/storage/duplicates response .groups[].copies[].createdAt string optional
+GET /api/v1/storage/duplicates response .groups[].copies[].favorite boolean
+GET /api/v1/storage/duplicates response .groups[].copies[].id string
+GET /api/v1/storage/duplicates response .groups[].copies[].isDir boolean
+GET /api/v1/storage/duplicates response .groups[].copies[].linkedByMe boolean
+GET /api/v1/storage/duplicates response .groups[].copies[].mime string
+GET /api/v1/storage/duplicates response .groups[].copies[].modifiedAt string optional
+GET /api/v1/storage/duplicates response .groups[].copies[].name string
+GET /api/v1/storage/duplicates response .groups[].copies[].parentId string nullable
+GET /api/v1/storage/duplicates response .groups[].copies[].passage boolean optional
+GET /api/v1/storage/duplicates response .groups[].copies[].path array
+GET /api/v1/storage/duplicates response .groups[].copies[].path[] object
+GET /api/v1/storage/duplicates response .groups[].copies[].path[].id string
+GET /api/v1/storage/duplicates response .groups[].copies[].path[].name string
+GET /api/v1/storage/duplicates response .groups[].copies[].path[].passage boolean optional
+GET /api/v1/storage/duplicates response .groups[].copies[].shared boolean
+GET /api/v1/storage/duplicates response .groups[].copies[].size number
+GET /api/v1/storage/duplicates response .groups[].copies[].spaceId number
+GET /api/v1/storage/duplicates response .groups[].copies[].spaceKind string
+GET /api/v1/storage/duplicates response .groups[].copies[].spaceName string
+GET /api/v1/storage/duplicates response .groups[].copies[].thumbnail string
+GET /api/v1/storage/duplicates response .groups[].sha256 string
+GET /api/v1/storage/duplicates response .groups[].size number
+GET /api/v1/storage/duplicates response .groups[].wastedBytes number
+GET /api/v1/storage/duplicates response .hashing number
+GET /api/v1/storage/duplicates response .nextCursor string nullable
+GET /api/v1/storage/duplicates response .space object
+GET /api/v1/storage/duplicates response .space.id number
+GET /api/v1/storage/duplicates response .space.kind string
+GET /api/v1/storage/duplicates response .space.name string
+GET /api/v1/storage/duplicates response .wastedBytes number
+GET /api/v1/storage/folders/{id} response . object
+GET /api/v1/storage/folders/{id} response .children array
+GET /api/v1/storage/folders/{id} response .children[] object
+GET /api/v1/storage/folders/{id} response .children[].childCount number nullable optional
+GET /api/v1/storage/folders/{id} response .children[].createdAt string optional
+GET /api/v1/storage/folders/{id} response .children[].favorite boolean
+GET /api/v1/storage/folders/{id} response .children[].id string
+GET /api/v1/storage/folders/{id} response .children[].isDir boolean
+GET /api/v1/storage/folders/{id} response .children[].linkedByMe boolean
+GET /api/v1/storage/folders/{id} response .children[].mime string
+GET /api/v1/storage/folders/{id} response .children[].modifiedAt string optional
+GET /api/v1/storage/folders/{id} response .children[].name string
+GET /api/v1/storage/folders/{id} response .children[].parentId string nullable
+GET /api/v1/storage/folders/{id} response .children[].passage boolean optional
+GET /api/v1/storage/folders/{id} response .children[].shared boolean
+GET /api/v1/storage/folders/{id} response .children[].size number
+GET /api/v1/storage/folders/{id} response .children[].spaceId number
+GET /api/v1/storage/folders/{id} response .children[].thumbnail string
+GET /api/v1/storage/folders/{id} response .children[].totalBytes number
+GET /api/v1/storage/folders/{id} response .children[].totalFiles number
+GET /api/v1/storage/folders/{id} response .folder object
+GET /api/v1/storage/folders/{id} response .folder.childCount number nullable optional
+GET /api/v1/storage/folders/{id} response .folder.createdAt string optional
+GET /api/v1/storage/folders/{id} response .folder.favorite boolean
+GET /api/v1/storage/folders/{id} response .folder.id string
+GET /api/v1/storage/folders/{id} response .folder.isDir boolean
+GET /api/v1/storage/folders/{id} response .folder.linkedByMe boolean
+GET /api/v1/storage/folders/{id} response .folder.mime string
+GET /api/v1/storage/folders/{id} response .folder.modifiedAt string optional
+GET /api/v1/storage/folders/{id} response .folder.name string
+GET /api/v1/storage/folders/{id} response .folder.parentId string nullable
+GET /api/v1/storage/folders/{id} response .folder.passage boolean optional
+GET /api/v1/storage/folders/{id} response .folder.shared boolean
+GET /api/v1/storage/folders/{id} response .folder.size number
+GET /api/v1/storage/folders/{id} response .folder.spaceId number
+GET /api/v1/storage/folders/{id} response .folder.thumbnail string
+GET /api/v1/storage/folders/{id} response .folder.totalBytes number
+GET /api/v1/storage/folders/{id} response .folder.totalFiles number
+GET /api/v1/storage/folders/{id} response .partial boolean
+GET /api/v1/storage/folders/{id} response .path array
+GET /api/v1/storage/folders/{id} response .path[] object
+GET /api/v1/storage/folders/{id} response .path[].id string
+GET /api/v1/storage/folders/{id} response .path[].name string
+GET /api/v1/storage/folders/{id} response .path[].passage boolean optional
+GET /api/v1/storage/folders/{id} response .space object
+GET /api/v1/storage/folders/{id} response .space.id number
+GET /api/v1/storage/folders/{id} response .space.kind string
+GET /api/v1/storage/folders/{id} response .space.name string
+GET /api/v1/storage/report response . object
+GET /api/v1/storage/report response .biggestFiles array
+GET /api/v1/storage/report response .biggestFiles[] object
+GET /api/v1/storage/report response .biggestFiles[].childCount number nullable optional
+GET /api/v1/storage/report response .biggestFiles[].createdAt string optional
+GET /api/v1/storage/report response .biggestFiles[].favorite boolean
+GET /api/v1/storage/report response .biggestFiles[].id string
+GET /api/v1/storage/report response .biggestFiles[].isDir boolean
+GET /api/v1/storage/report response .biggestFiles[].linkedByMe boolean
+GET /api/v1/storage/report response .biggestFiles[].mime string
+GET /api/v1/storage/report response .biggestFiles[].modifiedAt string optional
+GET /api/v1/storage/report response .biggestFiles[].name string
+GET /api/v1/storage/report response .biggestFiles[].parentId string nullable
+GET /api/v1/storage/report response .biggestFiles[].passage boolean optional
+GET /api/v1/storage/report response .biggestFiles[].path array
+GET /api/v1/storage/report response .biggestFiles[].path[] object
+GET /api/v1/storage/report response .biggestFiles[].path[].id string
+GET /api/v1/storage/report response .biggestFiles[].path[].name string
+GET /api/v1/storage/report response .biggestFiles[].path[].passage boolean optional
+GET /api/v1/storage/report response .biggestFiles[].shared boolean
+GET /api/v1/storage/report response .biggestFiles[].size number
+GET /api/v1/storage/report response .biggestFiles[].spaceId number
+GET /api/v1/storage/report response .biggestFiles[].spaceKind string
+GET /api/v1/storage/report response .biggestFiles[].spaceName string
+GET /api/v1/storage/report response .biggestFiles[].thumbnail string
+GET /api/v1/storage/report response .categories array
+GET /api/v1/storage/report response .categories[] object
+GET /api/v1/storage/report response .categories[].bytes number
+GET /api/v1/storage/report response .categories[].category string
+GET /api/v1/storage/report response .categories[].files number
+GET /api/v1/storage/report response .computedAt string
+GET /api/v1/storage/report response .extensions array
+GET /api/v1/storage/report response .extensions[] object
+GET /api/v1/storage/report response .extensions[].bytes number
+GET /api/v1/storage/report response .extensions[].extension string
+GET /api/v1/storage/report response .extensions[].files number
+GET /api/v1/storage/report response .folders array
+GET /api/v1/storage/report response .folders[] object
+GET /api/v1/storage/report response .folders[].childCount number nullable optional
+GET /api/v1/storage/report response .folders[].createdAt string optional
+GET /api/v1/storage/report response .folders[].favorite boolean
+GET /api/v1/storage/report response .folders[].id string
+GET /api/v1/storage/report response .folders[].isDir boolean
+GET /api/v1/storage/report response .folders[].linkedByMe boolean
+GET /api/v1/storage/report response .folders[].mime string
+GET /api/v1/storage/report response .folders[].modifiedAt string optional
+GET /api/v1/storage/report response .folders[].name string
+GET /api/v1/storage/report response .folders[].parentId string nullable
+GET /api/v1/storage/report response .folders[].passage boolean optional
+GET /api/v1/storage/report response .folders[].shared boolean
+GET /api/v1/storage/report response .folders[].size number
+GET /api/v1/storage/report response .folders[].spaceId number
+GET /api/v1/storage/report response .folders[].thumbnail string
+GET /api/v1/storage/report response .folders[].totalBytes number
+GET /api/v1/storage/report response .folders[].totalFiles number
+GET /api/v1/storage/report response .old object
+GET /api/v1/storage/report response .old.biggest array
+GET /api/v1/storage/report response .old.biggest[] object
+GET /api/v1/storage/report response .old.biggest[].childCount number nullable optional
+GET /api/v1/storage/report response .old.biggest[].createdAt string optional
+GET /api/v1/storage/report response .old.biggest[].favorite boolean
+GET /api/v1/storage/report response .old.biggest[].id string
+GET /api/v1/storage/report response .old.biggest[].isDir boolean
+GET /api/v1/storage/report response .old.biggest[].linkedByMe boolean
+GET /api/v1/storage/report response .old.biggest[].mime string
+GET /api/v1/storage/report response .old.biggest[].modifiedAt string optional
+GET /api/v1/storage/report response .old.biggest[].name string
+GET /api/v1/storage/report response .old.biggest[].parentId string nullable
+GET /api/v1/storage/report response .old.biggest[].passage boolean optional
+GET /api/v1/storage/report response .old.biggest[].path array
+GET /api/v1/storage/report response .old.biggest[].path[] object
+GET /api/v1/storage/report response .old.biggest[].path[].id string
+GET /api/v1/storage/report response .old.biggest[].path[].name string
+GET /api/v1/storage/report response .old.biggest[].path[].passage boolean optional
+GET /api/v1/storage/report response .old.biggest[].shared boolean
+GET /api/v1/storage/report response .old.biggest[].size number
+GET /api/v1/storage/report response .old.biggest[].spaceId number
+GET /api/v1/storage/report response .old.biggest[].spaceKind string
+GET /api/v1/storage/report response .old.biggest[].spaceName string
+GET /api/v1/storage/report response .old.biggest[].thumbnail string
+GET /api/v1/storage/report response .old.bytes number
+GET /api/v1/storage/report response .old.files number
+GET /api/v1/storage/report response .old.olderThan string
+GET /api/v1/storage/report response .partial boolean
+GET /api/v1/storage/report response .rootFiles object
+GET /api/v1/storage/report response .rootFiles.bytes number
+GET /api/v1/storage/report response .rootFiles.files number
+GET /api/v1/storage/report response .space object
+GET /api/v1/storage/report response .space.id number
+GET /api/v1/storage/report response .space.kind string
+GET /api/v1/storage/report response .space.name string
+GET /api/v1/storage/report response .totalBytes number
+GET /api/v1/storage/report response .totalFiles number
+GET /api/v1/tasks response . object
+GET /api/v1/tasks response .cursor number
+GET /api/v1/tasks response .tasks array
+GET /api/v1/tasks response .tasks[] object
+GET /api/v1/tasks response .tasks[].createdAt number
+GET /api/v1/tasks response .tasks[].errorCode string nullable
+GET /api/v1/tasks response .tasks[].finishedAt number nullable
+GET /api/v1/tasks response .tasks[].id number
+GET /api/v1/tasks response .tasks[].input object nullable
+GET /api/v1/tasks response .tasks[].input.id string
+GET /api/v1/tasks response .tasks[].input.name string
+GET /api/v1/tasks response .tasks[].input.parentId string nullable
+GET /api/v1/tasks response .tasks[].input.spaceId number
+GET /api/v1/tasks response .tasks[].kind string
+GET /api/v1/tasks response .tasks[].output object nullable
+GET /api/v1/tasks response .tasks[].output.id string
+GET /api/v1/tasks response .tasks[].output.name string
+GET /api/v1/tasks response .tasks[].output.parentId string nullable
+GET /api/v1/tasks response .tasks[].output.spaceId number
+GET /api/v1/tasks response .tasks[].progress number
+GET /api/v1/tasks response .tasks[].startedAt number nullable
+GET /api/v1/tasks response .tasks[].state string
+GET /api/v1/trash response . object
+GET /api/v1/trash response .items array
+GET /api/v1/trash response .items[] object
+GET /api/v1/trash response .items[].childCount number nullable optional
+GET /api/v1/trash response .items[].createdAt string optional
+GET /api/v1/trash response .items[].deletedAt string
+GET /api/v1/trash response .items[].favorite boolean
+GET /api/v1/trash response .items[].id string
+GET /api/v1/trash response .items[].isDir boolean
+GET /api/v1/trash response .items[].linkedByMe boolean
+GET /api/v1/trash response .items[].mime string
+GET /api/v1/trash response .items[].modifiedAt string optional
+GET /api/v1/trash response .items[].name string
+GET /api/v1/trash response .items[].parentId string nullable
+GET /api/v1/trash response .items[].passage boolean optional
+GET /api/v1/trash response .items[].path array
+GET /api/v1/trash response .items[].path[] object
+GET /api/v1/trash response .items[].path[].id string
+GET /api/v1/trash response .items[].path[].name string
+GET /api/v1/trash response .items[].path[].passage boolean optional
+GET /api/v1/trash response .items[].shared boolean
+GET /api/v1/trash response .items[].size number
+GET /api/v1/trash response .items[].spaceId number
+GET /api/v1/trash response .items[].spaceKind string
+GET /api/v1/trash response .items[].spaceName string
+GET /api/v1/trash response .items[].thumbnail string
+PATCH /api/v1/admin/audit/settings request . object
+PATCH /api/v1/admin/audit/settings request .retentionDays any
+PATCH /api/v1/admin/audit/settings response . object
+PATCH /api/v1/admin/audit/settings response .inForceDays number
+PATCH /api/v1/admin/audit/settings response .pendingFrom string nullable
+PATCH /api/v1/admin/audit/settings response .retentionDays number
+PATCH /api/v1/admin/groups/{id} request . object
+PATCH /api/v1/admin/groups/{id} request .linkPermission string nullable
+PATCH /api/v1/admin/groups/{id} request .memberIds array nullable
+PATCH /api/v1/admin/groups/{id} request .memberIds[] number
+PATCH /api/v1/admin/groups/{id} request .name string nullable
+PATCH /api/v1/admin/groups/{id} request .quota any
+PATCH /api/v1/admin/groups/{id} response . object
+PATCH /api/v1/admin/groups/{id} response .access array
+PATCH /api/v1/admin/groups/{id} response .access[] object
+PATCH /api/v1/admin/groups/{id} response .access[].level string
+PATCH /api/v1/admin/groups/{id} response .access[].nodeId string nullable
+PATCH /api/v1/admin/groups/{id} response .access[].path string
+PATCH /api/v1/admin/groups/{id} response .access[].spaceId number
+PATCH /api/v1/admin/groups/{id} response .access[].spaceName string
+PATCH /api/v1/admin/groups/{id} response .createdAt string
+PATCH /api/v1/admin/groups/{id} response .directoryMissingSince string optional
+PATCH /api/v1/admin/groups/{id} response .id number
+PATCH /api/v1/admin/groups/{id} response .linkPermission string
+PATCH /api/v1/admin/groups/{id} response .memberCount number
+PATCH /api/v1/admin/groups/{id} response .members array
+PATCH /api/v1/admin/groups/{id} response .members[] object
+PATCH /api/v1/admin/groups/{id} response .members[].disabled boolean
+PATCH /api/v1/admin/groups/{id} response .members[].id number
+PATCH /api/v1/admin/groups/{id} response .members[].source string
+PATCH /api/v1/admin/groups/{id} response .members[].username string
+PATCH /api/v1/admin/groups/{id} response .name string
+PATCH /api/v1/admin/groups/{id} response .quota object
+PATCH /api/v1/admin/groups/{id} response .quota.alertPercent number nullable
+PATCH /api/v1/admin/groups/{id} response .quota.bytes number nullable
+PATCH /api/v1/admin/groups/{id} response .quota.fullMode string nullable
+PATCH /api/v1/admin/groups/{id} response .quota.unlimited boolean
+PATCH /api/v1/admin/groups/{id} response .source string
+PATCH /api/v1/admin/password-rules request . object
+PATCH /api/v1/admin/password-rules request .accounts object nullable
+PATCH /api/v1/admin/password-rules request .accounts.digit boolean nullable
+PATCH /api/v1/admin/password-rules request .accounts.lower boolean nullable
+PATCH /api/v1/admin/password-rules request .accounts.minKinds number nullable
+PATCH /api/v1/admin/password-rules request .accounts.minLength number nullable
+PATCH /api/v1/admin/password-rules request .accounts.special boolean nullable
+PATCH /api/v1/admin/password-rules request .accounts.upper boolean nullable
+PATCH /api/v1/admin/password-rules request .flagOutsideRule boolean nullable
+PATCH /api/v1/admin/password-rules request .followDirectory boolean nullable
+PATCH /api/v1/admin/password-rules request .links object nullable
+PATCH /api/v1/admin/password-rules request .links.digit boolean nullable
+PATCH /api/v1/admin/password-rules request .links.lower boolean nullable
+PATCH /api/v1/admin/password-rules request .links.minKinds number nullable
+PATCH /api/v1/admin/password-rules request .links.minLength number nullable
+PATCH /api/v1/admin/password-rules request .links.special boolean nullable
+PATCH /api/v1/admin/password-rules request .links.upper boolean nullable
+PATCH /api/v1/admin/password-rules response . object
+PATCH /api/v1/admin/password-rules response .accounts object
+PATCH /api/v1/admin/password-rules response .accounts.digit boolean
+PATCH /api/v1/admin/password-rules response .accounts.lower boolean
+PATCH /api/v1/admin/password-rules response .accounts.minKinds number
+PATCH /api/v1/admin/password-rules response .accounts.minLength number
+PATCH /api/v1/admin/password-rules response .accounts.special boolean
+PATCH /api/v1/admin/password-rules response .accounts.upper boolean
+PATCH /api/v1/admin/password-rules response .directory object nullable
+PATCH /api/v1/admin/password-rules response .directory.complex boolean
+PATCH /api/v1/admin/password-rules response .directory.minLength number
+PATCH /api/v1/admin/password-rules response .directory.readAt string(time)
+PATCH /api/v1/admin/password-rules response .directoryAvailable boolean
+PATCH /api/v1/admin/password-rules response .flagOutsideRule boolean
+PATCH /api/v1/admin/password-rules response .followDirectory boolean
+PATCH /api/v1/admin/password-rules response .links object
+PATCH /api/v1/admin/password-rules response .links.digit boolean
+PATCH /api/v1/admin/password-rules response .links.lower boolean
+PATCH /api/v1/admin/password-rules response .links.minKinds number
+PATCH /api/v1/admin/password-rules response .links.minLength number
+PATCH /api/v1/admin/password-rules response .links.special boolean
+PATCH /api/v1/admin/password-rules response .links.upper boolean
+PATCH /api/v1/admin/quotas request . object
+PATCH /api/v1/admin/quotas request .* any
+PATCH /api/v1/admin/quotas response . object
+PATCH /api/v1/admin/quotas response .alertPercent number
+PATCH /api/v1/admin/quotas response .defaultBytes number nullable
+PATCH /api/v1/admin/quotas response .fullMode string
+PATCH /api/v1/admin/settings request . object
+PATCH /api/v1/admin/settings request .* any
+PATCH /api/v1/admin/settings response . object
+PATCH /api/v1/admin/settings response .homeDiskForQuotaUsers boolean
+PATCH /api/v1/admin/settings response .linkCreation string
+PATCH /api/v1/admin/spaces/{id} request . object
+PATCH /api/v1/admin/spaces/{id} request .access array nullable
+PATCH /api/v1/admin/spaces/{id} request .access[] object
+PATCH /api/v1/admin/spaces/{id} request .access[].level string
+PATCH /api/v1/admin/spaces/{id} request .access[].principal object
+PATCH /api/v1/admin/spaces/{id} request .access[].principal.id number
+PATCH /api/v1/admin/spaces/{id} request .access[].principal.kind string
+PATCH /api/v1/admin/spaces/{id} request .name string nullable
+PATCH /api/v1/admin/spaces/{id} request .quota any
+PATCH /api/v1/admin/spaces/{id} response . object
+PATCH /api/v1/admin/spaces/{id} response .access array
+PATCH /api/v1/admin/spaces/{id} response .access[] object
+PATCH /api/v1/admin/spaces/{id} response .access[].level string
+PATCH /api/v1/admin/spaces/{id} response .access[].principal object
+PATCH /api/v1/admin/spaces/{id} response .access[].principal.id number
+PATCH /api/v1/admin/spaces/{id} response .access[].principal.kind string
+PATCH /api/v1/admin/spaces/{id} response .access[].principal.name string
+PATCH /api/v1/admin/spaces/{id} response .createdAt string
+PATCH /api/v1/admin/spaces/{id} response .deletedAt string nullable
+PATCH /api/v1/admin/spaces/{id} response .effectiveQuota object nullable
+PATCH /api/v1/admin/spaces/{id} response .effectiveQuota.alertPercent number
+PATCH /api/v1/admin/spaces/{id} response .effectiveQuota.fullMode string
+PATCH /api/v1/admin/spaces/{id} response .effectiveQuota.groupId number nullable optional
+PATCH /api/v1/admin/spaces/{id} response .effectiveQuota.limitBytes number nullable
+PATCH /api/v1/admin/spaces/{id} response .effectiveQuota.source string
+PATCH /api/v1/admin/spaces/{id} response .effectiveQuota.state string
+PATCH /api/v1/admin/spaces/{id} response .effectiveQuota.usedBytes number
+PATCH /api/v1/admin/spaces/{id} response .id number
+PATCH /api/v1/admin/spaces/{id} response .name string
+PATCH /api/v1/admin/spaces/{id} response .purgeAt string nullable
+PATCH /api/v1/admin/spaces/{id} response .quota object
+PATCH /api/v1/admin/spaces/{id} response .quota.alertPercent number nullable
+PATCH /api/v1/admin/spaces/{id} response .quota.bytes number nullable
+PATCH /api/v1/admin/spaces/{id} response .quota.fullMode string nullable
+PATCH /api/v1/admin/spaces/{id} response .quota.unlimited boolean
+PATCH /api/v1/admin/spaces/{id} response .usedBytes number
+PATCH /api/v1/admin/storage/mounts/{id} request . object
+PATCH /api/v1/admin/storage/mounts/{id} request .access array nullable
+PATCH /api/v1/admin/storage/mounts/{id} request .access[] object
+PATCH /api/v1/admin/storage/mounts/{id} request .access[].level string
+PATCH /api/v1/admin/storage/mounts/{id} request .access[].userId number
+PATCH /api/v1/admin/storage/mounts/{id} request .name string nullable
+PATCH /api/v1/admin/storage/mounts/{id} request .readOnly boolean nullable
+PATCH /api/v1/admin/storage/mounts/{id} request .showHidden boolean nullable
+PATCH /api/v1/admin/storage/mounts/{id} response . object
+PATCH /api/v1/admin/storage/mounts/{id} response .mount object
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.access array
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.access[] object
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.access[].level string
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.access[].userId number
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.id number
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.name string
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.path string
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.readOnly boolean
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.scan object
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.scan.bytes number
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.scan.dirs number
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.scan.error string optional
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.scan.files number
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.scan.finishedAt string(time) nullable
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.scan.offline array optional
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.scan.offline[] string
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.scan.problem string optional
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.scan.skipped object
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.scan.skipped.* number
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.scan.startedAt string(time) nullable
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.scan.state string
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.scan.watch string
+PATCH /api/v1/admin/storage/mounts/{id} response .mount.showHidden boolean
+PATCH /api/v1/admin/users/{id} request . object
+PATCH /api/v1/admin/users/{id} request .disabled boolean nullable
+PATCH /api/v1/admin/users/{id} request .groupIds any
+PATCH /api/v1/admin/users/{id} request .isAdmin boolean nullable
+PATCH /api/v1/admin/users/{id} request .linkPermission string nullable
+PATCH /api/v1/admin/users/{id} request .password string nullable
+PATCH /api/v1/admin/users/{id} request .quota any
+PATCH /api/v1/admin/users/{id} request .twoFactor boolean nullable
+PATCH /api/v1/admin/users/{id} response . object
+PATCH /api/v1/admin/users/{id} response .user object
+PATCH /api/v1/admin/users/{id} response .user.createdAt string
+PATCH /api/v1/admin/users/{id} response .user.directoryMissingSince string optional
+PATCH /api/v1/admin/users/{id} response .user.disabled boolean
+PATCH /api/v1/admin/users/{id} response .user.disabledBy string optional
+PATCH /api/v1/admin/users/{id} response .user.displayName string optional
+PATCH /api/v1/admin/users/{id} response .user.effectiveQuota any optional
+PATCH /api/v1/admin/users/{id} response .user.email string optional
+PATCH /api/v1/admin/users/{id} response .user.groupIds array optional
+PATCH /api/v1/admin/users/{id} response .user.groupIds[] number
+PATCH /api/v1/admin/users/{id} response .user.id number
+PATCH /api/v1/admin/users/{id} response .user.isAdmin boolean
+PATCH /api/v1/admin/users/{id} response .user.lastLoginAt string nullable
+PATCH /api/v1/admin/users/{id} response .user.linkPermission object nullable optional
+PATCH /api/v1/admin/users/{id} response .user.linkPermission.effective boolean
+PATCH /api/v1/admin/users/{id} response .user.linkPermission.setting string
+PATCH /api/v1/admin/users/{id} response .user.linkPermission.source string
+PATCH /api/v1/admin/users/{id} response .user.mustChangePassword boolean optional
+PATCH /api/v1/admin/users/{id} response .user.passwordChangeAsked boolean optional
+PATCH /api/v1/admin/users/{id} response .user.quota any optional
+PATCH /api/v1/admin/users/{id} response .user.quotaBytes number nullable
+PATCH /api/v1/admin/users/{id} response .user.source string
+PATCH /api/v1/admin/users/{id} response .user.twoFactor boolean
+PATCH /api/v1/admin/users/{id} response .user.usedBytes number
+PATCH /api/v1/admin/users/{id} response .user.username string
+PATCH /api/v1/links/{id} request . object
+PATCH /api/v1/links/{id} request .expiresAt object
+PATCH /api/v1/links/{id} request .expiresAt.Set boolean
+PATCH /api/v1/links/{id} request .expiresAt.Value string nullable
+PATCH /api/v1/links/{id} request .maxDownloads object
+PATCH /api/v1/links/{id} request .maxDownloads.Set boolean
+PATCH /api/v1/links/{id} request .maxDownloads.Value number nullable
+PATCH /api/v1/links/{id} request .maxFileBytes object
+PATCH /api/v1/links/{id} request .maxFileBytes.Set boolean
+PATCH /api/v1/links/{id} request .maxFileBytes.Value number nullable
+PATCH /api/v1/links/{id} request .maxFiles object
+PATCH /api/v1/links/{id} request .maxFiles.Set boolean
+PATCH /api/v1/links/{id} request .maxFiles.Value number nullable
+PATCH /api/v1/links/{id} request .password object
+PATCH /api/v1/links/{id} request .password.Set boolean
+PATCH /api/v1/links/{id} request .password.Value string nullable
+PATCH /api/v1/links/{id} response . object
+PATCH /api/v1/links/{id} response .createdAt string
+PATCH /api/v1/links/{id} response .createdBy object
+PATCH /api/v1/links/{id} response .createdBy.id number
+PATCH /api/v1/links/{id} response .createdBy.username string
+PATCH /api/v1/links/{id} response .disabledAt string nullable
+PATCH /api/v1/links/{id} response .downloads number
+PATCH /api/v1/links/{id} response .expiresAt string nullable
+PATCH /api/v1/links/{id} response .filesReceived number
+PATCH /api/v1/links/{id} response .hasPassword boolean
+PATCH /api/v1/links/{id} response .id number
+PATCH /api/v1/links/{id} response .item object nullable
+PATCH /api/v1/links/{id} response .item.id string
+PATCH /api/v1/links/{id} response .item.isDir boolean
+PATCH /api/v1/links/{id} response .item.mime string
+PATCH /api/v1/links/{id} response .item.name string
+PATCH /api/v1/links/{id} response .item.parentId string nullable
+PATCH /api/v1/links/{id} response .item.size number
+PATCH /api/v1/links/{id} response .item.spaceId number
+PATCH /api/v1/links/{id} response .kind string
+PATCH /api/v1/links/{id} response .lastReceivedAt string nullable
+PATCH /api/v1/links/{id} response .maxDownloads number nullable
+PATCH /api/v1/links/{id} response .maxFileBytes number nullable
+PATCH /api/v1/links/{id} response .maxFiles number nullable
+PATCH /api/v1/links/{id} response .state string
+PATCH /api/v1/nodes/{id} request . object
+PATCH /api/v1/nodes/{id} request .name string nullable
+PATCH /api/v1/nodes/{id} request .parentId object
+PATCH /api/v1/nodes/{id} request .parentId.ID string
+PATCH /api/v1/nodes/{id} request .parentId.Set boolean
+PATCH /api/v1/nodes/{id} response . object
+PATCH /api/v1/nodes/{id} response .node object
+PATCH /api/v1/nodes/{id} response .node.childCount number nullable optional
+PATCH /api/v1/nodes/{id} response .node.createdAt string optional
+PATCH /api/v1/nodes/{id} response .node.favorite boolean
+PATCH /api/v1/nodes/{id} response .node.id string
+PATCH /api/v1/nodes/{id} response .node.isDir boolean
+PATCH /api/v1/nodes/{id} response .node.linkedByMe boolean
+PATCH /api/v1/nodes/{id} response .node.mime string
+PATCH /api/v1/nodes/{id} response .node.modifiedAt string optional
+PATCH /api/v1/nodes/{id} response .node.name string
+PATCH /api/v1/nodes/{id} response .node.parentId string nullable
+PATCH /api/v1/nodes/{id} response .node.passage boolean optional
+PATCH /api/v1/nodes/{id} response .node.shared boolean
+PATCH /api/v1/nodes/{id} response .node.size number
+PATCH /api/v1/nodes/{id} response .node.spaceId number
+PATCH /api/v1/nodes/{id} response .node.thumbnail string
+POST /api/v1/account/password request . object
+POST /api/v1/account/password request .currentPassword string
+POST /api/v1/account/password request .newPassword string
+POST /api/v1/account/sso/link request . object
+POST /api/v1/account/sso/link request .code string
+POST /api/v1/account/sso/link request .password string
+POST /api/v1/account/sso/link response . object
+POST /api/v1/account/sso/link response .url string
+POST /api/v1/account/sso/unlink request . object
+POST /api/v1/account/sso/unlink request .code string
+POST /api/v1/account/sso/unlink request .password string
+POST /api/v1/account/tokens request . object
+POST /api/v1/account/tokens request .expiresInDays number nullable
+POST /api/v1/account/tokens request .name string
+POST /api/v1/account/tokens request .scope string
+POST /api/v1/account/tokens response . object
+POST /api/v1/account/tokens response .secret string
+POST /api/v1/account/tokens response .token object
+POST /api/v1/account/tokens response .token.createdAt string
+POST /api/v1/account/tokens response .token.expiresAt string
+POST /api/v1/account/tokens response .token.id number
+POST /api/v1/account/tokens response .token.lastUsedAt string nullable
+POST /api/v1/account/tokens response .token.name string
+POST /api/v1/account/tokens response .token.revokedAt string nullable
+POST /api/v1/account/tokens response .token.scope string
+POST /api/v1/account/tokens response .token.state string
+POST /api/v1/admin/addons/apply request . object
+POST /api/v1/admin/addons/apply request .changes array
+POST /api/v1/admin/addons/apply request .changes[] object
+POST /api/v1/admin/addons/apply request .changes[].action string
+POST /api/v1/admin/addons/apply request .changes[].addedAt string nullable optional
+POST /api/v1/admin/addons/apply request .changes[].confirmName string nullable optional
+POST /api/v1/admin/addons/apply request .changes[].data string nullable optional
+POST /api/v1/admin/addons/apply request .changes[].from string nullable optional
+POST /api/v1/admin/addons/apply request .changes[].id string
+POST /api/v1/admin/addons/apply response . object
+POST /api/v1/admin/addons/apply response .addons array
+POST /api/v1/admin/addons/apply response .addons[] object
+POST /api/v1/admin/addons/apply response .addons[].addedAt string nullable
+POST /api/v1/admin/addons/apply response .addons[].descriptionKey string
+POST /api/v1/admin/addons/apply response .addons[].id string
+POST /api/v1/admin/addons/apply response .addons[].idleCost object
+POST /api/v1/admin/addons/apply response .addons[].idleCost.memoryBytes number
+POST /api/v1/admin/addons/apply response .addons[].idleCost.tasks number
+POST /api/v1/admin/addons/apply response .addons[].lastError string nullable
+POST /api/v1/admin/addons/apply response .addons[].nameKey string
+POST /api/v1/admin/addons/apply response .addons[].needsTools boolean
+POST /api/v1/admin/addons/apply response .addons[].state string nullable
+POST /api/v1/admin/addons/apply response .addons[].version string
+POST /api/v1/admin/addons/apply response .toolsAvailable boolean
+POST /api/v1/admin/checkup response . object
+POST /api/v1/admin/checkup response .checkedAt string(time)
+POST /api/v1/admin/checkup response .findings array
+POST /api/v1/admin/checkup response .findings[] object
+POST /api/v1/admin/checkup response .findings[].id string
+POST /api/v1/admin/checkup response .findings[].params object optional
+POST /api/v1/admin/checkup response .findings[].params.* any
+POST /api/v1/admin/checkup response .findings[].reason string optional
+POST /api/v1/admin/checkup response .findings[].status string
+POST /api/v1/admin/directory/conflicts/{id}/link request . object
+POST /api/v1/admin/directory/conflicts/{id}/link request .confirmName string
+POST /api/v1/admin/directory/conflicts/{id}/rename request . object
+POST /api/v1/admin/directory/conflicts/{id}/rename request .name string
+POST /api/v1/admin/directory/sync/held/apply request . object
+POST /api/v1/admin/directory/sync/held/apply request .heldAt string
+POST /api/v1/admin/directory/sync/held/apply response . object
+POST /api/v1/admin/directory/sync/held/apply response .report object
+POST /api/v1/admin/directory/sync/held/apply response .report.adminsGranted number
+POST /api/v1/admin/directory/sync/held/apply response .report.adminsRevoked number
+POST /api/v1/admin/directory/sync/held/apply response .report.conflicts number
+POST /api/v1/admin/directory/sync/held/apply response .report.created number
+POST /api/v1/admin/directory/sync/held/apply response .report.disabled number
+POST /api/v1/admin/directory/sync/held/apply response .report.groupsCreated number
+POST /api/v1/admin/directory/sync/held/apply response .report.groupsUpdated number
+POST /api/v1/admin/directory/sync/held/apply response .report.held boolean
+POST /api/v1/admin/directory/sync/held/apply response .report.heldFor array
+POST /api/v1/admin/directory/sync/held/apply response .report.heldFor[] string
+POST /api/v1/admin/directory/sync/held/apply response .report.membersRemoved number
+POST /api/v1/admin/directory/sync/held/apply response .report.missing number
+POST /api/v1/admin/directory/sync/held/apply response .report.reenabled number
+POST /api/v1/admin/directory/sync/held/apply response .report.rejected number
+POST /api/v1/admin/directory/sync/held/apply response .report.updated number
+POST /api/v1/admin/directory/sync/held/apply response .report.wouldDisable number
+POST /api/v1/admin/groups request . object
+POST /api/v1/admin/groups request .linkPermission string nullable
+POST /api/v1/admin/groups request .memberIds array nullable
+POST /api/v1/admin/groups request .memberIds[] number
+POST /api/v1/admin/groups request .name string nullable
+POST /api/v1/admin/groups request .quota any
+POST /api/v1/admin/groups response . object
+POST /api/v1/admin/groups response .access array
+POST /api/v1/admin/groups response .access[] object
+POST /api/v1/admin/groups response .access[].level string
+POST /api/v1/admin/groups response .access[].nodeId string nullable
+POST /api/v1/admin/groups response .access[].path string
+POST /api/v1/admin/groups response .access[].spaceId number
+POST /api/v1/admin/groups response .access[].spaceName string
+POST /api/v1/admin/groups response .createdAt string
+POST /api/v1/admin/groups response .directoryMissingSince string optional
+POST /api/v1/admin/groups response .id number
+POST /api/v1/admin/groups response .linkPermission string
+POST /api/v1/admin/groups response .memberCount number
+POST /api/v1/admin/groups response .members array
+POST /api/v1/admin/groups response .members[] object
+POST /api/v1/admin/groups response .members[].disabled boolean
+POST /api/v1/admin/groups response .members[].id number
+POST /api/v1/admin/groups response .members[].source string
+POST /api/v1/admin/groups response .members[].username string
+POST /api/v1/admin/groups response .name string
+POST /api/v1/admin/groups response .quota object
+POST /api/v1/admin/groups response .quota.alertPercent number nullable
+POST /api/v1/admin/groups response .quota.bytes number nullable
+POST /api/v1/admin/groups response .quota.fullMode string nullable
+POST /api/v1/admin/groups response .quota.unlimited boolean
+POST /api/v1/admin/groups response .source string
+POST /api/v1/admin/spaces request . object
+POST /api/v1/admin/spaces request .access array nullable
+POST /api/v1/admin/spaces request .access[] object
+POST /api/v1/admin/spaces request .access[].level string
+POST /api/v1/admin/spaces request .access[].principal object
+POST /api/v1/admin/spaces request .access[].principal.id number
+POST /api/v1/admin/spaces request .access[].principal.kind string
+POST /api/v1/admin/spaces request .name string nullable
+POST /api/v1/admin/spaces request .quota any
+POST /api/v1/admin/spaces response . object
+POST /api/v1/admin/spaces response .access array
+POST /api/v1/admin/spaces response .access[] object
+POST /api/v1/admin/spaces response .access[].level string
+POST /api/v1/admin/spaces response .access[].principal object
+POST /api/v1/admin/spaces response .access[].principal.id number
+POST /api/v1/admin/spaces response .access[].principal.kind string
+POST /api/v1/admin/spaces response .access[].principal.name string
+POST /api/v1/admin/spaces response .createdAt string
+POST /api/v1/admin/spaces response .deletedAt string nullable
+POST /api/v1/admin/spaces response .effectiveQuota object nullable
+POST /api/v1/admin/spaces response .effectiveQuota.alertPercent number
+POST /api/v1/admin/spaces response .effectiveQuota.fullMode string
+POST /api/v1/admin/spaces response .effectiveQuota.groupId number nullable optional
+POST /api/v1/admin/spaces response .effectiveQuota.limitBytes number nullable
+POST /api/v1/admin/spaces response .effectiveQuota.source string
+POST /api/v1/admin/spaces response .effectiveQuota.state string
+POST /api/v1/admin/spaces response .effectiveQuota.usedBytes number
+POST /api/v1/admin/spaces response .id number
+POST /api/v1/admin/spaces response .name string
+POST /api/v1/admin/spaces response .purgeAt string nullable
+POST /api/v1/admin/spaces response .quota object
+POST /api/v1/admin/spaces response .quota.alertPercent number nullable
+POST /api/v1/admin/spaces response .quota.bytes number nullable
+POST /api/v1/admin/spaces response .quota.fullMode string nullable
+POST /api/v1/admin/spaces response .quota.unlimited boolean
+POST /api/v1/admin/spaces response .usedBytes number
+POST /api/v1/admin/spaces/{id}/restore response . object
+POST /api/v1/admin/spaces/{id}/restore response .access array
+POST /api/v1/admin/spaces/{id}/restore response .access[] object
+POST /api/v1/admin/spaces/{id}/restore response .access[].level string
+POST /api/v1/admin/spaces/{id}/restore response .access[].principal object
+POST /api/v1/admin/spaces/{id}/restore response .access[].principal.id number
+POST /api/v1/admin/spaces/{id}/restore response .access[].principal.kind string
+POST /api/v1/admin/spaces/{id}/restore response .access[].principal.name string
+POST /api/v1/admin/spaces/{id}/restore response .createdAt string
+POST /api/v1/admin/spaces/{id}/restore response .deletedAt string nullable
+POST /api/v1/admin/spaces/{id}/restore response .effectiveQuota object nullable
+POST /api/v1/admin/spaces/{id}/restore response .effectiveQuota.alertPercent number
+POST /api/v1/admin/spaces/{id}/restore response .effectiveQuota.fullMode string
+POST /api/v1/admin/spaces/{id}/restore response .effectiveQuota.groupId number nullable optional
+POST /api/v1/admin/spaces/{id}/restore response .effectiveQuota.limitBytes number nullable
+POST /api/v1/admin/spaces/{id}/restore response .effectiveQuota.source string
+POST /api/v1/admin/spaces/{id}/restore response .effectiveQuota.state string
+POST /api/v1/admin/spaces/{id}/restore response .effectiveQuota.usedBytes number
+POST /api/v1/admin/spaces/{id}/restore response .id number
+POST /api/v1/admin/spaces/{id}/restore response .name string
+POST /api/v1/admin/spaces/{id}/restore response .purgeAt string nullable
+POST /api/v1/admin/spaces/{id}/restore response .quota object
+POST /api/v1/admin/spaces/{id}/restore response .quota.alertPercent number nullable
+POST /api/v1/admin/spaces/{id}/restore response .quota.bytes number nullable
+POST /api/v1/admin/spaces/{id}/restore response .quota.fullMode string nullable
+POST /api/v1/admin/spaces/{id}/restore response .quota.unlimited boolean
+POST /api/v1/admin/spaces/{id}/restore response .usedBytes number
+POST /api/v1/admin/storage/mounts request . object
+POST /api/v1/admin/storage/mounts request .access array
+POST /api/v1/admin/storage/mounts request .access[] object
+POST /api/v1/admin/storage/mounts request .access[].level string
+POST /api/v1/admin/storage/mounts request .access[].userId number
+POST /api/v1/admin/storage/mounts request .name string
+POST /api/v1/admin/storage/mounts request .path string
+POST /api/v1/admin/storage/mounts request .readOnly boolean
+POST /api/v1/admin/storage/mounts request .showHidden boolean
+POST /api/v1/admin/storage/mounts response . object
+POST /api/v1/admin/storage/mounts response .mount object
+POST /api/v1/admin/storage/mounts response .mount.access array
+POST /api/v1/admin/storage/mounts response .mount.access[] object
+POST /api/v1/admin/storage/mounts response .mount.access[].level string
+POST /api/v1/admin/storage/mounts response .mount.access[].userId number
+POST /api/v1/admin/storage/mounts response .mount.id number
+POST /api/v1/admin/storage/mounts response .mount.name string
+POST /api/v1/admin/storage/mounts response .mount.path string
+POST /api/v1/admin/storage/mounts response .mount.readOnly boolean
+POST /api/v1/admin/storage/mounts response .mount.scan object
+POST /api/v1/admin/storage/mounts response .mount.scan.bytes number
+POST /api/v1/admin/storage/mounts response .mount.scan.dirs number
+POST /api/v1/admin/storage/mounts response .mount.scan.error string optional
+POST /api/v1/admin/storage/mounts response .mount.scan.files number
+POST /api/v1/admin/storage/mounts response .mount.scan.finishedAt string(time) nullable
+POST /api/v1/admin/storage/mounts response .mount.scan.offline array optional
+POST /api/v1/admin/storage/mounts response .mount.scan.offline[] string
+POST /api/v1/admin/storage/mounts response .mount.scan.problem string optional
+POST /api/v1/admin/storage/mounts response .mount.scan.skipped object
+POST /api/v1/admin/storage/mounts response .mount.scan.skipped.* number
+POST /api/v1/admin/storage/mounts response .mount.scan.startedAt string(time) nullable
+POST /api/v1/admin/storage/mounts response .mount.scan.state string
+POST /api/v1/admin/storage/mounts response .mount.scan.watch string
+POST /api/v1/admin/storage/mounts response .mount.showHidden boolean
+POST /api/v1/admin/storage/mounts/{id}/rescan request . object
+POST /api/v1/admin/storage/mounts/{id}/rescan request .confirmEmpty boolean
+POST /api/v1/admin/storage/mounts/{id}/rescan response . object
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount object
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.access array
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.access[] object
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.access[].level string
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.access[].userId number
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.id number
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.name string
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.path string
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.readOnly boolean
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.scan object
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.scan.bytes number
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.scan.dirs number
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.scan.error string optional
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.scan.files number
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.scan.finishedAt string(time) nullable
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.scan.offline array optional
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.scan.offline[] string
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.scan.problem string optional
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.scan.skipped object
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.scan.skipped.* number
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.scan.startedAt string(time) nullable
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.scan.state string
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.scan.watch string
+POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.showHidden boolean
+POST /api/v1/admin/storage/vault/reset request . object
+POST /api/v1/admin/storage/vault/reset request .confirm boolean
+POST /api/v1/admin/storage/vault/reset request .fingerprint string
+POST /api/v1/admin/storage/vault/reset response . object
+POST /api/v1/admin/storage/vault/reset response .availableMounts array
+POST /api/v1/admin/storage/vault/reset response .availableMounts[] object
+POST /api/v1/admin/storage/vault/reset response .availableMounts[].mountedSpaceId number optional
+POST /api/v1/admin/storage/vault/reset response .availableMounts[].name string
+POST /api/v1/admin/storage/vault/reset response .availableMounts[].path string
+POST /api/v1/admin/storage/vault/reset response .availableMounts[].problem string optional
+POST /api/v1/admin/storage/vault/reset response .availableMounts[].readOnlyFs boolean
+POST /api/v1/admin/storage/vault/reset response .backend string
+POST /api/v1/admin/storage/vault/reset response .dataDir string
+POST /api/v1/admin/storage/vault/reset response .mode string
+POST /api/v1/admin/storage/vault/reset response .mounts array
+POST /api/v1/admin/storage/vault/reset response .mounts[] object
+POST /api/v1/admin/storage/vault/reset response .mounts[].access array
+POST /api/v1/admin/storage/vault/reset response .mounts[].access[] object
+POST /api/v1/admin/storage/vault/reset response .mounts[].access[].level string
+POST /api/v1/admin/storage/vault/reset response .mounts[].access[].userId number
+POST /api/v1/admin/storage/vault/reset response .mounts[].id number
+POST /api/v1/admin/storage/vault/reset response .mounts[].name string
+POST /api/v1/admin/storage/vault/reset response .mounts[].path string
+POST /api/v1/admin/storage/vault/reset response .mounts[].readOnly boolean
+POST /api/v1/admin/storage/vault/reset response .mounts[].scan object
+POST /api/v1/admin/storage/vault/reset response .mounts[].scan.bytes number
+POST /api/v1/admin/storage/vault/reset response .mounts[].scan.dirs number
+POST /api/v1/admin/storage/vault/reset response .mounts[].scan.error string optional
+POST /api/v1/admin/storage/vault/reset response .mounts[].scan.files number
+POST /api/v1/admin/storage/vault/reset response .mounts[].scan.finishedAt string(time) nullable
+POST /api/v1/admin/storage/vault/reset response .mounts[].scan.offline array optional
+POST /api/v1/admin/storage/vault/reset response .mounts[].scan.offline[] string
+POST /api/v1/admin/storage/vault/reset response .mounts[].scan.problem string optional
+POST /api/v1/admin/storage/vault/reset response .mounts[].scan.skipped object
+POST /api/v1/admin/storage/vault/reset response .mounts[].scan.skipped.* number
+POST /api/v1/admin/storage/vault/reset response .mounts[].scan.startedAt string(time) nullable
+POST /api/v1/admin/storage/vault/reset response .mounts[].scan.state string
+POST /api/v1/admin/storage/vault/reset response .mounts[].scan.watch string
+POST /api/v1/admin/storage/vault/reset response .mounts[].showHidden boolean
+POST /api/v1/admin/storage/vault/reset response .orphanSweep object nullable optional
+POST /api/v1/admin/storage/vault/reset response .orphanSweep.at number
+POST /api/v1/admin/storage/vault/reset response .orphanSweep.deleted number
+POST /api/v1/admin/storage/vault/reset response .orphanSweep.held string optional
+POST /api/v1/admin/storage/vault/reset response .orphanSweep.kept number
+POST /api/v1/admin/storage/vault/reset response .orphanSweep.seen number
+POST /api/v1/admin/storage/vault/reset response .s3 object nullable optional
+POST /api/v1/admin/storage/vault/reset response .s3.accessKeySet boolean
+POST /api/v1/admin/storage/vault/reset response .s3.bucket string
+POST /api/v1/admin/storage/vault/reset response .s3.endpoint string
+POST /api/v1/admin/storage/vault/reset response .s3.pathStyle boolean
+POST /api/v1/admin/storage/vault/reset response .s3.prefix string
+POST /api/v1/admin/storage/vault/reset response .s3.region string
+POST /api/v1/admin/storage/vault/reset response .s3.secretKeySet boolean
+POST /api/v1/admin/storage/vault/reset response .state string
+POST /api/v1/admin/storage/vault/reset response .vault object
+POST /api/v1/admin/storage/vault/reset response .vault.fingerprint string
+POST /api/v1/admin/storage/vault/reset response .vault.keyPath string
+POST /api/v1/admin/storage/vault/reset response .vault.locked boolean
+POST /api/v1/admin/storage/vault/reset response .vault.reason string
+POST /api/v1/admin/storage/vault/reset response .vault.secrets array
+POST /api/v1/admin/storage/vault/reset response .vault.secrets[] object
+POST /api/v1/admin/storage/vault/reset response .vault.secrets[].name string
+POST /api/v1/admin/storage/vault/reset response .vault.secrets[].updatedAt string(time)
+POST /api/v1/admin/users request . object
+POST /api/v1/admin/users request .isAdmin boolean nullable
+POST /api/v1/admin/users request .password string
+POST /api/v1/admin/users request .username string
+POST /api/v1/admin/users response . object
+POST /api/v1/admin/users response .user object
+POST /api/v1/admin/users response .user.createdAt string
+POST /api/v1/admin/users response .user.directoryMissingSince string optional
+POST /api/v1/admin/users response .user.disabled boolean
+POST /api/v1/admin/users response .user.disabledBy string optional
+POST /api/v1/admin/users response .user.displayName string optional
+POST /api/v1/admin/users response .user.effectiveQuota any optional
+POST /api/v1/admin/users response .user.email string optional
+POST /api/v1/admin/users response .user.groupIds array optional
+POST /api/v1/admin/users response .user.groupIds[] number
+POST /api/v1/admin/users response .user.id number
+POST /api/v1/admin/users response .user.isAdmin boolean
+POST /api/v1/admin/users response .user.lastLoginAt string nullable
+POST /api/v1/admin/users response .user.linkPermission object nullable optional
+POST /api/v1/admin/users response .user.linkPermission.effective boolean
+POST /api/v1/admin/users response .user.linkPermission.setting string
+POST /api/v1/admin/users response .user.linkPermission.source string
+POST /api/v1/admin/users response .user.mustChangePassword boolean optional
+POST /api/v1/admin/users response .user.passwordChangeAsked boolean optional
+POST /api/v1/admin/users response .user.quota any optional
+POST /api/v1/admin/users response .user.quotaBytes number nullable
+POST /api/v1/admin/users response .user.source string
+POST /api/v1/admin/users response .user.twoFactor boolean
+POST /api/v1/admin/users response .user.usedBytes number
+POST /api/v1/admin/users response .user.username string
+POST /api/v1/auth/2fa/disable request . object
+POST /api/v1/auth/2fa/disable request .code string
+POST /api/v1/auth/2fa/disable request .password string
+POST /api/v1/auth/2fa/enable request . object
+POST /api/v1/auth/2fa/enable request .code string
+POST /api/v1/auth/2fa/enable response . object
+POST /api/v1/auth/2fa/enable response .recoveryCodes array
+POST /api/v1/auth/2fa/enable response .recoveryCodes[] string
+POST /api/v1/auth/2fa/recovery-codes request . object
+POST /api/v1/auth/2fa/recovery-codes request .code string
+POST /api/v1/auth/2fa/recovery-codes request .password string
+POST /api/v1/auth/2fa/recovery-codes response . object
+POST /api/v1/auth/2fa/recovery-codes response .recoveryCodes array
+POST /api/v1/auth/2fa/recovery-codes response .recoveryCodes[] string
+POST /api/v1/auth/2fa/setup request . object
+POST /api/v1/auth/2fa/setup request .password string
+POST /api/v1/auth/2fa/setup response . object
+POST /api/v1/auth/2fa/setup response .qr string
+POST /api/v1/auth/2fa/setup response .secret string
+POST /api/v1/auth/2fa/setup response .uri string
+POST /api/v1/auth/login request . object
+POST /api/v1/auth/login request .password string
+POST /api/v1/auth/login request .remember boolean
+POST /api/v1/auth/login request .username string
+POST /api/v1/auth/login response . object
+POST /api/v1/auth/login response .twoFactor object
+POST /api/v1/auth/login response .twoFactor.expiresIn number
+POST /api/v1/auth/login response .twoFactor.token string
+POST /api/v1/auth/login response .user object
+POST /api/v1/auth/login response .user.createdAt string
+POST /api/v1/auth/login response .user.directoryMissingSince string optional
+POST /api/v1/auth/login response .user.disabled boolean
+POST /api/v1/auth/login response .user.disabledBy string optional
+POST /api/v1/auth/login response .user.displayName string optional
+POST /api/v1/auth/login response .user.effectiveQuota any optional
+POST /api/v1/auth/login response .user.email string optional
+POST /api/v1/auth/login response .user.groupIds array optional
+POST /api/v1/auth/login response .user.groupIds[] number
+POST /api/v1/auth/login response .user.id number
+POST /api/v1/auth/login response .user.isAdmin boolean
+POST /api/v1/auth/login response .user.lastLoginAt string nullable
+POST /api/v1/auth/login response .user.linkPermission object nullable optional
+POST /api/v1/auth/login response .user.linkPermission.effective boolean
+POST /api/v1/auth/login response .user.linkPermission.setting string
+POST /api/v1/auth/login response .user.linkPermission.source string
+POST /api/v1/auth/login response .user.mustChangePassword boolean optional
+POST /api/v1/auth/login response .user.passwordChangeAsked boolean optional
+POST /api/v1/auth/login response .user.quota any optional
+POST /api/v1/auth/login response .user.quotaBytes number nullable
+POST /api/v1/auth/login response .user.source string
+POST /api/v1/auth/login response .user.twoFactor boolean
+POST /api/v1/auth/login response .user.usedBytes number
+POST /api/v1/auth/login response .user.username string
+POST /api/v1/auth/login/2fa request . object
+POST /api/v1/auth/login/2fa request .code string
+POST /api/v1/auth/login/2fa request .token string
+POST /api/v1/auth/login/2fa response . object
+POST /api/v1/auth/login/2fa response .user object
+POST /api/v1/auth/login/2fa response .user.createdAt string
+POST /api/v1/auth/login/2fa response .user.directoryMissingSince string optional
+POST /api/v1/auth/login/2fa response .user.disabled boolean
+POST /api/v1/auth/login/2fa response .user.disabledBy string optional
+POST /api/v1/auth/login/2fa response .user.displayName string optional
+POST /api/v1/auth/login/2fa response .user.effectiveQuota any optional
+POST /api/v1/auth/login/2fa response .user.email string optional
+POST /api/v1/auth/login/2fa response .user.groupIds array optional
+POST /api/v1/auth/login/2fa response .user.groupIds[] number
+POST /api/v1/auth/login/2fa response .user.id number
+POST /api/v1/auth/login/2fa response .user.isAdmin boolean
+POST /api/v1/auth/login/2fa response .user.lastLoginAt string nullable
+POST /api/v1/auth/login/2fa response .user.linkPermission object nullable optional
+POST /api/v1/auth/login/2fa response .user.linkPermission.effective boolean
+POST /api/v1/auth/login/2fa response .user.linkPermission.setting string
+POST /api/v1/auth/login/2fa response .user.linkPermission.source string
+POST /api/v1/auth/login/2fa response .user.mustChangePassword boolean optional
+POST /api/v1/auth/login/2fa response .user.passwordChangeAsked boolean optional
+POST /api/v1/auth/login/2fa response .user.quota any optional
+POST /api/v1/auth/login/2fa response .user.quotaBytes number nullable
+POST /api/v1/auth/login/2fa response .user.source string
+POST /api/v1/auth/login/2fa response .user.twoFactor boolean
+POST /api/v1/auth/login/2fa response .user.usedBytes number
+POST /api/v1/auth/login/2fa response .user.username string
+POST /api/v1/links request . object
+POST /api/v1/links request .expiresAt object
+POST /api/v1/links request .expiresAt.Set boolean
+POST /api/v1/links request .expiresAt.Value string nullable
+POST /api/v1/links request .kind string
+POST /api/v1/links request .maxDownloads object
+POST /api/v1/links request .maxDownloads.Set boolean
+POST /api/v1/links request .maxDownloads.Value number nullable
+POST /api/v1/links request .maxFileBytes object
+POST /api/v1/links request .maxFileBytes.Set boolean
+POST /api/v1/links request .maxFileBytes.Value number nullable
+POST /api/v1/links request .maxFiles object
+POST /api/v1/links request .maxFiles.Set boolean
+POST /api/v1/links request .maxFiles.Value number nullable
+POST /api/v1/links request .nodeId string
+POST /api/v1/links request .password object
+POST /api/v1/links request .password.Set boolean
+POST /api/v1/links request .password.Value string nullable
+POST /api/v1/links response . object
+POST /api/v1/links response .link object
+POST /api/v1/links response .link.createdAt string
+POST /api/v1/links response .link.createdBy object
+POST /api/v1/links response .link.createdBy.id number
+POST /api/v1/links response .link.createdBy.username string
+POST /api/v1/links response .link.disabledAt string nullable
+POST /api/v1/links response .link.downloads number
+POST /api/v1/links response .link.expiresAt string nullable
+POST /api/v1/links response .link.filesReceived number
+POST /api/v1/links response .link.hasPassword boolean
+POST /api/v1/links response .link.id number
+POST /api/v1/links response .link.item object nullable
+POST /api/v1/links response .link.item.id string
+POST /api/v1/links response .link.item.isDir boolean
+POST /api/v1/links response .link.item.mime string
+POST /api/v1/links response .link.item.name string
+POST /api/v1/links response .link.item.parentId string nullable
+POST /api/v1/links response .link.item.size number
+POST /api/v1/links response .link.item.spaceId number
+POST /api/v1/links response .link.kind string
+POST /api/v1/links response .link.lastReceivedAt string nullable
+POST /api/v1/links response .link.maxDownloads number nullable
+POST /api/v1/links response .link.maxFileBytes number nullable
+POST /api/v1/links response .link.maxFiles number nullable
+POST /api/v1/links response .link.state string
+POST /api/v1/links response .url string
+POST /api/v1/nodes request . object
+POST /api/v1/nodes request .name string
+POST /api/v1/nodes request .onConflict string
+POST /api/v1/nodes request .parentId string nullable
+POST /api/v1/nodes request .spaceId number
+POST /api/v1/nodes response . object
+POST /api/v1/nodes response .node object
+POST /api/v1/nodes response .node.childCount number nullable optional
+POST /api/v1/nodes response .node.createdAt string optional
+POST /api/v1/nodes response .node.favorite boolean
+POST /api/v1/nodes response .node.id string
+POST /api/v1/nodes response .node.isDir boolean
+POST /api/v1/nodes response .node.linkedByMe boolean
+POST /api/v1/nodes response .node.mime string
+POST /api/v1/nodes response .node.modifiedAt string optional
+POST /api/v1/nodes response .node.name string
+POST /api/v1/nodes response .node.parentId string nullable
+POST /api/v1/nodes response .node.passage boolean optional
+POST /api/v1/nodes response .node.shared boolean
+POST /api/v1/nodes response .node.size number
+POST /api/v1/nodes response .node.spaceId number
+POST /api/v1/nodes response .node.thumbnail string
+POST /api/v1/nodes/{id}/restore response . object
+POST /api/v1/nodes/{id}/restore response .node object
+POST /api/v1/nodes/{id}/restore response .node.childCount number nullable optional
+POST /api/v1/nodes/{id}/restore response .node.createdAt string optional
+POST /api/v1/nodes/{id}/restore response .node.favorite boolean
+POST /api/v1/nodes/{id}/restore response .node.id string
+POST /api/v1/nodes/{id}/restore response .node.isDir boolean
+POST /api/v1/nodes/{id}/restore response .node.linkedByMe boolean
+POST /api/v1/nodes/{id}/restore response .node.mime string
+POST /api/v1/nodes/{id}/restore response .node.modifiedAt string optional
+POST /api/v1/nodes/{id}/restore response .node.name string
+POST /api/v1/nodes/{id}/restore response .node.parentId string nullable
+POST /api/v1/nodes/{id}/restore response .node.passage boolean optional
+POST /api/v1/nodes/{id}/restore response .node.shared boolean
+POST /api/v1/nodes/{id}/restore response .node.size number
+POST /api/v1/nodes/{id}/restore response .node.spaceId number
+POST /api/v1/nodes/{id}/restore response .node.thumbnail string
+POST /api/v1/public/{token}/password request . object
+POST /api/v1/public/{token}/password request .password string
+POST /api/v1/setup request . object
+POST /api/v1/setup request .admin object
+POST /api/v1/setup request .admin.password string
+POST /api/v1/setup request .admin.username string
+POST /api/v1/setup request .audience string
+POST /api/v1/setup request .storage object
+POST /api/v1/setup request .storage.backend string
+POST /api/v1/setup request .storage.mode string
+POST /api/v1/setup request .storage.mounts array
+POST /api/v1/setup request .storage.mounts[] object
+POST /api/v1/setup request .storage.mounts[].path string
+POST /api/v1/setup request .storage.mounts[].readOnly boolean
+POST /api/v1/setup request .storage.s3 object nullable
+POST /api/v1/setup request .storage.s3.accessKey string
+POST /api/v1/setup request .storage.s3.bucket string
+POST /api/v1/setup request .storage.s3.endpoint string
+POST /api/v1/setup request .storage.s3.pathStyle boolean
+POST /api/v1/setup request .storage.s3.prefix string
+POST /api/v1/setup request .storage.s3.region string
+POST /api/v1/setup request .storage.s3.secretKey string
+POST /api/v1/setup response . object
+POST /api/v1/setup response .user object
+POST /api/v1/setup response .user.createdAt string
+POST /api/v1/setup response .user.directoryMissingSince string optional
+POST /api/v1/setup response .user.disabled boolean
+POST /api/v1/setup response .user.disabledBy string optional
+POST /api/v1/setup response .user.displayName string optional
+POST /api/v1/setup response .user.effectiveQuota any optional
+POST /api/v1/setup response .user.email string optional
+POST /api/v1/setup response .user.groupIds array optional
+POST /api/v1/setup response .user.groupIds[] number
+POST /api/v1/setup response .user.id number
+POST /api/v1/setup response .user.isAdmin boolean
+POST /api/v1/setup response .user.lastLoginAt string nullable
+POST /api/v1/setup response .user.linkPermission object nullable optional
+POST /api/v1/setup response .user.linkPermission.effective boolean
+POST /api/v1/setup response .user.linkPermission.setting string
+POST /api/v1/setup response .user.linkPermission.source string
+POST /api/v1/setup response .user.mustChangePassword boolean optional
+POST /api/v1/setup response .user.passwordChangeAsked boolean optional
+POST /api/v1/setup response .user.quota any optional
+POST /api/v1/setup response .user.quotaBytes number nullable
+POST /api/v1/setup response .user.source string
+POST /api/v1/setup response .user.twoFactor boolean
+POST /api/v1/setup response .user.usedBytes number
+POST /api/v1/setup response .user.username string
+POST /api/v1/setup/checkup request . object
+POST /api/v1/setup/checkup request .backend string
+POST /api/v1/setup/checkup request .mounts array optional
+POST /api/v1/setup/checkup request .mounts[] object
+POST /api/v1/setup/checkup request .mounts[].path string
+POST /api/v1/setup/checkup request .mounts[].readOnly boolean
+POST /api/v1/setup/checkup request .s3 object nullable optional
+POST /api/v1/setup/checkup request .s3.accessKey string
+POST /api/v1/setup/checkup request .s3.bucket string
+POST /api/v1/setup/checkup request .s3.endpoint string
+POST /api/v1/setup/checkup request .s3.pathStyle boolean
+POST /api/v1/setup/checkup request .s3.prefix string
+POST /api/v1/setup/checkup request .s3.region string
+POST /api/v1/setup/checkup request .s3.secretKey string
+POST /api/v1/setup/checkup response . object
+POST /api/v1/setup/checkup response .checkedAt string(time)
+POST /api/v1/setup/checkup response .findings array
+POST /api/v1/setup/checkup response .findings[] object
+POST /api/v1/setup/checkup response .findings[].id string
+POST /api/v1/setup/checkup response .findings[].params object optional
+POST /api/v1/setup/checkup response .findings[].params.* any
+POST /api/v1/setup/checkup response .findings[].reason string optional
+POST /api/v1/setup/checkup response .findings[].status string
+POST /api/v1/setup/test-storage request . object
+POST /api/v1/setup/test-storage request .s3 object
+POST /api/v1/setup/test-storage request .s3.accessKey string
+POST /api/v1/setup/test-storage request .s3.bucket string
+POST /api/v1/setup/test-storage request .s3.endpoint string
+POST /api/v1/setup/test-storage request .s3.pathStyle boolean
+POST /api/v1/setup/test-storage request .s3.prefix string
+POST /api/v1/setup/test-storage request .s3.region string
+POST /api/v1/setup/test-storage request .s3.secretKey string
+POST /api/v1/setup/test-storage response . object
+POST /api/v1/setup/test-storage response .findings array
+POST /api/v1/setup/test-storage response .findings[] object
+POST /api/v1/setup/test-storage response .findings[].id string
+POST /api/v1/setup/test-storage response .findings[].params object optional
+POST /api/v1/setup/test-storage response .findings[].params.* any
+POST /api/v1/setup/test-storage response .findings[].reason string optional
+POST /api/v1/setup/test-storage response .findings[].status string
+POST /api/v1/setup/test-storage response .ok boolean
+POST /api/v1/tasks/{id}/retry response . object
+POST /api/v1/tasks/{id}/retry response .createdAt number
+POST /api/v1/tasks/{id}/retry response .errorCode string nullable
+POST /api/v1/tasks/{id}/retry response .finishedAt number nullable
+POST /api/v1/tasks/{id}/retry response .id number
+POST /api/v1/tasks/{id}/retry response .input object nullable
+POST /api/v1/tasks/{id}/retry response .input.id string
+POST /api/v1/tasks/{id}/retry response .input.name string
+POST /api/v1/tasks/{id}/retry response .input.parentId string nullable
+POST /api/v1/tasks/{id}/retry response .input.spaceId number
+POST /api/v1/tasks/{id}/retry response .kind string
+POST /api/v1/tasks/{id}/retry response .output object nullable
+POST /api/v1/tasks/{id}/retry response .output.id string
+POST /api/v1/tasks/{id}/retry response .output.name string
+POST /api/v1/tasks/{id}/retry response .output.parentId string nullable
+POST /api/v1/tasks/{id}/retry response .output.spaceId number
+POST /api/v1/tasks/{id}/retry response .progress number
+POST /api/v1/tasks/{id}/retry response .startedAt number nullable
+POST /api/v1/tasks/{id}/retry response .state string
+POST /api/v1/zip request . object
+POST /api/v1/zip request .ids array
+POST /api/v1/zip request .ids[] string
+POST /api/v1/zip response . object
+POST /api/v1/zip response .bytes number
+POST /api/v1/zip response .files number
+POST /api/v1/zip response .folders number
+POST /api/v1/zip response .name string
+POST /api/v1/zip response .token string
+PUT /api/v1/admin/addons/{id}/settings response . object
+PUT /api/v1/admin/addons/{id}/settings response .id string
+PUT /api/v1/admin/addons/{id}/settings response .settings any
+PUT /api/v1/admin/file-types request . object
+PUT /api/v1/admin/file-types request .rules array
+PUT /api/v1/admin/file-types request .rules[] object
+PUT /api/v1/admin/file-types request .rules[].effect string
+PUT /api/v1/admin/file-types request .rules[].groupId number nullable
+PUT /api/v1/admin/file-types request .rules[].kind string
+PUT /api/v1/admin/file-types request .rules[].pattern string
+PUT /api/v1/admin/file-types request .rules[].scope string
+PUT /api/v1/admin/file-types request .rules[].spaceId number nullable
+PUT /api/v1/admin/file-types response . object
+PUT /api/v1/admin/file-types response .refused30d number
+PUT /api/v1/admin/file-types response .rules array
+PUT /api/v1/admin/file-types response .rules[] object
+PUT /api/v1/admin/file-types response .rules[].createdAt string
+PUT /api/v1/admin/file-types response .rules[].effect string
+PUT /api/v1/admin/file-types response .rules[].groupId number nullable
+PUT /api/v1/admin/file-types response .rules[].id number
+PUT /api/v1/admin/file-types response .rules[].kind string
+PUT /api/v1/admin/file-types response .rules[].pattern string
+PUT /api/v1/admin/file-types response .rules[].scope string
+PUT /api/v1/admin/file-types response .rules[].spaceId number nullable
+PUT /api/v1/admin/storage/s3/keys request . object
+PUT /api/v1/admin/storage/s3/keys request .accessKey string
+PUT /api/v1/admin/storage/s3/keys request .secretKey string
+PUT /api/v1/admin/storage/s3/keys response . object
+PUT /api/v1/admin/storage/s3/keys response .findings array
+PUT /api/v1/admin/storage/s3/keys response .findings[] object
+PUT /api/v1/admin/storage/s3/keys response .findings[].id string
+PUT /api/v1/admin/storage/s3/keys response .findings[].params object optional
+PUT /api/v1/admin/storage/s3/keys response .findings[].params.* any
+PUT /api/v1/admin/storage/s3/keys response .findings[].reason string optional
+PUT /api/v1/admin/storage/s3/keys response .findings[].status string
+PUT /api/v1/admin/storage/s3/keys response .saved boolean
+PUT /api/v1/admin/storage/s3/keys response .storage object
+PUT /api/v1/admin/storage/s3/keys response .storage.availableMounts array
+PUT /api/v1/admin/storage/s3/keys response .storage.availableMounts[] object
+PUT /api/v1/admin/storage/s3/keys response .storage.availableMounts[].mountedSpaceId number optional
+PUT /api/v1/admin/storage/s3/keys response .storage.availableMounts[].name string
+PUT /api/v1/admin/storage/s3/keys response .storage.availableMounts[].path string
+PUT /api/v1/admin/storage/s3/keys response .storage.availableMounts[].problem string optional
+PUT /api/v1/admin/storage/s3/keys response .storage.availableMounts[].readOnlyFs boolean
+PUT /api/v1/admin/storage/s3/keys response .storage.backend string
+PUT /api/v1/admin/storage/s3/keys response .storage.dataDir string
+PUT /api/v1/admin/storage/s3/keys response .storage.mode string
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts array
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[] object
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].access array
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].access[] object
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].access[].level string
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].access[].userId number
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].id number
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].name string
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].path string
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].readOnly boolean
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].scan object
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].scan.bytes number
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].scan.dirs number
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].scan.error string optional
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].scan.files number
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].scan.finishedAt string(time) nullable
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].scan.offline array optional
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].scan.offline[] string
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].scan.problem string optional
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].scan.skipped object
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].scan.skipped.* number
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].scan.startedAt string(time) nullable
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].scan.state string
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].scan.watch string
+PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].showHidden boolean
+PUT /api/v1/admin/storage/s3/keys response .storage.orphanSweep object nullable optional
+PUT /api/v1/admin/storage/s3/keys response .storage.orphanSweep.at number
+PUT /api/v1/admin/storage/s3/keys response .storage.orphanSweep.deleted number
+PUT /api/v1/admin/storage/s3/keys response .storage.orphanSweep.held string optional
+PUT /api/v1/admin/storage/s3/keys response .storage.orphanSweep.kept number
+PUT /api/v1/admin/storage/s3/keys response .storage.orphanSweep.seen number
+PUT /api/v1/admin/storage/s3/keys response .storage.s3 object nullable optional
+PUT /api/v1/admin/storage/s3/keys response .storage.s3.accessKeySet boolean
+PUT /api/v1/admin/storage/s3/keys response .storage.s3.bucket string
+PUT /api/v1/admin/storage/s3/keys response .storage.s3.endpoint string
+PUT /api/v1/admin/storage/s3/keys response .storage.s3.pathStyle boolean
+PUT /api/v1/admin/storage/s3/keys response .storage.s3.prefix string
+PUT /api/v1/admin/storage/s3/keys response .storage.s3.region string
+PUT /api/v1/admin/storage/s3/keys response .storage.s3.secretKeySet boolean
+PUT /api/v1/admin/storage/s3/keys response .storage.state string
+PUT /api/v1/admin/storage/s3/keys response .storage.vault object
+PUT /api/v1/admin/storage/s3/keys response .storage.vault.fingerprint string
+PUT /api/v1/admin/storage/s3/keys response .storage.vault.keyPath string
+PUT /api/v1/admin/storage/s3/keys response .storage.vault.locked boolean
+PUT /api/v1/admin/storage/s3/keys response .storage.vault.reason string
+PUT /api/v1/admin/storage/s3/keys response .storage.vault.secrets array
+PUT /api/v1/admin/storage/s3/keys response .storage.vault.secrets[] object
+PUT /api/v1/admin/storage/s3/keys response .storage.vault.secrets[].name string
+PUT /api/v1/admin/storage/s3/keys response .storage.vault.secrets[].updatedAt string(time)
+PUT /api/v1/home/layout request . object
+PUT /api/v1/home/layout request .* any
+PUT /api/v1/home/layout response . object
+PUT /api/v1/home/layout response .blocks array
+PUT /api/v1/home/layout response .blocks[] object
+PUT /api/v1/home/layout response .blocks[].hidden boolean
+PUT /api/v1/home/layout response .blocks[].id string
+PUT /api/v1/home/layout response .template string
+PUT /api/v1/nodes/{id}/access request . object
+PUT /api/v1/nodes/{id}/access request .entries array
+PUT /api/v1/nodes/{id}/access request .entries[] object
+PUT /api/v1/nodes/{id}/access request .entries[].level string
+PUT /api/v1/nodes/{id}/access request .entries[].principal object
+PUT /api/v1/nodes/{id}/access request .entries[].principal.id number
+PUT /api/v1/nodes/{id}/access request .entries[].principal.kind string
+PUT /api/v1/nodes/{id}/access request .hidden boolean nullable
+PUT /api/v1/nodes/{id}/access request .inherit boolean nullable
+PUT /api/v1/nodes/{id}/access request .onCut string
+PUT /api/v1/nodes/{id}/access response . object
+PUT /api/v1/nodes/{id}/access response .canChange boolean
+PUT /api/v1/nodes/{id}/access response .entries array
+PUT /api/v1/nodes/{id}/access response .entries[] object
+PUT /api/v1/nodes/{id}/access response .entries[].level string
+PUT /api/v1/nodes/{id}/access response .entries[].principal object
+PUT /api/v1/nodes/{id}/access response .entries[].principal.id number
+PUT /api/v1/nodes/{id}/access response .entries[].principal.kind string
+PUT /api/v1/nodes/{id}/access response .entries[].principal.name string
+PUT /api/v1/nodes/{id}/access response .hidden boolean
+PUT /api/v1/nodes/{id}/access response .inherit boolean
+PUT /api/v1/nodes/{id}/access response .inherited array
+PUT /api/v1/nodes/{id}/access response .inherited[] object
+PUT /api/v1/nodes/{id}/access response .inherited[].fromName string
+PUT /api/v1/nodes/{id}/access response .inherited[].fromNodeId string nullable
+PUT /api/v1/nodes/{id}/access response .inherited[].level string
+PUT /api/v1/nodes/{id}/access response .inherited[].principal object
+PUT /api/v1/nodes/{id}/access response .inherited[].principal.id number
+PUT /api/v1/nodes/{id}/access response .inherited[].principal.kind string
+PUT /api/v1/nodes/{id}/access response .inherited[].principal.name string
+PUT /api/v1/nodes/{id}/access response .level string
+PUT /api/v1/nodes/{id}/access response .mounted boolean
+PUT /api/v1/nodes/{id}/access response .nodeId string
+PUT /api/v1/nodes/{id}/access response .spaceId number
+error addon_busy
+error addon_changed
+error addon_confirm_mismatch
+error addon_in_error
+error addon_no_data
+error addon_not_added
+error addon_not_configurable
+error addon_not_found
+error addon_unknown_tables
+error already_enabled
+error archive_too_large
+error archive_unsupported
+error backend_locked
+error bad_request
+error body . object
+error body .error object
+error body .error.attemptsLeft number nullable optional
+error body .error.code string
+error body .error.fields object optional
+error body .error.fields.* string
+error body .error.findings array optional
+error body .error.findings[] object
+error body .error.findings[].id string
+error body .error.findings[].params object optional
+error body .error.findings[].params.* any
+error body .error.findings[].reason string optional
+error body .error.findings[].status string
+error body .error.message string
+error busy
+error challenge_expired
+error code_unavailable
+error confirm_mismatch
+error conflict
+error conflict_stale
+error directory_unavailable
+error file_changed
+error file_type_blocked
+error forbidden
+error group_from_directory
+error in_trash
+error internal
+error invalid_code
+error invalid_credentials
+error last_admin
+error link_disabled
+error link_from_settings
+error link_not_allowed
+error link_password_required
+error link_password_wrong
+error link_unavailable
+error link_url_lost
+error method_not_allowed
+error mount_confirm
+error mount_read_only_fs
+error mount_suspect_empty
+error mount_trash_taken
+error mount_unsafe_fs
+error no_setup
+error not_enabled
+error not_found
+error not_implemented
+error not_local
+error password_change_required
+error password_changed
+error quota_exceeded
+error rate_limited
+error rescue_admin
+error search_query_too_long
+error search_query_too_short
+error self_action
+error self_two_factor
+error setup_code_invalid
+error setup_done
+error space_confirm_mismatch
+error space_name_taken
+error space_offline
+error sso_needs_base_url
+error sso_off
+error storage_changed
+error storage_test_failed
+error storage_unavailable
+error thumbnail_unavailable
+error token_not_allowed
+error token_read_only
+error tokens_too_many
+error too_large
+error too_many_tasks
+error unauthenticated
+error unavailable
+error validation
+error validation_failed
+error vault_changed
+error vault_locked
+error vault_not_locked
+error wrong_password
+error zip_too_large
+map (*Server).adminUserAccess items
+map (*Server).applyHeldSync report
+map (*Server).createLink link
+map (*Server).createLink url
+map (*Server).createOwnToken secret
+map (*Server).createOwnToken token
+map (*Server).getAdminFileTypes refused30d
+map (*Server).getAdminFileTypes rules
+map (*Server).getHeldSync held
+map (*Server).getHeldSync held.heldAt
+map (*Server).getHeldSync held.report
+map (*Server).linkReceived cursor
+map (*Server).linkReceived files
+map (*Server).linkURL url
+map (*Server).listAllTokens tokens
+map (*Server).listAudit events
+map (*Server).listAudit nextBefore
+map (*Server).listDirectoryConflicts conflicts
+map (*Server).listGroups groups
+map (*Server).listOwnTokens tokens
+map (*Server).listSpaces spaces
+map (*Server).listTasks cursor
+map (*Server).listTasks tasks
+map (*Server).listTeamSpaces spaces
+map (*Server).listTrash items
+map (*Server).listUsers users
+map (*Server).publicChildren folder
+map (*Server).publicChildren items
+map (*Server).publicChildren path
+map (*Server).publicChildren truncated
+map (*Server).publicLink downloadsLimited
+map (*Server).publicLink expiresAt
+map (*Server).publicLink filesLeft
+map (*Server).publicLink folderName
+map (*Server).publicLink item
+map (*Server).publicLink kind
+map (*Server).publicLink maxFileBytes
+map (*Server).publicLink passwordRequired
+map (*Server).setupMounts mounts
+map (*Server).setupStatus done
+map (*Server).startChallenge twoFactor
+map (*Server).startChallenge twoFactor.expiresIn
+map (*Server).startChallenge twoFactor.token
+map (*Server).startSSOLink url
+map (*Server).twoFactorEnable recoveryCodes
+map (*Server).twoFactorRecoveryCodes recoveryCodes
+map (*Server).twoFactorSetup qr
+map (*Server).twoFactorSetup secret
+map (*Server).twoFactorSetup uri
+map (*Server).twoFactorStatus available
+map (*Server).twoFactorStatus enabled
+map (*Server).twoFactorStatus enabledAt
+map (*Server).twoFactorStatus recoveryCodesLeft
+map (*Server).writeLinks cursor
+map (*Server).writeLinks links
+route * /api/v1/addons/{id}/*
+route * /api/v1/public/{token}/upload
+route * /api/v1/public/{token}/upload/*
+route * /api/v1/upload
+route * /api/v1/upload/*
+route DELETE /api/v1/account/tokens/{id}
+route DELETE /api/v1/admin/groups/{id}
+route DELETE /api/v1/admin/spaces/{id}
+route DELETE /api/v1/admin/storage/mounts/{id}
+route DELETE /api/v1/admin/tokens/{id}
+route DELETE /api/v1/admin/users/{id}
+route DELETE /api/v1/favorites/{nodeId}
+route DELETE /api/v1/nodes/{id}
+route DELETE /api/v1/trash
+route DELETE /api/v1/trash/{id}
+route GET /api/v1/account/sso
+route GET /api/v1/account/tokens
+route GET /api/v1/admin/about
+route GET /api/v1/admin/addons
+route GET /api/v1/admin/addons/{id}/impact
+route GET /api/v1/admin/addons/{id}/settings
+route GET /api/v1/admin/audit
+route GET /api/v1/admin/audit.csv
+route GET /api/v1/admin/audit/settings
+route GET /api/v1/admin/directory/conflicts
+route GET /api/v1/admin/directory/sync/held
+route GET /api/v1/admin/file-types
+route GET /api/v1/admin/groups
+route GET /api/v1/admin/groups/{id}
+route GET /api/v1/admin/links
+route GET /api/v1/admin/overview
+route GET /api/v1/admin/password-rules
+route GET /api/v1/admin/quotas
+route GET /api/v1/admin/settings
+route GET /api/v1/admin/spaces
+route GET /api/v1/admin/storage
+route GET /api/v1/admin/tokens
+route GET /api/v1/admin/users
+route GET /api/v1/admin/users/{id}/access
+route GET /api/v1/auth/2fa
+route GET /api/v1/auth/me
+route GET /api/v1/auth/password-rules
+route GET /api/v1/auth/sso
+route GET /api/v1/auth/sso/callback
+route GET /api/v1/auth/sso/start
+route GET /api/v1/favorites
+route GET /api/v1/home
+route GET /api/v1/links
+route GET /api/v1/links/{id}/received
+route GET /api/v1/links/{id}/url
+route GET /api/v1/nodes/{id}
+route GET /api/v1/nodes/{id}/access
+route GET /api/v1/nodes/{id}/access/explain
+route GET /api/v1/nodes/{id}/archive
+route GET /api/v1/nodes/{id}/children
+route GET /api/v1/nodes/{id}/content
+route GET /api/v1/nodes/{id}/download
+route GET /api/v1/nodes/{id}/entries
+route GET /api/v1/nodes/{id}/links
+route GET /api/v1/nodes/{id}/thumbnail
+route GET /api/v1/principals
+route GET /api/v1/public/{token}/
+route GET /api/v1/public/{token}/children
+route GET /api/v1/public/{token}/content
+route GET /api/v1/public/{token}/download
+route GET /api/v1/public/{token}/thumbnail
+route GET /api/v1/public/{token}/zip
+route GET /api/v1/recent
+route GET /api/v1/search
+route GET /api/v1/setup/mounts
+route GET /api/v1/setup/status
+route GET /api/v1/spaces
+route GET /api/v1/spaces/{id}/children
+route GET /api/v1/spaces/{id}/entries
+route GET /api/v1/storage/duplicates
+route GET /api/v1/storage/folders/{id}
+route GET /api/v1/storage/report
+route GET /api/v1/tasks
+route GET /api/v1/trash
+route GET /api/v1/zip/{token}
+route PATCH /api/v1/admin/audit/settings
+route PATCH /api/v1/admin/groups/{id}
+route PATCH /api/v1/admin/password-rules
+route PATCH /api/v1/admin/quotas
+route PATCH /api/v1/admin/settings
+route PATCH /api/v1/admin/spaces/{id}
+route PATCH /api/v1/admin/storage/mounts/{id}
+route PATCH /api/v1/admin/users/{id}
+route PATCH /api/v1/links/{id}
+route PATCH /api/v1/nodes/{id}
+route POST /api/v1/account/password
+route POST /api/v1/account/sso/link
+route POST /api/v1/account/sso/unlink
+route POST /api/v1/account/tokens
+route POST /api/v1/admin/addons/apply
+route POST /api/v1/admin/checkup
+route POST /api/v1/admin/directory/conflicts/{id}/ignore
+route POST /api/v1/admin/directory/conflicts/{id}/link
+route POST /api/v1/admin/directory/conflicts/{id}/rename
+route POST /api/v1/admin/directory/sync/held/apply
+route POST /api/v1/admin/groups
+route POST /api/v1/admin/links/{id}/disable
+route POST /api/v1/admin/spaces
+route POST /api/v1/admin/spaces/{id}/restore
+route POST /api/v1/admin/storage/mounts
+route POST /api/v1/admin/storage/mounts/{id}/rescan
+route POST /api/v1/admin/storage/vault/reset
+route POST /api/v1/admin/users
+route POST /api/v1/auth/2fa/disable
+route POST /api/v1/auth/2fa/enable
+route POST /api/v1/auth/2fa/recovery-codes
+route POST /api/v1/auth/2fa/setup
+route POST /api/v1/auth/login
+route POST /api/v1/auth/login/2fa
+route POST /api/v1/auth/logout
+route POST /api/v1/links
+route POST /api/v1/links/{id}/disable
+route POST /api/v1/nodes
+route POST /api/v1/nodes/{id}/restore
+route POST /api/v1/public/{token}/password
+route POST /api/v1/setup
+route POST /api/v1/setup/checkup
+route POST /api/v1/setup/test-storage
+route POST /api/v1/setup/verify-code
+route POST /api/v1/tasks/{id}/cancel
+route POST /api/v1/tasks/{id}/retry
+route POST /api/v1/zip
+route PUT /api/v1/admin/addons/{id}/settings
+route PUT /api/v1/admin/file-types
+route PUT /api/v1/admin/storage/s3/keys
+route PUT /api/v1/favorites/{nodeId}
+route PUT /api/v1/home/layout
+route PUT /api/v1/nodes/{id}/access

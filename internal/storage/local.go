@@ -1,0 +1,245 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Local stores objects in a folder: <root>/objects/<first 2 characters of
+// the key>/<key>. Writes go to <root>/tmp first, then are renamed into place,
+// so an object is never seen half written.
+type Local struct {
+	root string
+}
+
+var (
+	_ Storage = (*Local)(nil)
+	_ Adopter = (*Local)(nil)
+)
+
+// NewLocal returns the storage in root (absolute), creating its folders.
+func NewLocal(root string) (*Local, error) {
+	if !filepath.IsAbs(root) {
+		return nil, fmt.Errorf("storage: root %q is not absolute", root)
+	}
+	for _, dir := range []string{"objects", "thumbs", "tmp"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o750); err != nil {
+			return nil, fmt.Errorf("storage: create %s: %w", dir, err)
+		}
+	}
+	return &Local{root: root}, nil
+}
+
+func (l *Local) path(key string) (string, error) {
+	if !ValidKey(key) {
+		return "", ErrInvalidKey
+	}
+	if id, ok := strings.CutPrefix(key, ThumbPrefix); ok {
+		return filepath.Join(l.root, "thumbs", id[:2], id), nil
+	}
+	return filepath.Join(l.root, "objects", key[:2], key), nil
+}
+
+// Put writes r to a temporary file, syncs it, then renames it into place.
+func (l *Local) Put(ctx context.Context, key string, r io.Reader) (int64, error) {
+	dst, err := l.path(key)
+	if err != nil {
+		return 0, err
+	}
+	tmp, err := os.CreateTemp(filepath.Join(l.root, "tmp"), "put-*")
+	if err != nil {
+		return 0, fmt.Errorf("storage: create temporary file: %w", err)
+	}
+	done := false
+	defer func() {
+		if !done {
+			_ = tmp.Close()
+			_ = os.Remove(tmp.Name())
+		}
+	}()
+	n, err := io.Copy(tmp, ctxReader{ctx: ctx, r: r})
+	if err != nil {
+		return 0, fmt.Errorf("storage: write %s: %w", key, err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return 0, fmt.Errorf("storage: sync %s: %w", key, err)
+	}
+	if err := tmp.Close(); err != nil {
+		return 0, fmt.Errorf("storage: close %s: %w", key, err)
+	}
+	if err := l.place(tmp.Name(), dst); err != nil {
+		return 0, err
+	}
+	done = true
+	return n, nil
+}
+
+// Adopt stores the finished file at path under key without copying it: it
+// syncs the file, hard-links it into place and syncs the folders the link
+// lives in, so the object survives a power cut once Adopt returns. The file
+// at path stays; the caller removes it once the object is recorded. Where a
+// link is impossible (another file system, no hard links), the file is
+// copied with Put.
+func (l *Local) Adopt(ctx context.Context, key, path string) (int64, error) {
+	dst, err := l.path(key)
+	if err != nil {
+		return 0, err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, fmt.Errorf("storage: adopt %s: %w", key, err)
+	}
+	if !info.Mode().IsRegular() {
+		return 0, fmt.Errorf("storage: adopt %s: %s is not a regular file", key, path)
+	}
+	// tusd's file store never syncs what it writes.
+	if err := syncPath(path); err != nil {
+		return 0, fmt.Errorf("storage: sync %s: %w", key, err)
+	}
+	created, err := l.mkdirFor(dst)
+	if err != nil {
+		return 0, err
+	}
+	if err := os.Link(path, dst); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return 0, fmt.Errorf("storage: adopt %s: %w", key, err)
+		}
+		f, err := os.Open(path) //nolint:gosec // G304: path is a finished upload in the server's own upload folder
+		if err != nil {
+			return 0, fmt.Errorf("storage: adopt %s: %w", key, err)
+		}
+		defer f.Close() //nolint:errcheck // read only
+		return l.Put(ctx, key, f)
+	}
+	if err := syncDirs(dst, created); err != nil {
+		_ = os.Remove(dst)
+		return 0, err
+	}
+	return info.Size(), nil
+}
+
+// mkdirFor creates the folder of dst if needed and reports whether it did.
+func (l *Local) mkdirFor(dst string) (bool, error) {
+	dir := filepath.Dir(dst)
+	if _, err := os.Stat(dir); err == nil {
+		return false, nil
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return false, fmt.Errorf("storage: create folder for %s: %w", filepath.Base(dst), err)
+	}
+	return true, nil
+}
+
+// syncDirs syncs the folder holding dst and, if that folder was just
+// created, the folder holding it, so a new entry survives a power cut.
+func syncDirs(dst string, created bool) error {
+	dirs := []string{filepath.Dir(dst)}
+	if created {
+		dirs = append(dirs, filepath.Dir(dirs[0]))
+	}
+	for _, d := range dirs {
+		if err := syncPath(d); err != nil {
+			return fmt.Errorf("storage: sync folder %s: %w", d, err)
+		}
+	}
+	return nil
+}
+
+// syncPath flushes a file or folder to the disk. A variable so tests can
+// see what is synced.
+var syncPath = func(p string) error {
+	f, err := os.Open(p) //nolint:gosec // G304: p is a path the storage built
+	if err != nil {
+		return err
+	}
+	err = f.Sync()
+	return errors.Join(err, f.Close())
+}
+
+func (l *Local) place(tmp, dst string) error {
+	created, err := l.mkdirFor(dst)
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		return fmt.Errorf("storage: place %s: %w", filepath.Base(dst), err)
+	}
+	// The rename also drops tmp's entry from <root>/tmp; losing that in a
+	// power cut only leaves a stray temporary file.
+	return syncDirs(dst, created)
+}
+
+// Open opens the object's file.
+func (l *Local) Open(_ context.Context, key string) (Object, error) {
+	p, err := l.path(key)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(p) //nolint:gosec // G304: p is built from a key checked against keyPattern
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("storage: open %s: %w", key, err)
+	}
+	st, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("storage: stat %s: %w", key, err)
+	}
+	return &localObject{File: f, info: Info{Size: st.Size(), ModTime: st.ModTime()}}, nil
+}
+
+// Stat describes the object's file.
+func (l *Local) Stat(_ context.Context, key string) (Info, error) {
+	p, err := l.path(key)
+	if err != nil {
+		return Info{}, err
+	}
+	st, err := os.Stat(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Info{}, ErrNotFound
+	}
+	if err != nil {
+		return Info{}, fmt.Errorf("storage: stat %s: %w", key, err)
+	}
+	return Info{Size: st.Size(), ModTime: st.ModTime()}, nil
+}
+
+// Delete removes the object's file.
+func (l *Local) Delete(_ context.Context, key string) error {
+	p, err := l.path(key)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("storage: delete %s: %w", key, err)
+	}
+	return nil
+}
+
+type localObject struct {
+	*os.File
+	info Info
+}
+
+func (o *localObject) Info() Info { return o.info }
+
+// ctxReader stops a copy when ctx is done (a client that went away).
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
+}

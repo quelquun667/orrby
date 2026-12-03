@@ -1,0 +1,104 @@
+# Orrby with its files in MinIO (S3), both on this machine.
+#
+#   cp .env.example .env      # then put long random passwords in .env
+#   docker compose -f docker-compose.s3.yml up -d
+#   docker logs orrby | grep setup_code
+#
+# Open http://<server-ip>:8080, enter the setup code, and at the storage step
+# choose S3 with:
+#   endpoint    http://minio:9000
+#   region      us-east-1
+#   bucket      the ORRBY_S3_BUCKET of .env (orrby by default)
+#   path style  on
+#   keys        ORRBY_S3_ACCESS_KEY and ORRBY_S3_SECRET_KEY of .env
+# Orrby keeps the keys in its secrets store; .env is only read here.
+#
+# MinIO no longer publishes images, so the first start builds the official
+# MinIO and mc releases from their source (a few minutes, about 2 GB of
+# memory). MinIO is not published on a port: only Orrby reaches it.
+name: orrby
+
+services:
+  orrby:
+    image: ghcr.io/quelquun667/orrby:${ORRBY_IMAGE_TAG:-latest}
+    # A fixed name, so `docker logs orrby` (in the command the setup wizard
+    # shows) works as written.
+    container_name: orrby
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      # Orrby's database, secrets and unfinished uploads: an upload is
+      # written whole here before it is sent to MinIO.
+      - data:/data
+    depends_on:
+      minio-setup:
+        condition: service_completed_successfully
+
+  minio:
+    image: orrby-minio:RELEASE.2025-10-15T17-29-55Z
+    build:
+      dockerfile_inline: |
+        FROM golang:1.27-alpine3.24 AS build
+        ENV CGO_ENABLED=0 GOFLAGS=-mod=mod
+        RUN go install -trimpath -ldflags="-s -w" github.com/minio/minio@RELEASE.2025-10-15T17-29-55Z \
+         && go install -trimpath -ldflags="-s -w" github.com/minio/mc@RELEASE.2025-08-13T08-35-41Z
+        FROM alpine:3.24
+        RUN apk add --no-cache ca-certificates \
+         && adduser -S -D -H -u 1001 minio && mkdir /data && chown minio /data
+        COPY --from=build /go/bin/minio /go/bin/mc /usr/local/bin/
+        USER minio
+        ENV MC_CONFIG_DIR=/tmp/mc
+    restart: unless-stopped
+    command: ["minio", "server", "--address", ":9000", "/data"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+      MINIO_BROWSER: "off"
+    volumes:
+      - objects:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:9000/minio/health/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+      start_interval: 1s
+
+  # Runs once at each start: creates the bucket and a user for Orrby that may
+  # only use that bucket (not the MinIO admin keys). Safe to run again.
+  minio-setup:
+    image: orrby-minio:RELEASE.2025-10-15T17-29-55Z
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: "no"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+      ORRBY_S3_BUCKET: ${ORRBY_S3_BUCKET:-orrby}
+      ORRBY_S3_ACCESS_KEY: ${ORRBY_S3_ACCESS_KEY:?set ORRBY_S3_ACCESS_KEY in .env}
+      ORRBY_S3_SECRET_KEY: ${ORRBY_S3_SECRET_KEY:?set ORRBY_S3_SECRET_KEY in .env}
+    entrypoint: ["/bin/sh", "-euc"]
+    command:
+      - |
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null
+        mc mb --ignore-existing "local/$$ORRBY_S3_BUCKET"
+        b=$$ORRBY_S3_BUCKET
+        cat > /tmp/orrby-policy.json <<EOF
+        {"Version": "2012-10-17", "Statement": [
+          {"Effect": "Allow", "Action": ["s3:GetBucketLocation", "s3:ListBucket", "s3:ListBucketMultipartUploads"],
+           "Resource": ["arn:aws:s3:::$$b"]},
+          {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject",
+             "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"],
+           "Resource": ["arn:aws:s3:::$$b/*"]}]}
+        EOF
+        mc admin policy create local orrby /tmp/orrby-policy.json
+        mc admin user add local "$$ORRBY_S3_ACCESS_KEY" "$$ORRBY_S3_SECRET_KEY"
+        # Fails when already attached (a second start): that is fine.
+        mc admin policy attach local orrby --user "$$ORRBY_S3_ACCESS_KEY" || true
+        echo "bucket $$b ready for Orrby"
+
+volumes:
+  data:
+  objects:

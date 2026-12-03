@@ -1,0 +1,24 @@
+{
+  "personal": {
+    "template": "personal",
+    "blocks": [
+      { "id": "space", "hidden": false },
+      { "id": "devices", "hidden": false },
+      { "id": "recent", "hidden": false },
+      { "id": "favorites", "hidden": false },
+      { "id": "teamSpaces", "hidden": true },
+      { "id": "quota", "hidden": true }
+    ]
+  },
+  "team": {
+    "template": "team",
+    "blocks": [
+      { "id": "teamSpaces", "hidden": false },
+      { "id": "quota", "hidden": false },
+      { "id": "recent", "hidden": false },
+      { "id": "favorites", "hidden": false },
+      { "id": "space", "hidden": true },
+      { "id": "devices", "hidden": true }
+    ]
+  }
+}

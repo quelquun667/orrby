@@ -1,0 +1,124 @@
+/*
+ * Motion for the app shell: the bottom sheet and the side drawer of the phone,
+ * and the rise of content that changes. Imported from routes/layout.css.
+ * Only transform and opacity animate; with reduced motion only the fade stays.
+ */
+
+@keyframes ui-sheet-bottom-in {
+	from {
+		transform: translateY(100%);
+	}
+	to {
+		transform: none;
+	}
+}
+
+@keyframes ui-sheet-bottom-out {
+	from {
+		transform: none;
+	}
+	to {
+		transform: translateY(100%);
+	}
+}
+
+@keyframes ui-sheet-left-in {
+	from {
+		transform: translateX(-100%);
+	}
+	to {
+		transform: none;
+	}
+}
+
+@keyframes ui-sheet-left-out {
+	from {
+		transform: none;
+	}
+	to {
+		transform: translateX(-100%);
+	}
+}
+
+/* Slides in from its edge: --duration-slow in, --duration-fast out. */
+.ui-sheet {
+	&[data-side='bottom'][data-state='open'] {
+		animation: ui-sheet-bottom-in var(--duration-slow) var(--easing-out) both;
+	}
+	&[data-side='bottom'][data-state='closed'] {
+		animation: ui-sheet-bottom-out var(--duration-fast) var(--easing-out) both;
+	}
+	&[data-side='left'][data-state='open'] {
+		animation: ui-sheet-left-in var(--duration-slow) var(--easing-out) both;
+	}
+	&[data-side='left'][data-state='closed'] {
+		animation: ui-sheet-left-out var(--duration-fast) var(--easing-out) both;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		&[data-state='open'] {
+			animation: ui-fade-in var(--duration-base) var(--easing-out) both;
+		}
+		&[data-state='closed'] {
+			animation: ui-fade-out var(--duration-fast) var(--easing-out) both;
+		}
+	}
+}
+
+/* Content that changes (the details of another file): a short rise and fade. */
+@keyframes ui-enter {
+	from {
+		opacity: 0;
+		transform: translateY(-6px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+.ui-enter {
+	animation: ui-enter var(--duration-base) var(--easing-out) both;
+	@media (prefers-reduced-motion: reduce) {
+		animation: ui-fade-in var(--duration-base) var(--easing-out) both;
+	}
+}
+
+/*
+ * A row that just arrived (the result of a conversion, after "Show"): a ring
+ * of the brand colour that fades out, drawn by a layer whose opacity animates.
+ * Without motion the ring stays still until the mark goes.
+ */
+@keyframes ui-arrive {
+	from {
+		opacity: 1;
+	}
+	to {
+		opacity: 0;
+	}
+}
+
+[data-arrived] > [data-file-row] {
+	position: relative;
+	&::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border: 3px solid var(--color-primary);
+		border-radius: inherit;
+		pointer-events: none;
+		animation: ui-arrive 2.8s var(--easing-out) both;
+		@media (prefers-reduced-motion: reduce) {
+			animation: none;
+		}
+	}
+}
+
+/*
+ * Toasts sit above the Activity panel instead of under it: sonner places each
+ * toast with these variables, and the panel sets --upload-clearance on <html>
+ * while it is shown.
+ */
+html[style*='--upload-clearance'] [data-sonner-toaster] {
+	--offset-bottom: var(--upload-clearance) !important;
+	--mobile-offset-bottom: var(--upload-clearance) !important;
+}

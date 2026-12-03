@@ -1,0 +1,149 @@
+# Configuration
+
+Last checked: 2026-11-29, every `ORRBY_*` variable that `internal/config` and `cmd/orrby-tools` read, against `main` (9ce2cfe): the table has a row for each of them, with its default, and no row for a variable that no code reads. The error messages below are the ones the image built from `main` printed for each wrong value (`ORRBY_PORT`, `ORRBY_HEAVY_JOBS`, `ORRBY_HASH_MAX_MBPS`, `ORRBY_TRUSTED_PROXIES`, `ORRBY_BASE_URL`, `ORRBY_TOOLS_LISTEN`, `ORRBY_FFMPEG`, `ORRBY_DATA_DIR`, and `ORRBY_TOOLS_LISTEN` with `ORRBY_FFMPEG`). Run again on that image: a start with `ORRBY_BASE_URL` set and the refusal of another origin (`403 Cross-origin request refused.`), the Tools container with `ORRBY_TOOLS_LISTEN`. Not run again: the rules of the Tools container and of `ORRBY_FFMPEG` (checked on 2026-11-17, with the tests of `internal/tools`), and the behavior of `ORRBY_HASH_MAX_MBPS` (checked in 0.2 against its tests).
+
+Orrby is configured with environment variables, read once at startup: change one, then restart Orrby. A variable that is not set takes its default. A wrong value stops Orrby at startup, with the reason in the log, and nothing is changed. Everything else (storage, users, rights, the audience of the installation) is chosen in the web interface and kept in the database.
+
+Where to set them: with Docker Compose, in a `docker-compose.override.yml` ([Installation](installation.md#set-options)); with systemd, as `Environment=` lines of the unit ([Installation](installation.md#binary-and-systemd)).
+
+| Variable                | Default                       | What it does                                                                                                                                                                                                                                                                                                                                                                                   |
+| ----------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ORRBY_PORT`            | `8080`                        | The TCP port Orrby listens on, on all addresses. A whole number from 1 to 65535.                                                                                                                                                                                                                                                                                                               |
+| `ORRBY_DATA_DIR`        | `/data`                       | The data folder. Orrby creates it when it is missing and checks that it can write in it. It holds the database (`orrby.db`), the key for the stored secrets (`secret.key`), the files of the managed space on local disk (`files/`), uploads in progress (`uploads/`), the socket of the `orrby` command (`run/`) and the database copies taken before a migration (`backups/`, made when a migration has to run). A relative path is made absolute from where Orrby starts. |
+| `ORRBY_MOUNTS_DIR`      | `/mnt`                        | The folder under which Orrby offers existing folders to show as they are: a folder is offered when it is directly inside this one. Orrby never shows a folder outside it, nor the data folder.                                                                                                                                                                                                 |
+| `ORRBY_BASE_URL`        | not set                       | The public address of Orrby, for example `https://files.example.com`. Scheme and host (and a port if it is not the usual one), no path. Needed behind a reverse proxy with https: see below.                                                                                                                                                                                                   |
+| `ORRBY_TRUSTED_PROXIES` | not set (no proxy is trusted) | The reverse proxies whose `X-Forwarded-For` header is believed: IP addresses or CIDR ranges, separated by commas.                                                                                                                                                                                                                                                                              |
+| `ORRBY_TOOLS_LISTEN`    | not set                       | Where Orrby serves files to the Tools container (ffmpeg, for video previews): the name or address of Orrby on the internal network of the Compose file, and a port. Set by `deploy/docker-compose.yml` to `orrby-internal:8090`. See below.                                                                                                                                                       |
+| `ORRBY_TOOLS_URL`       | `http://orrby-tools:8081`     | The Tools container, with `ORRBY_TOOLS_LISTEN`.                                                                                                                                                                                                                                                                                                                                                |
+| `ORRBY_TOOLS_SECRET_FILE` | `/tools-secret/secret`      | With `ORRBY_TOOLS_LISTEN`: where Orrby writes, at each start, the secret the Tools container asks of every job (an absolute path, in a volume both containers mount). See below.                                                                                                                                                                                                                 |
+| `ORRBY_FFMPEG`          | not set                       | Without Docker: the absolute path of the ffmpeg of this machine (`/usr/bin/ffmpeg`), which Orrby then runs itself, with limits. Not together with `ORRBY_TOOLS_LISTEN`. See below.                                                                                                                                                                                                              |
+| `ORRBY_FFPROBE`         | next to `ORRBY_FFMPEG`        | With `ORRBY_FFMPEG`: the absolute path of ffprobe, when it is not in the same folder as ffmpeg.                                                                                                                                                                                                                                                                                                |
+| `ORRBY_HEAVY_JOBS`      | `1`                           | How many heavy jobs run at once: making previews today, and later content hashes and video posters. A whole number from 1 to 64. Raise it on a machine with spare cores and memory.                                                                                                                                                                                                            |
+| `ORRBY_HASH_MAX_MBPS`   | `50`                          | The most the background content hashes read, in megabytes a second. A whole number from 0 (no limit) to 100000.                                                                                                                                                                                                                                                                                |
+
+The Docker image sets `ORRBY_PORT=8080` itself and runs as user id 1000 with `/data` as its working folder. The Compose file publishes port 8080 and mounts the volume `orrby_data` on `/data`. With Docker, to be reached on another port, change the published port (`"9000:8080"`) and leave `ORRBY_PORT` alone.
+
+## ORRBY_PORT
+
+```
+ORRBY_PORT=9000
+```
+
+A value that is not a number from 1 to 65535 stops Orrby: `ORRBY_PORT must be a port number between 1 and 65535, got "abc"`.
+
+## ORRBY_DATA_DIR
+
+```
+ORRBY_DATA_DIR=/var/lib/orrby
+```
+
+The folder must belong to the user that runs Orrby and should not be readable by the other users of the machine (mode `0750`): it holds every user's files and `secret.key`, and the setup checkup warns when other users can list it. With Docker, the volume is created with the right owner and mode; with a bind mount (`./data:/data`), make the folder yourself and give it to user id 1000: `sudo install -d -o 1000 -g 1000 -m 0750 data`. Back it up as a whole, with Orrby stopped: [Back up and restore](backup-restore.md).
+
+Orrby stops if the folder cannot be created, is not a folder, or is not writable: `ORRBY_DATA_DIR /data: not writable: ...`.
+
+## ORRBY_MOUNTS_DIR
+
+```
+ORRBY_MOUNTS_DIR=/srv/shares
+```
+
+Used by "existing folders" storage, chosen in the setup wizard or in Administration, Storage. With Docker, bind-mount the folders under this one: see [Installation](installation.md#existing-folders-on-the-server).
+
+## ORRBY_BASE_URL
+
+```
+ORRBY_BASE_URL=https://files.example.com
+```
+
+- With `https`, session cookies are marked `Secure`: Orrby must then be opened through that https address. Orrby says so at startup (`ORRBY_BASE_URL is https: session cookies are Secure, so Orrby must be opened over https`). Over https, Orrby's cookies are named with the `__Host-` prefix (`__Host-orrby_session`, `__Host-orrby_sso`, `__Host-orrby_device_<user id>`): a browser then refuses a cookie of that name set by another site of the same domain.
+- It is the only address Orrby accepts as the origin of a write (a login, an upload). Without it, Orrby accepts the address the browser used, whatever the name.
+
+**Set it even on a home network.** Without `ORRBY_BASE_URL`, Orrby answers to any host name. A web page you open elsewhere can then pass for Orrby: its name is first resolved to the attacker's server, then to Orrby's local address (DNS rebinding), and the page, now "the same site", can try passwords on Orrby's login from your computer and read the answers. It sends none of your cookies, so it does not get your session, but it gets around the fact that Orrby is reachable from your network only. With `ORRBY_BASE_URL` set (`http://192.0.2.10:8080` is fine on a home network), Orrby refuses a write whose origin is any other name.
+
+**Then open Orrby through that address only.** With `ORRBY_BASE_URL` set, Orrby reached by any other name (`nas.local`, another IP address of the machine, a VPN name) answers `403 Cross-origin request refused` to the login and to every change (an upload, a new folder). Pick the one address everyone uses, and use it on every device.
+- The setup log line gets a `setup_url` that fills the setup code in.
+- The setup checkup uses it to look at the certificate (valid, not about to expire, matching the name).
+
+The usual port is left out (`https://files.example.com:443` is kept as `https://files.example.com`), as browsers do. Anything but a bare `http` or `https` address is refused: `ORRBY_BASE_URL must look like https://files.example.com, got "files.example.com"`.
+
+## ORRBY_TRUSTED_PROXIES
+
+```
+ORRBY_TRUSTED_PROXIES=172.16.0.0/12
+ORRBY_TRUSTED_PROXIES=10.0.0.5,192.168.1.0/24
+```
+
+When Orrby is behind a reverse proxy, the address of the visitor is in the `X-Forwarded-For` header the proxy adds. Orrby believes that header only when the request comes from one of these addresses; otherwise it uses the address that connected, which is the proxy's. The visitor's address matters for the limits on failed logins and on the setup code: with a wrong list, all your users share the limits of the proxy. A value that is not an IP address or a CIDR range stops Orrby: `ORRBY_TRUSTED_PROXIES: "nope" is not an IP address`.
+
+How to find the right value: [Installation, behind a reverse proxy](installation.md#behind-a-reverse-proxy).
+
+## ORRBY_HEAVY_JOBS
+
+```
+ORRBY_HEAVY_JOBS=2
+```
+
+The jobs that read a whole file and use a lot of processor and memory wait for a free slot: the previews (file types and thumbnails) in 0.2, then the content hashes and the video posters of the components that add them. With the default `1`, one runs at a time and Orrby stays light on a small machine; requests from the web interface never wait for these slots. A value that is not a whole number from 1 to 64 stops Orrby: `ORRBY_HEAVY_JOBS must be a whole number between 1 and 64, got "0"`.
+
+Version 0.1 made up to two previews at once on a machine with more than two cores; `ORRBY_HEAVY_JOBS=2` gives that back.
+
+## ORRBY_HASH_MAX_MBPS
+
+```
+ORRBY_HASH_MAX_MBPS=20
+```
+
+Orrby keeps the SHA-256 of files to find duplicates (the Storage page). A file uploaded to Orrby's own storage is hashed while it arrives, and costs no extra read. The files of a mounted folder, and the files uploaded before 0.2, are hashed in the background, one at a time in a heavy-job slot (`ORRBY_HEAVY_JOBS`), and only when another file of the same space has exactly the same size (two files of different sizes are never duplicates). This variable caps how fast that background work reads, in megabytes (1,000,000 bytes) a second, so that it does not take the whole disk or, with S3 storage, the whole network link. `0` removes the limit. A file of a mounted folder changed less than 3 seconds before is read 2 minutes later (some file systems, FAT and exFAT among them, keep their times to 2 seconds, and a change in that tick would not show), and a file that changes while it is read waits 1, then 5, then 15 minutes before it is read again; after that it keeps no hash until it changes again. A value that is not a whole number from 0 to 100000 stops Orrby: `ORRBY_HASH_MAX_MBPS must be a whole number between 0 (no limit) and 100000, got "-1"`.
+
+## ORRBY_TOOLS_LISTEN and ORRBY_TOOLS_URL
+
+```sh
+ORRBY_TOOLS_LISTEN=orrby-internal:8090
+ORRBY_TOOLS_URL=http://orrby-tools:8081
+```
+
+Video previews need ffmpeg, which runs in the Tools container ([Installation](installation.md#the-tools-container-video-previews)). That container has no `/data`: Orrby hands it one file at a time, by an address of a second listener, `ORRBY_TOOLS_LISTEN`. `deploy/docker-compose.yml` sets it; you do not need to change it.
+
+- The listener answers only `/internal/tools/blob/<token>`, with `GET` and `HEAD`, and 404 to everything else. The token is 256 random bits, for one file at one version: it stops working when the file changes, when the job ends, and two minutes after it was made at the latest. ffmpeg may use it for several requests of parts of the file (an MP4 often has its index at the end). Requests that went through a reverse proxy are refused. Tokens never appear in the logs.
+- The host must name Orrby on the internal network only. In the Compose file, `orrby-internal` is an alias that exists only on the `tools` network, so Orrby listens on its address there and nowhere else; the port is not published. A host left empty or set to every interface (`:8090`, `0.0.0.0:8090`) stops Orrby at startup: `ORRBY_TOOLS_LISTEN must be the name or address of Orrby on the internal network and a port (orrby-internal:8090), not every interface, got ":8090"`.
+- The main listener (`ORRBY_PORT`) answers 404 under `/internal/`, directly or through a reverse proxy.
+- The main listener also closes, without an answer and without a log line, every connection made to the address the internal listener is bound to (Orrby's address on the `tools` network), so the Tools container, which is the only one there, cannot call the API. For the same reason, never put the subnet of the `tools` network in `ORRBY_TRUSTED_PROXIES`: a proxy range is trusted to say who the visitor is. The address `127.0.0.1` is the exception (the health check of the image uses it).
+- The Tools container reads only the address in its own `ORRBY_TOOLS_ALLOW`, which must be the same `host:port` (`orrby-internal:8090` in the Compose file).
+- At startup Orrby checks the whole path: it has the Tools container read a 1-second sample video through a token. The log says `tools: the Tools service is ready (the sample video was read through a job token)`, or, when the container is not started, `tools: the Tools service does not answer: video previews wait for it`. A listener that cannot start (a name that does not resolve) is logged and Orrby serves anyway, without video previews.
+
+`ORRBY_TOOLS_URL` is where Orrby calls the Tools container (`http://orrby-tools:8081`, its service name in the Compose file).
+
+The Tools container answers only Orrby. At each start Orrby writes a new random secret (256 bits) to `ORRBY_TOOLS_SECRET_FILE` (default `/tools-secret/secret`, in the `tools-secret` volume of the Compose file, mounted read-only in the Tools container at the same path) and sends it with every job; the Tools container reads the file at each request and answers 401 to a job without it, before running anything. When the container has no secret file, it answers `no_secret`; Orrby then logs `tools: the Tools service refuses Orrby's shared secret: video previews wait for it; both containers must mount the tools-secret volume (docs/upgrade.md)`, and video previews wait ([Upgrade](upgrade.md#tools-container-shared-secret-02)). The Tools container reads the path in its own `ORRBY_TOOLS_SECRET_FILE`, with the same default. Without `ORRBY_TOOLS_LISTEN` (the binary with systemd, with or without `ORRBY_FFMPEG`) Orrby writes no secret, ignores `ORRBY_TOOLS_SECRET_FILE` and needs no `/tools-secret` folder.
+
+## ORRBY_FFMPEG and ORRBY_FFPROBE (without Docker)
+
+```sh
+ORRBY_FFMPEG=/usr/bin/ffmpeg
+```
+
+Without Docker (the binary with systemd), install ffmpeg from your distribution (`sudo apt install ffmpeg` on Debian or Ubuntu) and set `ORRBY_FFMPEG` to its absolute path; ffprobe is taken from the same folder unless `ORRBY_FFPROBE` says otherwise. Orrby then runs the Tools server inside itself, with the same rules as the container: ffmpeg reads the file only through a job token, on a listener of `127.0.0.1` with a port chosen at startup (the log line `tools: ffmpeg of this machine, run by Orrby` gives it), through a proxy that checks every request, redirects included, and only for video and audio formats. Each ffmpeg or ffprobe runs without a shell (its arguments are a list, not a command line), in its own process group, and:
+
+- has no token in its arguments, which every account of the machine can read (`/proc/<pid>/cmdline`): it is given the URL with `job` in place of the token, and the proxy of its job adds the token;
+- has only that proxy in its environment (`http_proxy`), with a secret of its job, which only Orrby's account can read (`/proc/<pid>/environ`). The proxy answers 407 to any request without that secret, so another account that finds its port on `127.0.0.1` reads nothing through it;
+- is stopped after 30 seconds, two jobs at most at a time;
+- may use 1 GiB of memory (its heap and private mappings, `RLIMIT_DATA`) and 60 seconds of processor time, may not write a file or a core dump, and runs at a lower priority (nice 10). These limits are set before it receives the first byte of the file.
+
+It is less isolated than the container: ffmpeg runs under Orrby's account. Its limits stop it from writing files, not from reading `/data` (or anything else Orrby's account can read) or from opening connections: a crafted file that took control of ffmpeg could do both. Use the Tools container when you can: it has no `/data`, and only the `tools` network, which leads nowhere else (`internal: true`). Setting both `ORRBY_FFMPEG` and `ORRBY_TOOLS_LISTEN` stops Orrby at startup (`set ORRBY_TOOLS_LISTEN (the Tools container) or ORRBY_FFMPEG (ffmpeg on this machine), not both`); so does a relative path (`ORRBY_FFMPEG must be the absolute path of ffmpeg (/usr/bin/ffmpeg), got "ffmpeg"`).
+
+## Variables of the Tools container
+
+The Tools container (`orrby-tools`) reads its own variables; the Compose file sets the one that matters and you do not need to change the others. Orrby itself never reads these.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `ORRBY_TOOLS_ALLOW` | none | The only `host:port` ffmpeg may read from, comma separated: Orrby's internal listener, `orrby-internal:8090` in the Compose file. Must be the same as Orrby's `ORRBY_TOOLS_LISTEN`. |
+| `ORRBY_TOOLS_LISTEN` | `:8081` | The address the Tools server listens on, inside its container (not the variable of the same name that Orrby reads). |
+| `ORRBY_TOOLS_SECRET_FILE` | `/tools-secret/secret` | Where it reads Orrby's shared secret, at each request (the `tools-secret` volume, read-only). |
+| `ORRBY_TOOLS_TIMEOUT_SECONDS` | `30` | How long one job may run before it is stopped. A whole number. |
+| `ORRBY_TOOLS_FFMPEG`, `ORRBY_TOOLS_FFPROBE` | `/usr/bin/ffmpeg`, `/usr/bin/ffprobe` | The programs of the image. |
+| `ORRBY_TOOLS_MAX_JOBS` | `1` | Ignored: the container runs one job at a time (a value other than `1` logs a warning). |
+
+## Other variables in the repository
+
+- `ORRBY_TEST_*` are read only by the tests (for example the S3 tests of the CI) and do nothing in a running Orrby.
+- `ORRBY_S3_*`, `ORRBY_IMAGE_TAG`, `MINIO_*` belong to the Compose files in `deploy/`: Compose reads them from a `.env` file, and Orrby itself never sees the S3 keys through them (the setup wizard asks for them and keeps them encrypted in its database). `ORRBY_IMAGE_TAG` chooses the image version in `deploy/docker-compose.yml` (default `latest`).

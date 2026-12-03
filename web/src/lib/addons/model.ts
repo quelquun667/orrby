@@ -1,0 +1,424 @@
+import { ApiError } from '#lib/api/client.ts';
+import type {
+	AddonChange,
+	AddonId,
+	FieldErrors,
+	AddonState,
+	AdminAddon,
+	AdminAddonsResponse,
+	ApplyAddonsRequest
+} from '#lib/api/types.ts';
+
+/*
+ * The Administration > Components page as pure functions: what is pending
+ * (nothing is sent before "Save"), what each card shows, the request, and how
+ * a failed save reads. No call to the API here.
+ */
+
+/** The command that starts the Tools service (ffmpeg), shown with a copy button. */
+export const TOOLS_COMMAND = 'docker compose --profile outils up -d';
+
+/**
+ * What an admin chose for one component on this page, not saved yet. An
+ * erase keeps the state its card had when it was chosen (`from`, `addedAt`):
+ * the server refuses it if the component was added or removed since, or
+ * added and removed again (409 addon_changed).
+ */
+export type Choice =
+	| { action: 'add' }
+	| { action: 'remove'; data: 'keep' }
+	| {
+			action: 'remove';
+			data: 'erase';
+			confirmName: string;
+			from: 'added' | 'removed';
+			addedAt: string | null;
+	  };
+
+export type PendingAddons = Readonly<Record<AddonId, Choice>>;
+
+export const emptyPending: PendingAddons = {};
+
+/** The fields of GET /admin/addons the page reads: all of them are in the shared shape file. */
+export const FIELDS_READ = [
+	'addons',
+	'addons[].addedAt',
+	'addons[].descriptionKey',
+	'addons[].id',
+	'addons[].idleCost',
+	'addons[].idleCost.memoryBytes',
+	'addons[].idleCost.tasks',
+	'addons[].lastError',
+	'addons[].nameKey',
+	'addons[].needsTools',
+	'addons[].state',
+	'addons[].version',
+	'toolsAvailable',
+	'toolsChecking'
+] as const;
+
+/** The fields of GET /admin/addons/{id}/impact the removal dialog reads. */
+export const IMPACT_FIELDS_READ = [
+	'counts',
+	'counts[].count',
+	'counts[].labelKey',
+	'id',
+	'warnings'
+];
+
+/** The states the card knows how to show (`null` is "never added or erased"). */
+export const STATES_HANDLED: readonly (AddonState | null)[] = [
+	null,
+	'added',
+	'error',
+	'waiting_tools',
+	'removed'
+];
+
+/**
+ * The memory a card may state: the measured figure, or null when the
+ * component declares none. 0 means "not measured", never "nothing": a card
+ * that said "about 0 B" would be a false figure.
+ */
+export function idleMemory(cost: Pick<AdminAddon['idleCost'], 'memoryBytes'>): number | null {
+	return cost.memoryBytes > 0 ? cost.memoryBytes : null;
+}
+
+/** Added: running, in error, or waiting for Tools. Anything else is listed under "Available". */
+export function isAdded(addon: Pick<AdminAddon, 'state'>): boolean {
+	return addon.state === 'added' || addon.state === 'error' || addon.state === 'waiting_tools';
+}
+
+/** An erase is confirmed by typing the component's id, compared exactly (not its translated name). */
+export function confirmMatches(id: AddonId, typed: string): boolean {
+	return typed === id;
+}
+
+/** "Add" on an available card, or "Undo" when it is already pending. */
+export function toggleAdd(pending: PendingAddons, addon: AdminAddon): PendingAddons {
+	if (isAdded(addon)) return pending;
+	if (pending[addon.id]) return without(pending, addon.id);
+	return { ...pending, [addon.id]: { action: 'add' } };
+}
+
+/**
+ * Removed with its data kept: its card offers "Erase the data" (#173), with
+ * the same dialog as a removal, erase only. A component never added, or
+ * erased, has nothing to erase.
+ */
+export function canErase(addon: Pick<AdminAddon, 'state'>): boolean {
+	return addon.state === 'removed';
+}
+
+/**
+ * The removal dialog's answer. An erase without the exact id is refused
+ * (nothing changes). A removed component can only be erased: keeping its
+ * data is what it already does.
+ */
+export function setRemove(
+	pending: PendingAddons,
+	addon: AdminAddon,
+	data: 'keep' | 'erase',
+	typed = ''
+): PendingAddons {
+	if (!isAdded(addon) && !(data === 'erase' && canErase(addon))) return pending;
+	if (data === 'erase') {
+		if (!confirmMatches(addon.id, typed)) return pending;
+		return {
+			...pending,
+			[addon.id]: {
+				action: 'remove',
+				data,
+				confirmName: typed,
+				from: fromOf(addon),
+				addedAt: addon.addedAt
+			}
+		};
+	}
+	return { ...pending, [addon.id]: { action: 'remove', data } };
+}
+
+export function cancelChoice(pending: PendingAddons, id: AddonId): PendingAddons {
+	return without(pending, id);
+}
+
+function without(pending: PendingAddons, id: AddonId): PendingAddons {
+	const next = { ...pending };
+	delete next[id];
+	return next;
+}
+
+export function countChanges(pending: PendingAddons): number {
+	return Object.keys(pending).length;
+}
+
+/*
+ * The settings of a component (Administration > Components) are pending
+ * changes of the page too: its form tells the page what it holds, and
+ * "Save" sends it (PUT /admin/addons/{id}/settings) after the adds and the
+ * removals. Only a running component has a form, so a setting can never be
+ * pending for a component that this very save adds (that case cannot be
+ * made, nothing to order), and choosing to remove a component drops its
+ * pending settings.
+ */
+
+/**
+ * What a settings form holds that differs from what is saved: the whole
+ * object to send, or null when the draft is not valid (`errors` then names
+ * the fields, as a 422 would).
+ */
+export interface SettingsChange {
+	body: Record<string, unknown> | null;
+	errors: FieldErrors;
+	/** Runs once the settings are saved (the directory's password has its own route). */
+	after?: () => Promise<void>;
+}
+
+export type PendingSettings = Readonly<Record<AddonId, SettingsChange>>;
+
+export const noSettings: PendingSettings = {};
+
+/** What the page tells a settings form after a refusal: the fields refused, or a sentence. */
+export interface SettingsRefusal {
+	fields?: FieldErrors;
+	note?: string;
+}
+
+/** A form reports its draft: the change replaces the old one, null (draft equal to what is saved) drops it. Same object when nothing changes. */
+export function setSettings(
+	pending: PendingSettings,
+	id: AddonId,
+	change: SettingsChange | null
+): PendingSettings {
+	if (change === null) return dropSettings(pending, id);
+	return { ...pending, [id]: change };
+}
+
+export function dropSettings(pending: PendingSettings, id: AddonId): PendingSettings {
+	if (!(id in pending)) return pending;
+	const next = { ...pending };
+	delete next[id];
+	return next;
+}
+
+/** The ids with a settings change, in the order they are sent. */
+export function settingsToSend(pending: PendingSettings): AddonId[] {
+	return Object.keys(pending).sort();
+}
+
+/** The ids whose pending settings cannot be sent: the draft is not valid. */
+export function invalidSettings(pending: PendingSettings): AddonId[] {
+	return settingsToSend(pending).filter((id) => pending[id].body === null);
+}
+
+/** Why one component's settings were not saved, for its form. */
+export type SettingsFailure =
+	| { kind: 'session' }
+	| { kind: 'fields'; fields: FieldErrors }
+	| { kind: 'gone' }
+	| { kind: 'network' }
+	/** #329: the confirmation window was closed. */
+	| { kind: 'cancelled' }
+	| { kind: 'other' };
+
+export function settingsFailure(error: unknown): SettingsFailure {
+	if (!(error instanceof ApiError)) return { kind: 'other' };
+	if (error.status === 401) return { kind: 'session' };
+	if (error.code === 'cancelled') return { kind: 'cancelled' };
+	if (error.code === 'validation' && error.fields)
+		return { kind: 'fields', fields: error.fields };
+	if (
+		error.code === 'addon_not_found' ||
+		error.code === 'addon_not_added' ||
+		error.code === 'addon_not_configurable'
+	) {
+		return { kind: 'gone' };
+	}
+	if (error.code === 'network') return { kind: 'network' };
+	return { kind: 'other' };
+}
+
+/** A card's state as an erase's `from` names it: added (in error or waiting for Tools too), or not. */
+export function fromOf(addon: Pick<AdminAddon, 'state'>): 'added' | 'removed' {
+	return isAdded(addon) ? 'added' : 'removed';
+}
+
+/**
+ * Forgets the choices the server's list already satisfies (added when it is
+ * added, removed when it is not, erased when nothing is left: state null),
+ * those whose addon is gone, and an erase chosen on a removed card that is
+ * added again, or on a card added again since (another `addedAt`: added,
+ * filled and removed again), by another administrator or the orrby command:
+ * erasing now would delete what was added since. After a save that stopped half way,
+ * what is left is exactly what still has to be done: an erase whose
+ * component ended up removed with its data still there stays pending, its
+ * `from` now `removed` (the removal ran, nothing was added).
+ */
+export function settle(pending: PendingAddons, addons: readonly AdminAddon[]): PendingAddons {
+	const next: Record<AddonId, Choice> = {};
+	for (const [id, choice] of Object.entries(pending)) {
+		const addon = addons.find((a) => a.id === id);
+		if (!addon || done(choice, addon)) continue;
+		if (choice.action === 'remove' && choice.data === 'erase') {
+			if (choice.from === 'removed' && isAdded(addon)) continue;
+			if (choice.addedAt !== addon.addedAt) continue;
+			next[id] = { ...choice, from: fromOf(addon) };
+			continue;
+		}
+		next[id] = choice;
+	}
+	return next;
+}
+
+/** The erases that `settle` drops: done (nothing left), or their card added again since. */
+export function droppedErases(
+	pending: PendingAddons,
+	addons: readonly AdminAddon[]
+): { erased: AdminAddon[]; addedAgain: AdminAddon[] } {
+	const kept = settle(pending, addons);
+	const out = { erased: [] as AdminAddon[], addedAgain: [] as AdminAddon[] };
+	for (const [id, choice] of Object.entries(pending)) {
+		const addon = addons.find((a) => a.id === id);
+		if (!addon || kept[id] || choice.action !== 'remove' || choice.data !== 'erase') continue;
+		(addon.state === null ? out.erased : out.addedAgain).push(addon);
+	}
+	return out;
+}
+
+function done(choice: Choice, addon: AdminAddon): boolean {
+	if (choice.action === 'add') return isAdded(addon);
+	if (choice.data === 'erase') return addon.state === null;
+	return !isAdded(addon);
+}
+
+/**
+ * The body of POST /admin/addons/apply: every pending change, in one call.
+ * The adds come first, then the removals, each in order of id: the server
+ * applies them in this order.
+ */
+export function buildRequest(pending: PendingAddons): ApplyAddonsRequest {
+	const ids = Object.keys(pending).sort();
+	const changes: AddonChange[] = [];
+	for (const wanted of ['add', 'remove'] as const) {
+		for (const id of ids) {
+			const choice = pending[id];
+			if (choice.action !== wanted) continue;
+			if (choice.action === 'add') changes.push({ id, action: 'add' });
+			else if (choice.data === 'erase') {
+				changes.push({
+					id,
+					action: 'remove',
+					data: 'erase',
+					confirmName: choice.confirmName,
+					from: choice.from,
+					...(choice.addedAt === null ? {} : { addedAt: choice.addedAt })
+				});
+			} else changes.push({ id, action: 'remove', data: 'keep' });
+		}
+	}
+	return { changes };
+}
+
+/** How long the page waits before it reads the list again while the Tools service is being checked. */
+export const TOOLS_POLL_MS = 2000;
+/** How many times it does, in a row: after that it keeps the last state and says to reload (a check can last 15 s). */
+export const TOOLS_POLL_MAX = 10;
+
+/**
+ * Whether the page reads the list again: the server answered without waiting
+ * for the check of the Tools service (`toolsChecking`), and fewer than
+ * `max` reads in a row have been made for it (#344).
+ */
+export function shouldPollTools(
+	list: Pick<AdminAddonsResponse, 'toolsChecking'> | null,
+	polled: number,
+	max: number = TOOLS_POLL_MAX
+): boolean {
+	return list !== null && list.toolsChecking && polled < max;
+}
+
+/** What a card shows next to its name. */
+export type CardStatus =
+	| 'running'
+	| 'error'
+	| 'waiting_tools'
+	| 'removed'
+	| 'available'
+	| 'will_add'
+	| 'will_remove'
+	| 'will_erase'
+	/** Running, with settings changed and not saved yet. */
+	| 'will_configure';
+
+export function cardStatus(
+	addon: AdminAddon,
+	pending: PendingAddons,
+	settings: PendingSettings = noSettings
+): CardStatus {
+	const choice = pending[addon.id];
+	if (choice?.action === 'add') return 'will_add';
+	if (choice?.action === 'remove') return choice.data === 'erase' ? 'will_erase' : 'will_remove';
+	if (addon.state === 'added') return addon.id in settings ? 'will_configure' : 'running';
+	if (addon.state === 'error') return 'error';
+	if (addon.state === 'waiting_tools') return 'waiting_tools';
+	if (addon.state === 'removed') return 'removed';
+	return 'available';
+}
+
+/**
+ * Which list a card sits in. A removal pending keeps the card under "Added"
+ * until it is saved; an add pending keeps it under "Available".
+ */
+export function split(addons: readonly AdminAddon[]): {
+	added: AdminAddon[];
+	available: AdminAddon[];
+} {
+	return {
+		added: addons.filter((a) => isAdded(a)),
+		available: addons.filter((a) => !isAdded(a))
+	};
+}
+
+/** Why a save did not go through, for the message under the page title. */
+export type SaveFailure =
+	| { kind: 'session' }
+	| { kind: 'busy' }
+	| { kind: 'mismatch' }
+	| { kind: 'not_found' }
+	/**
+	 * 409 addon_no_data: an erase of a component erased already (another
+	 * admin, the command, or an earlier save whose answer was lost); `names`
+	 * are those whose erase the list read again found done.
+	 */
+	| { kind: 'no_data'; names: string[] }
+	/**
+	 * 409 addon_changed: a component added or removed since its erase was
+	 * chosen; `names` are those whose erase the list read again cancelled.
+	 */
+	| { kind: 'changed'; names: string[] }
+	/** 409 addon_unknown_tables: tables named like a component to erase that it does not own. */
+	| { kind: 'unknown_tables' }
+	| { kind: 'bad_request' }
+	/** Settings not saved: a draft not valid (nothing was sent) or refused by the server; the fields say which. */
+	| { kind: 'settings' }
+	/** 500: the server says which step failed and what was done; shown as is. */
+	| { kind: 'server'; message: string }
+	| { kind: 'network' }
+	| { kind: 'other' };
+
+export function saveFailure(error: unknown): SaveFailure {
+	if (!(error instanceof ApiError)) return { kind: 'other' };
+	if (error.status === 401) return { kind: 'session' };
+	if (error.code === 'addon_busy') return { kind: 'busy' };
+	if (error.code === 'addon_confirm_mismatch') return { kind: 'mismatch' };
+	if (error.code === 'addon_not_found') return { kind: 'not_found' };
+	if (error.code === 'addon_no_data') return { kind: 'no_data', names: [] };
+	if (error.code === 'addon_changed') return { kind: 'changed', names: [] };
+	if (error.code === 'addon_unknown_tables') return { kind: 'unknown_tables' };
+	if (error.code === 'bad_request') return { kind: 'bad_request' };
+	if (error.code === 'network') return { kind: 'network' };
+	if (error.status >= 500 && error.message.trim() !== '') {
+		return { kind: 'server', message: error.message };
+	}
+	return { kind: 'other' };
+}

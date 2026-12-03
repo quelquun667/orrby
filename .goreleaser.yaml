@@ -1,0 +1,60 @@
+# GoReleaser configuration, version 2. Run by .github/workflows/release.yml on
+# a v* tag. Try it without publishing: goreleaser release --snapshot --clean
+#
+# GoReleaser makes the binaries, the archives, the checksums and the GitHub
+# release. The multi-architecture image on GHCR is built by the same workflow
+# with docker buildx and the repository's Dockerfile (see release.yml for why).
+version: 2
+
+project_name: orrby
+
+before:
+  hooks:
+    # The binary embeds web/build (web/embed.go): build the frontend first.
+    - npm ci --prefix web
+    - npm run build --prefix web
+
+builds:
+  - id: orrby
+    main: ./cmd/orrby
+    binary: orrby
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    # Same flags as the Makefile and the Dockerfile.
+    ldflags:
+      - -s -w -X main.version={{.Version}}
+    # Reproducible: the commit date, not the build date.
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: orrby
+    formats: [tar.gz]
+    name_template: "orrby_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+      - CHANGELOG.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+# The release notes are not made here: the release workflow passes the
+# version's section of CHANGELOG.md with --release-notes
+# (.github/scripts/release-notes.sh), written for the people who run Orrby.
+# GoReleaser's own list of commits (hashes and "feat(api):" prefixes) is not
+# used. Never set "disable: true" here: GoReleaser would then skip the step
+# that reads the --release-notes file, and the release would have no notes.
+changelog:
+  use: git
+  sort: asc
+
+release:
+  github:
+    owner: quelquun667
+    name: orrby
+  # A tag with a suffix (v0.2.0-rc.1) is published as a pre-release.
+  prerelease: auto

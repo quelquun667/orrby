@@ -1,0 +1,180 @@
+{
+    "Format":  "orrby-ntfs-rights",
+    "Version":  1,
+    "Root":  "\\\\files01\\Company",
+    "Depth":  3,
+    "Folders":  [
+                    {
+                        "Path":  "",
+                        "AreAccessRulesProtected":  true,
+                        "Rules":  [
+                                      {
+                                          "Sid":  "S-1-5-18",
+                                          "Name":  "NT AUTHORITY\\SYSTEM",
+                                          "FileSystemRights":  2032127,
+                                          "AccessControlType":  "Allow",
+                                          "InheritanceFlags":  "ContainerInherit, ObjectInherit",
+                                          "PropagationFlags":  "None"
+                                      },
+                                      {
+                                          "Sid":  "S-1-5-32-544",
+                                          "Name":  "BUILTIN\\Administrators",
+                                          "FileSystemRights":  2032127,
+                                          "AccessControlType":  "Allow",
+                                          "InheritanceFlags":  "ContainerInherit, ObjectInherit",
+                                          "PropagationFlags":  "None"
+                                      },
+                                      {
+                                          "Sid":  "S-1-3-0",
+                                          "Name":  "CREATOR OWNER",
+                                          "FileSystemRights":  268435456,
+                                          "AccessControlType":  "Allow",
+                                          "InheritanceFlags":  "ContainerInherit, ObjectInherit",
+                                          "PropagationFlags":  "InheritOnly"
+                                      },
+                                      {
+                                          "Sid":  "S-1-5-21-1004336348-1177238915-682003330-513",
+                                          "Name":  "CORP\\Domain Users",
+                                          "FileSystemRights":  1179817,
+                                          "AccessControlType":  "Allow",
+                                          "InheritanceFlags":  "ContainerInherit, ObjectInherit",
+                                          "PropagationFlags":  "None"
+                                      },
+                                      {
+                                          "Sid":  "S-1-5-32-545",
+                                          "Name":  "BUILTIN\\Users",
+                                          "FileSystemRights":  "AppendData",
+                                          "AccessControlType":  "Allow",
+                                          "InheritanceFlags":  "ContainerInherit",
+                                          "PropagationFlags":  "None"
+                                      }
+                                  ]
+                    },
+                    {
+                        "Path":  "Accounting",
+                        "AreAccessRulesProtected":  true,
+                        "Rules":  [
+                                      {
+                                          "Sid":  "S-1-5-21-1004336348-1177238915-682003330-1105",
+                                          "Name":  "CORP\\Accounting",
+                                          "FileSystemRights":  "Modify, Synchronize",
+                                          "AccessControlType":  "Allow",
+                                          "InheritanceFlags":  "ContainerInherit, ObjectInherit",
+                                          "PropagationFlags":  "None"
+                                      },
+                                      {
+                                          "Sid":  "S-1-5-21-1004336348-1177238915-682003330-513",
+                                          "Name":  "CORP\\Domain Users",
+                                          "FileSystemRights":  "ReadAndExecute, Synchronize",
+                                          "AccessControlType":  "Allow",
+                                          "InheritanceFlags":  "None",
+                                          "PropagationFlags":  "None"
+                                      },
+                                      {
+                                          "Sid":  "S-1-5-21-1004336348-1177238915-682003330-1110",
+                                          "Name":  "CORP\\Interns",
+                                          "FileSystemRights":  "Modify, Synchronize",
+                                          "AccessControlType":  "Allow",
+                                          "InheritanceFlags":  "ContainerInherit, ObjectInherit",
+                                          "PropagationFlags":  "None"
+                                      },
+                                      {
+                                          "Sid":  "S-1-5-21-1004336348-1177238915-682003330-1110",
+                                          "Name":  "CORP\\Interns",
+                                          "FileSystemRights":  "Delete",
+                                          "AccessControlType":  "Deny",
+                                          "InheritanceFlags":  "ContainerInherit, ObjectInherit",
+                                          "PropagationFlags":  "None"
+                                      }
+                                  ]
+                    },
+                    {
+                        "Path":  "Accounting\\Archive",
+                        "AreAccessRulesProtected":  false,
+                        "Rules":  [
+                                      {
+                                          "Sid":  "S-1-5-21-1004336348-1177238915-682003330-1107",
+                                          "Name":  "CORP\\alex",
+                                          "FileSystemRights":  1179785,
+                                          "AccessControlType":  "Allow",
+                                          "InheritanceFlags":  3,
+                                          "PropagationFlags":  0
+                                      },
+                                      {
+                                          "Sid":  "S-1-5-21-1004336348-1177238915-682003330-1105",
+                                          "Name":  "CORP\\Accounting",
+                                          "FileSystemRights":  278,
+                                          "AccessControlType":  1,
+                                          "InheritanceFlags":  3,
+                                          "PropagationFlags":  0
+                                      }
+                                  ]
+                    },
+                    {
+                        "Path":  "Inbox",
+                        "AreAccessRulesProtected":  false,
+                        "Rules":  [
+                                      {
+                                          "Sid":  "S-1-1-0",
+                                          "Name":  "Everyone",
+                                          "FileSystemRights":  "Write, Synchronize",
+                                          "AccessControlType":  "Allow",
+                                          "InheritanceFlags":  "ContainerInherit, ObjectInherit",
+                                          "PropagationFlags":  "None"
+                                      },
+                                      {
+                                          "Sid":  "S-1-5-21-1004336348-1177238915-682003330-2001",
+                                          "Name":  "S-1-5-21-1004336348-1177238915-682003330-2001",
+                                          "FileSystemRights":  "FullControl",
+                                          "AccessControlType":  "Allow",
+                                          "InheritanceFlags":  "ContainerInherit, ObjectInherit",
+                                          "PropagationFlags":  "None"
+                                      }
+                                  ]
+                    },
+                    {
+                        "Path":  "Projects",
+                        "AreAccessRulesProtected":  false,
+                        "Rules":  [
+                                      {
+                                          "Sid":  "S-1-5-21-1004336348-1177238915-682003330-1108",
+                                          "Name":  "CORP\\Managers",
+                                          "FileSystemRights":  "FullControl",
+                                          "AccessControlType":  "Allow",
+                                          "InheritanceFlags":  "ContainerInherit, ObjectInherit",
+                                          "PropagationFlags":  "None"
+                                      },
+                                      {
+                                          "Sid":  "S-1-5-21-1004336348-1177238915-682003330-1107",
+                                          "Name":  "CORP\\alex",
+                                          "FileSystemRights":  "Read, Synchronize",
+                                          "AccessControlType":  "Allow",
+                                          "InheritanceFlags":  "ContainerInherit, ObjectInherit",
+                                          "PropagationFlags":  "None"
+                                      },
+                                      {
+                                          "Sid":  "S-1-5-21-1004336348-1177238915-682003330-1107",
+                                          "Name":  "CORP\\alex",
+                                          "FileSystemRights":  "Write",
+                                          "AccessControlType":  "Allow",
+                                          "InheritanceFlags":  "ContainerInherit, ObjectInherit",
+                                          "PropagationFlags":  "None"
+                                      },
+                                      {
+                                          "Sid":  "S-1-5-21-1004336348-1177238915-682003330-1110",
+                                          "Name":  "CORP\\Interns",
+                                          "FileSystemRights":  "Read",
+                                          "AccessControlType":  "Allow",
+                                          "InheritanceFlags":  "ContainerInherit, ObjectInherit",
+                                          "PropagationFlags":  "NoPropagateInherit"
+                                      }
+                                  ]
+                    }
+                ],
+    "Errors":  [
+                   {
+                       "Path":  "HR\\Payroll",
+                       "Message":  "Attempted to perform an unauthorized operation."
+                   }
+               ]
+}
