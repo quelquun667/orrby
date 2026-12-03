@@ -86,7 +86,28 @@ func TestShellCSPNamesTheManifest(t *testing.T) {
 	}
 }
 
-// The manifest and the icons carry a validator: the browser revalidates them
+// The gzip copy and the decompressed bytes are different representations: a
+// validator from one must not give a 304 for the other.
+func TestManifestETagDiffersPerEncoding(t *testing.T) {
+	h := frontendHandler(fstest.MapFS{
+		"200.html":                {Data: []byte("<!doctype html><title>shell</title>")},
+		"manifest.webmanifest.gz": {Data: gzipOf(t, `{"name":"Orrby"}`)},
+	})
+	tagFor := func(accept string) string {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/manifest.webmanifest", nil)
+		if accept != "" {
+			req.Header.Set("Accept-Encoding", accept)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Header().Get("ETag")
+	}
+	if gz, id := tagFor("gzip"), tagFor(""); gz == "" || gz == id {
+		t.Errorf("ETag with gzip %q, without %q: want two different tags", gz, id)
+	}
+}
+
+// The manifest and the icons carry a validator:the browser revalidates them
 // with If-None-Match and gets a 304 instead of the whole file again.
 func TestManifestAndIconsRevalidateWith304(t *testing.T) {
 	gzManifest := gzipOf(t, `{"name":"Orrby"}`)
