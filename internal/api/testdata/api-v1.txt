@@ -86,11 +86,13 @@ GET /api/v1/admin/directory/conflicts response .conflicts[].id number
 GET /api/v1/admin/directory/conflicts response .conflicts[].ignored boolean
 GET /api/v1/admin/directory/conflicts response .conflicts[].kind string
 GET /api/v1/admin/directory/conflicts response .conflicts[].local object nullable
+GET /api/v1/admin/directory/conflicts response .conflicts[].local.directory boolean
 GET /api/v1/admin/directory/conflicts response .conflicts[].local.id number
 GET /api/v1/admin/directory/conflicts response .conflicts[].local.isAdmin boolean
 GET /api/v1/admin/directory/conflicts response .conflicts[].local.name string
 GET /api/v1/admin/directory/conflicts response .conflicts[].local.source string optional
 GET /api/v1/admin/directory/conflicts response .conflicts[].source string
+GET /api/v1/admin/directory/conflicts response .conflicts[].sidTaken boolean
 GET /api/v1/admin/directory/conflicts response .conflicts[].wantedName string
 GET /api/v1/admin/directory/sync/held response . object
 GET /api/v1/admin/directory/sync/held response .held object

@@ -50,7 +50,11 @@ export function createHttpDirectory(request: DirectoryRequest): DirectoryApi {
 				settings,
 				...(password ? { password } : {})
 			}),
-		testSso: (settings) => request<SsoTestReport>('POST', '/addons/sso/test', { settings }),
+		testSso: (settings, secret) =>
+			request<SsoTestReport>('POST', '/addons/sso/test', {
+				settings,
+				...(secret ? { secret } : {})
+			}),
 		ssoStatus: () => request<SsoStatus>('GET', '/addons/sso/status'),
 		setSsoSecret: (secret) => request<void>('PUT', '/addons/sso/secret', { secret }),
 		clearSsoSecret: () => request<void>('DELETE', '/addons/sso/secret'),
