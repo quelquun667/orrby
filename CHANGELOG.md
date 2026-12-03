@@ -10,6 +10,16 @@ published.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A long title no longer runs under the close button of a window**, most
+  visibly on a phone.
+- **Search with a command that matches** (for example `theme`) no longer says
+  "Nothing matches" above that command: it says that no file or folder
+  matches.
+- **The password page of a protected link** shows its card in the middle of
+  the page instead of against the left edge.
+
 ## [1.0.0] - 2026-12-03
 
 The first stable version of Orrby: from now on, an update keeps your data,
