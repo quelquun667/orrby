@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { DuplicateGroup, PlacedNode, StorageFolderResponse } from '#lib/api/types.ts';
+import type {
+	DuplicateGroup,
+	HistoryUsage,
+	PlacedNode,
+	StorageFolderResponse
+} from '#lib/api/types.ts';
 import {
 	canPick,
 	crumbs,
@@ -7,6 +12,7 @@ import {
 	extensionTotals,
 	formatShare,
 	groupKey,
+	historyUsageView,
 	keepOnly,
 	onlyExtension,
 	prunePicks,
@@ -152,5 +158,49 @@ describe('formatShare', () => {
 		expect(formatShare(996, 1000, 'fr')).toMatch(/^> 99\s%$/u);
 		expect(formatShare(9996, 10000, 'en', 1)).toBe('> 99.9%');
 		expect(formatShare(985, 1000, 'en')).toBe('99%');
+	});
+});
+
+describe('historyUsageView', () => {
+	const usage: HistoryUsage = {
+		spaces: [
+			{ spaceId: 1, bytes: 300, versions: 4, floor: 1700000000, capBytes: 500 },
+			{ spaceId: 2, bytes: 70, versions: null, floor: null, capBytes: null },
+			{ spaceId: 3, bytes: 20, versions: 2, floor: 1700000100, capBytes: null }
+		],
+		unquotedBytes: 90,
+		unquotedMaxBytes: 1000
+	};
+
+	it('tells the line of the space looked at, with its cap', () => {
+		expect(historyUsageView(usage, 1)).toEqual({
+			bytes: 300,
+			versions: 4,
+			floor: 1700000000,
+			capBytes: 500,
+			shared: null
+		});
+	});
+
+	it('tells the bytes alone of another person’s personal space, and the shared total of a space without a quota', () => {
+		expect(historyUsageView(usage, 2)).toEqual({
+			bytes: 70,
+			versions: null,
+			floor: null,
+			capBytes: null,
+			shared: { bytes: 90, maxBytes: 1000 }
+		});
+		expect(historyUsageView(usage, 3)?.shared).toEqual({ bytes: 90, maxBytes: 1000 });
+	});
+
+	it('tells no shared total to someone who is not told it', () => {
+		const plain = { ...usage, unquotedBytes: null, unquotedMaxBytes: null };
+		expect(historyUsageView(plain, 3)?.shared).toBeNull();
+	});
+
+	it('tells nothing for a space with no line, no space, or no answer', () => {
+		expect(historyUsageView(usage, 9)).toBeNull();
+		expect(historyUsageView(usage, undefined)).toBeNull();
+		expect(historyUsageView(null, 1)).toBeNull();
 	});
 });

@@ -310,3 +310,43 @@ func TestAdminUserAccess(t *testing.T) {
 		t.Errorf("items: %v", lines)
 	}
 }
+
+// The words of the refusal: the owner of a personal space is told that its
+// permissions cannot be changed; anyone else keeps the plain ones, and a
+// stranger to the space learns nothing (owner's decision, 2026-12-03).
+func TestAccessRefusalWords(t *testing.T) {
+	w := newAccessWorld(t)
+	w.addNode("mine", w.alexSpace, "", "Mine", true)
+	ok := accessBody(true, false, "", entry("user", w.kimID, "read"))
+	put := func(id string, c *http.Cookie) errorDetail {
+		t.Helper()
+		rec := w.do(http.MethodPut, "/api/v1/nodes/"+id+"/access", ok, withCookie(c))
+		return decodeAs[errorBody](t, rec).Error
+	}
+	explain := func(id string, c *http.Cookie) errorDetail {
+		t.Helper()
+		rec := w.do(http.MethodGet, "/api/v1/nodes/"+id+"/access/explain?user="+strconv.FormatInt(w.kimID, 10), nil, withCookie(c))
+		return decodeAs[errorBody](t, rec).Error
+	}
+	const personal = "Permissions cannot be changed in a personal space."
+	const plain = "You need full control to change the permissions."
+
+	// Their own personal space: the same status and code as before, new words.
+	for name, d := range map[string]errorDetail{"put": put("mine", w.alexC), "explain": explain("mine", w.alexC)} {
+		if d.Code != "forbidden" || d.Message != personal {
+			t.Errorf("%s in one's own personal space: %+v", name, d)
+		}
+	}
+	// Another person's personal space is as unknown as before, and says nothing of its kind.
+	for name, d := range map[string]errorDetail{"put": put("mine", w.adminC), "explain": explain("mine", w.adminC), "kim put": put("mine", w.kimC)} {
+		if d.Code != "not_found" || strings.Contains(strings.ToLower(d.Message), "personal") {
+			t.Errorf("%s in another's personal space: %+v", name, d)
+		}
+	}
+	// A team space without full control: the plain words.
+	for name, d := range map[string]errorDetail{"put": put("plan", w.kimC), "explain": explain("plan", w.kimC)} {
+		if d.Code != "forbidden" || d.Message != plain {
+			t.Errorf("%s in a team space without full control: %+v", name, d)
+		}
+	}
+}

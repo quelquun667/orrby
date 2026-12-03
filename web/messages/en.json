@@ -2131,6 +2131,25 @@
 	"stp_folders_hint": "Click a folder to go down into it.",
 	"stp_folders_title": "Biggest folders",
 	"stp_free": "{size} free",
+	"stp_hist_bytes": "Old versions: {size}, outside the quota.",
+	"stp_hist_cap": "They are kept up to {cap}; the oldest go first.",
+	"stp_hist_floor": "The history goes back to {date}.",
+	"stp_hist_shared": "All the spaces without a quota together: {size} of {max}.",
+	"stp_hist_used": "Old versions: {size} in {versions}, outside the quota.",
+	"stp_hist_versions": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} version",
+				"countPlural=other": "{countText} versions"
+			}
+		}
+	],
 	"stp_loading": "Analyzing the space…",
 	"stp_map_file": "Open {name}: {size}, {share}",
 	"stp_map_folder": "Go down into {name}: {size}, {share}",
