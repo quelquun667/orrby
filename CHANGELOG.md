@@ -6,6 +6,10 @@ the [documentation](docs/) and in each pull request. Versions follow
 
 ## [Unreleased]
 
+### Added
+
+- Orrby can be installed as an app on a phone or a computer (it needs an https address): it then opens in its own window. Nothing is kept for offline use ([Install as an app](docs/installation.md#install-as-an-app)).
+
 ## [1.0.0] - 2026-12-03
 
 The first stable version of Orrby: from now on, an update keeps your data,

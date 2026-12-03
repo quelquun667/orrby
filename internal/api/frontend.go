@@ -63,6 +63,10 @@ func frontendHandler(files fs.FS) http.Handler {
 				serveGunzipped(w, r, files, name)
 				return
 			}
+			// ServeContent sets no type of its own when one is there.
+			if ctype, ok := buildTypes[path.Ext(name)]; ok {
+				w.Header().Set("Content-Type", ctype)
+			}
 			// name cannot escape: path.Clean dropped any "..", and files is an
 			// fs.FS (the embedded build), which rejects invalid paths anyway.
 			http.ServeFileFS(w, r, files, name) //nolint:gosec // see above
@@ -155,9 +159,22 @@ func serveGunzipped(w http.ResponseWriter, r *http.Request, files fs.FS, name st
 	_, _ = io.Copy(w, zr) //nolint:gosec // decompresses our own embedded build, not user input
 }
 
+// buildTypes are the types of the build's files that the machine's own table
+// may not know: the Docker image has no /etc/mime.types, and Go's built-in
+// table has no ".webmanifest". Without it a browser would get the manifest as
+// application/octet-stream and refuse to install the app (owner's decision,
+// 2026-12-03: Orrby installs as an app).
+var buildTypes = map[string]string{
+	".webmanifest": "application/manifest+json",
+}
+
 // contentTypeOf is the type of a file of the build, from its extension.
 func contentTypeOf(name string) string {
-	if ctype := mime.TypeByExtension(path.Ext(name)); ctype != "" {
+	ext := path.Ext(name)
+	if ctype, ok := buildTypes[ext]; ok {
+		return ctype
+	}
+	if ctype := mime.TypeByExtension(ext); ctype != "" {
 		return ctype
 	}
 	return "application/octet-stream"

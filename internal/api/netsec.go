@@ -261,7 +261,7 @@ func contentSecurityPolicy(scriptHashes []string) string {
 		script += " '" + h + "'"
 	}
 	return "default-src 'self'; " + script + "; style-src 'self'; style-src-attr 'unsafe-inline'; " +
-		"img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; " +
+		"img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; object-src 'none'; " +
 		"base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 }
 

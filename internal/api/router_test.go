@@ -14,6 +14,8 @@ var testFrontend = fstest.MapFS{
 	"robots.txt":               {Data: []byte("User-agent: *\nDisallow: /\n")},
 	"_app/immutable/app.1a.js": {Data: []byte("console.log(1)")},
 	"_app/version.json":        {Data: []byte(`{"version":"1"}`)},
+	"manifest.webmanifest":     {Data: []byte(`{"name":"Orrby"}`)},
+	"icons/icon-192.png":       {Data: []byte("\x89PNG")},
 }
 
 func newTestRouter() http.Handler {
