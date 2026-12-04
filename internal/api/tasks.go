@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -35,16 +36,25 @@ type taskJSON struct {
 	FinishedAt *int64    `json:"finishedAt"`
 	Input      *taskNode `json:"input"`
 	Output     *taskNode `json:"output"`
+	// Result is what the task reports at its end (an import's summary,
+	// importReportJSON), absent for the kinds that report nothing.
+	Result json.RawMessage `json:"result,omitempty"`
 }
 
 // Tasks returns the task queue, where the kinds register (#229).
 func (s *Server) Tasks() *tasks.Queue { return s.tasks }
 
-// TaskWorker runs the task queue until ctx ends.
-func (s *Server) TaskWorker(ctx context.Context) { s.tasks.Work(ctx) }
+// TaskWorker runs the task queue until ctx ends, once the spool files an
+// import cut by a stop left are gone (cleanImportSpool).
+func (s *Server) TaskWorker(ctx context.Context) {
+	s.cleanImportSpool()
+	s.tasks.Work(ctx)
+}
 
-// PurgeTasks removes the tasks finished more than a week ago.
+// PurgeTasks removes the tasks finished more than a week ago, and forgets
+// the passphrases of the imports that will not run (forgetEndedImports).
 func (s *Server) PurgeTasks(ctx context.Context) {
+	s.forgetEndedImports(ctx)
 	if n, err := s.tasks.Purge(ctx); err != nil && ctx.Err() == nil {
 		s.logger.Error("purge the finished tasks", "error", err.Error())
 	} else if n > 0 {
@@ -89,6 +99,8 @@ func (s *Server) cancelTask(w http.ResponseWriter, r *http.Request) {
 		s.writeTaskError(w, r, err)
 		return
 	}
+	// A queued import cancelled never runs: its passphrase goes now.
+	s.forgetEndedImports(context.WithoutCancel(r.Context()))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -139,6 +151,9 @@ func (s *Server) taskView(ctx context.Context, u store.User, t store.Task) taskJ
 	}
 	if t.ErrorCode.Valid {
 		v.ErrorCode = &t.ErrorCode.String
+	}
+	if t.Result.Valid && json.Valid([]byte(t.Result.String)) {
+		v.Result = json.RawMessage(t.Result.String)
 	}
 	if t.StartedAt.Valid {
 		v.StartedAt = &t.StartedAt.Int64

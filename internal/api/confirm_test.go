@@ -131,6 +131,7 @@ var unconfirmedWrites = map[string]string{ //nolint:gosec // route names and rea
 	"POST /auth/2fa/enable":                  "follows setup; renews and confirms the session",
 	"POST /auth/2fa/recovery-codes":          "asks the password and a code itself",
 	"POST /auth/2fa/disable":                 "asks the password and a code itself",
+	"POST /account/import":                   "asks it itself for a replace, which its body names (importNeedsConfirm)",
 	"POST /account/password":                 "asks the current password itself",
 	"POST /account/sso/link":                 "asks the password (and code) itself",
 	"POST /account/sso/unlink":               "asks the password (and code) itself",

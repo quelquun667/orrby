@@ -3394,6 +3394,7 @@
 	"journal_mount_update": "{actor} a modifié l’espace monté {target}",
 	"journal_mount_remove": "{actor} a retiré l’espace monté {target}",
 	"journal_account_export": "{actor} a téléchargé l’archive de toutes ses données",
+	"journal_account_import": "{actor} a importé une archive de ses données",
 	"journal_account_export_cut": "{actor} a demandé l’archive de toutes ses données, qui n’a pas été téléchargée jusqu’au bout",
 	"journal_addon_add": "{actor} a ajouté le composant {target}",
 	"journal_addon_remove": "{actor} a retiré le composant {target}",

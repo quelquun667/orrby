@@ -126,6 +126,7 @@ var tokenRouteDecisions = map[string]bool{
 	"GET /api/v1/admin/password-rules":              false,
 	"GET /api/v1/auth/password-rules":               false,
 	"PATCH /api/v1/admin/password-rules":            false,
+	"POST /api/v1/account/import":                   false, // the /account area: a token never brings data into a personal space
 	"POST /api/v1/account/password":                 false,
 	"GET /api/v1/account/sso":                       false,
 	"POST /api/v1/account/sso/link":                 false,

@@ -4533,6 +4533,7 @@ export type AuditAction =
 	| 'token.create'
 	| 'token.revoke'
 	| 'account.export'
+	| 'account.import'
 	| 'setting.update'
 	| 'setting.file_type_add'
 	| 'setting.file_type_remove'
@@ -4659,7 +4660,13 @@ export type AuditDetailKey =
 	| 'files'
 	| 'addons'
 	| 'items'
-	| 'encrypted';
+	| 'encrypted'
+	| 'added'
+	| 'unchanged'
+	| 'skipped'
+	| 'trashed'
+	| 'cancelled'
+	| 'replaced';
 
 export interface AuditResponse {
 	events: AuditEvent[];
