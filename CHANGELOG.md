@@ -20,7 +20,11 @@ published.
   A file you changed since the archive is replaced as an upload replaces
   it: a new version when your space keeps the version history; otherwise
   the old file goes to the trash (it counts in your quota) and the summary
-  counts it as replaced.
+  counts it as replaced. Imported files carry the date of the import, not
+  the date they had. If Orrby stops in the middle of an import, the summary
+  says it was interrupted (not cancelled), keeps what was already brought
+  back, and the import does not start again by itself: start it again from
+  My account.
 - **Export all your data**: one archive with the files of your personal
   space, your notes, your calendar and your reminders. An administrator can
   turn exports off (on by default for a home server, off for a team); this
