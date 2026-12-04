@@ -58,10 +58,12 @@ func (e *env) indexState() indexState {
 	}
 }
 
-// checkIndex runs the integrity check of the index: it fails while a note
-// is queued or values wait for their 'delete'.
+// checkIndex runs the integrity check of the index with rank 1: FTS5 then
+// also compares the index with the notes table (without rank, it checks
+// only the index against itself). It fails while a note is queued or
+// values wait for their 'delete': the index then differs from the table.
 func checkIndex(ctx context.Context, db *sql.DB) error {
-	_, err := db.ExecContext(ctx, `INSERT INTO a_notes_search (a_notes_search) VALUES ('integrity-check')`)
+	_, err := db.ExecContext(ctx, `INSERT INTO a_notes_search (a_notes_search, rank) VALUES ('integrity-check', 1)`)
 	return err
 }
 
@@ -348,6 +350,45 @@ func many(t *testing.T, n int, prefix string) []byte {
 		files[fmt.Sprintf("n%05d.md", i)] = fmt.Sprintf("---\nid: \"%s%d\"\n---\n%s%d commun", prefix, i, prefix, i)
 	}
 	return zipOf(t, files)
+}
+
+// A note changed twice in the transaction of an import: the update
+// trigger keeps its indexed values once, at the first change, never the
+// values of the first change, which were never indexed (a 'delete' of
+// them would corrupt the index). The importer writes a note once (a second
+// file of the same id is skipped as a duplicate): the transaction below
+// runs the triggers as an import that wrote a note twice would.
+func TestNoteChangedTwiceInAnImport(t *testing.T) {
+	e := newEnv(t)
+	e.imported(alex, "merge", zipOf(t, map[string]string{"a.md": "---\nid: \"t1\"\n---\nalpha"}))
+	e.mustBeWhole()
+	err := inTx(t.Context(), e.db, func(tx *sql.Tx) error {
+		if err := deferIndex(t.Context(), tx); err != nil {
+			return err
+		}
+		for _, body := range []string{"beta", "gamma"} {
+			if _, err := tx.ExecContext(t.Context(), `UPDATE a_notes_notes SET body = ? WHERE owner_id = ?`, body, int64(alex)); err != nil {
+				return err
+			}
+		}
+		return indexNow(t.Context(), tx)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := e.indexState(); s != (indexState{queued: 1, gone: 1}) {
+		t.Fatalf("after two changes in an import, state = %+v, want 1 queued and the first values kept once", s)
+	}
+	if err := indexAll(t.Context(), e.db); err != nil {
+		t.Fatal(err)
+	}
+	e.mustBeWhole()
+	for word, want := range map[string]int{"alpha": 0, "beta": 0, "gamma": 1} {
+		if got := e.found(alex, word); len(got) != want {
+			t.Errorf("%s = %v, want %d notes", word, got, want)
+		}
+	}
+	e.sameAsRebuild("alpha", "beta", "gamma")
 }
 
 // Orrby stopped between two batches: at the next start, the addon indexes

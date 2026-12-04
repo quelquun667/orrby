@@ -32,10 +32,12 @@ func TestMeasureImportLock(t *testing.T) {
 		size    int
 		header  bool
 		replace bool
+		reader  bool // a read transaction open all along, as a long export
 	}{
-		{"20,000 notes of 12 KiB with id", 12 << 10, true, false},
-		{"20,000 notes of 1 KiB, replace of 20,000", 1 << 10, true, true},
-		{"20,000 notes of 1 KiB, no header", 1 << 10, false, false},
+		{"20,000 notes of 12 KiB with id", 12 << 10, true, false, false},
+		{"20,000 notes of 12 KiB with id, a long reader open", 12 << 10, true, false, true},
+		{"20,000 notes of 1 KiB, replace of 20,000", 1 << 10, true, true, false},
+		{"20,000 notes of 1 KiB, no header", 1 << 10, false, false, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -67,16 +69,32 @@ func TestMeasureImportLock(t *testing.T) {
 				}
 			}
 			zipped := measureZip(t, n, c.size, c.header, "new")
-			// The other writer never checkpoints the WAL itself: its wait is
-			// then the wait for the write lock only, not the copy of the
-			// WAL into the database that a commit may do after its end.
-			other, err := sql.Open("sqlite", dsn+"&_pragma=wal_autocheckpoint(0)")
+			// The other writer checkpoints the WAL itself, as every
+			// connection of the server: its wait holds the copy of the WAL
+			// into the database that its commit may do, which the
+			// checkpoint of the import and of the indexer keeps short.
+			other, err := sql.Open("sqlite", dsn)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer func() { _ = other.Close() }()
 			if _, err := other.ExecContext(t.Context(), `CREATE TABLE IF NOT EXISTS probe (x INTEGER)`); err != nil {
 				t.Fatal(err)
+			}
+			if c.reader {
+				reader, err := db.Conn(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = reader.Close() }()
+				var n int
+				if _, err := reader.ExecContext(t.Context(), `BEGIN DEFERRED`); err != nil {
+					t.Fatal(err)
+				}
+				if err := reader.QueryRowContext(t.Context(), `SELECT count(*) FROM a_notes_notes`).Scan(&n); err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _, _ = reader.ExecContext(context.Background(), `ROLLBACK`) }()
 			}
 			p := startProbe(other)
 			start := time.Now()
@@ -93,8 +111,12 @@ func TestMeasureImportLock(t *testing.T) {
 			if got := e.found(alex, "uniqnew19999"); len(got) != 1 {
 				t.Errorf("the last note is not found: %v", got)
 			}
-			t.Logf("%s: import %.1f s, found after %.1f s; import: %s; index: %s",
-				c.name, imported.Seconds(), indexed.Seconds(), p.report("import"), p.report("index"))
+			var wal int64
+			if st, err := os.Stat(path + "-wal"); err == nil { //nolint:gosec // G703: the folder the person running the measure named
+				wal = st.Size()
+			}
+			t.Logf("%s: import %.1f s, found after %.1f s, WAL at the end %d MiB; import: %s; index: %s",
+				c.name, imported.Seconds(), indexed.Seconds(), wal>>20, p.report("import"), p.report("index"))
 		})
 	}
 }
