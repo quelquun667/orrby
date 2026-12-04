@@ -64,6 +64,9 @@ func (a *Addon) Handler() http.Handler {
 	route("PUT /events/{id}/links/{node}", a.linkRoute)
 	route("DELETE /events/{id}/links/{link}", a.unlinkRoute)
 	route("GET /search", a.searchRoute)
+	route("GET /export", a.exportRoute)
+	route("POST /import/merge", a.importRoute(false))
+	route("POST /import/replace", a.importRoute(true))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such route")
 	})

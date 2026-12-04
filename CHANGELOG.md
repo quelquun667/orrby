@@ -10,15 +10,9 @@ published.
 
 ## [Unreleased]
 
-### Added
-
-- Notes: export all your notes as Markdown files in a zip (a folder per
-  notebook, tags and pins kept), and import such a zip, or the Markdown
-  files of another app, by merging (nothing doubled) or replacing.
-  An account holds at most 1,000 notebooks and 10,000 tags.
-
 ### New
 
+<<<<<<< HEAD
 - **Bring your data back**: import an Orrby archive, protected by a
   passphrase or not, into your account. Merge doubles nothing; replace puts
   your personal files in the trash first, where you can still restore them,
@@ -32,6 +26,17 @@ published.
   says it was interrupted (not cancelled), keeps what was already brought
   back, and the import does not start again by itself: start it again from
   My account.
+=======
+- **Notes, export and import**: export all your notes as Markdown files in a
+  zip (a folder per notebook, tags and pins kept), and import such a zip, or
+  the Markdown files of another app, by merging (nothing doubled) or
+  replacing. An account holds at most 1,000 notebooks and 10,000 tags.
+- **Calendar and Reminders, export and import**: export your own events or
+  reminders as an `.ics` file that other calendar apps open, and import one
+  back, merging (nothing doubled) or replacing what you have. For notes,
+  events and reminders alike, replacing asks you to confirm your password
+  first.
+>>>>>>> public/main
 - **Export all your data**: one archive with the files of your personal
   space, your notes, your calendar and your reminders. An administrator can
   turn exports off (on by default for a home server, off for a team); this

@@ -343,8 +343,8 @@ type Host interface {
 	// Spool opens a new file in the core's upload folder, on the disk of
 	// the data whose room the uploads check, never in os.TempDir: where
 	// WebDAV keeps a PUT sent in chunks until its end. It is removed
-	// already, and gone with its last handle. Granted with APIFor only;
-	// any other addon gets ErrNoLoopback.
+	// already, and gone with its last handle. Every addon may open one; it
+	// bounds what it writes there (an import reads its body from one).
 	Spool() (*os.File, error)
 	// Directory is the core's identity layer (#303), granted only to an
 	// addon whose Manifest declares CapDirectory and whose id the core

@@ -88,6 +88,9 @@ var confirmedAddonWrites = map[string]bool{
 	"PUT sso /secret":    true,
 	// An import that replaces the caller's own notes (issue #8).
 	"POST notes /import/replace": true,
+	// An import that replaces the caller's own events or reminders.
+	"POST calendar /import/replace":  true,
+	"POST reminders /import/replace": true,
 }
 
 // addonNeedsConfirm reports whether the request method on path (as the
