@@ -19,7 +19,7 @@ import (
 // times more under the race detector. Set before any test runs.
 func init() { agecrypt.SetWorkFactorForTests(10) }
 
-const exportPass = "a long walk by the sea"
+const exportPass = "a long walk by the sea" //nolint:gosec // a test passphrase, not a credential
 
 // postExport sends POST /account/export as the page's form does.
 func postExport(f *filesTest, passphrase string, opts ...reqOpt) *httptest.ResponseRecorder {

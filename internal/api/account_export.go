@@ -219,9 +219,12 @@ notes in any Markdown editor.
 func exportReadmeEncrypted(name string) string {
 	return `
 This archive was downloaded protected with a passphrase, as the file
-` + name + `.age. Orrby opens it again (import it with its passphrase). To
-open it without Orrby, use the age tool (https://age-encryption.org); it
-asks for the passphrase:
+
+    ` + name + `.age
+
+Orrby opens it again: import it with its passphrase. To open it without
+Orrby, use the age tool (https://age-encryption.org), which asks for the
+passphrase:
 
     age -d -o ` + name + ` ` + name + `.age
 
