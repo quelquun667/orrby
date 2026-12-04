@@ -80,6 +80,20 @@ var (
 	ErrBackupPassphrase = errors.New("api: the passphrase may not protect a backup")
 )
 
+// BackupTmpLeftError is BackupToFile's refusal when <out>.tmp is there: a
+// command stopped on the way left it. It is also ErrBackupPath.
+type BackupTmpLeftError struct {
+	// Tmp is the file left; Out the file asked.
+	Tmp, Out string
+}
+
+func (e *BackupTmpLeftError) Error() string {
+	return "api: " + e.Tmp + " is left by a backup that was stopped"
+}
+
+// Is makes it ErrBackupPath.
+func (e *BackupTmpLeftError) Is(target error) bool { return target == ErrBackupPath }
+
 // backupCore is the archive's code (internal/serverbackup); tests replace
 // a part of it. A nil field is serverbackup's.
 type backupCore struct {
@@ -463,12 +477,19 @@ func (s *Server) backupToFolder(ctx context.Context, job *backupJob, auto bool) 
 	if name != "" {
 		details["name"] = name
 	}
+	// Stopped because Orrby stops: not a failure to warn about.
+	stopped := err != nil && (ctx.Err() != nil || errors.Is(err, context.Canceled))
 	if err != nil {
 		e := backupErrorOf(err)
 		last.Error = &e
 		details["reason"] = e.Code
-		s.logger.WarnContext(ctx, "backup of the server to its folder failed",
-			slog.String("mode", mode), slog.String("code", e.Code), slog.String("error", err.Error()))
+		if stopped {
+			s.logger.InfoContext(ctx, "backup of the server to its folder stopped: Orrby is stopping",
+				slog.String("mode", mode))
+		} else {
+			s.logger.WarnContext(ctx, "backup of the server to its folder failed",
+				slog.String("mode", mode), slog.String("code", e.Code), slog.String("error", err.Error()))
+		}
 	} else {
 		s.logger.InfoContext(ctx, "backup of the server written to its folder", slog.String("name", name),
 			slog.Int64("bytes", size), slog.Int64("objects", end.Objects), slog.Int64("missing", end.MissingCount))
@@ -479,16 +500,15 @@ func (s *Server) backupToFolder(ctx context.Context, job *backupJob, auto bool) 
 	}
 	// Recorded even when the backup was stopped by a shutdown.
 	rctx := context.WithoutCancel(ctx)
-	if rerr := s.recordFolderBackup(rctx, last, auto, details); rerr != nil {
+	if rerr := s.recordFolderBackup(rctx, last, auto, stopped, details); rerr != nil {
 		s.logger.ErrorContext(rctx, "backup: record its outcome", slog.String("error", rerr.Error()))
 	}
 	return err
 }
 
-// recordFolderBackup saves last, the date of a success, the alert (set by
-// a failed automatic backup, cleared by any success) and the audit line,
-// in one transaction.
-func (s *Server) recordFolderBackup(ctx context.Context, last backupLastJSON, auto bool, details map[string]any) error {
+// recordFolderBackup saves last, the date of a success, the alert
+// (backupAlertAfter) and the audit line, in one transaction.
+func (s *Server) recordFolderBackup(ctx context.Context, last backupLastJSON, auto, stopped bool, details map[string]any) error {
 	raw, err := json.Marshal(last)
 	if err != nil {
 		return err
@@ -497,15 +517,26 @@ func (s *Server) recordFolderBackup(ctx context.Context, last backupLastJSON, au
 		if err := q.SetSetting(ctx, store.SetSettingParams{Key: backupLastKey, Value: string(raw)}); err != nil {
 			return err
 		}
-		switch {
-		case last.OK:
+		if last.OK {
 			if err := q.SetSetting(ctx, store.SetSettingParams{Key: backupLastOKKey, Value: strconv.FormatInt(last.At.Unix(), 10)}); err != nil {
 				return err
 			}
+		}
+		// Read in the transaction: a schedule turned off while this backup
+		// ran (which cleared the alert) gets no new alert.
+		enabled := false
+		if raw, err := q.GetSetting(ctx, backupScheduleKey); err == nil {
+			var sched backupSchedule
+			enabled = json.Unmarshal([]byte(raw), &sched) == nil && sched.Enabled
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		switch backupAlertAfter(last.OK, auto, stopped, enabled) {
+		case backupAlertClear:
 			if _, err := q.DeleteSetting(ctx, backupAlertKey); err != nil {
 				return err
 			}
-		case auto:
+		case backupAlertSet:
 			alert, err := json.Marshal(backupAlertJSON{At: last.At, Error: *last.Error})
 			if err != nil {
 				return err
@@ -543,7 +574,9 @@ func (s *Server) writeToFolder(ctx context.Context, job *backupJob) (name string
 	if err != nil {
 		return "", 0, end, fmt.Errorf("backup: free space of the folder: %w", err)
 	}
-	if !backupSpaceOK(free, est) {
+	// The copy of the database stays next to the archive until the end
+	// when both are on one disk.
+	if !backupSpaceOK(free, est, backupSameDisk(s.backupDir, s.backupWorkDir())) {
 		return "", 0, end, errBackupNoSpace
 	}
 	name = core.fileName(s.now())
@@ -678,6 +711,10 @@ func (s *Server) BackupToFile(ctx context.Context, path, passphrase string, prog
 	}
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 		return serverbackup.Manifest{}, serverbackup.End{}, errBackupPath
+	}
+	// Never removed here: it is not known to be ours.
+	if _, err := os.Lstat(path + backupTmpSuffix); !errors.Is(err, os.ErrNotExist) {
+		return serverbackup.Manifest{}, serverbackup.End{}, &BackupTmpLeftError{Tmp: path + backupTmpSuffix, Out: path}
 	}
 	job, ok := s.backups.start(backupKindCommand, s.now())
 	if !ok {

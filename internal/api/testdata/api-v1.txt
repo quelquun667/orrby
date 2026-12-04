@@ -2567,6 +2567,7 @@ error confirm_mismatch
 error confirm_required
 error conflict
 error conflict_stale
+error cross_site
 error directory_unavailable
 error export_disabled
 error export_running

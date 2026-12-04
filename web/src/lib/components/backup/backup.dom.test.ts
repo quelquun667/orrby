@@ -3,8 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError } from '#lib/api/index.ts';
 import RestoreConfirmDialog from '#lib/components/setup/RestoreConfirmDialog.svelte';
 import * as m from '#lib/paraglide/messages.js';
+import { pending } from '#lib/forms/pending.svelte.ts';
+import type { BackupState, ScheduleRequest } from '#lib/serverbackup/types.ts';
 import ArchiveList from './ArchiveList.svelte';
 import BackupNow from './BackupNow.svelte';
+import BackupPage from './BackupPage.svelte';
 
 /*
  * The screens of the server backup, mounted for real: the hidden form of
@@ -198,5 +201,103 @@ describe('the window of the restore', () => {
 		await settle();
 		document.querySelector<HTMLButtonElement>('[data-restore-confirm-button]')!.click();
 		expect(onconfirm).toHaveBeenCalledOnce();
+	});
+});
+
+describe('the automatic backup through save, Run now and leaving', () => {
+	/** A server that keeps what PUT /admin/backup/schedule saves, as the real one does. */
+	function fakeServer(enabled: boolean) {
+		const state: BackupState = {
+			estimate,
+			running: null,
+			schedule: {
+				enabled,
+				frequency: 'daily',
+				weekday: 0,
+				time: '03:00',
+				time_zone: 'UTC',
+				keep: enabled ? 2 : 7,
+				passphrase_set: enabled
+			},
+			folder: {
+				path: '/data/server-backups',
+				same_disk_as_data: false,
+				free_bytes: 1 << 30,
+				problem: ''
+			},
+			last: null,
+			archives: []
+		};
+		const copy = (): BackupState => structuredClone(state);
+		const saves: ScheduleRequest[] = [];
+		vi.spyOn(api.serverBackup, 'state').mockImplementation(async () => copy());
+		vi.spyOn(api.serverBackup, 'saveSchedule').mockImplementation(async (request) => {
+			saves.push(request);
+			const { passphrase, ...rest } = request;
+			Object.assign(state.schedule, rest);
+			if (passphrase) state.schedule.passphrase_set = true;
+			return copy();
+		});
+		vi.spyOn(api.serverBackup, 'run').mockImplementation(async () => {
+			state.last = {
+				kind: 'folder',
+				at: '2026-12-04T22:11:38Z',
+				ok: true,
+				name: 'orrby-backup-20261204T221138Z.orrby',
+				size: 10,
+				duration_ms: 700,
+				missing: 0,
+				error: null
+			};
+			return copy();
+		});
+		return { state, saves };
+	}
+
+	const toggle = () =>
+		document.querySelector<HTMLButtonElement>('[data-backup-auto] [role="switch"]')!;
+
+	it('keeps it on after a save, Run now, and leaving without saving another change', async () => {
+		const server = fakeServer(false);
+		instance = mount(BackupPage, { target: document.body });
+		await settle();
+		toggle().click();
+		flushSync();
+		type('backup-auto-passphrase', 'a quiet river at dawn');
+		type('backup-auto-keep', '2');
+		await pending.save();
+		await settle();
+		expect(toggle().getAttribute('aria-checked')).toBe('true');
+		document.querySelector<HTMLButtonElement>('[data-backup-run]')!.click();
+		await settle();
+		expect(api.serverBackup.run).toHaveBeenCalledTimes(1);
+		// A change, then "Leave without saving".
+		type('backup-auto-keep', '3');
+		expect(pending.count).toBe(1);
+		pending.discard();
+		flushSync();
+		expect(toggle().getAttribute('aria-checked')).toBe('true');
+		// A reload shows it on.
+		void unmount(instance);
+		instance = mount(BackupPage, { target: document.body });
+		await settle();
+		expect(toggle().getAttribute('aria-checked')).toBe('true');
+		expect(server.saves.map((s) => s.enabled)).toEqual([true]);
+		expect(server.state.schedule.enabled).toBe(true);
+	});
+
+	it('turns it off when the switch is clicked on a page where it is already on', async () => {
+		// What a script that "clicks to turn it on" does when it runs a second time.
+		const server = fakeServer(true);
+		instance = mount(BackupPage, { target: document.body });
+		await settle();
+		expect(toggle().getAttribute('aria-checked')).toBe('true');
+		toggle().click();
+		flushSync();
+		expect(pending.count).toBe(1);
+		await pending.save();
+		expect(server.saves).toEqual([
+			{ enabled: false, frequency: 'daily', weekday: 0, time: '03:00', keep: 2 }
+		]);
 	});
 });

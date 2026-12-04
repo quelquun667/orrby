@@ -230,6 +230,19 @@ func TestAdminBackupErrors(t *testing.T) {
 	wantBackupCode(t, b.download(backupPass), http.StatusInsufficientStorage, "backup_no_space")
 	b.srv.backups.core = b.fake.core()
 
+	// The disk of the copy too full for it, measured before anything is
+	// held or copied: 507; one byte more and the download goes.
+	need := backupDownloadSpaceNeeded(serverbackup.Estimate{DatabaseBytes: 100})
+	var measured []string
+	b.srv.backups.freeOf = func(dir string) (uint64, error) { measured = append(measured, dir); return need - 1, nil }
+	wantBackupCode(t, b.download(backupPass), http.StatusInsufficientStorage, "backup_no_space")
+	if b.fake.writes != 0 || !slices.Equal(measured, []string{b.srv.backupWorkDir()}) {
+		t.Errorf("writes %d, free space measured in %v", b.fake.writes, measured)
+	}
+	b.srv.backups.freeOf = func(string) (uint64, error) { return need, nil }
+	wantStatus(t, b.download(backupPass), http.StatusOK)
+	b.fake.writes = 0
+
 	// The storage out of service: 503.
 	b.srv.storage = storage.NewHolder(storage.Unavailable{State: storage.StateVaultLocked},
 		storage.Status{Kind: storage.KindS3, State: storage.StateVaultLocked})
@@ -358,6 +371,26 @@ func TestAdminBackupRunNeedsPassphrase(t *testing.T) {
 	wantBackupCode(t, b.do(http.MethodPost, "/api/v1/admin/backup/run", nil, withCookie(b.admin)), http.StatusConflict, "passphrase_not_set")
 }
 
+// The automatic backup turned on stays on through "Run now", a successful
+// one or a failed one: only PUT /admin/backup/schedule writes the schedule.
+func TestAdminBackupRunKeepsTheSchedule(t *testing.T) {
+	b := newBackupEnv(t)
+	wantStatus(t, b.schedule(onSchedule()), http.StatusOK)
+	want := backupSchedule{Enabled: true, Frequency: "daily", Weekday: 0, Time: "03:00", Keep: 2}
+	for _, fail := range []error{nil, errors.New("the core broke"), nil} {
+		b.fake.fail = fail
+		b.clock = b.clock.Add(time.Minute)
+		wantStatus(t, b.runNow(), http.StatusAccepted)
+		st := b.state()
+		if st.Schedule.backupSchedule != want || !st.Schedule.PassphraseSet {
+			t.Fatalf("after Run now (fail %v): schedule = %+v", fail, st.Schedule)
+		}
+	}
+	if n := b.count(`SELECT count(*) FROM audit_log WHERE action = 'backup.schedule'`); n != 1 {
+		t.Errorf("schedule lines = %d, want only the save", n)
+	}
+}
+
 // The rotation removes only the oldest recognized names, never the new
 // one; a failed backup removes nothing; the disk full leaves no .tmp.
 func TestAdminBackupFolderAndRotation(t *testing.T) {
@@ -411,10 +444,19 @@ func TestAdminBackupFolderAndRotation(t *testing.T) {
 		t.Errorf("alert = %+v", a)
 	}
 
-	// Not enough space before writing: nothing written.
+	// Not enough space before writing: nothing written. The folder and the
+	// copy of the database are on one disk here, so the copy counts: room
+	// for the archive alone is not enough.
+	if !backupSameDisk(b.dir, b.srv.backupWorkDir()) {
+		t.Fatal("the test's folders are on two disks")
+	}
 	b.fake.fail = nil
+	fakeEst := serverbackup.Estimate{DatabaseBytes: 100, Objects: 2, ObjectBytes: 50}
 	b.srv.backups.freeOf = func(string) (uint64, error) {
-		return backupSpaceNeeded(serverbackup.Estimate{DatabaseBytes: 100, ObjectBytes: 50}) - 1, nil
+		return backupSpaceNeeded(fakeEst, true) - 1, nil
+	}
+	if backupSpaceNeeded(fakeEst, true)-1 < backupSpaceNeeded(fakeEst, false) {
+		t.Fatal("the room left does not hold the archive alone")
 	}
 	writes := b.fake.writes
 	b.clock = b.clock.Add(time.Minute)
@@ -430,6 +472,16 @@ func TestAdminBackupFolderAndRotation(t *testing.T) {
 	if !strings.HasPrefix(rec.Body.String(), "FAKE") {
 		t.Errorf("body = %q", rec.Body.String())
 	}
+	// Started by a link on another site: refused before anything is read
+	// or written to the journal; from Orrby's own page it goes.
+	lines := b.count(`SELECT count(*) FROM audit_log WHERE action = 'backup.archive_download'`)
+	rec = b.do(http.MethodGet, "/api/v1/admin/backup/archives/"+name, nil, withCookie(b.admin), withHeader("Sec-Fetch-Site", "cross-site"))
+	wantBackupCode(t, rec, http.StatusForbidden, "cross_site")
+	if n := b.count(`SELECT count(*) FROM audit_log WHERE action = 'backup.archive_download'`); n != lines {
+		t.Errorf("a cross-site request wrote %d journal lines", n-lines)
+	}
+	rec = b.do(http.MethodGet, "/api/v1/admin/backup/archives/"+name, nil, withCookie(b.admin), withHeader("Sec-Fetch-Site", "same-origin"))
+	wantStatus(t, rec, http.StatusOK)
 	for _, bad := range []string{"notes.txt", "..%2Fsecret.key", "orrby-backup-bad.orrby", url.PathEscape(name + ".tmp")} {
 		wantStatus(t, b.do(http.MethodGet, "/api/v1/admin/backup/archives/"+bad, nil, withCookie(b.admin)), http.StatusNotFound)
 	}
@@ -460,6 +512,65 @@ func TestAdminBackupAlert(t *testing.T) {
 	wantStatus(t, b.runNow(), http.StatusAccepted)
 	if a, _ := b.srv.backupAlert(t.Context()); a != nil {
 		t.Errorf("alert after a success = %+v", a)
+	}
+}
+
+// backup_alert's life: set by a failed automatic backup, cleared by
+// turning the automatic backup off; never set by a backup stopped because
+// Orrby stops, nor by one that fails once the automatic backup is off.
+func TestAdminBackupAlertLife(t *testing.T) {
+	b := newBackupEnv(t)
+	auto := func(ctx context.Context) {
+		t.Helper()
+		job, _ := b.srv.backups.start(backupKindFolder, b.clock)
+		defer b.srv.backups.finish(job)
+		if err := b.srv.backupToFolder(ctx, job, true); err == nil {
+			t.Fatal("no error")
+		}
+	}
+	alert := func() *backupAlertJSON {
+		t.Helper()
+		a, err := b.srv.backupAlert(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	wantStatus(t, b.schedule(onSchedule()), http.StatusOK)
+	b.fake.fail = errors.New("the core broke")
+	auto(t.Context())
+	if alert() == nil {
+		t.Fatal("no alert after a failed automatic backup")
+	}
+	// Turned off: the alert goes.
+	off := onSchedule()
+	delete(off, "passphrase")
+	off["enabled"] = false
+	wantStatus(t, b.schedule(off), http.StatusOK)
+	if a := alert(); a != nil {
+		t.Fatalf("alert after turning it off = %+v", a)
+	}
+	// A failure once it is off (a backup started before): no alert.
+	auto(t.Context())
+	if a := alert(); a != nil {
+		t.Errorf("alert from a backup that failed once off = %+v", a)
+	}
+	// On again; Orrby stops during an automatic backup: no alert, no WARN.
+	off["enabled"] = true
+	wantStatus(t, b.schedule(off), http.StatusOK)
+	b.logs.Reset()
+	ctx, cancel := context.WithCancel(t.Context())
+	b.fake.during = cancel
+	b.fake.fail = context.Canceled
+	auto(ctx)
+	if a := alert(); a != nil {
+		t.Errorf("alert from a backup stopped by a shutdown = %+v", a)
+	}
+	if strings.Contains(b.logs.String(), `"level":"WARN"`) || !strings.Contains(b.logs.String(), "Orrby is stopping") {
+		t.Errorf("logs of a stopped backup:\n%s", b.logs.String())
+	}
+	if st := b.state(); st.Last == nil || st.Last.OK {
+		t.Errorf("last = %+v, want the stopped backup recorded", st.Last)
 	}
 }
 
@@ -593,6 +704,20 @@ func TestBackupToFile(t *testing.T) {
 		if _, _, err := b.srv.BackupToFile(t.Context(), bad, backupPass, nil); !errors.Is(err, ErrBackupPath) {
 			t.Errorf("%s: %v", bad, err)
 		}
+	}
+	// A .tmp left by a command stopped on the way: refused, named, kept.
+	left := filepath.Join(dir, "left.orrby")
+	if err := os.WriteFile(left+backupTmpSuffix, []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writes := b.fake.writes
+	_, _, err = b.srv.BackupToFile(t.Context(), left, backupPass, nil)
+	var tmpErr *BackupTmpLeftError
+	if !errors.Is(err, ErrBackupPath) || !errors.As(err, &tmpErr) || tmpErr.Tmp != left+backupTmpSuffix || tmpErr.Out != left {
+		t.Errorf("a .tmp left: %v", err)
+	}
+	if got, _ := os.ReadFile(left + backupTmpSuffix); string(got) != "half" || b.fake.writes != writes || b.state().Running != nil { //nolint:gosec // the test's own file
+		t.Errorf("the .tmp %q, writes %d", got, b.fake.writes-writes)
 	}
 	if _, _, err := b.srv.BackupToFile(t.Context(), filepath.Join(dir, "short.orrby"), "short", nil); !errors.Is(err, ErrBackupPassphrase) {
 		t.Errorf("short: %v", err)

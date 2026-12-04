@@ -3,10 +3,13 @@ package control
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/quelquun667/orrby/internal/api"
 )
 
 const testBackupPass = "a long enough passphrase" //nolint:gosec // a test passphrase
@@ -127,5 +130,21 @@ func TestBackupMessagesInBothLanguages(t *testing.T) {
 	}
 	if len(backupMessages["fr"]) != len(backupMessages["en"]) {
 		t.Error("the languages differ")
+	}
+}
+
+// A .tmp left by a stopped command: the message names it and the command
+// to run again, quoted so that it can be pasted.
+func TestBackupTmpLeftMessage(t *testing.T) {
+	e := backupError(fmt.Errorf("wrapped: %w", &api.BackupTmpLeftError{Tmp: "/srv/my backups/s.orrby.tmp", Out: "/srv/my backups/s.orrby"}))
+	want := "/srv/my backups/s.orrby.tmp is left by a backup that was stopped on the way. " +
+		"Remove it (rm '/srv/my backups/s.orrby.tmp'), then run again: orrby backup --out '/srv/my backups/s.orrby'"
+	if e.Code != CodeBackupPath || e.Message != want {
+		t.Errorf("error = %+v", e)
+	}
+	for in, want := range map[string]string{"/srv/b.orrby": "/srv/b.orrby", "/a'b": `'/a'\''b'`, "/a;b": "'/a;b'"} {
+		if got := shellQuote(in); got != want {
+			t.Errorf("shellQuote(%q) = %s, want %s", in, got, want)
+		}
 	}
 }

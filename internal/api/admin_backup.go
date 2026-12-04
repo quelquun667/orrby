@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -110,7 +111,7 @@ func (s *Server) backupState(ctx context.Context) (backupStateJSON, error) {
 	if err != nil {
 		return out, err
 	}
-	out.Schedule = backupScheduleJSON{backupSchedule: sched, TimeZone: time.Local.String()}
+	out.Schedule = backupScheduleJSON{backupSchedule: sched, TimeZone: backupZoneName(time.Local.String(), s.now().In(time.Local))}
 	if _, err := s.backupPassphrase(ctx); err == nil {
 		out.Schedule.PassphraseSet = true
 	} else if !errors.Is(err, errBackupPassphraseNotSet) && !errors.Is(err, errBackupVaultLocked) {
@@ -218,6 +219,10 @@ func (s *Server) adminBackupDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.backups.finish(job)
+	if err := s.downloadSpace(ctx); err != nil {
+		s.writeTxError(w, r, err)
+		return
+	}
 	fw := &firstByteWriter{w: w, rc: http.NewResponseController(w), name: s.backupCoreOf().fileName(s.now())}
 	_, end, err := s.runBackup(ctx, job, fw, passphrase)
 	if err == nil {
@@ -245,6 +250,28 @@ func (s *Server) adminBackupDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditBackupDownload(r, end, fw.n, reason)
 	panic(http.ErrAbortHandler)
+}
+
+// downloadSpace is errBackupNoSpace when the disk of the copy of the
+// database cannot hold it (backupDownloadSpaceNeeded): the archive itself
+// goes to the browser.
+func (s *Server) downloadSpace(ctx context.Context) error {
+	est, err := s.backupCoreOf().estimate(ctx, s.db)
+	if err != nil {
+		return fmt.Errorf("backup: estimate: %w", err)
+	}
+	dir := s.backupWorkDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("backup: the folder of the copy: %w", err)
+	}
+	free, err := s.backupFree(dir)
+	if err != nil {
+		return fmt.Errorf("backup: free space of %s: %w", dir, err)
+	}
+	if free < backupDownloadSpaceNeeded(est) {
+		return errBackupNoSpace
+	}
+	return nil
 }
 
 // auditBackupDownload writes the line of a backup sent (reason "" when
@@ -336,6 +363,13 @@ func (s *Server) saveBackupSchedule(r *http.Request, sched backupSchedule, passC
 		if err := q.SetSetting(ctx, store.SetSettingParams{Key: backupScheduleKey, Value: raw}); err != nil {
 			return err
 		}
+		// Turned off: the failure of an automatic backup no longer calls
+		// for anything (backupAlertAfter).
+		if !sched.Enabled {
+			if _, err := q.DeleteSetting(ctx, backupAlertKey); err != nil {
+				return err
+			}
+		}
 		return s.audit(ctx, q, r, ev)
 	})
 }
@@ -393,6 +427,13 @@ func (s *Server) startFolderBackup(auto bool) bool {
 
 // GET /admin/backup/archives/{name}: a file of the backup folder.
 func (s *Server) adminBackupArchive(w http.ResponseWriter, r *http.Request) {
+	// A GET carries the session's cookie even from a link on another site
+	// (SameSite=Lax): such a link never starts reading an archive.
+	if !backupArchiveFetchAllowed(r.Header.Get("Sec-Fetch-Site")) {
+		writeError(w, http.StatusForbidden, "cross_site",
+			"A backup is only downloaded from Orrby's own pages, not from a link on another site.")
+		return
+	}
 	sess := currentSession(r)
 	if sess == nil || !s.recentlyConfirmed(w, r, sess) {
 		return

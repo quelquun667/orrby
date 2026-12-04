@@ -45,6 +45,25 @@ describe('the Journal and the server backup', () => {
 		);
 	});
 
+	it('tells a download stopped on the way as interrupted, not as a whole one', () => {
+		const cut = event('backup.download', { mode: 'browser', bytes: 2048, reason: 'cancelled' });
+		expect(describeEvent(cut, 'fr')).toBe(
+			'Le téléchargement d’une sauvegarde du serveur par alex a été interrompu (2 Ko, connexion coupée)'
+		);
+		expect(describeEvent(cut, 'en')).toBe(
+			'A download of a server backup by alex was interrupted (2 KB, connection lost)'
+		);
+		const failed = event('backup.download', { mode: 'browser', bytes: 0, reason: 'failed' });
+		expect(describeEvent(failed, 'fr')).toBe(
+			'Le téléchargement d’une sauvegarde du serveur par alex a été interrompu (0 o, erreur du serveur)'
+		);
+		// The command's failure gives the code.
+		const full = event('backup.download', { mode: 'command', bytes: 10, reason: 'backup_no_space' });
+		expect(describeEvent(full, 'en')).toBe(
+			'A download of a server backup by alex was interrupted (10 B, no room left)'
+		);
+	});
+
 	it('tells a backup of the folder: by someone, by the schedule, and a failure', () => {
 		const done = { name: 'orrby-backup-20261205T030000Z.orrby', bytes: 1048576 };
 		expect(describeEvent(event('backup.folder', done), 'fr')).toBe(

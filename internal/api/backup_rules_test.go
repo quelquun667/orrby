@@ -108,17 +108,100 @@ func TestBackupCatchUp(t *testing.T) {
 	}
 }
 
+func TestBackupArchiveFetchAllowed(t *testing.T) {
+	for v, want := range map[string]bool{
+		"": true, "none": true, "same-origin": true, "same-site": true,
+		"cross-site": false, "Cross-Site": false, " cross-site ": false,
+	} {
+		if got := backupArchiveFetchAllowed(v); got != want {
+			t.Errorf("backupArchiveFetchAllowed(%q) = %v, want %v", v, got, want)
+		}
+	}
+}
+
+func TestBackupAlertAfter(t *testing.T) {
+	for _, c := range []struct {
+		ok, auto, stopped, enabled bool
+		want                       backupAlertChange
+	}{
+		{ok: true, auto: true, enabled: true, want: backupAlertClear},
+		{ok: true, auto: false, enabled: false, want: backupAlertClear},
+		{ok: false, auto: true, enabled: true, want: backupAlertSet},
+		{ok: false, auto: true, stopped: true, enabled: true, want: backupAlertKeep},
+		{ok: false, auto: true, enabled: false, want: backupAlertKeep},
+		{ok: false, auto: false, enabled: true, want: backupAlertKeep},
+	} {
+		if got := backupAlertAfter(c.ok, c.auto, c.stopped, c.enabled); got != c.want {
+			t.Errorf("backupAlertAfter(ok %v, auto %v, stopped %v, enabled %v) = %v, want %v",
+				c.ok, c.auto, c.stopped, c.enabled, got, c.want)
+		}
+	}
+}
+
+func TestBackupZoneName(t *testing.T) {
+	load := func(name string) *time.Location {
+		loc, err := time.LoadLocation(name)
+		if err != nil {
+			t.Skipf("no zone %s: %v", name, err)
+		}
+		return loc
+	}
+	paris, newYork, kolkata := load("Europe/Paris"), load("America/New_York"), load("Asia/Kolkata")
+	winter := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
+	summer := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name string
+		now  time.Time
+		want string
+	}{
+		{"Europe/Paris", winter.In(paris), "Europe/Paris"},
+		{"UTC", winter, "UTC"},
+		{"/usr/share/zoneinfo/Europe/Paris", winter.In(paris), "Europe/Paris"},
+		// No TZ: the system's zone, that Go calls "Local".
+		{"Local", winter.In(paris), "CET (UTC+01:00)"},
+		{"Local", summer.In(paris), "CEST (UTC+02:00)"},
+		{"Local", winter.In(newYork), "EST (UTC-05:00)"},
+		{"Local", winter.In(kolkata), "IST (UTC+05:30)"},
+		{"Local", winter, "UTC (UTC+00:00)"},
+	} {
+		if got := backupZoneName(c.name, c.now); got != c.want {
+			t.Errorf("backupZoneName(%q, %v) = %q, want %q", c.name, c.now, got, c.want)
+		}
+	}
+	if got := backupZoneName(time.Local.String(), time.Now().In(time.Local)); got == "Local" || got == "" {
+		t.Errorf("this machine's zone = %q", got)
+	}
+}
+
 func TestBackupSpace(t *testing.T) {
-	est := serverbackup.Estimate{DatabaseBytes: 1000, ObjectBytes: 1_000_000}
-	need := uint64(float64(1_001_000)*1.05) + 64<<20
-	if got := backupSpaceNeeded(est); got != need {
-		t.Errorf("need = %d, want %d", got, need)
+	// 10 000 small objects: their tar headers (1 KiB each) are more than
+	// their bytes, and more than the 5 % margin.
+	est := serverbackup.Estimate{DatabaseBytes: 1_000_000, Objects: 10_000, ObjectBytes: 1_000_000}
+	archive := uint64(float64(1_000_000+1_000_000+10_000*1024)*1.05) + 64<<20
+	if got := backupSpaceNeeded(est, false); got != archive {
+		t.Errorf("need on another disk = %d, want %d", got, archive)
 	}
-	if !backupSpaceOK(need, est) || backupSpaceOK(need-1, est) {
-		t.Error("the bound is wrong")
+	// On the disk of the data, the copy of the database (× 1.1) is there too.
+	withCopy := archive + 1_100_000
+	if got := backupSpaceNeeded(est, true); got != withCopy {
+		t.Errorf("need on the data disk = %d, want %d", got, withCopy)
 	}
-	if backupSpaceNeeded(serverbackup.Estimate{ObjectBytes: 1 << 62, DatabaseBytes: 1 << 62}) < 1<<63 {
+	if !backupSpaceOK(archive, est, false) || backupSpaceOK(archive-1, est, false) {
+		t.Error("the bound on another disk is wrong")
+	}
+	if !backupSpaceOK(withCopy, est, true) || backupSpaceOK(withCopy-1, est, true) {
+		t.Error("the bound on the data disk is wrong")
+	}
+	// A download: only the copy of the database.
+	if got := backupDownloadSpaceNeeded(est); got != 1_100_000 {
+		t.Errorf("download need = %d", got)
+	}
+	huge := serverbackup.Estimate{ObjectBytes: 1 << 62, DatabaseBytes: 1 << 62, Objects: 1 << 62}
+	if backupSpaceNeeded(huge, true) < 1<<63 || backupDownloadSpaceNeeded(huge) < 1<<62 {
 		t.Error("a huge estimate overflowed")
+	}
+	if backupSpaceNeeded(serverbackup.Estimate{DatabaseBytes: -1, Objects: -1, ObjectBytes: -1}, true) != 64<<20 {
+		t.Error("a negative estimate counted")
 	}
 }
 
