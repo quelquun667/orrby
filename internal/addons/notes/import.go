@@ -178,6 +178,9 @@ type importer struct {
 	owner     addon.UserID
 	now       int64
 	notebooks map[string]int64 // name key → id
+	// renamed are the notebooks whose name an export cannot write as it
+	// is ("a/b" is written "a_b"), by name.
+	renamed []renamedNotebook
 	tags      map[string]int64 // name key → id
 	res       importResult
 }
@@ -273,22 +276,31 @@ func wipeNotes(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.UserID
 	return nil
 }
 
+// renamedNotebook is a notebook whose folder in an export has another name.
+type renamedNotebook struct {
+	id   int64
+	name string
+}
+
 // loadLabels reads owner's notebooks and tags by name key.
 func (im *importer) loadLabels() error {
 	im.notebooks, im.tags = map[string]int64{}, map[string]int64{}
 	for table, m := range map[string]map[string]int64{"a_notes_notebooks": im.notebooks, "a_notes_tags": im.tags} {
-		rows, err := im.tx.QueryContext(im.ctx, `SELECT id, name_key FROM `+table+` WHERE owner_id = ?`, int64(im.owner))
+		rows, err := im.tx.QueryContext(im.ctx, `SELECT id, name_key, name FROM `+table+` WHERE owner_id = ? ORDER BY name_key, id`, int64(im.owner))
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
 			var id int64
-			var key string
-			if err := rows.Scan(&id, &key); err != nil {
+			var key, name string
+			if err := rows.Scan(&id, &key, &name); err != nil {
 				_ = rows.Close()
 				return err
 			}
 			m[key] = id
+			if table == "a_notes_notebooks" && safeFileName(name) != name {
+				im.renamed = append(im.renamed, renamedNotebook{id, name})
+			}
 		}
 		if err := cmpErr(rows.Err(), rows.Close()); err != nil {
 			return err
@@ -298,7 +310,9 @@ func (im *importer) loadLabels() error {
 }
 
 // label returns the id of owner's notebook or tag called name, made when
-// there is none: the same name, case aside, is the same label.
+// there is none: the same name, case aside, is the same label. A folder
+// named as an export names a notebook whose name no file can hold is that
+// notebook.
 func (im *importer) label(kind, name string) (int64, error) {
 	m := im.notebooks
 	if kind == "tags" {
@@ -306,6 +320,13 @@ func (im *importer) label(kind, name string) (int64, error) {
 	}
 	if id, ok := m[sortKey(name)]; ok {
 		return id, nil
+	}
+	if kind == "notebooks" {
+		for _, nb := range im.renamed {
+			if folderOf(name, nb.name) {
+				return nb.id, nil
+			}
+		}
 	}
 	res, err := im.tx.ExecContext(im.ctx, labelTables[kind].insert, int64(im.owner), name, sortKey(name), im.now)
 	if err != nil {

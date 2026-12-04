@@ -86,6 +86,8 @@ const addonRoute = "/addons/{id}/*"
 var confirmedAddonWrites = map[string]bool{
 	"PUT ldap /password": true,
 	"PUT sso /secret":    true,
+	// An import that replaces the caller's own notes (issue #8).
+	"POST notes /import/replace": true,
 }
 
 // addonNeedsConfirm reports whether the request method on path (as the
@@ -93,6 +95,14 @@ var confirmedAddonWrites = map[string]bool{
 // Pure.
 func addonNeedsConfirm(method, id, path string) bool {
 	return confirmedAddonWrites[method+" "+id+" "+path]
+}
+
+// addonConfirmsAnyone reports whether a confirmed write of an addon's own
+// API (path as the addon sees it) is asked of anyone who sends it, not
+// only of an administrator: an import that replaces a person's own data of
+// a component erases it, whoever they are (issue #8). Pure.
+func addonConfirmsAnyone(path string) bool {
+	return path == "/import/replace"
 }
 
 // needsConfirm reports whether the request method on route (the router's
@@ -236,16 +246,18 @@ func (s *Server) requireRecentConfirm(next http.Handler) http.Handler {
 		route := (*routes).Find(probe, r.Method, path)
 		id := probe.URLParam("id")
 		need := needsConfirm(r.Method, route, id)
+		anyone := false
 		if route == addonRoute {
 			// The path the addon will see: serveAddon strips this prefix
 			// from the decoded path (http.StripPrefix), whatever escapes
 			// the router read.
 			rest, ok := strings.CutPrefix(r.URL.Path, "/api/v1/addons/"+id)
 			need = ok && addonNeedsConfirm(r.Method, id, rest)
+			anyone = need && addonConfirmsAnyone(rest)
 		}
 		// The confirmed addon writes are an administrator's too (the
-		// addon refuses anyone else).
-		adminOnly := strings.HasPrefix(route, "/admin/") || route == addonRoute
+		// addon refuses anyone else), but for a person's own data.
+		adminOnly := strings.HasPrefix(route, "/admin/") || (route == addonRoute && !anyone)
 		if !need || (adminOnly && !sess.user.IsAdmin) {
 			next.ServeHTTP(w, r)
 			return

@@ -10,6 +10,12 @@ published.
 
 ## [Unreleased]
 
+### Added
+
+- Notes: export all your notes as Markdown files in a zip (a folder per
+  notebook, tags and pins kept), and import such a zip, or the Markdown
+  files of another app, by merging (nothing doubled) or replacing.
+
 ## [1.1.0] - 2026-12-03
 
 Orrby can now be installed as an app, asks you to confirm it is you before
