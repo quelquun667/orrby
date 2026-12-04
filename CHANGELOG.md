@@ -30,6 +30,9 @@ published.
   zip (a folder per notebook, tags and pins kept), and import such a zip, or
   the Markdown files of another app, by merging (nothing doubled) or
   replacing. An account holds at most 1,000 notebooks and 10,000 tags.
+  Search finds the imported notes a few moments after the import: they are
+  indexed after it, a few at a time, so that a large import no longer makes
+  the rest of the server wait.
 - **Calendar and Reminders, export and import**: export your own events or
   reminders as an `.ics` file that other calendar apps open, and import one
   back, merging (nothing doubled) or replacing what you have. For notes,
