@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -182,28 +183,43 @@ func TestRestoredDatabaseDoesNotMatchTheOldSweepMarker(t *testing.T) {
 	}
 }
 
-// The marker this new installation left on its own storage, before its
-// setup, goes to the restored database: the restored server sweeps the
-// storage the restore filled. A marker of another database, there before
-// the restore, stays and holds the restored server's sweep.
-func TestRestoreHandsOverOnlyItsOwnSweepMarker(t *testing.T) {
+// The marker this new installation left on its own local storage, before
+// its setup, is taken over by the restored database when the restored
+// database names everything else in the storage: the restored server sweeps
+// the storage the restore filled. Another database's marker, or an object
+// the restored database does not name, holds the restored server's sweep.
+// The storage itself is never written: a restore that fails leaves this
+// installation's sweep as it was.
+func TestRestoreTakesOverOnlyItsOwnSweepMarker(t *testing.T) {
 	const old = "token-of-the-backed-up-server"
+	const named, foreign = "0b9e5a52-7c5e-4d5b-9f0e-3c1a2b3c4d5e", "7d1f0c2e-5a4b-4c3d-8e9f-0a1b2c3d4e5f"
+	ownMarker := func(t *testing.T, re *restoreEnv, files storage.Storage) {
+		if held, err := re.srv.rollSweepMarker(t.Context(), files); err != nil || held != "" {
+			t.Fatalf("the new installation's marker: %q, %v", held, err)
+		}
+	}
+	put := func(t *testing.T, files storage.Storage, key, content string) {
+		if _, err := files.Put(t.Context(), key, strings.NewReader(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, tc := range []struct {
 		name string
-		// mark leaves the marker found before the restore in the local
-		// storage of the new installation.
-		mark     func(t *testing.T, re *restoreEnv, files storage.Storage)
+		// before fills the local storage of the new installation.
+		before   func(t *testing.T, re *restoreEnv, files storage.Storage)
 		wantHeld bool
 	}{
-		{"own marker", func(t *testing.T, re *restoreEnv, files storage.Storage) {
-			if held, err := re.srv.rollSweepMarker(t.Context(), files); err != nil || held != "" {
-				t.Fatalf("the new installation's marker: %q, %v", held, err)
-			}
+		{"own marker alone", ownMarker, false},
+		{"own marker and an object of an earlier try", func(t *testing.T, re *restoreEnv, files storage.Storage) {
+			ownMarker(t, re, files)
+			put(t, files, named, "kept")
 		}, false},
+		{"own marker and an object of another server", func(t *testing.T, re *restoreEnv, files storage.Storage) {
+			put(t, files, foreign, "not ours")
+			ownMarker(t, re, files)
+		}, true},
 		{"another database's marker", func(t *testing.T, _ *restoreEnv, files storage.Storage) {
-			if _, err := files.Put(t.Context(), sweepMarkerKey, strings.NewReader(old)); err != nil {
-				t.Fatal(err)
-			}
+			put(t, files, sweepMarkerKey, old)
 		}, true},
 		{"no marker", func(*testing.T, *restoreEnv, storage.Storage) {}, false},
 	} {
@@ -213,22 +229,29 @@ func TestRestoreHandsOverOnlyItsOwnSweepMarker(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			tc.mark(t, re, files)
+			tc.before(t, re, files)
 			before, err := readSweepMarker(t.Context(), files)
 			if err != nil {
 				t.Fatal(err)
 			}
 			dbPath := restoredDB(t, map[string]string{storage.SettingKind: storage.KindLocal,
 				sweepTokenSetting: old, sweepNextTokenSetting: old})
-			st, err := re.srv.openRestoredStorage(t.Context(), dbPath, make([]byte, 32))
-			if err != nil {
-				t.Fatal(err)
-			}
+			// The restored database names the object an earlier try wrote.
 			conn, err := db.Open(dbPath)
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = conn.Close() })
+			if _, err := conn.ExecContext(t.Context(), `INSERT INTO pending_blob_deletes (object_key, since) VALUES (?, 0)`, named); err != nil {
+				t.Fatal(err)
+			}
+			st, err := re.srv.openRestoredStorage(t.Context(), dbPath, make([]byte, 32))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := readSweepMarker(t.Context(), st); err != nil || got != before {
+				t.Fatalf("marker = %q, %v right after opening the storage, want %q: the restore wrote it", got, err, before)
+			}
 			b := newEnv(t, func(o *Options) { o.DB = conn; o.Storage = st })
 			held, err := b.srv.rollSweepMarker(t.Context(), st)
 			if err != nil {
@@ -248,6 +271,61 @@ func TestRestoreHandsOverOnlyItsOwnSweepMarker(t *testing.T) {
 				t.Errorf("marker = %q (before %q): the restored server did not mark the storage", after, before)
 			}
 		})
+	}
+}
+
+func TestOwnSweepMarker(t *testing.T) {
+	for _, c := range []struct {
+		mark, cur, next string
+		want            bool
+	}{
+		{"a", "a", "b", true},
+		{"b", "a", "b", true}, // a crash between two steps of rollSweepMarker
+		{"c", "a", "b", false},
+		{"", "", "", false},
+		{"", "a", "", false},
+	} {
+		if got := ownSweepMarker(c.mark, c.cur, c.next); got != c.want {
+			t.Errorf("ownSweepMarker(%q, %q, %q) = %v", c.mark, c.cur, c.next, got)
+		}
+	}
+}
+
+// The sweep and the deletes of the new installation stop while a restore
+// runs, and after it until the restart; a restore that fails lets them run.
+func TestRestoreHoldsTheDeletes(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		re := newRestoreEnv(t)
+		var during atomic.Bool
+		var tour atomic.Value
+		re.restore = func(ctx context.Context, _ io.Reader, _ string, _ serverbackup.Target, _ func(serverbackup.Progress)) (serverbackup.Manifest, serverbackup.End, error) {
+			during.Store(re.srv.deleteHold.holding())
+			tour.Store(re.srv.sweepOrphans(ctx).Held)
+			if fail {
+				return serverbackup.Manifest{}, serverbackup.End{}, errors.New("the archive ends early")
+			}
+			return serverbackup.Manifest{}, serverbackup.End{}, nil
+		}
+		re.archive(goodBackup, "good")
+		wantStatus(t, re.do(http.MethodPost, "/api/v1/setup/restore", folderSource(goodBackup)), http.StatusAccepted)
+		j := re.waitJob()
+		if (j.State == restoreDone) == fail {
+			t.Fatalf("fail %v: job = %+v", fail, j)
+		}
+		if !during.Load() {
+			t.Errorf("fail %v: the deletes were not held during the restore", fail)
+		}
+		if got := tour.Load(); got != "a sweep is already running" {
+			t.Errorf("fail %v: a tour during the restore: held %q", fail, got)
+		}
+		if got := re.srv.orphans.run.TryLock(); got != fail {
+			t.Errorf("fail %v: the sweep could run after the restore = %v", fail, got)
+		} else if got {
+			re.srv.orphans.run.Unlock()
+		}
+		if got := re.srv.deleteHold.holding(); got == fail {
+			t.Errorf("fail %v: deletes held after the restore = %v", fail, got)
+		}
 	}
 }
 

@@ -654,21 +654,38 @@ func (s *Server) runRestore(ctx context.Context, leave func(), path, upload, pas
 		j := rs.job
 		j.Step, j.ObjectsDone, j.ObjectsTotal, j.BytesDone, j.BytesTotal = p.Step, p.ObjectsDone, p.ObjectsTotal, p.BytesDone, p.BytesTotal
 	}
-	err := func() (err error) {
-		defer func() {
-			if p := recover(); p != nil {
-				err = fmt.Errorf("restore: panic: %v", p)
+	// This installation's sweep and deletes stop from the start of the
+	// restore to the restart. A tour would see the objects the restore
+	// keeps (an earlier try wrote them, maybe more than a day ago) as
+	// orphans, since only the restored database names them; it would also
+	// roll the marker that adoptOwnSweepMarker hands to the restored
+	// database. A restore that fails lets them run again; one that succeeds
+	// leaves them stopped until the restart, which builds a new server.
+	s.orphans.run.Lock()
+	release, err := s.deleteHold.hold(ctx)
+	if err != nil {
+		s.orphans.run.Unlock()
+	} else {
+		err = func() (err error) {
+			defer func() {
+				if p := recover(); p != nil {
+					err = fmt.Errorf("restore: panic: %v", p)
+				}
+			}()
+			f, err := openRestoreSource(path)
+			if err != nil {
+				return err
 			}
-		}()
-		f, err := openRestoreSource(path)
-		if err != nil {
+			defer func() { _ = f.Close() }()
+			target := serverbackup.Target{DataDir: s.dataDir, KnownSchema: rs.known, Storage: rs.openStorage}
+			_, _, err = rs.restore(ctx, f, passphrase, target, progress)
 			return err
+		}()
+		if err != nil {
+			release()
+			s.orphans.run.Unlock()
 		}
-		defer func() { _ = f.Close() }()
-		target := serverbackup.Target{DataDir: s.dataDir, KnownSchema: rs.known, Storage: rs.openStorage}
-		_, _, err = rs.restore(ctx, f, passphrase, target, progress)
-		return err
-	}()
+	}
 	rs.mu.Lock()
 	rs.using = ""
 	if err != nil {
@@ -727,60 +744,93 @@ func (s *Server) openRestoredStorage(ctx context.Context, dbPath string, key []b
 	if status.State != storage.StateReady {
 		return nil, fmt.Errorf("%w: %s", errStorageUnreachable, status.State)
 	}
-	if status.Kind == storage.KindS3 {
-		probeCtx, cancel := context.WithTimeout(ctx, restoreProbeTimeout)
-		defer cancel()
-		if _, err := st.Stat(probeCtx, restoreProbeKey); err != nil && !errors.Is(err, storage.ErrNotFound) {
-			return nil, fmt.Errorf("%w: %w", errStorageUnreachable, err)
-		}
+	if status.Kind != storage.KindS3 {
+		s.adoptOwnSweepMarker(ctx, conn, st)
+		return st, nil
 	}
-	if err := s.handOverSweepMarker(ctx, conn, st); err != nil {
-		if status.Kind == storage.KindS3 {
-			return nil, fmt.Errorf("%w: %w", errStorageUnreachable, err)
-		}
-		return nil, err
+	probeCtx, cancel := context.WithTimeout(ctx, restoreProbeTimeout)
+	defer cancel()
+	if _, err := st.Stat(probeCtx, restoreProbeKey); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		return nil, fmt.Errorf("%w: %w", errStorageUnreachable, err)
 	}
-	if status.Kind == storage.KindS3 {
-		return unreachableOnError{st}, nil
-	}
-	return st, nil
+	return unreachableOnError{st}, nil
 }
 
-// handOverSweepMarker gives the restored database (conn) the sweep marker
-// that this new installation left in st, so that the restored server sweeps
-// a storage only the restore filled. The new installation marks its storage
-// at its first start, before its setup, when it names no object yet: a
-// marker with its token says that st held nothing of another server when it
-// was marked. That marker gets the restored database's token, as if the
-// restored database had marked st itself; without it, every restore on a
-// new local storage held the restored server's sweep until an administrator
-// removed the marker. A marker of any other database (the backed-up server,
-// still on its bucket) stays as it is and holds the restored server's
-// sweep; no marker is left for the first start of the restored server.
-func (s *Server) handOverSweepMarker(ctx context.Context, conn *sql.DB, st storage.Storage) error {
+// adoptOwnSweepMarker lets the restored server sweep the local storage that
+// the restore fills, when nothing else is in it. This new installation marks
+// its storage at its first start, before its setup; the restored database
+// gets new tokens (renewSweepTokens), so that marker no longer matched and
+// the restored server's sweep held for good. When the marker carries this
+// installation's token and the restored database names every other object
+// of the storage (there are none, or an earlier try of this restore wrote
+// them), the restored database takes that token as its next one: its first
+// start rolls the marker, as after a crash between two steps of
+// rollSweepMarker. The storage is not written, so a restore that fails
+// leaves this installation's sweep as it was, and a new try decides again.
+// Anything else (another database's marker, an object the restored database
+// does not name, an error) changes nothing: the restored server's sweep
+// holds until an administrator removes the marker. A bucket is not
+// concerned: a new installation stores in its local folder until its setup
+// ends, so its marker is never in one.
+func (s *Server) adoptOwnSweepMarker(ctx context.Context, conn *sql.DB, st storage.Storage) {
+	mark, err := s.ownSweepMarkerAlone(ctx, store.New(conn), st)
+	if err == nil && mark != "" {
+		_, err = conn.ExecContext(ctx, `UPDATE settings SET value = ? WHERE key = ?`, mark, sweepNextTokenSetting)
+	}
+	if err != nil {
+		s.logger.Warn("restore: the sweep marker of this installation is not handed over; "+
+			"the restored server's sweep will hold", "error", err.Error())
+	}
+}
+
+// errForeignObject stops the listing of ownSweepMarkerAlone.
+var errForeignObject = errors.New("an object the restored database does not name")
+
+// ownSweepMarkerAlone returns the token of st's marker when this
+// installation left it and the restored database (q) names every other
+// object of st (in use or queued, as the sweep reads it); "" otherwise.
+func (s *Server) ownSweepMarkerAlone(ctx context.Context, q *store.Queries, st storage.Storage) (string, error) {
+	l, ok := st.(storage.Lister)
+	if !ok {
+		return "", nil
+	}
 	mark, err := readSweepMarker(ctx, st)
 	if err != nil {
-		return fmt.Errorf("restore: %w", err)
+		return "", err
 	}
 	cur, err := s.sweepSetting(ctx, sweepTokenSetting)
 	if err != nil {
-		return err
+		return "", err
 	}
 	next, err := s.sweepSetting(ctx, sweepNextTokenSetting)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !ownSweepMarker(mark, cur, next) {
+		return "", nil
+	}
+	err = l.List(ctx, func(o storage.Listed) error {
+		if o.Key == sweepMarkerKey {
+			return nil
+		}
+		refs, err := q.BlobKeyRefs(ctx, sql.NullString{String: o.Key, Valid: true})
+		if err != nil {
+			return fmt.Errorf("read the restored database: %w", err)
+		}
+		if refs.InUse == 0 && refs.Queued == 0 {
+			return fmt.Errorf("%w: %s", errForeignObject, o.Key)
+		}
 		return nil
+	})
+	if errors.Is(err, errForeignObject) {
+		s.logger.Info("restore: the storage holds objects the restored database does not name; "+
+			"the restored server's sweep will hold", "reason", err.Error())
+		return "", nil
 	}
-	var tok string
-	if err := conn.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, sweepTokenSetting).Scan(&tok); err != nil {
-		return fmt.Errorf("restore: read the restored sweep token: %w", err)
+	if err != nil {
+		return "", err
 	}
-	if _, err := st.Put(ctx, sweepMarkerKey, strings.NewReader(tok)); err != nil {
-		return fmt.Errorf("restore: hand over the sweep marker: %w", err)
-	}
-	return nil
+	return mark, nil
 }
 
 // ownSweepMarker says whether the marker mark was left by the database whose
@@ -796,7 +846,7 @@ func ownSweepMarker(mark, cur, next string) bool {
 // the marker it left and delete them as orphans. With new ones, a marker
 // already there holds the sweep of the restored server until an
 // administrator removes it, except the marker this new installation left
-// itself (handOverSweepMarker); a storage without a marker gets one at the
+// itself (adoptOwnSweepMarker); a storage without a marker gets one at the
 // first start. The tokens are created here, before the
 // objects are restored, replaced at each start (markStorageAtStart), and
 // never removed.
