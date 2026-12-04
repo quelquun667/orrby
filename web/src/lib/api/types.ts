@@ -201,6 +201,12 @@ export type LdapSettingsProblem =
  */
 export type ServerErrorCode =
 	| 'setup_done'
+	/**
+	 * 400, POST /account/export (the archive of all one's data encrypted with
+	 * a passphrase, sent as a form field `passphrase` or JSON
+	 * `{ passphrase }`, never in the address): under 12 characters.
+	 */
+	| 'passphrase_too_short'
 	// Two-step sign-in (POST /auth/login/2fa, /auth/2fa/*).
 	| 'invalid_code'
 	| 'challenge_expired'
@@ -4645,7 +4651,8 @@ export type AuditDetailKey =
 	| 'folders'
 	| 'files'
 	| 'addons'
-	| 'items';
+	| 'items'
+	| 'encrypted';
 
 export interface AuditResponse {
 	events: AuditEvent[];

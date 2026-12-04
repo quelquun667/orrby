@@ -306,8 +306,9 @@ var DetailKeys = []string{
 	"created", "updated", "disabled", "reenabled", "missing", "conflicts",
 	"groups_created", "groups_updated", "held",
 	"folders",
-	// An archive of all of a person's data (account.export): its counts.
-	"files", "addons", "items",
+	// An archive of all of a person's data (account.export): its counts,
+	// and whether it was encrypted with a passphrase (never the passphrase).
+	"files", "addons", "items", "encrypted",
 }
 
 // ReasonUnknownName is the reason of a failed sign-in under a name no
