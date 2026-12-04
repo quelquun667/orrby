@@ -31,7 +31,7 @@ func TestDirectoryUpgradeFrom33(t *testing.T) {
 	before, cols := tableDump(t, d, nil)
 	objects := schemaObjects(t, d)
 
-	if v, err := migrate(ctx, d, embedded(), t.TempDir(), time.Now, nil); err != nil || v != 37 {
+	if v, err := migrate(ctx, d, embedded(), t.TempDir(), time.Now, nil); err != nil || v != 38 {
 		t.Fatalf("migration from 33: schema %d, %v", v, err)
 	}
 	after, _ := tableDump(t, d, cols)
