@@ -26,6 +26,14 @@ const (
 	// grows once unpacked: Markdown packs 3 to 10 times, a bomb 1 000.
 	maxRatio   = 200
 	ratioFloor = 64 << 10
+	// The bounds of the central directory, checked on its own headers
+	// before archive/zip allocates its names, extras and comments: an
+	// entry's name, its extra field and its comment, and the directory
+	// as a whole (20 100 entries of reasonable names fit well under it).
+	maxZipName      = 1024
+	maxZipExtra     = 4 << 10
+	maxZipComment   = 4 << 10
+	maxZipDirectory = 16 << 20
 )
 
 // Why a zip is refused.
@@ -76,8 +84,9 @@ const (
 )
 
 // checkDirectory finds the zip's central directory by its end records and
-// walks its entries: at most maxZipEntries, declared and counted, and the
-// directory must end where the end records start (nothing archive/zip
+// walks its entries: at most maxZipEntries, declared and counted, each
+// with a name, an extra field and a comment under their bounds, in a
+// directory of at most maxZipDirectory bytes; and the directory must end where the end records start (nothing archive/zip
 // would read as more entries).
 func checkDirectory(r io.ReaderAt, size int64) error {
 	if size < eocdLen {
@@ -100,6 +109,9 @@ func checkDirectory(r io.ReaderAt, size int64) error {
 		return errZipInvalid
 	}
 	end := buf[at : at+eocdLen]
+	if binary.LittleEndian.Uint16(end[20:]) > maxZipComment {
+		return errZipInvalid
+	}
 	eocdAt := size - tail + int64(at)
 	records := uint64(binary.LittleEndian.Uint16(end[10:]))
 	dirSize := int64(binary.LittleEndian.Uint32(end[12:]))
@@ -141,6 +153,9 @@ func checkDirectory(r io.ReaderAt, size int64) error {
 	if dirOffset > dirEnd || dirSize != dirEnd-dirOffset {
 		return errZipInvalid
 	}
+	if dirSize > maxZipDirectory {
+		return errZipInvalid
+	}
 	br := bufio.NewReader(io.NewSectionReader(r, dirOffset, dirSize))
 	var h [dirHeaderLen]byte
 	for n := 0; ; n++ {
@@ -155,8 +170,13 @@ func checkDirectory(r io.ReaderAt, size int64) error {
 		if n+1 > maxZipEntries {
 			return errZipTooLarge
 		}
-		skip := int64(binary.LittleEndian.Uint16(h[28:])) + int64(binary.LittleEndian.Uint16(h[30:])) +
-			int64(binary.LittleEndian.Uint16(h[32:]))
+		nameLen := int64(binary.LittleEndian.Uint16(h[28:]))
+		extraLen := int64(binary.LittleEndian.Uint16(h[30:]))
+		commentLen := int64(binary.LittleEndian.Uint16(h[32:]))
+		if nameLen > maxZipName || extraLen > maxZipExtra || commentLen > maxZipComment {
+			return errZipInvalid
+		}
+		skip := nameLen + extraLen + commentLen
 		if k, err := br.Discard(int(skip)); err != nil || int64(k) != skip {
 			return errZipInvalid
 		}

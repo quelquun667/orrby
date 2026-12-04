@@ -5,8 +5,79 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 )
+
+// extraOf is an extra field of n bytes, one block of an unknown tag.
+func extraOf(n int) []byte {
+	b := make([]byte, n)
+	binary.LittleEndian.PutUint16(b, 0x6666)
+	binary.LittleEndian.PutUint16(b[2:], uint16(n-4))
+	return b
+}
+
+// headersZip writes a zip of the given headers, each with no content, and the
+// given comment for the zip itself.
+func headersZip(t *testing.T, comment string, headers ...zip.FileHeader) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for i := range headers {
+		h := headers[i]
+		h.Method = zip.Store
+		if _, err := zw.CreateHeader(&h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.SetComment(comment); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// A name, an extra field or a comment over its bound, and a central
+// directory over 16 MiB, are refused while the directory is walked: before
+// archive/zip allocates them. At their bounds they are read.
+func TestOpenZipBoundsTheCentralDirectory(t *testing.T) {
+	open := func(b []byte) error {
+		_, err := openZip(bytes.NewReader(b), int64(len(b)))
+		return err
+	}
+	name := func(n int) string { return strings.Repeat("a", n-3) + ".md" }
+	comment := strings.Repeat("c", maxZipComment)
+	if err := open(headersZip(t, comment,
+		zip.FileHeader{Name: name(maxZipName), Extra: extraOf(maxZipExtra), Comment: comment},
+	)); err != nil {
+		t.Fatalf("every field at its bound: %v", err)
+	}
+	cases := map[string][]byte{
+		"name":        headersZip(t, "", zip.FileHeader{Name: name(maxZipName + 1)}),
+		"extra":       headersZip(t, "", zip.FileHeader{Name: "a.md", Extra: extraOf(maxZipExtra + 1)}),
+		"comment":     headersZip(t, "", zip.FileHeader{Name: "a.md", Comment: comment + "c"}),
+		"zip comment": headersZip(t, comment+"c", zip.FileHeader{Name: "a.md"}),
+	}
+	// A directory just over 16 MiB, of entries each under its bounds.
+	var big []zip.FileHeader
+	per := dirHeaderLen + 1000 + maxZipExtra + maxZipComment
+	for i := 0; i <= maxZipDirectory/per; i++ {
+		big = append(big, zip.FileHeader{
+			Name:    fmt.Sprintf("%06d", i) + name(994),
+			Extra:   extraOf(maxZipExtra),
+			Comment: comment,
+		})
+	}
+	cases["directory"] = headersZip(t, "", big...)
+	for what, b := range cases {
+		if err := open(b); !errors.Is(err, errZipInvalid) {
+			t.Errorf("%s over its bound: %v, want %v", what, err, errZipInvalid)
+		}
+	}
+}
 
 // zip64Tail forges the end of a zip64 archive with no entry: the zip64 end
 // record (unless short), its locator pointing at off, and an end record
