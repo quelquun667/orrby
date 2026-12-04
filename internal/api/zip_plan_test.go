@@ -444,6 +444,9 @@ func TestZipSegmentWindows(t *testing.T) {
 		"CON": "_CON", "nul.txt": "_nul.txt", "Com1.tar.gz": "_Com1.tar.gz", "LPT9": "_LPT9", "con .txt": "_con .txt",
 		"CONSOLE": "CONSOLE", "COM10": "COM10", "context.txt": "context.txt",
 		"C:": "C_", "c:evil": "c_evil", "12:30.txt": "12:30.txt",
+		// Full-width forms that Windows' best-fit turns into "/", "\", "." and ":".
+		"a／b": "a_b", "a＼b": "a_b", "．．": "__", "Ｃ：x": "Ｃ_x", "x．": "x_",
+		"０１.txt": "０１.txt", "。.txt": "。.txt",
 	} {
 		if got := zipSegment(in); got != want {
 			t.Errorf("zipSegment(%q) = %q; want %q", in, got, want)

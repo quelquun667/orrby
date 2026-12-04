@@ -9,6 +9,9 @@ type meJSON struct {
 	Addons []addedAddonJSON `json:"addons"`
 	// CanCreateLinks is user.linkPermission.effective (v0.5, #245).
 	CanCreateLinks bool `json:"canCreateLinks"`
+	// CanExport: exports are on (the setting personalExport), so the
+	// archive of GET /account/export and the exports of the addons answer.
+	CanExport bool `json:"canExport"`
 	// Confirm is how this session confirms before a sensitive action, and
 	// until when its last confirmation holds (#329).
 	Confirm confirmStateJSON `json:"confirm"`

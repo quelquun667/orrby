@@ -93,6 +93,11 @@ const (
 	TokenCreate Action = "token.create"
 	TokenRevoke Action = "token.revoke"
 
+	// AccountExport: a person downloaded the archive of all their data
+	// (GET /account/export; target the person, details the counts of the
+	// archive, never a name in it).
+	AccountExport Action = "account.export"
+
 	SettingUpdate  Action = "setting.update"
 	FileTypeAdd    Action = "setting.file_type_add"
 	FileTypeRemove Action = "setting.file_type_remove"
@@ -160,6 +165,7 @@ var Actions = []Action{
 	NodeAccess,
 	LinkCreate, LinkUpdate, LinkDisable,
 	TokenCreate, TokenRevoke,
+	AccountExport,
 	SettingUpdate, FileTypeAdd, FileTypeRemove, SettingSetup,
 	StorageUpdate, MountAdd, MountUpdate, MountRemove,
 	AddonAdd, AddonRemove, AddonUpdate,
@@ -300,6 +306,8 @@ var DetailKeys = []string{
 	"created", "updated", "disabled", "reenabled", "missing", "conflicts",
 	"groups_created", "groups_updated", "held",
 	"folders",
+	// An archive of all of a person's data (account.export): its counts.
+	"files", "addons", "items",
 }
 
 // ReasonUnknownName is the reason of a failed sign-in under a name no

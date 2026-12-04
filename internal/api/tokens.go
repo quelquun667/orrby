@@ -151,6 +151,10 @@ var tokenRefusedRoutes = []struct {
 	// (Host.SessionAlive), which a token is not: refused here rather than
 	// cut at its first check.
 	{"", regexp.MustCompile(`^/addons/devices/ws/?$`)},
+	// An addon's export, as the archive of GET /account/export: a token
+	// never takes all of a person's data out (owner's decision,
+	// 2026-12-04). The addons' other routes stay open to tokens.
+	{"", regexp.MustCompile(`^/addons/[^/]+/export/?$`)},
 }
 
 // tokenRouteAllowed reports whether a token may reach method on the path of

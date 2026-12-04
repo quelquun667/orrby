@@ -10,6 +10,14 @@ published.
 
 ## [Unreleased]
 
+### New
+
+- **Export all your data**: one archive with the files of your personal
+  space, your notes, your calendar and your reminders. An administrator can
+  turn exports off (on by default for a home server, off for a team); this
+  does not stop anyone from downloading, one by one, or syncing the files
+  they can open.
+
 ## [1.2.0] - 2026-12-04
 
 Orrby now tells administrators when a new version is out, and shows them how
