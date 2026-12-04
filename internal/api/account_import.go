@@ -395,7 +395,15 @@ func (s *Server) spaceIndex(ctx context.Context, q *store.Queries, spaceID int64
 		}
 		f := queue[0]
 		queue = queue[1:]
-		kids, err := q.ZipChildren(ctx, store.ZipChildrenParams{SpaceID: spaceID, ParentID: nullID(f.id), Most: budget + 1})
+		var (
+			kids []store.Node
+			err  error
+		)
+		if f.id == "" {
+			kids, err = q.ListChildren(ctx, store.ListChildrenParams{SpaceID: spaceID})
+		} else {
+			kids, err = q.ZipChildren(ctx, store.ZipChildrenParams{SpaceID: spaceID, ParentID: nullID(f.id), Most: budget + 1})
+		}
 		if err != nil {
 			return nil, fmt.Errorf("children of %q: %w", f.id, err)
 		}
