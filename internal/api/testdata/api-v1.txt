@@ -293,6 +293,7 @@ GET /api/v1/admin/quotas response .fullMode string
 GET /api/v1/admin/settings response . object
 GET /api/v1/admin/settings response .homeDiskForQuotaUsers boolean
 GET /api/v1/admin/settings response .linkCreation string
+GET /api/v1/admin/settings response .personalExport boolean
 GET /api/v1/admin/settings response .updateCheck boolean
 GET /api/v1/admin/spaces response . object
 GET /api/v1/admin/spaces response .spaces array
@@ -449,6 +450,7 @@ GET /api/v1/auth/me response .addons[].menu[].labelKey string
 GET /api/v1/auth/me response .addons[].menu[].path string
 GET /api/v1/auth/me response .addons[].state string
 GET /api/v1/auth/me response .canCreateLinks boolean
+GET /api/v1/auth/me response .canExport boolean
 GET /api/v1/auth/me response .confirm object
 GET /api/v1/auth/me response .confirm.method string
 GET /api/v1/auth/me response .confirm.needsCode boolean
@@ -1327,6 +1329,7 @@ PATCH /api/v1/admin/settings request .* any
 PATCH /api/v1/admin/settings response . object
 PATCH /api/v1/admin/settings response .homeDiskForQuotaUsers boolean
 PATCH /api/v1/admin/settings response .linkCreation string
+PATCH /api/v1/admin/settings response .personalExport boolean
 PATCH /api/v1/admin/settings response .updateCheck boolean
 PATCH /api/v1/admin/spaces/{id} request . object
 PATCH /api/v1/admin/spaces/{id} request .access array nullable
@@ -2300,6 +2303,8 @@ error confirm_required
 error conflict
 error conflict_stale
 error directory_unavailable
+error export_disabled
+error export_running
 error file_changed
 error file_type_blocked
 error forbidden
@@ -2434,6 +2439,7 @@ route DELETE /api/v1/favorites/{nodeId}
 route DELETE /api/v1/nodes/{id}
 route DELETE /api/v1/trash
 route DELETE /api/v1/trash/{id}
+route GET /api/v1/account/export
 route GET /api/v1/account/sso
 route GET /api/v1/account/tokens
 route GET /api/v1/admin/about

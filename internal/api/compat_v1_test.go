@@ -70,6 +70,7 @@ func typ[T any]() reflect.Type { return reflect.TypeFor[T]() }
 // it names a route that is gone.
 var apiV1Routes = map[string]v1Route{
 	"POST /account/password":   {req: []any{typ[changePasswordRequest]()}},
+	"GET /account/export":      {},
 	"GET /account/sso":         {resp: []any{typ[accountSSOJSON]()}},
 	"POST /account/sso/link":   {req: []any{typ[ssoLinkRequest]()}, resp: []any{obj{"url": typ[string]()}}},
 	"POST /account/sso/unlink": {req: []any{typ[ssoLinkRequest]()}},

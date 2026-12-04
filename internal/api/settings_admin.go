@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 
 	"github.com/quelquun667/orrby/internal/auth"
 )
@@ -37,6 +38,9 @@ type adminSettingsJSON struct {
 	// UpdateCheck is the check for a new version (updates.go), on by
 	// default.
 	UpdateCheck bool `json:"updateCheck"`
+	// PersonalExport: each person may export their own data, the archive
+	// of GET /account/export and the exports of the addons (account_export.go).
+	PersonalExport bool `json:"personalExport"`
 }
 
 // linkCreationDefault is the server's default of the permission "Create
@@ -63,7 +67,12 @@ func (s *Server) adminSettingsOf(ctx context.Context) (adminSettingsJSON, error)
 		return adminSettingsJSON{}, err
 	}
 	check, err := s.updateCheckOn(ctx)
-	return adminSettingsJSON{HomeDiskForQuotaUsers: on, LinkCreation: link, UpdateCheck: check}, err
+	if err != nil {
+		return adminSettingsJSON{}, err
+	}
+	export, err := s.personalExportOn(ctx)
+	return adminSettingsJSON{HomeDiskForQuotaUsers: on, LinkCreation: link, UpdateCheck: check,
+		PersonalExport: export}, err
 }
 
 func (s *Server) getAdminSettings(w http.ResponseWriter, r *http.Request) {
@@ -90,7 +99,7 @@ func (s *Server) patchAdminSettings(w http.ResponseWriter, r *http.Request) {
 	fields := map[string]string{}
 	var homeDisk *bool
 	var linkCreation *string
-	var updateCheck *bool
+	var updateCheck, personalExport *bool
 	for name, v := range raw {
 		switch name {
 		case "updateCheck":
@@ -114,6 +123,13 @@ func (s *Server) patchAdminSettings(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			linkCreation = &str
+		case "personalExport":
+			var b bool
+			if bytes.Equal(bytes.TrimSpace(v), []byte("null")) || json.Unmarshal(v, &b) != nil {
+				fields[name] = auth.FieldInvalid
+				continue
+			}
+			personalExport = &b
 		default:
 			fields[name] = auth.FieldInvalid
 		}
@@ -143,6 +159,12 @@ func (s *Server) patchAdminSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if updateCheck != nil {
 		if err := s.saveUpdateCheck(r, *updateCheck); err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+	}
+	if personalExport != nil {
+		if err := s.setSettingAudited(r, settingPersonalExport, strconv.FormatBool(*personalExport)); err != nil {
 			s.internalError(w, r, err)
 			return
 		}

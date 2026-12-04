@@ -147,6 +147,26 @@ func TestZipDownload(t *testing.T) {
 	wantStatus(t, f.zipAsk(nil, "docs"), http.StatusUnauthorized)
 }
 
+// The full-width "／", "＼", "．" and "：" leave POST /zip, and the account's
+// archive, as "_": a Windows unzip tool would read them as "/", "\", "."
+// and ":".
+func TestZipFullWidthNames(t *testing.T) {
+	f := newFilesTest(t, func(o *Options) { o.Addons = newExportAddons(t, http.StatusOK) })
+	f.addNode("dir", f.alexSpace, "", "．．", true)
+	f.addFile("a", f.alexSpace, "dir", "a／b＼c.txt", "alpha")
+	f.addFile("c", f.alexSpace, "", "Ｃ：x.txt", "drive")
+	want := "__/,__/a_b_c.txt,Ｃ_x.txt"
+	if got := readZip(t, f.zipFetch(f.alexC, "dir", "c")); zipNames(got) != want || got["__/a_b_c.txt"] != "alpha" {
+		t.Errorf("POST /zip = %s\nwant %s", zipNames(got), want)
+	}
+	got, _ := exportOf(t, f, f.alexC)
+	for _, n := range []string{"files/__/", "files/__/a_b_c.txt", "files/Ｃ_x.txt"} {
+		if _, ok := got[n]; !ok {
+			t.Errorf("%s not in the export: %s", n, zipNames(got))
+		}
+	}
+}
+
 func TestZipAccessAndSpaces(t *testing.T) {
 	f := newFilesTest(t)
 	f.exec(`INSERT INTO spaces (id, name, type) VALUES (200, 'Team', 'managed')`)

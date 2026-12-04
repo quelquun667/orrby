@@ -24,6 +24,7 @@ export const AUDIT_AREAS: readonly AuditArea[] = [
 	'node',
 	'link',
 	'token',
+	'account',
 	'setting',
 	'storage',
 	'mount',
@@ -60,6 +61,8 @@ export function areaLabel(area: AuditArea, locale: Locale = getLocale()): string
 			return m.journal_area_addon({}, o);
 		case 'directory':
 			return m.journal_area_directory({}, o);
+		case 'account':
+			return m.journal_area_account({}, o);
 		case 'upload':
 			return m.journal_area_upload({}, o);
 	}
@@ -558,6 +561,9 @@ export function describeEvent(event: AuditEvent, locale: Locale = getLocale()): 
 					) + change()
 				: m.journal_addon_update({ actor, target }, o);
 		}
+
+		case 'account.export':
+			return m.journal_account_export({ actor }, o);
 
 		case 'directory.admin_granted':
 			return m.journal_directory_admin_granted({ target }, o);
