@@ -377,7 +377,7 @@ func TestNoteChangedTwiceInAnImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	if s := e.indexState(); s != (indexState{queued: 1, gone: 1}) {
-		t.Fatalf("after two changes in an import, state = %+v, want 1 queued and the first values kept once", s)
+		t.Errorf("after two changes in an import, state = %+v, want 1 queued and the first values kept once", s)
 	}
 	if err := indexAll(t.Context(), e.db); err != nil {
 		t.Fatal(err)
