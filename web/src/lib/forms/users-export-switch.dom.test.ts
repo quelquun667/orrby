@@ -1,6 +1,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '#lib/api/index.ts';
+import { session } from '#lib/auth/session.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
 import LeaveGuard from './LeaveGuard.svelte';
 import UsersPage from './UsersPageHost.test-host.svelte';
@@ -66,6 +67,30 @@ describe('the export switch', () => {
 		expect(update).toHaveBeenCalledTimes(1);
 		expect(update).toHaveBeenCalledWith({ personalExport: false });
 		expect(pending.count).toBe(0);
+	});
+
+	it('refreshes the session after Save, so canExport follows the new value', async () => {
+		vi.spyOn(api, 'updateAdminSettings').mockResolvedValue({
+			homeDiskForQuotaUsers: false,
+			linkCreation: 'everyone',
+			personalExport: false
+		});
+		vi.spyOn(api, 'me').mockResolvedValue({ canExport: false } as never);
+		session.canExport = true;
+		const box = await openPage();
+		box.click();
+		flushSync();
+		await pending.save();
+		expect(session.canExport).toBe(false);
+		session.canExport = false;
+	});
+
+	it('describes the checkbox itself with the help text', async () => {
+		const box = await openPage();
+		expect(box.getAttribute('aria-describedby')).toBe('export-default-hint');
+		expect(document.getElementById('export-default-hint')?.textContent?.trim()).toBe(
+			m.admin_users_export_hint()
+		);
 	});
 
 	it('drops the change when it is flipped back', async () => {
