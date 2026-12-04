@@ -10,6 +10,16 @@ published.
 
 ## [Unreleased]
 
+### Fixed
+
+- **An update that changes only a component's tables** (Notes, Calendar,
+  Reminders...) now copies the database first, to
+  `backups/orrby-before-component-update-<date>.db`, so that you can go back
+  to the version you ran before. When the copy cannot be taken (no space
+  left, for example), that component is not updated and shows the reason in
+  Administration, Components; the others start. See [Roll
+  back](docs/upgrade.md#roll-back).
+
 ## [1.2.0] - 2026-12-04
 
 Orrby now tells administrators when a new version is out, and shows them how

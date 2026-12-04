@@ -12,9 +12,10 @@ From 1.0, an update of Orrby never breaks your data, your scripts, your setup or
 - Migrations only add: tables, columns, indexes, triggers, and rows (a new column may be filled from the data already there). They never drop, rename or overwrite a table, a column, an index or rows. The migrations of the components follow the same rule.
 - A migration that a version has shipped never changes afterwards: a fix goes into a new migration.
 - Before it migrates its schema, Orrby copies the database to `backups/` in the data folder (`orrby-<old schema>-to-<new schema>-<date>.db`). An update that does not change the schema takes no copy.
+- The same holds for the components: before a component already added migrates its tables at start, Orrby copies the database once (`orrby-before-component-update-<date>.db`, the newest three kept). Without that copy (no space left, a folder it cannot write), the component is not migrated and stays in error with the reason (Administration, Components); the others start. Adding a component from Administration or with `orrby install` copies the database first too (`orrby-before-addons-<date>.db`), and its migrations run after that copy. A component added for the first time takes no copy of its own.
 - An older Orrby refuses a database from a newer one and changes nothing (exit code 1, `database schema N comes from a newer version of Orrby`).
 
-Proof: `TestV02MigrationFrom010` (`internal/db/v02schema_test.go`) migrates a database of 0.1.0 (schema 14) with its files to the latest schema in one run; each later step has a test of its own (`TestV02bMigrationFrom019`, `TestHistoryUpgradeFrom020`, `TestTasksUpgradeFrom27`, `TestShareLinksUpgradeFrom29`, `TestDirectoryUpgradeFrom33`, `TestIdentityNameUpgradeFrom34`). `TestMigrateCopiesBeforeApplying`, `TestMigrateKeepsTheLastThreeCopies` and `TestMigrateRefusesANewerSchema` (`internal/db/migrate_test.go`) hold the copy, its count and the refusal.
+Proof: `TestV02MigrationFrom010` (`internal/db/v02schema_test.go`) migrates a database of 0.1.0 (schema 14) with its files to the latest schema in one run; each later step has a test of its own (`TestV02bMigrationFrom019`, `TestHistoryUpgradeFrom020`, `TestTasksUpgradeFrom27`, `TestShareLinksUpgradeFrom29`, `TestDirectoryUpgradeFrom33`, `TestIdentityNameUpgradeFrom34`). `TestMigrateCopiesBeforeApplying`, `TestMigrateKeepsTheLastThreeCopies` and `TestMigrateRefusesANewerSchema` (`internal/db/migrate_test.go`) hold the copy, its count and the refusal. For the components, the tests of `internal/addonhost/update_copy_test.go` hold the copy at start (one for all of them, holding the older schema), the refusal without a copy, and the copy that `orrby install` and Administration take.
 
 ### The API
 
@@ -48,6 +49,8 @@ The same rule, only add, holds for:
 ## Going back to an older version
 
 Only by putting back the copy of the database that the update took, as in [Upgrade and roll back](upgrade.md#roll-back). An older Orrby refuses the newer database, and what was done since the update is lost.
+
+Which copy: the one dated just before the update. When the update migrated the core's schema, it is `orrby-<old schema>-to-<new schema>-<date>.db`; when it migrated only components (the core's schema did not change), it is `orrby-before-component-update-<date>.db`. When it did both, put back the core's copy: it was taken first, before any component migrated. Without that, the older version starts but keeps the updated components in error (`schema version N is newer than this build's N-1`).
 
 ## What is not kept
 
