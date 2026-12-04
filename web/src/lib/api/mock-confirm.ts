@@ -56,6 +56,14 @@ export function withConfirmDemo(
 		updateUser: guarded(api.updateUser),
 		deleteUser: guarded(api.deleteUser),
 		saveAddonSettings: guarded(api.saveAddonSettings),
+		// 1.4: the server backup asks a confirmation for what it writes and downloads.
+		serverBackup: {
+			...api.serverBackup,
+			saveSchedule: guarded(api.serverBackup.saveSchedule),
+			run: guarded(api.serverBackup.run),
+			confirmDownload: guarded(api.serverBackup.confirmDownload),
+			confirmArchive: guarded(api.serverBackup.confirmArchive)
+		},
 		// An erase of a component's data only: a plan that adds or keeps the data goes on.
 		applyAddons: (request) =>
 			request.changes.some((c) => c.data === 'erase')

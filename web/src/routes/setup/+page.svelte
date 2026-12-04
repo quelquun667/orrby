@@ -22,6 +22,8 @@
 	import AuthCard from '#lib/components/auth/AuthCard.svelte';
 	import AccountStep from '#lib/components/setup/AccountStep.svelte';
 	import CodeStep from '#lib/components/setup/CodeStep.svelte';
+	import ModeStep from '#lib/components/setup/ModeStep.svelte';
+	import RestoreFlow from '#lib/components/setup/RestoreFlow.svelte';
 	import AudienceStep from '#lib/components/setup/AudienceStep.svelte';
 	import StorageStep from '#lib/components/setup/StorageStep.svelte';
 	import SummaryStep from '#lib/components/setup/SummaryStep.svelte';
@@ -55,6 +57,8 @@
 	];
 
 	const form = $state(defaultForm());
+	/* After the code: a new server, or the restore of a backup (1.4, #23). */
+	let flow = $state<'choose' | 'new' | 'restore'>('choose');
 	let step = $state(0);
 	let direction = $state(1);
 	let done = $state(false);
@@ -97,6 +101,13 @@
 		if (target >= 1 && target <= 5) {
 			code = MOCK_SETUP_CODE;
 			codeOk = true;
+			flow = 'new';
+		}
+		// `?choose=1`: the choice after the code; `?restore=<state>`: the restore (`&stage=passphrase|summary`).
+		if (params.get('choose') || params.get('restore')) {
+			code = MOCK_SETUP_CODE;
+			codeOk = true;
+			flow = params.get('restore') ? 'restore' : 'choose';
 		}
 		if (target >= 1 && target <= 4) step = target - 1;
 		if (target === 5) done = true;
@@ -203,6 +214,7 @@
 	 */
 	function codeLost() {
 		codeOk = false;
+		flow = 'choose';
 		code = '';
 		codeTouched = false;
 		codeProblem = m.setup_code_changed();
@@ -357,6 +369,12 @@
 		untrack(() => void runCheckup());
 	});
 
+	/** The restore is done and the server answers again: to the sign-in. */
+	async function restored() {
+		await session.load(true);
+		await goto(resolve('/login'));
+	}
+
 	/*
 	 * The link in the logs (ORRBY_BASE_URL set) carries the code in the
 	 * fragment: drop it from the address bar, fill it in, check it. Pasted
@@ -382,6 +400,7 @@
 	$effect(() => {
 		void step;
 		void codeOk;
+		void flow;
 		if (done) readyHeading?.focus();
 		else
 			(
@@ -435,6 +454,23 @@
 				<Button type="submit" loading={checkingCode}>{m.action_continue()}</Button>
 			</div>
 		</form>
+	{:else if flow === 'choose'}
+		<h1 class="sr-only">{m.setup_title()}</h1>
+		<div bind:this={container} class="step">
+			<ModeStep choose={(chosen) => (flow = chosen)} />
+		</div>
+	{:else if flow === 'restore'}
+		<h1 class="sr-only">{m.setup_title()}</h1>
+		<RestoreFlow
+			run={withCode}
+			onback={() => (flow = 'choose')}
+			onready={restored}
+			prefill={MOCK_API
+				? ((['passphrase', 'summary'] as const).find(
+						(stage) => page.url.searchParams.get('stage') === stage
+					) ?? null)
+				: null}
+		/>
 	{:else}
 		<h1 class="sr-only">{m.setup_title()}</h1>
 		<ol class="mb-6 flex items-center gap-2" aria-label={m.setup_steps_label()}>
@@ -525,7 +561,9 @@
 						{m.action_back()}
 					</Button>
 				{:else}
-					<span></span>
+					<Button variant="ghost" onclick={() => (flow = 'choose')}>
+						{m.action_back()}
+					</Button>
 				{/if}
 				<Button
 					type="submit"
