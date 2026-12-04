@@ -372,20 +372,33 @@ func cleanText(s string, max int) string {
 const maxFileStem = 120
 
 // windowsReserved are the names Windows refuses for a file, whatever the
-// extension.
+// extension: COM and LPT with a digit from 0 to 9 or a superscript one,
+// two or three (Windows counts them as digits there), and the console's
+// CONIN$ and CONOUT$.
 var windowsReserved = map[string]bool{"CON": true, "PRN": true, "AUX": true, "NUL": true,
-	"COM1": true, "COM2": true, "COM3": true, "COM4": true, "COM5": true, "COM6": true, "COM7": true, "COM8": true, "COM9": true,
-	"LPT1": true, "LPT2": true, "LPT3": true, "LPT4": true, "LPT5": true, "LPT6": true, "LPT7": true, "LPT8": true, "LPT9": true}
+	"CONIN$": true, "CONOUT$": true,
+	"COM0": true, "COM1": true, "COM2": true, "COM3": true, "COM4": true, "COM5": true, "COM6": true, "COM7": true, "COM8": true, "COM9": true,
+	"COM\u00b9": true, "COM\u00b2": true, "COM\u00b3": true,
+	"LPT0": true, "LPT1": true, "LPT2": true, "LPT3": true, "LPT4": true, "LPT5": true, "LPT6": true, "LPT7": true, "LPT8": true, "LPT9": true,
+	"LPT\u00b9": true, "LPT\u00b2": true, "LPT\u00b3": true}
+
+// lookalikeSeparators are the characters Windows may turn into "/", "\"
+// or "." when it writes a name in an ANSI code page (its "best fit"), so
+// that a name holding them could climb out of its folder once unpacked:
+// the fullwidth solidus, reverse solidus and full stop, the division
+// slash, the fraction slash and the big solidus.
+const lookalikeSeparators = "\uff0f\uff3c\uff0e\u2215\u2044\u29f8"
 
 // safeFileName turns a title or a notebook name into a name every system
-// takes (Windows, macOS, Linux): the characters they refuse become "_",
+// takes (Windows, macOS, Linux): the characters they refuse, and those
+// Windows may turn into a separator or a dot, become "_",
 // no "." at the start (a hidden file, which an import skips), no "." or
 // space at the end, no name Windows keeps for itself, at most maxFileStem
 // bytes. It is never empty, never "." nor "..", and holds no separator.
 func safeFileName(s string) string {
 	s = strings.Map(func(r rune) rune {
 		switch {
-		case strings.ContainsRune(`<>:"/\|?*`, r), unicode.IsControl(r), isHiddenFormat(r), r == utf8.RuneError:
+		case strings.ContainsRune(`<>:"/\|?*`+lookalikeSeparators, r), unicode.IsControl(r), isHiddenFormat(r), r == utf8.RuneError:
 			return '_'
 		}
 		return r

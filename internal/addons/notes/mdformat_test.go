@@ -109,6 +109,23 @@ func TestSafeFileNames(t *testing.T) {
 		"nul.txt":             "_nul.txt",
 		"Console":             "Console",
 		"a\u202eb\x00c":       "a_b_c",
+		// Characters Windows writes as "/", "\" or "." in an ANSI code page.
+		"\uff0e\uff0e\uff0fetc\uff3cx": "___etc_x",
+		"a\u2215b\u2044c\u29f8d":       "a_b_c_d",
+		// The other names Windows keeps, whatever the case and extension.
+		"COM0":        "_COM0",
+		"lpt0.md":     "_lpt0.md",
+		"COM\u00b9":   "_COM\u00b9",
+		"com\u00b2.x": "_com\u00b2.x",
+		"Com\u00b3":   "_Com\u00b3",
+		"LPT\u00b9":   "_LPT\u00b9",
+		"lpt\u00b2":   "_lpt\u00b2",
+		"LPT\u00b3.a": "_LPT\u00b3.a",
+		"CONIN$":      "_CONIN$",
+		"conout$.txt": "_conout$.txt",
+		"Conin$ .md":  "_Conin$ .md",
+		"COM10":       "COM10",
+		"CONIN":       "CONIN",
 	}
 	for in, want := range cases {
 		if got := safeFileName(in); got != want {
