@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -527,6 +528,11 @@ func TestRestoreRunsOnceAndHoldsSetup(t *testing.T) {
 	id := re.createUpload(4)
 	wantStatus(t, re.patch(id, 0, "good"), http.StatusNoContent)
 	release := make(chan struct{})
+	// Whatever way the test ends, the fake restore returns (the server's
+	// Close waits for it).
+	var once sync.Once
+	free := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(free)
 	entered := make(chan serverbackup.Target, 1)
 	re.restore = func(ctx context.Context, r io.Reader, p string, tg serverbackup.Target, progress func(serverbackup.Progress)) (serverbackup.Manifest, serverbackup.End, error) {
 		b, err := io.ReadAll(r)
@@ -556,7 +562,7 @@ func TestRestoreRunsOnceAndHoldsSetup(t *testing.T) {
 	if re.dones.Load() != 0 {
 		t.Fatal("restarted before the end")
 	}
-	close(release)
+	free()
 	if j := re.waitJob(); j.State != restoreDone || j.Error != nil {
 		t.Errorf("job = %+v", j)
 	}
