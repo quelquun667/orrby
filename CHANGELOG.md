@@ -10,6 +10,20 @@ published.
 
 ## [Unreleased]
 
+### Fixed
+
+- **An update that changes only a component's tables** (Notes, Calendar,
+  Reminders...) now copies the database first, to
+  `backups/orrby-before-component-update-<date>.db`, so that you can go back
+  to the version you ran before. When the copy cannot be taken (no space
+  left, for example), that component is not updated and shows the reason in
+  Administration, Components; the others start. When that update fails,
+  the next starts of the same version reuse the same copy instead of taking
+  another, and the error names it: it always takes you back to the version
+  that ran just before. An update that also changes the core's tables uses
+  the core's copy for the components instead of taking a second one. See
+  [Roll back](docs/upgrade.md#roll-back).
+
 ### New
 
 - **Notes, export and import**: export all your notes as Markdown files in a
@@ -43,29 +57,15 @@ published.
   says it was interrupted (not cancelled), keeps what was already brought
   back, and the import does not start again by itself: start it again from
   My account.
+- **An Export button in Notes, Calendar and Reminders**: one click downloads
+  your notes, events or reminders. Administration, Users has the switch
+  "Everyone can export their data", saved with the other settings, and the
+  window that erases a component says whether people can still export first.
 - **My data, in My account**: a section to export everything you own (with
   or without a passphrase) and to bring it back: an archive, or the file of
   Notes, Calendar or Reminders, merging or replacing. The summary of an
   import says what was added, already there, updated, skipped and, for a
   calendar or reminders file from another app, what Orrby does not keep.
-- **An Export button in Notes, Calendar and Reminders**: one click downloads
-  your notes, events or reminders. Administration, Users has the switch
-  "Everyone can export their data", saved with the other settings, and the
-  window that erases a component says whether people can still export first.
-
-### Fixed
-
-- **An update that changes only a component's tables** (Notes, Calendar,
-  Reminders...) now copies the database first, to
-  `backups/orrby-before-component-update-<date>.db`, so that you can go back
-  to the version you ran before. When the copy cannot be taken (no space
-  left, for example), that component is not updated and shows the reason in
-  Administration, Components; the others start. When that update fails,
-  the next starts of the same version reuse the same copy instead of taking
-  another, and the error names it: it always takes you back to the version
-  that ran just before. An update that also changes the core's tables uses
-  the core's copy for the components instead of taking a second one. See
-  [Roll back](docs/upgrade.md#roll-back).
 
 ## [1.2.0] - 2026-12-04
 
