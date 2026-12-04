@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -346,10 +345,16 @@ func TestImportRefusesBombs(t *testing.T) {
 		t.Errorf("too long = %d %s", rec.Code, rec.Body)
 	}
 	// A note over 1 MiB is left out; the others come in.
-	rnd := rand.New(rand.NewPCG(1, 2))
+	// Letters drawn by a fixed xorshift, so that the text does not pack
+	// like a bomb.
+	const alphabet = "abcdefghijklmnopqrstuvwxyz"
 	large := make([]byte, MaxBody+1)
+	x := uint32(2463534242)
 	for i := range large {
-		large[i] = 'a' + byte(rnd.IntN(26))
+		x ^= x << 13
+		x ^= x >> 17
+		x ^= x << 5
+		large[i] = alphabet[x%uint32(len(alphabet))]
 	}
 	res := e.imported(alex, "merge", zipOf(t, map[string]string{"Grande.md": string(large), "petite.md": "p"}))
 	if res.Added != 1 || !slices.Equal(res.Skipped, []skippedJSON{{Name: "Grande", Reason: "too_large"}}) {

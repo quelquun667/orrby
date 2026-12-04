@@ -192,7 +192,11 @@ type importer struct {
 func runImport(ctx context.Context, h addon.Host, owner addon.UserID, zr *zip.Reader, replace bool) (importResult, error) {
 	var unpacked int64
 	for _, f := range zr.File {
-		unpacked += int64(f.UncompressedSize64) + rowOverhead
+		n, err := zipFigure(f.UncompressedSize64)
+		if err != nil {
+			return importResult{}, err
+		}
+		unpacked += n + rowOverhead
 	}
 	if err := h.RequireRoom(ctx, unpacked); err != nil {
 		return importResult{}, err
@@ -285,8 +289,15 @@ type renamedNotebook struct {
 // loadLabels reads owner's notebooks and tags by name key.
 func (im *importer) loadLabels() error {
 	im.notebooks, im.tags = map[string]int64{}, map[string]int64{}
-	for table, m := range map[string]map[string]int64{"a_notes_notebooks": im.notebooks, "a_notes_tags": im.tags} {
-		rows, err := im.tx.QueryContext(im.ctx, `SELECT id, name_key, name FROM `+table+` WHERE owner_id = ? ORDER BY name_key, id`, int64(im.owner))
+	for _, l := range []struct {
+		query     string
+		m         map[string]int64
+		notebooks bool
+	}{
+		{`SELECT id, name_key, name FROM a_notes_notebooks WHERE owner_id = ? ORDER BY name_key, id`, im.notebooks, true},
+		{`SELECT id, name_key, name FROM a_notes_tags WHERE owner_id = ? ORDER BY name_key, id`, im.tags, false},
+	} {
+		rows, err := im.tx.QueryContext(im.ctx, l.query, int64(im.owner))
 		if err != nil {
 			return err
 		}
@@ -297,8 +308,8 @@ func (im *importer) loadLabels() error {
 				_ = rows.Close()
 				return err
 			}
-			m[key] = id
-			if table == "a_notes_notebooks" && safeFileName(name) != name {
+			l.m[key] = id
+			if l.notebooks && safeFileName(name) != name {
 				im.renamed = append(im.renamed, renamedNotebook{id, name})
 			}
 		}

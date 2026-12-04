@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 )
 
 // The checks of a zip sent to an import, made before any entry is read
@@ -101,8 +102,8 @@ func checkDirectory(r io.ReaderAt, size int64) error {
 	end := buf[at : at+eocdLen]
 	eocdAt := size - tail + int64(at)
 	records := uint64(binary.LittleEndian.Uint16(end[10:]))
-	dirSize := uint64(binary.LittleEndian.Uint32(end[12:]))
-	dirOffset := uint64(binary.LittleEndian.Uint32(end[16:]))
+	dirSize := int64(binary.LittleEndian.Uint32(end[12:]))
+	dirOffset := int64(binary.LittleEndian.Uint32(end[16:]))
 	dirEnd := eocdAt
 	if records == 0xffff || dirSize == 0xffffffff || dirOffset == 0xffffffff {
 		// Zip64: the locator just before the end record names the zip64
@@ -114,26 +115,33 @@ func checkDirectory(r io.ReaderAt, size int64) error {
 		if _, err := r.ReadAt(loc[:], eocdAt-zip64LocatorLen); err != nil || !bytes.Equal(loc[:4], []byte("PK\x06\x07")) {
 			return errZipInvalid
 		}
-		off := binary.LittleEndian.Uint64(loc[8:])
+		off, err := zipFigure(binary.LittleEndian.Uint64(loc[8:]))
+		if err != nil {
+			return err
+		}
 		var rec [zip64EndLen]byte
-		if off > uint64(size-zip64EndLen) {
+		if off > size-zip64EndLen {
 			return errZipInvalid
 		}
-		if _, err := r.ReadAt(rec[:], int64(off)); err != nil || !bytes.Equal(rec[:4], []byte("PK\x06\x06")) {
+		if _, err := r.ReadAt(rec[:], off); err != nil || !bytes.Equal(rec[:4], []byte("PK\x06\x06")) {
 			return errZipInvalid
 		}
 		records = binary.LittleEndian.Uint64(rec[32:])
-		dirSize = binary.LittleEndian.Uint64(rec[40:])
-		dirOffset = binary.LittleEndian.Uint64(rec[48:])
-		dirEnd = int64(off)
+		if dirSize, err = zipFigure(binary.LittleEndian.Uint64(rec[40:])); err != nil {
+			return err
+		}
+		if dirOffset, err = zipFigure(binary.LittleEndian.Uint64(rec[48:])); err != nil {
+			return err
+		}
+		dirEnd = off
 	}
 	if records > maxZipEntries {
 		return errZipTooLarge
 	}
-	if dirOffset > uint64(dirEnd) || dirSize != uint64(dirEnd)-dirOffset {
+	if dirOffset > dirEnd || dirSize != dirEnd-dirOffset {
 		return errZipInvalid
 	}
-	br := bufio.NewReader(io.NewSectionReader(r, int64(dirOffset), int64(dirSize)))
+	br := bufio.NewReader(io.NewSectionReader(r, dirOffset, dirSize))
 	var h [dirHeaderLen]byte
 	for n := 0; ; n++ {
 		if _, err := io.ReadFull(br, h[:]); errors.Is(err, io.EOF) {
@@ -158,7 +166,7 @@ func checkDirectory(r io.ReaderAt, size int64) error {
 // readEntry reads an entry of at most limit bytes: errEntryTooLarge past
 // it, whatever the entry declared, and without reading further.
 func readEntry(f *zip.File, limit int64) ([]byte, error) {
-	if f.UncompressedSize64 > uint64(limit) {
+	if n, err := zipFigure(f.UncompressedSize64); err != nil || n > limit {
 		return nil, errEntryTooLarge
 	}
 	rc, err := f.Open()
@@ -174,6 +182,16 @@ func readEntry(f *zip.File, limit int64) ([]byte, error) {
 		return nil, errEntryTooLarge
 	}
 	return data, nil
+}
+
+// zipFigure reads a size or an offset a zip declares as an int64. Past
+// math.MaxInt64 (no zip is that long) the zip is refused as too large,
+// rather than read at a negative offset.
+func zipFigure(v uint64) (int64, error) {
+	if v > math.MaxInt64 {
+		return 0, errZipTooLarge
+	}
+	return int64(v), nil
 }
 
 // errEntryTooLarge: an entry over its limit.

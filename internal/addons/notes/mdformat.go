@@ -250,10 +250,13 @@ func doubleQuoted(v string) (string, string) {
 			case 'x', 'u', 'U':
 				n := map[byte]int{'x': 2, 'u': 4, 'U': 8}[e]
 				if i+n < len(v) {
-					if code, err := strconv.ParseUint(v[i+1:i+1+n], 16, 32); err == nil && utf8.ValidRune(rune(code)) {
-						b.WriteRune(rune(code))
-						i += n
-						continue
+					code, err := strconv.ParseUint(v[i+1:i+1+n], 16, 32)
+					if err == nil && code <= unicode.MaxRune {
+						if r := rune(code); utf8.ValidRune(r) {
+							b.WriteRune(r)
+							i += n
+							continue
+						}
 					}
 				}
 				b.WriteByte(e)

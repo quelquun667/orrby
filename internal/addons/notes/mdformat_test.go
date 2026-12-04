@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"slices"
 	"strconv"
@@ -38,7 +39,7 @@ func TestMarkdownRoundTrip(t *testing.T) {
 
 func readFixture(t *testing.T, name string) string {
 	t.Helper()
-	b, err := os.ReadFile("testdata/" + name)
+	b, err := fs.ReadFile(os.DirFS("testdata"), name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +97,7 @@ func TestMarkdownNotAHeader(t *testing.T) {
 // File names fit every system, keep no separator nor "..", are bounded,
 // and two equal titles give "Title (2)", case aside.
 func TestSafeFileNames(t *testing.T) {
-	cases := map[string]string{
+	cases := map[string]string{ //nolint:gosec // G101: file names and their safe form, no credential
 		"Courses":             "Courses",
 		"a/b\\c:d*e?f\"g<h>|": "a_b_c_d_e_f_g_h__",
 		"..":                  "Untitled",
