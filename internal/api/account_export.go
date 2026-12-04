@@ -412,8 +412,14 @@ func (s *Server) serveAccountExport(w http.ResponseWriter, r *http.Request, pass
 	var sealed io.WriteCloser
 	if encrypted {
 		// The key is derived (scrypt, about a second) and age's header
-		// written: the answer starts here.
-		if sealed, err = agecrypt.Encrypt(w, passphrase); err != nil {
+		// written: the answer starts here. One derivation at a time on the
+		// server (agecrypt): if another is running, nothing is sent yet.
+		if sealed, err = agecrypt.TryEncrypt(w, passphrase); errors.Is(err, agecrypt.ErrBusy) {
+			h.Del("Content-Disposition")
+			h.Set("Retry-After", "2")
+			writeError(w, http.StatusServiceUnavailable, "busy", "Another archive is being protected right now. Try again in a few seconds.")
+			return
+		} else if err != nil {
 			s.internalError(w, r, err)
 			return
 		}
