@@ -132,6 +132,15 @@ func backupCatchUp(s backupSchedule, lastOK, now time.Time) bool {
 	return lastOK.IsZero() || now.Sub(lastOK) > backupPeriod(s)
 }
 
+// backupArchiveFetchAllowed reports whether a download of a file of the
+// backup folder may go, from the browser's Sec-Fetch-Site: refused only
+// when another site started it ("cross-site"). Orrby's own pages send
+// "same-origin"; an address typed or opened from a bookmark sends "none";
+// a client that is not a browser sends nothing. Pure.
+func backupArchiveFetchAllowed(secFetchSite string) bool {
+	return !strings.EqualFold(strings.TrimSpace(secFetchSite), "cross-site")
+}
+
 // What a backup to the folder does to backup_alert.
 type backupAlertChange int
 

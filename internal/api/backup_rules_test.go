@@ -108,6 +108,17 @@ func TestBackupCatchUp(t *testing.T) {
 	}
 }
 
+func TestBackupArchiveFetchAllowed(t *testing.T) {
+	for v, want := range map[string]bool{
+		"": true, "none": true, "same-origin": true, "same-site": true,
+		"cross-site": false, "Cross-Site": false, " cross-site ": false,
+	} {
+		if got := backupArchiveFetchAllowed(v); got != want {
+			t.Errorf("backupArchiveFetchAllowed(%q) = %v, want %v", v, got, want)
+		}
+	}
+}
+
 func TestBackupAlertAfter(t *testing.T) {
 	for _, c := range []struct {
 		ok, auto, stopped, enabled bool

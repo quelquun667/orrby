@@ -427,6 +427,13 @@ func (s *Server) startFolderBackup(auto bool) bool {
 
 // GET /admin/backup/archives/{name}: a file of the backup folder.
 func (s *Server) adminBackupArchive(w http.ResponseWriter, r *http.Request) {
+	// A GET carries the session's cookie even from a link on another site
+	// (SameSite=Lax): such a link never starts reading an archive.
+	if !backupArchiveFetchAllowed(r.Header.Get("Sec-Fetch-Site")) {
+		writeError(w, http.StatusForbidden, "cross_site",
+			"A backup is only downloaded from Orrby's own pages, not from a link on another site.")
+		return
+	}
 	sess := currentSession(r)
 	if sess == nil || !s.recentlyConfirmed(w, r, sess) {
 		return

@@ -305,6 +305,8 @@ export type ServerErrorCode =
 	| 'invalid_keep'
 	| 'invalid_schedule'
 	| 'backup_folder_unusable'
+	// GET /admin/backup/archives/{name} started from another site.
+	| 'cross_site'
 	| 'restore_running'
 	| 'restore_storage_unreachable'
 	| 'backup_passphrase_wrong'

@@ -472,6 +472,16 @@ func TestAdminBackupFolderAndRotation(t *testing.T) {
 	if !strings.HasPrefix(rec.Body.String(), "FAKE") {
 		t.Errorf("body = %q", rec.Body.String())
 	}
+	// Started by a link on another site: refused before anything is read
+	// or written to the journal; from Orrby's own page it goes.
+	lines := b.count(`SELECT count(*) FROM audit_log WHERE action = 'backup.archive_download'`)
+	rec = b.do(http.MethodGet, "/api/v1/admin/backup/archives/"+name, nil, withCookie(b.admin), withHeader("Sec-Fetch-Site", "cross-site"))
+	wantBackupCode(t, rec, http.StatusForbidden, "cross_site")
+	if n := b.count(`SELECT count(*) FROM audit_log WHERE action = 'backup.archive_download'`); n != lines {
+		t.Errorf("a cross-site request wrote %d journal lines", n-lines)
+	}
+	rec = b.do(http.MethodGet, "/api/v1/admin/backup/archives/"+name, nil, withCookie(b.admin), withHeader("Sec-Fetch-Site", "same-origin"))
+	wantStatus(t, rec, http.StatusOK)
 	for _, bad := range []string{"notes.txt", "..%2Fsecret.key", "orrby-backup-bad.orrby", url.PathEscape(name + ".tmp")} {
 		wantStatus(t, b.do(http.MethodGet, "/api/v1/admin/backup/archives/"+bad, nil, withCookie(b.admin)), http.StatusNotFound)
 	}
