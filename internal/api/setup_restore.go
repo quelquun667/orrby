@@ -501,6 +501,10 @@ func (s *Server) setupRestoreStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rs := &s.restore
+	// No upload is created (which removes the one before) while this
+	// restore picks its archive.
+	rs.createMu.Lock()
+	defer rs.createMu.Unlock()
 	rs.mu.Lock()
 	switch {
 	case rs.busyLocked():

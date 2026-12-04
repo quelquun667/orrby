@@ -87,7 +87,8 @@ func TestServeRestartsOnceThenStopsOnSignal(t *testing.T) {
 	t.Cleanup(func() {
 		cancel()
 		select {
-		case <-done:
+		case err := <-done:
+			_ = err // checked by the test when it got this far
 		case <-time.After(shutdownGrace):
 		}
 	})
@@ -199,7 +200,8 @@ func TestRecoverRunsBeforeTheDatabaseOpens(t *testing.T) {
 	t.Cleanup(func() {
 		cancel()
 		select {
-		case <-done:
+		case err := <-done:
+			_ = err // checked by the test when it got this far
 		case <-time.After(shutdownGrace):
 		}
 	})

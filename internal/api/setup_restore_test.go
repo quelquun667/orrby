@@ -461,7 +461,7 @@ func TestRestoreUploadCutThenResumed(t *testing.T) {
 	wantStatus(t, re.patch(id, 2, "od"), http.StatusNoContent)
 	wantStatus(t, re.do(http.MethodPost, "/api/v1/setup/restore/manifest", uploadSource(id)), http.StatusOK)
 	// The bytes are on the disk, under the upload folder.
-	if b, err := os.ReadFile(filepath.Join(re.srv.uploadDir, "restore", id)); err != nil || string(b) != "good" {
+	if b, err := os.ReadFile(filepath.Join(re.srv.uploadDir, "restore", id)); /* #nosec G304 -- the test's folder */ err != nil || string(b) != "good" {
 		t.Errorf("upload file = %q, %v", b, err)
 	}
 
@@ -531,7 +531,7 @@ func TestRestoreRunsOnceAndHoldsSetup(t *testing.T) {
 	re.restore = func(ctx context.Context, r io.Reader, p string, tg serverbackup.Target, progress func(serverbackup.Progress)) (serverbackup.Manifest, serverbackup.End, error) {
 		b, err := io.ReadAll(r)
 		if err != nil || string(b) != "good" || p != restorePass {
-			return serverbackup.Manifest{}, serverbackup.End{}, fmt.Errorf("read %q, %v", b, err)
+			return serverbackup.Manifest{}, serverbackup.End{}, fmt.Errorf("read %q: %w", b, err)
 		}
 		progress(serverbackup.Progress{Step: serverbackup.StepObjects, ObjectsDone: 3, ObjectsTotal: 7, BytesDone: 30, BytesTotal: 70})
 		entered <- tg
