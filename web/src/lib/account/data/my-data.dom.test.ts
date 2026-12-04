@@ -7,6 +7,7 @@ import * as m from '#lib/paraglide/messages.js';
 import { getLocale, setLocale } from '#lib/paraglide/runtime.js';
 import ExportBlock from './ExportBlock.svelte';
 import ImportArchive from './ImportArchive.svelte';
+import ImportFile from './ImportFile.svelte';
 import ImportReportView from './ImportReportView.svelte';
 import PickHost from './PickFileDialogHost.test-host.svelte';
 import { readReport } from './rules.ts';
@@ -25,6 +26,7 @@ afterEach(() => {
 	mounted = [];
 	document.body.innerHTML = '';
 	session.canExport = false;
+	session.addons = [];
 	vi.restoreAllMocks();
 	vi.useRealTimers();
 	stopWatching?.abort();
@@ -416,6 +418,48 @@ describe('the import of an archive', () => {
 			m.my_data_err_passphrase_required()
 		);
 		expect(document.querySelector('[data-import-started]')).toBeNull();
+	});
+});
+
+describe('the file of a component', () => {
+	async function open() {
+		session.addons = [{ id: 'notes', state: 'added' }] as typeof session.addons;
+		vi.spyOn(api.myData, 'hasData').mockResolvedValue(true);
+		mounted.push(mount(ImportFile, { target: document.body }));
+		await settle();
+	}
+	const input = () => document.querySelector<HTMLInputElement>('[data-addon-input]')!;
+	const choose = async (name: string) => {
+		const picked = new File(['x'], name);
+		Object.defineProperty(input(), 'files', { value: [picked], configurable: true });
+		input().dispatchEvent(new Event('change', { bubbles: true }));
+		await settle();
+	};
+
+	it('opens the picker with a button of its own, and says the name of the file chosen', async () => {
+		await open();
+		// The native field says "Choose File" in the language of the browser: it stays out of sight.
+		expect(input().getAttribute('aria-hidden')).toBe('true');
+		expect(input().classList.contains('sr-only')).toBe(true);
+		const open_ = vi.spyOn(input(), 'click');
+		const button = document.querySelector<HTMLButtonElement>('[data-addon-pick]')!;
+		expect(button.textContent?.trim()).toBe(m.my_data_addon_pick());
+		button.click();
+		expect(open_).toHaveBeenCalledOnce();
+		expect(document.querySelector('[data-addon-picked]')).toBeNull();
+		await choose('mes-notes.zip');
+		expect(document.querySelector('[data-addon-picked]')?.textContent?.trim()).toBe(
+			m.my_data_addon_picked({ name: 'mes-notes.zip' })
+		);
+	});
+
+	it('says nothing of a file the component does not take', async () => {
+		await open();
+		await choose('agenda.ics');
+		expect(document.querySelector('[data-addon-picked]')).toBeNull();
+		expect(document.body.textContent).toContain(
+			m.my_data_addon_wrong_file({ extension: '.zip' })
+		);
 	});
 });
 
