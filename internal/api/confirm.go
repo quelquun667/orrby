@@ -82,24 +82,15 @@ const addonRoute = "/addons/{id}/*"
 // confirmedAddonWrites are the writes of the addons' own APIs that ask a
 // recent confirmation ("METHOD id path", path as the addon sees it): the
 // credentials Orrby uses with the directory and the provider, set as the
-// settings that name them are (PUT /admin/addons/{id}/settings); and an
-// import that replaces all of a person's own data of an addon, which every
-// person is asked to confirm (confirmAdminOnly).
+// settings that name them are (PUT /admin/addons/{id}/settings).
 var confirmedAddonWrites = map[string]bool{
-	"PUT ldap /password":             true,
-	"PUT sso /secret":                true,
+	"PUT ldap /password": true,
+	"PUT sso /secret":    true,
+	// An import that replaces the caller's own notes (issue #8).
+	"POST notes /import/replace": true,
+	// An import that replaces the caller's own events or reminders.
 	"POST calendar /import/replace":  true,
 	"POST reminders /import/replace": true,
-}
-
-// confirmAdminOnly reports whether the confirmation that route (and the
-// addon id of an addon's own route) asks is asked of an administrator
-// only: the /admin routes, and the writes of the addons whose settings
-// decide who signs in (ldap, sso), which refuse anyone else themselves.
-// Any other confirmed write is asked of everyone: an import that replaces
-// a person's own events or reminders. Pure.
-func confirmAdminOnly(route, id string) bool {
-	return strings.HasPrefix(route, "/admin/") || route == addonRoute && confirmedAddonSettings[id]
 }
 
 // addonNeedsConfirm reports whether the request method on path (as the
@@ -107,6 +98,14 @@ func confirmAdminOnly(route, id string) bool {
 // Pure.
 func addonNeedsConfirm(method, id, path string) bool {
 	return confirmedAddonWrites[method+" "+id+" "+path]
+}
+
+// addonConfirmsAnyone reports whether a confirmed write of an addon's own
+// API (path as the addon sees it) is asked of anyone who sends it, not
+// only of an administrator: an import that replaces a person's own data of
+// a component erases it, whoever they are (issue #8). Pure.
+func addonConfirmsAnyone(path string) bool {
+	return path == "/import/replace"
 }
 
 // needsConfirm reports whether the request method on route (the router's
@@ -250,14 +249,18 @@ func (s *Server) requireRecentConfirm(next http.Handler) http.Handler {
 		route := (*routes).Find(probe, r.Method, path)
 		id := probe.URLParam("id")
 		need := needsConfirm(r.Method, route, id)
+		anyone := false
 		if route == addonRoute {
 			// The path the addon will see: serveAddon strips this prefix
 			// from the decoded path (http.StripPrefix), whatever escapes
 			// the router read.
 			rest, ok := strings.CutPrefix(r.URL.Path, "/api/v1/addons/"+id)
 			need = ok && addonNeedsConfirm(r.Method, id, rest)
+			anyone = need && addonConfirmsAnyone(rest)
 		}
-		adminOnly := confirmAdminOnly(route, id)
+		// The confirmed addon writes are an administrator's too (the
+		// addon refuses anyone else), but for a person's own data.
+		adminOnly := strings.HasPrefix(route, "/admin/") || (route == addonRoute && !anyone)
 		if !need || (adminOnly && !sess.user.IsAdmin) {
 			next.ServeHTTP(w, r)
 			return

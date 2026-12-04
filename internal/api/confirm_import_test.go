@@ -17,13 +17,9 @@ func TestConfirmImportReplace(t *testing.T) {
 		if addonNeedsConfirm(http.MethodPost, id, "/import/merge") || addonNeedsConfirm(http.MethodGet, id, "/export") {
 			t.Errorf("%s: a merge or an export asks a confirmation", id)
 		}
-		if confirmAdminOnly(addonRoute, id) {
-			t.Errorf("%s: the confirmation is asked of administrators only", id)
-		}
 	}
-	if !confirmAdminOnly(addonRoute, "sso") || !confirmAdminOnly(addonRoute, "ldap") ||
-		!confirmAdminOnly("/admin/users", "") || confirmAdminOnly("/account/tokens", "") {
-		t.Error("confirmAdminOnly moved for the routes that were there before")
+	if !addonConfirmsAnyone("/import/replace") || addonConfirmsAnyone("/secret") || addonConfirmsAnyone("/password") {
+		t.Error("addonConfirmsAnyone moved")
 	}
 
 	e := newEnv(t)
