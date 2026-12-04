@@ -639,12 +639,20 @@ func writeExportPart(ctx context.Context, zw *zip.Writer, p fetchedPart, now tim
 	if err := exportDir(zw, p.part.Name, now); err != nil {
 		return err
 	}
+	names := newExportNames(p.part.Name)
 	for _, f := range p.zip.File {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		name, ok := exportEntryName(p.part.Name, f.Name)
 		if !ok || (f.Method != zip.Store && f.Method != zip.Deflate) {
+			continue
+		}
+		// The addon's own names go through the rules of the rest of the
+		// archive (zipSegment: full width, Windows' device names, a dot at
+		// the end; zipFolder: a name taken, whatever its case).
+		name, ok = names.claim(strings.TrimPrefix(name, p.part.Name))
+		if !ok {
 			continue
 		}
 		// Only what the copy needs, never the addon's own header: its Extra
@@ -671,6 +679,56 @@ func writeExportPart(ctx context.Context, zw *zip.Writer, p fetchedPart, now tim
 		}
 	}
 	return nil
+}
+
+// exportNames hands out the names of the entries of one addon's zip unpacked
+// under dir, each folder once, with the rules of files/ (zipFolder).
+type exportNames struct {
+	dir     string
+	dirs    map[string]string    // an original folder path, no "/" at the end -> its name in the archive
+	folders map[string]zipFolder // a folder's name in the archive -> the names it holds
+	written map[string]bool      // the folders already written
+}
+
+func newExportNames(dir string) *exportNames {
+	return &exportNames{dir: dir, dirs: map[string]string{}, folders: map[string]zipFolder{}, written: map[string]bool{}}
+}
+
+// claim is the name in the archive of the entry rel (relative to dir, already
+// checked by exportEntryName), or false for a folder entry written already.
+// A folder keeps one new name for every entry under it.
+func (n *exportNames) claim(rel string) (string, bool) {
+	isDir := strings.HasSuffix(rel, "/")
+	parts := strings.Split(strings.TrimSuffix(rel, "/"), "/")
+	out := n.dir
+	for i, seg := range parts {
+		last := i == len(parts)-1
+		key := strings.Join(parts[:i+1], "/")
+		dir := !last || isDir
+		if got, ok := n.dirs[key]; ok && dir {
+			out += got + "/"
+			continue
+		}
+		fold, ok := n.folders[out]
+		if !ok {
+			fold = newZipFolder()
+			n.folders[out] = fold
+		}
+		got := fold.claim(seg, dir)
+		if dir {
+			n.dirs[key] = got
+			out += got + "/"
+		} else {
+			out += got
+		}
+	}
+	if isDir {
+		if n.written[out] {
+			return "", false
+		}
+		n.written[out] = true
+	}
+	return out, true
 }
 
 // exportEntryName is the name in the archive of the entry name of an

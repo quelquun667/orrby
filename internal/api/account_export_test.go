@@ -574,6 +574,35 @@ func TestAccountExportNoRoomWhileCopying(t *testing.T) {
 	}
 }
 
+// The names of an addon's zip go through the rules of the rest of the
+// archive: Windows' device names, a dot at the end, full-width characters,
+// and two names that differ by their case only.
+func TestAccountExportNotesNames(t *testing.T) {
+	addons := newExportAddons(t, http.StatusOK)
+	f := newFilesTest(t, func(o *Options) { o.Addons = addons })
+	var z bytes.Buffer
+	zw := zip.NewWriter(&z)
+	for _, name := range []string{"CON.md", "Work./", "Work./a.md", "A.md", "a.md", "aux/Plan.md", "x／y.md", "end."} {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write([]byte(name))
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	addons.handlers["notes"] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(z.Bytes())
+	})
+	got, _ := exportOf(t, f, f.alexC)
+	want := "README.txt,calendar.ics,files/,notes/,notes/A.md,notes/Work_/,notes/Work_/a.md,notes/_CON.md,notes/_aux/Plan.md," +
+		"notes/a (2).md,notes/end_,notes/x_y.md,orrby-export.json"
+	if names := zipNames(got); names != want {
+		t.Errorf("archive = %s\nwant      %s", names, want)
+	}
+}
+
 // goneWriter is a client that stops reading: every write fails, and gone
 // (when set) ends the request's context first, as a closed connection does.
 type goneWriter struct {
