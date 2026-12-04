@@ -62,6 +62,16 @@ func TestDecodeComponentLimits(t *testing.T) {
 	if c := comps[0]; c.TooLarge || !c.Has("UID") || !c.HasChild("VALARM") {
 		t.Errorf("at the limits: TooLarge %v, UID %v, VALARM %v", c.TooLarge, c.Has("UID"), c.HasChild("VALARM"))
 	}
+	// Over the budget by properties alone, or by children alone.
+	for name, body := range map[string]string{
+		"properties": strings.Repeat(big, MaxComponent/(200<<10)+1),
+		"children":   strings.Repeat("BEGIN:VALARM\r\nEND:VALARM\r\n", MaxComponent/len("BEGIN:VALARM")+1),
+	} {
+		_, comps := decodeAll(t, "BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nSUMMARY:Alex\r\n"+body+"END:VTODO\r\nEND:VCALENDAR\r\n")
+		if c := comps[0]; !c.TooLarge || len(c.Props) != 1 || len(c.Children) != 0 {
+			t.Errorf("%s alone: TooLarge %v, props %d, children %d", name, c.TooLarge, len(c.Props), len(c.Children))
+		}
+	}
 	// A SUMMARY after the limit still names the component.
 	_, comps = decodeAll(t, "BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\n"+params(MaxParams+1)+"SUMMARY:Late\r\nEND:VTODO\r\nEND:VCALENDAR\r\n")
 	if c := comps[0]; !c.TooLarge || c.Text("SUMMARY") != "Late" {
