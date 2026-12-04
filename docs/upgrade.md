@@ -194,6 +194,8 @@ To go back to 0.1.0: 0.1.0 refuses a database at schema 25 and changes nothing (
 
 ## Upgrade
 
+From 1.2.0, Orrby tells administrators when a new version is out: once a day it asks GitHub for the number of the latest release, and when it is newer than the one running, a banner shows at the top of Administration and a dot on its menu entry. Administration, About, **Updates** gives the new version, a link to what changed and the steps below for the way Orrby is installed (Docker Compose, or the binary with systemd), each command with a copy button. Orrby never updates itself. To turn the check off, untick **Check every day for a new version** in Administration, About, then **Save**: Orrby then makes no request at all, and the notice goes. What the request sends: see [Installation](installation.md#what-orrby-sends-out).
+
 1. Back up first (see [Back up and restore](backup-restore.md)), and note the version you run now: that is the tag to go back to. Orrby writes it in its log when it starts, and shows it in Administration, About (the same page gives the data folder and the schema number of the database, which "Read the logs" below also explains):
 
    ```sh
@@ -206,10 +208,15 @@ To go back to 0.1.0: 0.1.0 refuses a database at schema 25 and changes nothing (
 
    The `version` of a published image is its tag (`1.0.0`, set by `.github/workflows/release.yml`); an image you built yourself shows the `VERSION` build argument, which `make docker` sets to the commit it was built from (`9ce2cfe`); a plain `docker build .` gives `dev`. If you run `latest`, write that version in `ORRBY_IMAGE_TAG` now, so you always know it. The published versions are on the [releases page](https://github.com/quelquun667/orrby/releases); each release is tagged with its full version (`0.2.0`) and its minor version (`0.2`) on the image.
 
-2. Set the new tag, in your shell or in a `.env` file next to `docker-compose.yml`, then pull and restart:
+2. In the folder of `docker-compose.yml`. It takes `latest` by default; if you set `ORRBY_IMAGE_TAG`, change it first, in your shell or in the `.env` file next to `docker-compose.yml`:
 
    ```sh
    export ORRBY_IMAGE_TAG=<new version>
+   ```
+
+   Then pull the new image and restart:
+
+   ```sh
    docker compose pull
    docker compose up -d
    ```

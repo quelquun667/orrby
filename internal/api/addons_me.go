@@ -12,6 +12,9 @@ type meJSON struct {
 	// Confirm is how this session confirms before a sensitive action, and
 	// until when its last confirmation holds (#329).
 	Confirm confirmStateJSON `json:"confirm"`
+	// Update tells an administrator a newer release is out (updates.go);
+	// absent for everyone else, and when there is none.
+	Update *meUpdateJSON `json:"update,omitempty"`
 }
 
 // addedAddonJSON is an added addon as GET /auth/me shows it (AddedAddon).

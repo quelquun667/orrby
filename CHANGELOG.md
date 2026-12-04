@@ -12,6 +12,11 @@ published.
 
 ### Added
 
+- Orrby tells administrators when a new version is out: a banner in
+  Administration, a dot on its menu entry, and in Administration, About, the
+  steps to update Docker Compose or the binary, with the commands to copy.
+  Once a day it asks GitHub for the latest version number and sends nothing
+  else; a switch in About turns it off. Orrby never updates itself.
 - Calendar and Reminders: export your own events or reminders as an `.ics` file that other calendar apps open, and import one back, merging (nothing doubled) or replacing what you have. Replacing asks you to confirm your password first.
 
 ## [1.1.0] - 2026-12-03
