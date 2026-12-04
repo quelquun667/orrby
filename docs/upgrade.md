@@ -325,7 +325,15 @@ With S3 storage, the marker is the object `<prefix>00000000-0000-0000-0000-00000
    COPY=orrby-before-component-update-20261204T091500Z.db
    ```
 
-   An update of the components takes one copy, before any of them migrates. When a migration fails, the next starts take no other copy until the update succeeds: they reuse that one, and the error in Administration, Components names it (`the copy taken before this update is ...`). When a component removed earlier was migrated by adding it again (Administration or `orrby install`), its copy is the `orrby-before-addons-...` that add took, or, when an update of the components had not finished then, the copy of that update; the error names it the same way. When the update migrated both the core and components, put back the core's copy: it was taken first. Except when an update of the components had not finished before the core's (a migration of a component had failed, and the errors in Administration, Components name a copy older than the core's): the core's copy then holds those components at an intermediate version, which the older version refuses, so put back the copy the errors name.
+   An update of the components takes one copy, before any of them migrates. When a migration fails, the next starts of the same version take no other copy until the update succeeds: they reuse that one, and the error in Administration, Components names it (`the copy taken before this update is ...`). The copy the errors name always takes you back to the version that ran just before this one. When a component removed earlier was migrated by adding it again (Administration or `orrby install`), its copy is the `orrby-before-addons-...` that add took, or, when an update of the components had not finished then, the copy of that update; the error names it the same way.
+
+   When the update migrated both the core and components, the components take no copy of their own: they use the core's, `orrby-<schema>-to-<schema>-...`, taken first, and their errors name it. Put that one back.
+
+   Another version that starts ends an update of the components that had not finished: a newer one, or the older one started again without putting the copy back. The next update of the components then takes a new copy, of the database as the version that ran just before left it (a component that had failed is still at its older schema, the others at their newer one). The older copies stay in `/data/backups` for a while (the newest three of each kind are kept): to go back further than the version that ran just before, take the one dated just before the update you want to undo.
+
+   A component removed (its data kept) while an update of the components had not finished no longer holds that update open: once the other components reach their new version, the update is over, and the next one takes a copy of its own. Adding the component again takes a copy of the database as it is then.
+
+   If the copy the errors name was removed by hand, the next start takes a new one, of the database as it is then: it holds the components that did migrate at their newer schema, which the older version refuses for them.
 
    Without that, the older version starts but keeps those components in error: Administration, Components shows `migrations: schema version 4 is newer than this build's 3`.
 
