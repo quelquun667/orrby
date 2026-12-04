@@ -149,10 +149,6 @@ export function toggleDelete(p: PendingUsers, id: number): PendingUsers {
 
 /** Marks an account's two-step sign-in to remove, or takes the mark off. */
 export function toggleTwoFactorOff(p: PendingUsers, id: number): PendingUsers {
-	if (p.personalExport !== undefined) {
-		steps.push({ key: personalExportKey, kind: 'settings', personalExport: p.personalExport });
-	}
-
 	const off = p.twoFactorOff ?? [];
 	return {
 		...p,

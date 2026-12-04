@@ -33,7 +33,10 @@ afterEach(() => {
 
 function open() {
 	const addon = { id: 'notes', nameKey: 'addon_notes_name' } as unknown as AdminAddon;
-	instance = mount(AddonRemoveDialog, { target: document.body, props: { open: true, addon } });
+	instance = mount(AddonRemoveDialog, {
+		target: document.body,
+		props: { open: true, addon, onconfirm: () => {} }
+	});
 	flushSync();
 	return document.querySelector('[data-export-note]')?.textContent?.trim();
 }
