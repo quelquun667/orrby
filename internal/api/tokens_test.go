@@ -422,6 +422,16 @@ func TestTokenRouteAllowed(t *testing.T) {
 		{"GET", "/api/v1/x", "/api/v1/x/../../v1/admin", false},
 		{"GET", "/api/v2/files", "", false},
 		{"GET", "/api/v1files", "", false},
+		// An addon's export: never to a token, as the archive of the account.
+		{"GET", "/api/v1/addons/notes/export", "", false},
+		{"GET", "/api/v1/addons/calendar/export/", "", false},
+		{"HEAD", "/api/v1/addons/Notes/Export", "", false},
+		{"GET", "/api/v1/addons/notes/x/../export", "", false},
+		{"GET", "/api/v1/addons/notes/export", "/api/v1/addons/notes/%65xport", false},
+		{"GET", "/api/v1/addons/notes/notes", "", true},
+		{"GET", "/api/v1/addons/notes/exports", "", true},
+		{"GET", "/api/v1/addons/notes/items/export", "", true},
+		{"POST", "/api/v1/addons/notes/import/merge", "", true},
 	}
 	for _, c := range cases {
 		if got := tokenRouteAllowed(c.method, c.path, c.raw); got != c.want {

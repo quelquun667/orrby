@@ -433,8 +433,24 @@ func writeZip(ctx context.Context, w io.Writer, entries []zipEntry, open func(zi
 // error stops the zip.
 func writeZipVetted(ctx context.Context, w io.Writer, entries []zipEntry, vet func(zipEntry) error,
 	open func(zipEntry) (io.ReadCloser, error), each func(zipEntry)) error {
+	zw := newZipWriter(w)
+	if err := writeZipEntries(ctx, zw, entries, vet, open, each); err != nil {
+		return err
+	}
+	return zw.Close()
+}
+
+// newZipWriter is a zip writer to w with the zips' deflate (fastDeflate).
+func newZipWriter(w io.Writer) *zip.Writer {
 	zw := zip.NewWriter(w)
 	zw.RegisterCompressor(zip.Deflate, fastDeflate)
+	return zw
+}
+
+// writeZipEntries is writeZipVetted on a zip writer the caller closes: the
+// account's archive (account_export.go) adds its own entries after these.
+func writeZipEntries(ctx context.Context, zw *zip.Writer, entries []zipEntry, vet func(zipEntry) error,
+	open func(zipEntry) (io.ReadCloser, error), each func(zipEntry)) error {
 	for _, e := range entries {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -478,7 +494,7 @@ func writeZipVetted(ctx context.Context, w io.Writer, entries []zipEntry, vet fu
 			return err
 		}
 	}
-	return zw.Close()
+	return nil
 }
 
 // zipTime is the time written for a node changed at unix: in UTC, so the

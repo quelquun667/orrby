@@ -89,6 +89,19 @@ func (s *Server) serveAddon(w http.ResponseWriter, r *http.Request) {
 		WriteAddonNotFound(w)
 		return
 	}
+	// The exports of the addons are off when the administrator turned the
+	// personal exports off (account_export.go); imports are not.
+	if rest := strings.TrimPrefix(r.URL.Path, "/api/v1/addons/"+id); addonExportPath(rest) {
+		on, err := s.personalExportOn(r.Context())
+		if err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+		if addonExportRefused(rest, on) {
+			s.writeTxError(w, r, errExportDisabled)
+			return
+		}
+	}
 	// Whatever an addon answers is data, never a page: the core's CSP
 	// (script-src 'self') would let a file it serves run its script on
 	// Orrby's origin, so a sandbox with nothing allowed replaces it before
