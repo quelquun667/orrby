@@ -131,6 +131,7 @@ func Run(ctx context.Context, o Options) (err error) {
 	if err != nil {
 		return err
 	}
+	prepareServerBackupDir(cfg.BackupDir, cfg.DataDir, logger)
 
 	// Read-only first: a database Orrby refuses is left as it was, before
 	// Open switches it to WAL.
@@ -424,6 +425,24 @@ func Run(ctx context.Context, o Options) (err error) {
 		return ErrRestart
 	}
 	return nil
+}
+
+// prepareServerBackupDir creates the folder of the server backups
+// (ORRBY_BACKUP_DIR, by default <data>/server-backups) 0700, as a backup
+// does, so that orrby backup --out can write there before the first
+// automatic backup. A folder that cannot be created does not stop Orrby:
+// a warning, and a backup to it says its usual error.
+func prepareServerBackupDir(dir, dataDir string, logger *slog.Logger) {
+	if dir == "" && dataDir != "" {
+		dir = filepath.Join(dataDir, "server-backups")
+	}
+	if dir == "" {
+		return
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		logger.Warn("the folder of the server backups cannot be created; a backup to it will fail",
+			"folder", dir, "error", err.Error())
+	}
 }
 
 // noteRestored writes "restore done" in the audit log, at the first start

@@ -17,7 +17,8 @@ published.
   every stored file. `orrby backup --out <file>` writes the same file from a
   terminal, and `orrby backup check --in <file>` reads it back to check it.
   An automatic backup, off by default, writes one every day or every week to
-  a folder (`ORRBY_BACKUP_DIR`) and keeps the number you choose. On a new
+  a folder (`ORRBY_BACKUP_DIR`, created when Orrby starts) and keeps the
+  number you choose. On a new
   server, the setup assistant offers "Restore a backup": send the file, or
   pick any `.orrby` file from that folder (whatever its name), and Orrby
   comes back with its accounts, files, history and settings.
