@@ -660,6 +660,9 @@ func writeExportPart(ctx context.Context, zw *zip.Writer, p fetchedPart, now tim
 		// unzip tool would read before the checked one.
 		fh := zip.FileHeader{Name: name, Method: f.Method, CRC32: f.CRC32, CompressedSize64: f.CompressedSize64,
 			UncompressedSize64: f.UncompressedSize64, Modified: f.Modified}
+		// CreateRaw writes the MS-DOS date and time as given and ignores
+		// Modified: without them, every note read 1980 in an unzip tool.
+		fh.ModifiedDate, fh.ModifiedTime = f.ModifiedDate, f.ModifiedTime //nolint:staticcheck // CreateRaw reads only these two, never Modified
 		if strings.HasSuffix(name, "/") {
 			if _, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store, Modified: fh.Modified}); err != nil {
 				return err
