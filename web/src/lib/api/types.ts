@@ -1,3 +1,4 @@
+import type { MyDataApi } from '#lib/account/data/types.ts';
 /*
  * The Orrby HTTP API contract, version 1. The backend implements exactly
  * this; the mock (mock.ts) and the real client (client.ts) both satisfy the
@@ -275,6 +276,17 @@ export type ServerErrorCode =
 	| 'method_not_allowed'
 	| 'not_implemented'
 	| 'busy'
+	// 1.3, "My data" (account/data/types.ts): the archive and the components' imports.
+	| 'export_disabled'
+	| 'export_running'
+	| 'import_running'
+	| 'import_invalid'
+	| 'import_too_large'
+	| 'import_over_limit'
+	| 'import_over_quota'
+	| 'passphrase_required'
+	| 'passphrase_wrong'
+	| 'no_room'
 	| 'quota_exceeded'
 	| 'storage_unavailable'
 	| 'space_offline'
@@ -444,6 +456,15 @@ export interface ApiErrorBody {
 		attemptsLeft?: number;
 		/** Only with `confirm_required` on a session (never on a token): how to confirm. */
 		confirm?: ConfirmHow;
+		/** 1.3, `import_invalid` of POST /account/import: why the archive cannot be read. */
+		reason?: string;
+		/** 1.3, `import_over_quota` (`need`, `used`, `limit`, bytes), `no_room` (`need`), `import_over_limit` (`unit`, `existing`, `adding`, `limit`): flat, next to `code`. */
+		need?: number;
+		used?: number;
+		limit?: number;
+		unit?: string;
+		existing?: number;
+		adding?: number;
 	};
 }
 
@@ -2370,6 +2391,8 @@ export interface Task {
 	finishedAt: number | null;
 	input: TaskNode | null;
 	output: TaskNode | null;
+	/** 1.3: what the task reports at its end; for `account.import`, the summary (account/data/types.ts, `ImportReport`). */
+	result?: unknown;
 }
 
 export interface TasksResponse {
@@ -5052,4 +5075,6 @@ export interface Api {
 	teams: TeamsApi;
 	/** v0.7 (#306): the directory and single sign-on, see "The settings screens of the directory". */
 	directory: DirectoryApi;
+	/** 1.3 (#8, #22): the section "My data" of My account, see account/data/types.ts. */
+	myData: MyDataApi;
 }

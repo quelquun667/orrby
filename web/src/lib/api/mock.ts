@@ -24,6 +24,7 @@ import * as hist from './mock-history.ts';
 import * as mnt from './mock-mounts.ts';
 import { mockPreviewUrl } from './mock-previews.ts';
 import * as store from './mock-storage.ts';
+import { createMockMyData } from '#lib/account/data/mock.ts';
 import * as upd from './mock-updates.ts';
 import * as v02 from './mock-v02.ts';
 import * as v02b from './mock-v02b.ts';
@@ -1872,6 +1873,19 @@ export function createMockApi(options: MockOptions = {}): Api {
 			users: () => read().users,
 			signedIn: () => sessionUser(read()),
 			admin: () => adminUser(read())
+		}),
+		// 1.3 (#8, #22): the section "My data" of My account (account/data/mock.ts).
+		myData: createMockMyData({
+			delay,
+			now,
+			nodeName: (id) => {
+				try {
+					const state = read();
+					return tree.liveNode(state.files, sessionUser(state).id, id).name;
+				} catch {
+					return undefined;
+				}
+			}
 		}),
 		// v0.7 (#306): the directory and single sign-on (mock-directory.ts).
 		directory: mockDirectory({

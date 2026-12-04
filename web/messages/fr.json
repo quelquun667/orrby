@@ -3853,5 +3853,238 @@
 	"updates_command_label": "Commande de l’étape {n}",
 	"updates_copy_label": "Copier la commande de l’étape {n}",
 	"updates_saved": "Réglage enregistré.",
-	"updates_save_failed": "Le réglage n’a pas été enregistré. Réessayez."
+	"updates_save_failed": "Le réglage n’a pas été enregistré. Réessayez.",
+	"my_data_title": "Mes données",
+	"my_data_intro": "Exportez tout ce que vous possédez sur ce serveur, ou importez-le : une archive complète, ou le fichier d’un composant (Notes, Calendrier, Rappels).",
+	"my_data_export_title": "Exporter toutes mes données",
+	"my_data_export_text": "L’archive contient les fichiers de votre espace personnel, vos notes, votre calendrier et vos rappels (pour les composants ajoutés). Les espaces d’équipe n’en font pas partie.",
+	"my_data_export_button": "Exporter toutes mes données",
+	"my_data_protect": "Protéger par une phrase de passe",
+	"my_data_protect_help": "Au moins 12 caractères : une courte phrase convient. Orrby ne la garde pas : une phrase perdue ne se retrouve pas, et l’archive reste fermée pour toujours.",
+	"my_data_passphrase": "Phrase de passe",
+	"my_data_passphrase_confirm": "Confirmez la phrase de passe",
+	"my_data_passphrase_count": "{count} caractères sur {min} au minimum",
+	"my_data_export_protected_button": "Exporter avec la phrase de passe",
+	"my_data_exporting": "Préparation de l’archive…",
+	"my_data_export_starting": "Le téléchargement démarre dans quelques secondes. S’il ne démarre pas, réessayez dans un instant.",
+	"my_data_export_failed": "Le serveur n’a pas pu préparer l’archive. Réessayez dans un instant ; si cela continue, rechargez la page.",
+	"my_data_export_off": "L’administrateur a coupé les exports sur ce serveur : vous ne pouvez pas exporter vos données ici. Les fichiers que vous pouvez ouvrir restent téléchargeables un par un.",
+	"my_data_err_too_short": "La phrase de passe doit avoir au moins 12 caractères.",
+	"my_data_err_invalid": "La phrase de passe doit être du texte simple, sans caractère de contrôle.",
+	"my_data_err_mismatch": "Les deux phrases de passe ne sont pas identiques.",
+	"my_data_err_generic": "L’opération n’a pas abouti. Réessayez.",
+	"my_data_import_title": "Importer",
+	"my_data_archive_title": "Une archive « Toutes mes données »",
+	"my_data_archive_text": "Choisissez l’archive sur cet appareil : elle est envoyée dans votre espace personnel. Ou prenez un fichier qui s’y trouve déjà.",
+	"my_data_pick_device": "Choisir sur cet appareil",
+	"my_data_pick_space": "Choisir dans mon espace personnel",
+	"my_data_picked": "Archive choisie : {name}",
+	"my_data_uploading": "Envoi de l’archive… {percent} %",
+	"my_data_upload_failed": "L’archive n’a pas pu être envoyée. Réessayez.",
+	"my_data_not_archive": "Choisissez un fichier .zip, ou .zip.age si l’archive est protégée.",
+	"my_data_mode_legend": "Que faire de ce que vous avez déjà ?",
+	"my_data_mode_merge": "Fusionner",
+	"my_data_mode_merge_help": "Ce qui existe déjà n’est pas doublé ; ce qui a changé est mis à jour.",
+	"my_data_mode_replace": "Remplacer",
+	"my_data_mode_replace_help": "Efface d’abord ce que vous avez : vos fichiers vont à la corbeille et les données de chaque composant sont effacées. Il faudra confirmer par votre mot de passe.",
+	"my_data_import_passphrase": "Phrase de passe de l’archive",
+	"my_data_import_button": "Importer",
+	"my_data_merge_button": "Fusionner et importer",
+	"my_data_replace_button": "Remplacer et importer",
+	"my_data_import_started": "L’import est lancé. Suivez-le dans le panneau Activité.",
+	"my_data_import_running": "Un import est en cours : {percent} %. Suivez-le dans le panneau Activité.",
+	"my_data_err_passphrase_required": "Cette archive est protégée : donnez sa phrase de passe.",
+	"my_data_err_passphrase_wrong": "Cette phrase de passe n’ouvre pas l’archive.",
+	"my_data_err_import_running": "Un import de vos données est déjà en cours. Attendez qu’il se termine, ou annulez-le.",
+	"my_data_err_not_found": "Ce fichier n’existe plus ou n’est pas dans votre espace personnel.",
+	"my_data_err_import_invalid": "Ce fichier n’est pas une archive Orrby qui peut être importée.",
+	"my_data_reason_not_zip": "Ce n’est pas un fichier zip.",
+	"my_data_reason_too_many_entries": "Elle contient trop de fichiers.",
+	"my_data_reason_too_large": "Elle est trop volumineuse une fois ouverte.",
+	"my_data_reason_compression": "Ses tailles sont impossibles : le fichier est abîmé ou piégé.",
+	"my_data_reason_no_manifest": "Ce n’est pas une archive d’Orrby : il y manque la liste de son contenu.",
+	"my_data_reason_manifest": "La liste de son contenu est illisible.",
+	"my_data_reason_format": "Elle vient d’une version d’Orrby que celle-ci ne connaît pas.",
+	"my_data_reason_encryption": "Elle n’est pas protégée par une phrase de passe, ou d’une façon que ce serveur ne lit pas.",
+	"my_data_reason_encrypted_unsupported": "Ce serveur ne sait pas lire une archive protégée.",
+	"my_data_err_over_quota": "Les fichiers ne tiennent pas dans votre espace : il en faut {need}, il en reste {free}.",
+	"my_data_err_no_room": "Le disque du serveur n’a pas la place ({need} nécessaires). Prévenez l’administrateur.",
+	"my_data_addon_title": "Un fichier d’un composant",
+	"my_data_addon_text": "Notes : un fichier .zip. Calendrier et Rappels : un fichier .ics, comme en produisent les autres applications de calendrier.",
+	"my_data_addon_choose": "Composant",
+	"my_data_addon_file": "Fichier à importer",
+	"my_data_addon_pick": "Choisir un fichier",
+	"my_data_addon_picked": "Fichier choisi : {name}",
+	"my_data_addon_none": "Aucun composant d’import n’est ajouté sur ce serveur.",
+	"my_data_addon_notes": "Notes",
+	"my_data_addon_calendar": "Calendrier",
+	"my_data_addon_reminders": "Rappels",
+	"my_data_addon_wrong_file": "Ce composant prend un fichier {extension}.",
+	"my_data_addon_importing": "Import en cours…",
+	"my_data_addon_replace_help": "Efface d’abord vos données de ce composant, puis importe le fichier. Il faudra confirmer par votre mot de passe.",
+	"my_data_err_file_too_large": "Ce fichier est trop volumineux : {limit} au plus.",
+	"my_data_err_file_import_invalid": "Ce fichier n’est ni une archive zip, ni un fichier de calendrier lisible.",
+	"my_data_err_addon_running": "Un import est déjà en cours pour ce composant. Attendez qu’il se termine.",
+	"my_data_err_over_limit": "Cet import dépasserait la limite ({unit}) : vous en avez déjà {existing}, le fichier en ajouterait {adding}, la limite est de {limit}.",
+	"my_data_err_addon_down": "Ce composant ne répond pas pour le moment. Réessayez plus tard.",
+	"my_data_unit_notes": "notes",
+	"my_data_unit_bytes": "octets",
+	"my_data_unit_events": "événements",
+	"my_data_unit_reminders": "rappels",
+	"my_data_unit_notebooks": "carnets",
+	"my_data_unit_tags": "étiquettes",
+	"my_data_report_title": "Bilan de l’import",
+	"my_data_report_for": "Bilan de l’import de {name}",
+	"my_data_report_cancelled": "L’import a été annulé : ce qui était déjà importé est resté.",
+	"my_data_report_interrupted": "L’import a été interrompu par l’arrêt d’Orrby.",
+	"my_data_report_unknown": "La partie déjà faite n’est pas connue. Relancez l’import depuis Mon compte.",
+	"my_data_report_files": "Fichiers",
+	"my_data_report_files_done": "Terminé",
+	"my_data_report_files_partial": "Arrêté en route : {reason}",
+	"my_data_report_files_not_done": "Pas fait : {reason}",
+	"my_data_n_added": [
+		{
+			"declarations": ["input n", "local nPlural = n: plural", "local nText = n: number"],
+			"selectors": ["nPlural"],
+			"match": {
+				"nPlural=one": "{nText} élément ajouté",
+				"nPlural=other": "{nText} éléments ajoutés",
+				"nPlural=many": "{nText} éléments ajoutés"
+			}
+		}
+	],
+	"my_data_n_unchanged": [
+		{
+			"declarations": ["input n", "local nPlural = n: plural", "local nText = n: number"],
+			"selectors": ["nPlural"],
+			"match": {
+				"nPlural=one": "{nText} déjà présent",
+				"nPlural=other": "{nText} déjà présents",
+				"nPlural=many": "{nText} déjà présents"
+			}
+		}
+	],
+	"my_data_n_updated": [
+		{
+			"declarations": ["input n", "local nPlural = n: plural", "local nText = n: number"],
+			"selectors": ["nPlural"],
+			"match": {
+				"nPlural=one": "{nText} mis à jour",
+				"nPlural=other": "{nText} mis à jour",
+				"nPlural=many": "{nText} mis à jour"
+			}
+		}
+	],
+	"my_data_n_skipped": [
+		{
+			"declarations": ["input n", "local nPlural = n: plural", "local nText = n: number"],
+			"selectors": ["nPlural"],
+			"match": {
+				"nPlural=one": "{nText} ignoré",
+				"nPlural=other": "{nText} ignorés",
+				"nPlural=many": "{nText} ignorés"
+			}
+		}
+	],
+	"my_data_n_replaced": [
+		{
+			"declarations": ["input n", "local nPlural = n: plural", "local nText = n: number"],
+			"selectors": ["nPlural"],
+			"match": {
+				"nPlural=one": "{nText} remplacé (l’ancien est à la corbeille)",
+				"nPlural=other": "{nText} remplacés (les anciens sont à la corbeille)",
+				"nPlural=many": "{nText} remplacés (les anciens sont à la corbeille)"
+			}
+		}
+	],
+	"my_data_n_trashed": [
+		{
+			"declarations": ["input n", "local nPlural = n: plural", "local nText = n: number"],
+			"selectors": ["nPlural"],
+			"match": {
+				"nPlural=one": "{nText} mis à la corbeille",
+				"nPlural=other": "{nText} mis à la corbeille",
+				"nPlural=many": "{nText} mis à la corbeille"
+			}
+		}
+	],
+	"my_data_n_folders": [
+		{
+			"declarations": ["input n", "local nPlural = n: plural", "local nText = n: number"],
+			"selectors": ["nPlural"],
+			"match": {
+				"nPlural=one": "{nText} dossier",
+				"nPlural=other": "{nText} dossiers",
+				"nPlural=many": "{nText} dossiers"
+			}
+		}
+	],
+	"my_data_report_nothing": "Rien à importer.",
+	"my_data_report_skipped": "Ignorés",
+	"my_data_report_simplified": "Importés sans un détail qu’Orrby ne garde pas",
+	"my_data_report_skip_line": "{name} : {reason}",
+	"my_data_report_lost_line": "{name} : sans {lost}",
+	"my_data_report_lost_all": "Détails perdus : {lost}",
+	"my_data_report_more": [
+		{
+			"declarations": ["input n", "local nPlural = n: plural", "local nText = n: number"],
+			"selectors": ["nPlural"],
+			"match": {
+				"nPlural=one": "… et {nText} autre",
+				"nPlural=other": "… et {nText} autres",
+				"nPlural=many": "… et {nText} autres"
+			}
+		}
+	],
+	"my_data_addon_state_not_in_archive": "Pas dans l’archive",
+	"my_data_addon_state_not_added": "Composant non ajouté sur ce serveur",
+	"my_data_addon_state_not_done": "Pas fait : {reason}",
+	"my_data_addon_state_error": "Échec : {reason}",
+	"my_data_why_over_quota": "plus de place dans votre espace",
+	"my_data_why_no_room": "plus de place sur le disque du serveur",
+	"my_data_why_cancelled": "annulé",
+	"my_data_why_interrupted": "interrompu par l’arrêt d’Orrby",
+	"my_data_why_access_lost": "vous n’avez plus accès à cet endroit",
+	"my_data_why_failed": "une erreur est survenue",
+	"my_data_why_addon_in_error": "le composant est en panne",
+	"my_data_why_http": "le composant a répondu par une erreur ({status})",
+	"my_data_why_over_limit": "l’import dépassait les limites de ce composant",
+	"my_data_why_import_invalid": "le fichier de ce composant est illisible",
+	"my_data_why_import_running": "un import de ce composant était déjà en cours",
+	"my_data_why_unknown": "raison inconnue",
+	"my_data_skip_empty": "vide",
+	"my_data_skip_invalid": "illisible",
+	"my_data_skip_too_large": "trop volumineux",
+	"my_data_skip_not_markdown": "pas un fichier .md",
+	"my_data_skip_duplicate": "en double dans le fichier",
+	"my_data_skip_unsafe_name": "nom dangereux",
+	"my_data_skip_invalid_name": "nom refusé",
+	"my_data_skip_too_deep": "trop de dossiers imbriqués",
+	"my_data_skip_name_taken": "nom déjà pris par un dossier ou un fichier",
+	"my_data_skip_type_refused": "type de fichier refusé dans cet espace",
+	"my_data_skip_failed": "erreur",
+	"my_data_lost_alarm": "alertes",
+	"my_data_lost_attendees": "invités",
+	"my_data_lost_repeat": "répétition",
+	"my_data_lost_timezone": "fuseau horaire",
+	"my_data_lost_nested_folder": "dossier imbriqué (ramené au premier niveau)",
+	"my_data_lost_attachment": "pièce jointe",
+	"my_data_lost_priority": "priorité",
+	"my_data_lost_subtasks": "sous-tâches",
+	"my_data_lost_list": "liste",
+	"my_data_pick_title": "Choisir une archive dans mon espace personnel",
+	"my_data_pick_description": "Les dossiers et les fichiers .zip ou .zip.age de votre espace personnel.",
+	"my_data_pick_root": "Mon espace personnel",
+	"my_data_pick_back": "Dossier précédent",
+	"my_data_pick_empty": "Aucun dossier ni archive .zip ici.",
+	"my_data_pick_failed": "La liste n’a pas pu être chargée. Réessayez.",
+	"my_data_pick_no_space": "Vous n’avez pas d’espace personnel.",
+	"my_data_pick_open": "Ouvrir le dossier {name}",
+	"my_data_pick_choose": "Choisir {name}",
+	"my_data_task_name": "Import de mes données",
+	"my_data_task_done": "Terminé. Le bilan est dans Mon compte.",
+	"my_data_task_err_interrupted": "L’import a été interrompu. Relancez l’import depuis Mon compte.",
+	"my_data_task_err_passphrase": "L’import a été interrompu et la phrase de passe est oubliée. Relancez l’import depuis Mon compte et redonnez-la.",
+	"my_data_task_err_gone": "L’archive a été effacée ou déplacée avant la fin. Relancez l’import depuis Mon compte.",
+	"my_data_task_err_invalid": "Cette archive ne peut pas être importée."
 }

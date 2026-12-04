@@ -7,6 +7,7 @@ import type {
 	FieldErrors,
 	ServerErrorCode
 } from '#lib/api/types.ts';
+import { createHttpMyData } from '#lib/account/data/client.ts';
 import { createHttpDirectory } from './directory/index.ts';
 import { createHttpTeams } from './teams/index.ts';
 
@@ -25,6 +26,8 @@ export class ApiError extends Error {
 	readonly attemptsLeft: number | undefined;
 	/** Only with `confirm_required` on a session: how to confirm (types.ts, `ConfirmHow`). */
 	readonly confirm: ConfirmHow | undefined;
+	/** 1.3: the numbers and the reason some import errors carry (`ErrorDetails`), flat in the body. */
+	readonly details: ErrorDetails | undefined;
 
 	constructor(
 		status: number,
@@ -37,6 +40,7 @@ export class ApiError extends Error {
 			floor?: number;
 			attemptsLeft?: number;
 			confirm?: ConfirmHow;
+			details?: ErrorDetails;
 		} = {}
 	) {
 		super(message);
@@ -49,7 +53,31 @@ export class ApiError extends Error {
 		this.floor = options.floor;
 		this.attemptsLeft = options.attemptsLeft;
 		this.confirm = options.confirm;
+		this.details = options.details;
 	}
+}
+
+/** The extra fields of an import's error (types.ts, `ApiErrorBody`): only the ones the answer had. */
+export interface ErrorDetails {
+	reason?: string;
+	need?: number;
+	used?: number;
+	limit?: number;
+	unit?: string;
+	existing?: number;
+	adding?: number;
+}
+
+/** The numbers and the reason of an error body, or undefined when it has none. */
+function errorDetails(error: Record<string, unknown>): ErrorDetails | undefined {
+	const details: ErrorDetails = {};
+	for (const key of ['need', 'used', 'limit', 'existing', 'adding'] as const) {
+		if (typeof error[key] === 'number') details[key] = error[key];
+	}
+	for (const key of ['reason', 'unit'] as const) {
+		if (typeof error[key] === 'string') details[key] = error[key];
+	}
+	return Object.keys(details).length > 0 ? details : undefined;
 }
 
 /** Seconds from a `Retry-After` header. The HTTP-date form is not used by Orrby. */
@@ -77,7 +105,8 @@ export async function parseError(response: Response): Promise<ApiError> {
 			retryAfter,
 			floor: typeof error.floor === 'number' ? error.floor : undefined,
 			attemptsLeft: error.attemptsLeft,
-			confirm: error.confirm
+			confirm: error.confirm,
+			details: errorDetails(error as unknown as Record<string, unknown>)
 		});
 	}
 	return new ApiError(response.status, 'unknown', response.statusText || 'Request failed', {
@@ -205,6 +234,34 @@ export function createHttpApi(
 		return (await response.json()) as T;
 	}
 
+	/** A call whose body is not JSON (a file, 1.3 "My data"): the response itself, replayed after a confirmation. */
+	function raw(
+		method: string,
+		path: string,
+		body: BodyInit | undefined,
+		headers: Record<string, string>
+	): Promise<Response> {
+		return retryAfterConfirm(async () => {
+			let response: Response;
+			try {
+				response = await fetchFn(`${base}${path}`, {
+					method,
+					credentials: 'same-origin',
+					headers,
+					body
+				});
+			} catch {
+				throw new ApiError(0, 'network', 'Could not reach the server');
+			}
+			if (!response.ok) {
+				const error = await parseError(response);
+				if (error.code === 'password_change_required') passwordChangeRequired();
+				throw error;
+			}
+			return response;
+		});
+	}
+
 	return {
 		setupStatus: () => request('GET', '/setup/status'),
 		verifySetupCode: (code) =>
@@ -328,7 +385,13 @@ export function createHttpApi(
 		// v0.6: each issue writes its calls in its own file (teams/index.ts).
 		teams: createHttpTeams((method, path, body) => request(method, path, body)),
 		// v0.7 (#306): the directory and single sign-on.
-		directory: createHttpDirectory((method, path, body) => request(method, path, body))
+		directory: createHttpDirectory((method, path, body) => request(method, path, body)),
+		// 1.3 (#8, #22): the section "My data" of My account (account/data/client.ts).
+		myData: createHttpMyData({
+			base,
+			request: (method, path, body) => request(method, path, body),
+			raw
+		})
 	};
 }
 
