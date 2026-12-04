@@ -204,12 +204,26 @@ func (a *archive) database(ctx context.Context, dst io.Writer, p *Progress, prog
 	if h.Size != a.m.DatabaseBytes {
 		return notBackup("the database has %d bytes, the manifest says %d", h.Size, a.m.DatabaseBytes)
 	}
+	head := make([]byte, len(sqliteMagic))
+	if _, err := io.ReadFull(a.tr, head); err != nil {
+		return a.fail(ctx, err)
+	}
+	if string(head) != sqliteMagic {
+		return notBackup("%s is not an SQLite database", entryDatabase)
+	}
+	if _, err := dst.Write(head); err != nil {
+		return err
+	}
+	p.BytesDone += int64(len(head))
 	n, err := io.Copy(dst, progressReader{ctx: ctx, r: a.tr, p: p, progress: progress})
-	if err == nil && n != h.Size {
+	if err == nil && n+int64(len(head)) != h.Size {
 		err = io.ErrUnexpectedEOF
 	}
 	return err
 }
+
+// sqliteMagic starts every SQLite database file.
+const sqliteMagic = "SQLite format 3\x00"
 
 // object returns the key and size of the next object, or done at end.json.
 func (a *archive) object(ctx context.Context) (key string, size int64, done bool, err error) {
