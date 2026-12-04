@@ -112,6 +112,11 @@ var apiV1Routes = map[string]v1Route{
 	"GET /admin/links":               {resp: []any{obj{"links": typ[[]shareLinkJSON](), "cursor": typ[*string]()}}},
 	"POST /admin/links/{id}/disable": {},
 	"GET /admin/overview":            {resp: []any{typ[overviewJSON]()}},
+	"GET /admin/backup":              {resp: []any{typ[backupStateJSON]()}},
+	"POST /admin/backup":             {req: []any{typ[exportPassphraseRequest]()}},
+	"PUT /admin/backup/schedule":     {req: []any{typ[backupScheduleRequest]()}, resp: []any{typ[backupStateJSON]()}},
+	"POST /admin/backup/run":         {resp: []any{typ[backupStateJSON]()}},
+	"GET /admin/backup/archives/{name}": {},
 	"GET /admin/password-rules":      {resp: []any{typ[adminPasswordRules]()}},
 	"PATCH /admin/password-rules":    {req: []any{typ[patchPasswordRulesRequest]()}, resp: []any{typ[adminPasswordRules]()}},
 	// PATCH bodies read field by field (json.RawMessage): the fields are

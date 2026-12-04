@@ -65,6 +65,9 @@ const (
 
 // Options configure the API server.
 type Options struct {
+	// BackupDir is the folder of the automatic server backups (issue #23);
+	// "": <DataDir>/server-backups.
+	BackupDir string
 	Logger *slog.Logger
 	DB     *sql.DB // migrated database
 	// BaseURL is the instance's public URL ("" if unknown): an accepted Origin,
@@ -162,6 +165,12 @@ type Server struct {
 	// blobs is storage as a holder: the same object, to swap or describe it.
 	blobs   *storage.Holder
 	dataDir string
+	// backupDir is the folder of the automatic server backups, deleteHold
+	// holds the storage's deletes while one is written, backups runs one
+	// at a time (backup_*.go, admin_backup.go).
+	backupDir  string
+	deleteHold deleteHold
+	backups    backupRunner
 	// version and schemaVersion are reported by GET /admin/about.
 	version       string
 	schemaVersion int64
@@ -415,6 +424,7 @@ func NewServer(o Options) (*Server, error) {
 		storage:           blobs,
 		blobs:             blobs,
 		dataDir:           o.DataDir,
+		backupDir:         backupDirOf(o.BackupDir, o.DataDir),
 		version:           o.Version,
 		schemaVersion:     o.SchemaVersion,
 		updates:           o.Updates,
@@ -660,6 +670,8 @@ func (s *Server) routes(r chi.Router) {
 		r.Get("/users/{id}/access", s.adminUserAccess)
 		// #278: the overview of the server (admin_overview.go).
 		r.Get("/overview", s.adminOverview)
+		// #23: the backup of the server (admin_backup.go).
+		s.adminBackupRoutes(r)
 		// #303: the directory's name conflicts, "To link" (directory.go).
 		s.directoryRoutes(r)
 	})

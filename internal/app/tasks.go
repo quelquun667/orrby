@@ -64,6 +64,12 @@ type hashServer interface {
 
 // taskServer runs the task queue (v0.4, #228). A coreServer that is one
 // (*api.Server) gets its worker and its purge started with the other tasks.
+// backupServer is the coreServer that runs the automatic backup of the
+// server (issue #23).
+type backupServer interface {
+	ServerBackupLoop(ctx context.Context)
+}
+
 type taskServer interface {
 	TaskWorker(ctx context.Context)
 	PurgeTasks(ctx context.Context)
@@ -98,9 +104,14 @@ func startCoreTasks(g *scheduler.Group, srv coreServer, logger *slog.Logger) err
 			g.Every("task purge", 0, cleanupEvery, ts.PurgeTasks),
 		)
 	}
+	var backups error
+	if bs, ok := srv.(backupServer); ok {
+		backups = g.Go("server backup", bs.ServerBackupLoop)
+	}
 	return errors.Join(
 		hashes,
 		queue,
+		backups,
 		g.Every("expired sessions", 0, cleanupEvery, srv.CleanSessionsOnce),
 		g.Every("unfinished uploads", 0, cleanupEvery, func(ctx context.Context) {
 			srv.CleanUploadsOnce(ctx, uploadMaxAge)

@@ -1,0 +1,179 @@
+package api
+
+// The decisions of the backup of the server (issue #23), pure functions
+// tested without a database nor HTTP: the schedule's validation, the next
+// start, the catch-up at start, the free space, the names of the folder.
+
+import (
+	"math"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/quelquun667/orrby/internal/serverbackup"
+)
+
+// The frequencies of the automatic backup.
+const (
+	backupDaily  = "daily"
+	backupWeekly = "weekly"
+)
+
+const (
+	// backupKeepMax bounds the backups kept.
+	backupKeepMax = 90
+	// backupSpaceMargin is added to the estimate × 1.05 before writing to
+	// the folder.
+	backupSpaceMargin = 64 << 20
+	// backupCatchUpDelay is how long after the start a missed backup runs
+	// (the contract: within 10 minutes).
+	backupCatchUpDelay = 2 * time.Minute
+)
+
+// backupSchedule is the automatic backup's settings (setting
+// backupScheduleKey), off by default (owner's decision, 2026-12-04).
+type backupSchedule struct {
+	Enabled   bool   `json:"enabled"`
+	Frequency string `json:"frequency"`
+	Weekday   int    `json:"weekday"`
+	Time      string `json:"time"`
+	Keep      int    `json:"keep"`
+}
+
+// defaultBackupSchedule is the schedule before any is saved.
+var defaultBackupSchedule = backupSchedule{Frequency: backupDaily, Time: "03:00", Keep: 7}
+
+var (
+	errBackupInvalidKeep = &apiError{status: http.StatusBadRequest, code: "invalid_keep",
+		message: "Keep between 1 and 90 backups."}
+	errBackupInvalidSchedule = &apiError{status: http.StatusBadRequest, code: "invalid_schedule",
+		message: "The frequency is daily or weekly, the day from 0 (Sunday) to 6, the time HH:MM."}
+)
+
+// validateBackupSchedule returns errBackupInvalidKeep or
+// errBackupInvalidSchedule, or nil. Pure.
+func validateBackupSchedule(s backupSchedule) error {
+	if s.Keep < 1 || s.Keep > backupKeepMax {
+		return errBackupInvalidKeep
+	}
+	if s.Frequency != backupDaily && s.Frequency != backupWeekly {
+		return errBackupInvalidSchedule
+	}
+	if s.Weekday < 0 || s.Weekday > 6 {
+		return errBackupInvalidSchedule
+	}
+	if _, _, ok := backupClock(s.Time); !ok {
+		return errBackupInvalidSchedule
+	}
+	return nil
+}
+
+// backupClock reads "HH:MM" (two digits each, 00:00 to 23:59). Pure.
+func backupClock(t string) (hour, minute int, ok bool) {
+	if len(t) != 5 || t[2] != ':' {
+		return 0, 0, false
+	}
+	digit := func(c byte) (int, bool) { return int(c - '0'), c >= '0' && c <= '9' }
+	h1, ok1 := digit(t[0])
+	h2, ok2 := digit(t[1])
+	m1, ok3 := digit(t[3])
+	m2, ok4 := digit(t[4])
+	hour, minute = h1*10+h2, m1*10+m2
+	if !ok1 || !ok2 || !ok3 || !ok4 || hour > 23 || minute > 59 {
+		return 0, 0, false
+	}
+	return hour, minute, true
+}
+
+// backupPeriod is the time between two backups of s.
+func backupPeriod(s backupSchedule) time.Duration {
+	if s.Frequency == backupWeekly {
+		return 7 * 24 * time.Hour
+	}
+	return 24 * time.Hour
+}
+
+// nextBackupAt is the first start of s strictly after after, at its time in
+// loc (the server's time zone), on its weekday when weekly. A time a change
+// of clock skips (spring) runs at the time Go normalizes it to; one it
+// repeats (autumn) runs once. The zero time for an invalid s. Pure.
+func nextBackupAt(s backupSchedule, after time.Time, loc *time.Location) time.Time {
+	hour, minute, ok := backupClock(s.Time)
+	if !ok || validateBackupSchedule(s) != nil {
+		return time.Time{}
+	}
+	local := after.In(loc)
+	for d := 0; d <= 8; d++ {
+		day := local.AddDate(0, 0, d)
+		at := time.Date(day.Year(), day.Month(), day.Day(), hour, minute, 0, 0, loc)
+		if !at.After(after) {
+			continue
+		}
+		if s.Frequency == backupWeekly && int(at.Weekday()) != s.Weekday {
+			continue
+		}
+		return at
+	}
+	return time.Time{}
+}
+
+// backupCatchUp reports whether an automatic backup must run soon after the
+// start: s is on and the last successful one (zero: never) is older than
+// one period. Pure.
+func backupCatchUp(s backupSchedule, lastOK, now time.Time) bool {
+	if !s.Enabled {
+		return false
+	}
+	return lastOK.IsZero() || now.Sub(lastOK) > backupPeriod(s)
+}
+
+// backupSpaceNeeded is the free space a backup of est needs in the folder:
+// its size × 1.05, plus backupSpaceMargin. Pure.
+func backupSpaceNeeded(est serverbackup.Estimate) uint64 {
+	total := float64(max(est.DatabaseBytes, 0)) + float64(max(est.ObjectBytes, 0))
+	need := total*1.05 + backupSpaceMargin
+	if need >= math.MaxUint64 {
+		return math.MaxUint64
+	}
+	return uint64(need)
+}
+
+// backupSpaceOK reports whether free bytes hold a backup of est. Pure.
+func backupSpaceOK(free uint64, est serverbackup.Estimate) bool {
+	return free >= backupSpaceNeeded(est)
+}
+
+// backupArchiveName reports whether name may be served from the backup
+// folder: a single name, no path, that parse (serverbackup.ParseName)
+// recognizes. Pure.
+func backupArchiveName(name string, parse func(string) (time.Time, bool)) bool {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`+"\x00") ||
+		filepath.Base(name) != name || strings.HasPrefix(name, ".") {
+		return false
+	}
+	_, ok := parse(name)
+	return ok
+}
+
+// backupTmpSuffix ends the name of a backup being written.
+const backupTmpSuffix = ".tmp"
+
+// backupLeftover reports whether name is a backup left half-written by an
+// earlier run (its name, then backupTmpSuffix): removed before the next
+// one, as only one runs at a time. Pure.
+func backupLeftover(name string, parse func(string) (time.Time, bool)) bool {
+	base, ok := strings.CutSuffix(name, backupTmpSuffix)
+	return ok && backupArchiveName(base, parse)
+}
+
+// backupDirOf is the backup folder: dir, or <dataDir>/server-backups.
+func backupDirOf(dir, dataDir string) string {
+	if dir != "" {
+		return dir
+	}
+	if dataDir == "" {
+		return ""
+	}
+	return filepath.Join(dataDir, "server-backups")
+}

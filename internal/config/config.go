@@ -48,6 +48,10 @@ type Config struct {
 	// itself, without the Tools container (ORRBY_FFMPEG, ORRBY_FFPROBE;
 	// "" when not set).
 	FFmpeg, FFprobe string
+	// BackupDir is the folder of the automatic server backups
+	// (ORRBY_BACKUP_DIR, an absolute path), by default
+	// <DataDir>/server-backups.
+	BackupDir string
 }
 
 // DefaultToolsURL is the Tools service of deploy/docker-compose.yml.
@@ -97,6 +101,14 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("ORRBY_DATA_DIR %q: %w", v, err)
 		}
 		cfg.DataDir = dir
+	}
+
+	cfg.BackupDir = filepath.Join(cfg.DataDir, "server-backups")
+	if v := os.Getenv("ORRBY_BACKUP_DIR"); v != "" {
+		if !filepath.IsAbs(v) {
+			return Config{}, fmt.Errorf("ORRBY_BACKUP_DIR must be an absolute path (/backups), got %q", v)
+		}
+		cfg.BackupDir = filepath.Clean(v)
 	}
 
 	if v := os.Getenv("ORRBY_MOUNTS_DIR"); v != "" {
