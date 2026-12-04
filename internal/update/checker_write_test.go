@@ -117,9 +117,6 @@ func TestSwitchChangedJustBeforeTheWrite(t *testing.T) {
 	h.onInfo = c.Wake
 
 	got, made := c.tryOnce(context.Background())
-	if !made || got.Error != errCanceled {
-		t.Fatalf("tryOnce = %+v, %v; want a request made and cut", got, made)
-	}
 	if n := settings.cancelled.Load(); n != 0 {
 		t.Fatalf("%d writes on a cancelled context", n)
 	}
@@ -128,6 +125,10 @@ func TestSwitchChangedJustBeforeTheWrite(t *testing.T) {
 	}
 	if n := h.errors.Load(); n != 0 {
 		t.Fatalf("%d errors logged for a cut request", n)
+	}
+	// The loop still counts it as a request made, cut: the next one waits.
+	if !made || got.Error != errCanceled {
+		t.Fatalf("tryOnce = %+v, %v; want a request made and cut", got, made)
 	}
 }
 
