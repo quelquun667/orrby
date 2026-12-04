@@ -500,27 +500,45 @@ func (s *Server) serveAccountExport(w http.ResponseWriter, r *http.Request, pass
 		}
 		out = sealed
 	}
+	// From the first byte on, the line is written whatever ends the answer:
+	// the whole archive (done), a client that left (cancelled), an error
+	// (failed). The panic that cuts the connection runs this too.
+	state := exportFailed
+	defer func() { s.auditExport(r, sess.user, manifest, encrypted, state) }()
 	err = s.writeAccountExport(ctx, out, sess.user, root, plan, parts, &manifest, readme, extend)
 	if err == nil && sealed != nil {
 		err = sealed.Close()
 	}
 	if err != nil {
 		if ctx.Err() != nil {
+			state = exportCancelled
 			s.logger.InfoContext(ctx, "export stopped: the connection is gone")
 		} else {
 			s.logger.WarnContext(ctx, "export stopped", slog.String("error", err.Error()))
 		}
 		panic(http.ErrAbortHandler)
 	}
-	if err := s.auditAlone(r, exportEvent(sess.user, manifest, encrypted)); err != nil {
-		s.logger.WarnContext(ctx, "audit the export", slog.String("error", err.Error()))
-	}
+	state = exportDone
 }
 
-// exportEvent is the line of the audit log of a whole archive sent: who,
-// and how many items it held; nothing of their names nor content, and of
-// an encrypted one only that it was (never the passphrase). Pure.
-func exportEvent(u store.User, m exportManifestJSON, encrypted bool) audit.Event {
+// How an archive's answer ended, as the audit line says it.
+const (
+	exportDone      = "done"
+	exportCancelled = "cancelled"
+	exportFailed    = "failed"
+)
+
+// auditExport writes the line of the archive, even when the request's
+// session ended meanwhile (a client that cuts at 99 % leaves its trace).
+func (s *Server) auditExport(r *http.Request, u store.User, m exportManifestJSON, encrypted bool, state string) {
+	s.auditAloneAll(r, []audit.Event{exportEvent(u, m, encrypted, state)})
+}
+
+// exportEvent is the line of the audit log of an archive sent: who, how it
+// ended (no reason when whole; else cancelled or failed), and how many items it held; nothing of
+// their names nor content, and of an encrypted one only that it was (never
+// the passphrase). Pure.
+func exportEvent(u store.User, m exportManifestJSON, encrypted bool, state string) audit.Event {
 	addons, items := 0, 0
 	for _, a := range m.Addons {
 		if a.State == "exported" {
@@ -534,7 +552,10 @@ func exportEvent(u store.User, m exportManifestJSON, encrypted bool) audit.Event
 	if encrypted {
 		details["encrypted"] = true
 	}
-	return audit.Event{Action: audit.AccountExport, Target: userTarget(u), Details: details}
+	if state != exportDone {
+		details["reason"] = state
+	}
+	return audit.Event{Action: audit.AccountExport, Actor: actorOf(u), Target: userTarget(u), Details: details}
 }
 
 // writeAccountExport writes the archive to w: files/, the addons' parts,

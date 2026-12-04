@@ -3,9 +3,12 @@ package api
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
@@ -568,6 +571,72 @@ func TestAccountExportNoRoomWhileCopying(t *testing.T) {
 	}
 	if m.Addons[0].State != "exported" {
 		t.Errorf("notes = %+v", m.Addons[0])
+	}
+}
+
+// goneWriter is a client that stops reading: every write fails, and gone
+// (when set) ends the request's context first, as a closed connection does.
+type goneWriter struct {
+	*httptest.ResponseRecorder
+	gone context.CancelFunc
+}
+
+func (g goneWriter) Write([]byte) (int, error) {
+	if g.gone != nil {
+		g.gone()
+	}
+	return 0, errors.New("client gone")
+}
+
+// An archive that does not reach its end leaves its line in the audit log
+// all the same, with how it ended: done (whole), cancelled (the client
+// left), failed (a write failed).
+func TestAccountExportAuditedWhenCut(t *testing.T) {
+	f := newFilesTest(t, func(o *Options) { o.Addons = newExportAddons(t, http.StatusOK) })
+	f.addFile("top", f.alexSpace, "", "top.txt", "top")
+	stateOf := func() string {
+		var details string
+		if err := f.db.QueryRowContext(t.Context(), `SELECT details FROM audit_log WHERE action = 'account.export' ORDER BY id DESC LIMIT 1`).Scan(&details); err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal([]byte(details), &got); err != nil {
+			t.Fatalf("details %q: %v", details, err)
+		}
+		s, _ := got["reason"].(string)
+		return s
+	}
+	exportOf(t, f, f.alexC)
+	if s := stateOf(); s != "" {
+		t.Errorf("whole archive: reason = %q, want none", s)
+	}
+	for _, c := range []struct {
+		name string
+		gone bool
+		want string
+	}{{"client left", true, "cancelled"}, {"write failed", false, "failed"}} {
+		ctx, cancel := context.WithCancel(t.Context())
+		g := goneWriter{ResponseRecorder: httptest.NewRecorder()}
+		if c.gone {
+			g.gone = cancel
+		}
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/account/export", nil)
+		r.AddCookie(f.alexC)
+		func() {
+			defer func() {
+				if v := recover(); v != http.ErrAbortHandler {
+					t.Errorf("%s: panic = %v, want http.ErrAbortHandler", c.name, v)
+				}
+			}()
+			f.h.ServeHTTP(g, r)
+		}()
+		cancel()
+		if s := stateOf(); s != c.want {
+			t.Errorf("%s: reason = %q, want %q", c.name, s, c.want)
+		}
+	}
+	if n := f.count(`SELECT count(*) FROM audit_log WHERE action = 'account.export'`); n != 3 {
+		t.Errorf("account.export lines = %d, want 3", n)
 	}
 }
 
