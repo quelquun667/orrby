@@ -23,6 +23,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/addon/dataport"
 )
 
 // ID is the Reminders addon's id: its routes are under
@@ -36,6 +37,8 @@ var migrations embed.FS
 type Addon struct {
 	mu   sync.Mutex
 	host addon.Host
+	// imports lets one import run at a time for each person.
+	imports dataport.Running
 }
 
 // New returns a Reminders addon, not started.
