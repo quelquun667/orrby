@@ -1526,6 +1526,8 @@ export interface MeResponse extends UserResponse {
 	 * hides "Share"; POST /links answers 403 `link_not_allowed` all the same.
 	 */
 	canCreateLinks: boolean;
+	/** 1.3: exports are on (`AdminSettings.personalExport`); the "Export" buttons hide when false. Optional: a server before 1.3 does not send it. */
+	canExport?: boolean;
 	/** #329: how this session confirms a sensitive action, and until when its last confirmation holds. */
 	confirm: ConfirmState;
 	/**
@@ -1958,6 +1960,13 @@ export interface AdminSettings {
 	 * send it.
 	 */
 	updateCheck?: boolean;
+	/**
+	 * 1.3, key `personal_export`: each person may export their own data (the
+	 * exports of Notes, Calendar and Reminders, and the archive of My account).
+	 * Optional: a server before 1.3 does not send it. `MeResponse.canExport` says it
+	 * to the screens.
+	 */
+	personalExport?: boolean;
 }
 
 /**

@@ -46,6 +46,10 @@ published.
   can be encrypted with a passphrase of at least 12 characters. Orrby or the
   [age](https://age-encryption.org) tool opens it; nothing else does, and
   Orrby does not keep the passphrase.
+- **An Export button in Notes, Calendar and Reminders**: one click downloads
+  your notes, events or reminders. Administration, Users has the switch
+  "Everyone can export their data", saved with the other settings, and the
+  window that erases a component says whether people can still export first.
 
 ## [1.2.0] - 2026-12-04
 
