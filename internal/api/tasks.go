@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -35,6 +36,9 @@ type taskJSON struct {
 	FinishedAt *int64    `json:"finishedAt"`
 	Input      *taskNode `json:"input"`
 	Output     *taskNode `json:"output"`
+	// Result is what the task reports at its end (an import's summary,
+	// importReportJSON), absent for the kinds that report nothing.
+	Result json.RawMessage `json:"result,omitempty"`
 }
 
 // Tasks returns the task queue, where the kinds register (#229).
@@ -139,6 +143,9 @@ func (s *Server) taskView(ctx context.Context, u store.User, t store.Task) taskJ
 	}
 	if t.ErrorCode.Valid {
 		v.ErrorCode = &t.ErrorCode.String
+	}
+	if t.Result.Valid && json.Valid([]byte(t.Result.String)) {
+		v.Result = json.RawMessage(t.Result.String)
 	}
 	if t.StartedAt.Valid {
 		v.StartedAt = &t.StartedAt.Int64

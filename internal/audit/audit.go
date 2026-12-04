@@ -97,6 +97,10 @@ const (
 	// (GET /account/export; target the person, details the counts of the
 	// archive, never a name in it).
 	AccountExport Action = "account.export"
+	// AccountImport: an import of such an archive ended (POST
+	// /account/import's task; target the person, details the mode and the
+	// counts of its summary, never a name).
+	AccountImport Action = "account.import"
 
 	SettingUpdate  Action = "setting.update"
 	FileTypeAdd    Action = "setting.file_type_add"
@@ -165,7 +169,7 @@ var Actions = []Action{
 	NodeAccess,
 	LinkCreate, LinkUpdate, LinkDisable,
 	TokenCreate, TokenRevoke,
-	AccountExport,
+	AccountExport, AccountImport,
 	SettingUpdate, FileTypeAdd, FileTypeRemove, SettingSetup,
 	StorageUpdate, MountAdd, MountUpdate, MountRemove,
 	AddonAdd, AddonRemove, AddonUpdate,

@@ -11,6 +11,39 @@ import (
 	"strings"
 )
 
+const activeTasksOfKind = `-- name: ActiveTasksOfKind :many
+SELECT id FROM tasks WHERE owner_id = ?1 AND kind = ?2 AND state IN ('queued', 'running')
+`
+
+type ActiveTasksOfKindParams struct {
+	OwnerID int64
+	Kind    string
+}
+
+// The tasks of an account of one kind still queued or running.
+func (q *Queries) ActiveTasksOfKind(ctx context.Context, arg ActiveTasksOfKindParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, activeTasksOfKind, arg.OwnerID, arg.Kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const cancelQueuedTask = `-- name: CancelQueuedTask :execrows
 UPDATE tasks
 SET state = 'cancelled', finished_at = ?1, updated_at = ?1
@@ -83,7 +116,7 @@ func (q *Queries) FailQueuedTasksOfKind(ctx context.Context, arg FailQueuedTasks
 }
 
 const findActiveTask = `-- name: FindActiveTask :one
-SELECT id, owner_id, kind, state, progress, input_node_id, params, output_node_id, error_code, attempts, created_at, started_at, finished_at, updated_at, by_token FROM tasks
+SELECT id, owner_id, kind, state, progress, input_node_id, params, output_node_id, error_code, attempts, created_at, started_at, finished_at, updated_at, by_token, result FROM tasks
 WHERE owner_id = ?1 AND kind = ?2 AND ifnull(input_node_id, '') = ifnull(?3, '')
     AND params = ?4 AND state IN ('queued', 'running')
 LIMIT 1
@@ -120,6 +153,7 @@ func (q *Queries) FindActiveTask(ctx context.Context, arg FindActiveTaskParams) 
 		&i.FinishedAt,
 		&i.UpdatedAt,
 		&i.ByToken,
+		&i.Result,
 	)
 	return i, err
 }
@@ -156,7 +190,7 @@ func (q *Queries) FinishTask(ctx context.Context, arg FinishTaskParams) (int64, 
 }
 
 const getTask = `-- name: GetTask :one
-SELECT id, owner_id, kind, state, progress, input_node_id, params, output_node_id, error_code, attempts, created_at, started_at, finished_at, updated_at, by_token FROM tasks WHERE id = ?
+SELECT id, owner_id, kind, state, progress, input_node_id, params, output_node_id, error_code, attempts, created_at, started_at, finished_at, updated_at, by_token, result FROM tasks WHERE id = ?
 `
 
 func (q *Queries) GetTask(ctx context.Context, id int64) (Task, error) {
@@ -178,6 +212,7 @@ func (q *Queries) GetTask(ctx context.Context, id int64) (Task, error) {
 		&i.FinishedAt,
 		&i.UpdatedAt,
 		&i.ByToken,
+		&i.Result,
 	)
 	return i, err
 }
@@ -190,7 +225,7 @@ SELECT CAST(?1 AS INTEGER), CAST(?2 AS TEXT), ?3, CAST(?4 AS TEXT),
 WHERE (SELECT count(*) FROM tasks AS a WHERE a.owner_id = ?1 AND a.state IN ('queued', 'running'))
     < CAST(?7 AS INTEGER)
 ON CONFLICT DO NOTHING
-RETURNING id, owner_id, kind, state, progress, input_node_id, params, output_node_id, error_code, attempts, created_at, started_at, finished_at, updated_at, by_token
+RETURNING id, owner_id, kind, state, progress, input_node_id, params, output_node_id, error_code, attempts, created_at, started_at, finished_at, updated_at, by_token, result
 `
 
 type InsertTaskParams struct {
@@ -238,12 +273,13 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 		&i.FinishedAt,
 		&i.UpdatedAt,
 		&i.ByToken,
+		&i.Result,
 	)
 	return i, err
 }
 
 const listTasks = `-- name: ListTasks :many
-SELECT id, owner_id, kind, state, progress, input_node_id, params, output_node_id, error_code, attempts, created_at, started_at, finished_at, updated_at, by_token FROM tasks
+SELECT id, owner_id, kind, state, progress, input_node_id, params, output_node_id, error_code, attempts, created_at, started_at, finished_at, updated_at, by_token, result FROM tasks
 WHERE owner_id = ?1 AND (updated_at >= ?2 OR state IN ('queued', 'running'))
 ORDER BY state IN ('queued', 'running') DESC, id DESC
 LIMIT ?3
@@ -284,6 +320,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 			&i.FinishedAt,
 			&i.UpdatedAt,
 			&i.ByToken,
+			&i.Result,
 		); err != nil {
 			return nil, err
 		}
@@ -299,7 +336,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 }
 
 const nextTask = `-- name: NextTask :one
-SELECT t.id, t.owner_id, t.kind, t.state, t.progress, t.input_node_id, t.params, t.output_node_id, t.error_code, t.attempts, t.created_at, t.started_at, t.finished_at, t.updated_at, t.by_token FROM tasks AS t
+SELECT t.id, t.owner_id, t.kind, t.state, t.progress, t.input_node_id, t.params, t.output_node_id, t.error_code, t.attempts, t.created_at, t.started_at, t.finished_at, t.updated_at, t.by_token, t.result FROM tasks AS t
 WHERE t.state = 'queued' AND t.kind IN (/*SLICE:kinds*/?)
 ORDER BY
     (SELECT count(*) FROM tasks AS r WHERE r.owner_id = t.owner_id AND r.state = 'running'),
@@ -341,6 +378,7 @@ func (q *Queries) NextTask(ctx context.Context, kinds []string) (Task, error) {
 		&i.FinishedAt,
 		&i.UpdatedAt,
 		&i.ByToken,
+		&i.Result,
 	)
 	return i, err
 }
@@ -405,4 +443,20 @@ func (q *Queries) RetryTask(ctx context.Context, arg RetryTaskParams) (int64, er
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setTaskResult = `-- name: SetTaskResult :exec
+UPDATE tasks SET result = ?1 WHERE id = ?2
+`
+
+type SetTaskResultParams struct {
+	Result sql.NullString
+	ID     int64
+}
+
+// The report of a task (an import's summary), written by its run before it
+// ends, whatever the end: done, failed or cancelled.
+func (q *Queries) SetTaskResult(ctx context.Context, arg SetTaskResultParams) error {
+	_, err := q.db.ExecContext(ctx, setTaskResult, arg.Result, arg.ID)
+	return err
 }

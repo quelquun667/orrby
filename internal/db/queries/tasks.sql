@@ -94,3 +94,12 @@ WHERE state IN ('done', 'failed', 'cancelled') AND finished_at < @before;
 UPDATE tasks
 SET state = 'failed', error_code = @error_code, finished_at = @now, updated_at = @now
 WHERE kind = @kind AND state = 'queued';
+
+-- name: SetTaskResult :exec
+-- The report of a task (an import's summary), written by its run before it
+-- ends, whatever the end: done, failed or cancelled.
+UPDATE tasks SET result = @result WHERE id = @id;
+
+-- name: ActiveTasksOfKind :many
+-- The tasks of an account of one kind still queued or running.
+SELECT id FROM tasks WHERE owner_id = @owner_id AND kind = @kind AND state IN ('queued', 'running');
