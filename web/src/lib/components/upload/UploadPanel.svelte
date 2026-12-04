@@ -27,6 +27,7 @@
 		taskPercent,
 		taskSummary
 	} from '#lib/tasks/model.ts';
+	import { importTaskErrorText } from '#lib/account/data/text.ts';
 	import { taskErrorText } from '#lib/tasks/error-text.ts';
 	import { resultHref } from '#lib/tasks/show.ts';
 	import { panelSummaryText } from '#lib/tasks/summary-text.ts';
@@ -46,6 +47,8 @@
 		activity_task_done,
 		activity_task_running,
 		activity_title,
+		my_data_task_done,
+		my_data_task_name,
 		activity_too_many,
 		action_close,
 		action_retry,
@@ -154,7 +157,10 @@
 	}
 
 	function taskName(task: Task): string {
-		return task.input?.name ?? activity_task_default();
+		return (
+			task.input?.name ??
+			(task.kind === 'account.import' ? my_data_task_name() : activity_task_default())
+		);
 	}
 
 	function taskStatus(task: Task): string {
@@ -164,13 +170,14 @@
 			case 'running':
 				return activity_task_running({ percent: taskPercent(task) });
 			case 'done':
+				if (task.kind === 'account.import') return my_data_task_done();
 				return task.output
 					? activity_task_done({ name: task.output.name })
 					: upload_status_done();
 			case 'cancelled':
 				return upload_status_cancelled();
 			case 'failed':
-				return taskErrorText(task.errorCode);
+				return importTaskErrorText(task.errorCode) || taskErrorText(task.errorCode);
 		}
 	}
 
@@ -390,6 +397,7 @@
 
 {#snippet taskRow(task: Task)}
 	{@const actions = taskActions(task)}
+	{@const retryable = actions.retry && task.kind !== 'account.import'}
 	{@const failed = task.state === 'failed'}
 	{@const moving = task.state === 'queued' || task.state === 'running'}
 	<li class="flex items-start gap-3 px-4 py-3" data-status={task.state} data-task={task.id}>
@@ -439,7 +447,7 @@
 					FolderOpenIcon
 				)}
 			{/if}
-			{#if actions.retry}
+			{#if retryable}
 				{@render iconButton(
 					upload_action_for({ action: action_retry(), name: taskName(task) }),
 					() => void act(() => activity.retry(task.id)),

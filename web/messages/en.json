@@ -3803,5 +3803,230 @@
 	"updates_command_label": "Command of step {n}",
 	"updates_copy_label": "Copy the command of step {n}",
 	"updates_saved": "Setting saved.",
-	"updates_save_failed": "The setting was not saved. Try again."
+	"updates_save_failed": "The setting was not saved. Try again.",
+	"my_data_title": "My data",
+	"my_data_intro": "Export everything you own on this server, or bring it back: a full archive, or the file of one component (Notes, Calendar, Reminders).",
+	"my_data_export_title": "Export all my data",
+	"my_data_export_text": "The archive holds the files of your personal space, your notes, your calendar and your reminders (for the components that are added). Team spaces are not in it.",
+	"my_data_export_button": "Export all my data",
+	"my_data_protect": "Protect with a passphrase",
+	"my_data_protect_help": "At least 12 characters: a short sentence works. Orrby does not keep it: a lost passphrase cannot be recovered, and the archive stays closed for good.",
+	"my_data_passphrase": "Passphrase",
+	"my_data_passphrase_confirm": "Confirm the passphrase",
+	"my_data_passphrase_count": "{count} characters of at least {min}",
+	"my_data_export_protected_button": "Export with the passphrase",
+	"my_data_exporting": "Preparing the archive…",
+	"my_data_export_starting": "The download starts in a few seconds. If it does not start, try again in a moment.",
+	"my_data_export_failed": "The server could not prepare the archive. Try again in a moment; if it keeps happening, reload the page.",
+	"my_data_export_off": "An administrator turned exports off on this server, so you cannot export your data here. The files you can open can still be downloaded one by one.",
+	"my_data_err_too_short": "The passphrase must have at least 12 characters.",
+	"my_data_err_invalid": "The passphrase must be plain text, without control characters.",
+	"my_data_err_mismatch": "The two passphrases are not the same.",
+	"my_data_err_generic": "It did not work. Try again.",
+	"my_data_import_title": "Import",
+	"my_data_archive_title": "An “All my data” archive",
+	"my_data_archive_text": "Choose the archive on this device: it is sent to your personal space. Or take a file that is already there.",
+	"my_data_pick_device": "Choose on this device",
+	"my_data_pick_space": "Choose in my personal space",
+	"my_data_picked": "Archive chosen: {name}",
+	"my_data_uploading": "Sending the archive… {percent}%",
+	"my_data_upload_failed": "The archive could not be sent. Try again.",
+	"my_data_not_archive": "Choose a .zip file, or .zip.age if the archive is protected.",
+	"my_data_mode_legend": "What to do with what you already have?",
+	"my_data_mode_merge": "Merge",
+	"my_data_mode_merge_help": "What already exists is not doubled; what changed is updated.",
+	"my_data_mode_replace": "Replace",
+	"my_data_mode_replace_help": "Erases what you have first: your files go to the trash and each component’s data is erased. You will confirm with your password.",
+	"my_data_import_passphrase": "Passphrase of the archive",
+	"my_data_import_button": "Import",
+	"my_data_merge_button": "Merge and import",
+	"my_data_replace_button": "Replace and import",
+	"my_data_import_started": "The import has started. Follow it in the Activity panel.",
+	"my_data_import_running": "An import is running: {percent}%. Follow it in the Activity panel.",
+	"my_data_err_passphrase_required": "This archive is protected: give its passphrase.",
+	"my_data_err_passphrase_wrong": "This passphrase does not open the archive.",
+	"my_data_err_import_running": "An import of your data is already running. Wait until it ends, or cancel it.",
+	"my_data_err_not_found": "This file is gone or is not in your personal space.",
+	"my_data_err_import_invalid": "This file is not an Orrby archive that can be imported.",
+	"my_data_reason_not_zip": "It is not a zip file.",
+	"my_data_reason_too_many_entries": "It holds too many files.",
+	"my_data_reason_too_large": "It is too big once opened.",
+	"my_data_reason_compression": "Its sizes are impossible: the file is damaged or booby-trapped.",
+	"my_data_reason_no_manifest": "It is not an Orrby archive: its list of contents is missing.",
+	"my_data_reason_manifest": "Its list of contents cannot be read.",
+	"my_data_reason_format": "It comes from a version of Orrby this one does not know.",
+	"my_data_reason_encryption": "It is not protected with a passphrase, or in a way this server cannot read.",
+	"my_data_reason_encrypted_unsupported": "This server cannot read a protected archive.",
+	"my_data_err_over_quota": "The files do not fit in your space: {need} needed, {free} left.",
+	"my_data_err_no_room": "The server’s disk does not have the room ({need} needed). Tell the administrator.",
+	"my_data_addon_title": "A component’s file",
+	"my_data_addon_text": "Notes: a .zip file. Calendar and Reminders: a .ics file, as other calendar apps produce.",
+	"my_data_addon_choose": "Component",
+	"my_data_addon_file": "File to import",
+	"my_data_addon_pick": "Choose a file",
+	"my_data_addon_picked": "File chosen: {name}",
+	"my_data_addon_none": "No component with an import is added on this server.",
+	"my_data_addon_notes": "Notes",
+	"my_data_addon_calendar": "Calendar",
+	"my_data_addon_reminders": "Reminders",
+	"my_data_addon_wrong_file": "This component takes a {extension} file.",
+	"my_data_addon_importing": "Importing…",
+	"my_data_addon_replace_help": "Erases your data in this component first, then imports the file. You will confirm with your password.",
+	"my_data_err_file_too_large": "This file is too big: {limit} at most.",
+	"my_data_err_file_import_invalid": "This file is neither a zip archive nor a readable calendar file.",
+	"my_data_err_addon_running": "An import is already running for this component. Wait until it ends.",
+	"my_data_err_over_limit": "This import would go over the limit ({unit}): you already have {existing}, the file would add {adding}, the limit is {limit}.",
+	"my_data_err_addon_down": "This component does not answer right now. Try again later.",
+	"my_data_unit_notes": "notes",
+	"my_data_unit_bytes": "bytes",
+	"my_data_unit_events": "events",
+	"my_data_unit_reminders": "reminders",
+	"my_data_unit_notebooks": "notebooks",
+	"my_data_unit_tags": "tags",
+	"my_data_report_title": "Import summary",
+	"my_data_report_for": "Summary of the import of {name}",
+	"my_data_report_cancelled": "The import was cancelled: what was already imported stayed.",
+	"my_data_report_interrupted": "The import was interrupted by Orrby stopping.",
+	"my_data_report_unknown": "What was already done is not known. Start the import again from My account.",
+	"my_data_report_files": "Files",
+	"my_data_report_files_done": "Done",
+	"my_data_report_files_partial": "Stopped on the way: {reason}",
+	"my_data_report_files_not_done": "Not done: {reason}",
+	"my_data_n_added": [
+		{
+			"declarations": ["input n", "local nPlural = n: plural", "local nText = n: number"],
+			"selectors": ["nPlural"],
+			"match": {
+				"nPlural=one": "{nText} item added",
+				"nPlural=other": "{nText} items added"
+			}
+		}
+	],
+	"my_data_n_unchanged": [
+		{
+			"declarations": ["input n", "local nPlural = n: plural", "local nText = n: number"],
+			"selectors": ["nPlural"],
+			"match": {
+				"nPlural=one": "{nText} already there",
+				"nPlural=other": "{nText} already there"
+			}
+		}
+	],
+	"my_data_n_updated": [
+		{
+			"declarations": ["input n", "local nPlural = n: plural", "local nText = n: number"],
+			"selectors": ["nPlural"],
+			"match": {
+				"nPlural=one": "{nText} updated",
+				"nPlural=other": "{nText} updated"
+			}
+		}
+	],
+	"my_data_n_skipped": [
+		{
+			"declarations": ["input n", "local nPlural = n: plural", "local nText = n: number"],
+			"selectors": ["nPlural"],
+			"match": {
+				"nPlural=one": "{nText} skipped",
+				"nPlural=other": "{nText} skipped"
+			}
+		}
+	],
+	"my_data_n_replaced": [
+		{
+			"declarations": ["input n", "local nPlural = n: plural", "local nText = n: number"],
+			"selectors": ["nPlural"],
+			"match": {
+				"nPlural=one": "{nText} replaced (the old one is in the trash)",
+				"nPlural=other": "{nText} replaced (the old ones are in the trash)"
+			}
+		}
+	],
+	"my_data_n_trashed": [
+		{
+			"declarations": ["input n", "local nPlural = n: plural", "local nText = n: number"],
+			"selectors": ["nPlural"],
+			"match": {
+				"nPlural=one": "{nText} moved to the trash",
+				"nPlural=other": "{nText} moved to the trash"
+			}
+		}
+	],
+	"my_data_n_folders": [
+		{
+			"declarations": ["input n", "local nPlural = n: plural", "local nText = n: number"],
+			"selectors": ["nPlural"],
+			"match": {
+				"nPlural=one": "{nText} folder",
+				"nPlural=other": "{nText} folders"
+			}
+		}
+	],
+	"my_data_report_nothing": "Nothing to import.",
+	"my_data_report_skipped": "Skipped",
+	"my_data_report_simplified": "Imported without a detail Orrby does not keep",
+	"my_data_report_skip_line": "{name}: {reason}",
+	"my_data_report_lost_line": "{name}: without {lost}",
+	"my_data_report_lost_all": "Details lost: {lost}",
+	"my_data_report_more": [
+		{
+			"declarations": ["input n", "local nPlural = n: plural", "local nText = n: number"],
+			"selectors": ["nPlural"],
+			"match": {
+				"nPlural=one": "… and {nText} more",
+				"nPlural=other": "… and {nText} more"
+			}
+		}
+	],
+	"my_data_addon_state_not_in_archive": "Not in the archive",
+	"my_data_addon_state_not_added": "Component not added on this server",
+	"my_data_addon_state_not_done": "Not done: {reason}",
+	"my_data_addon_state_error": "Failed: {reason}",
+	"my_data_why_over_quota": "no room left in your space",
+	"my_data_why_no_room": "no room left on the server’s disk",
+	"my_data_why_cancelled": "cancelled",
+	"my_data_why_interrupted": "interrupted by Orrby stopping",
+	"my_data_why_access_lost": "you no longer have access here",
+	"my_data_why_failed": "an error occurred",
+	"my_data_why_addon_in_error": "the component is down",
+	"my_data_why_http": "the component answered with an error ({status})",
+	"my_data_why_over_limit": "the import went over this component’s limits",
+	"my_data_why_import_invalid": "this component’s file is unreadable",
+	"my_data_why_import_running": "an import of this component was already running",
+	"my_data_why_unknown": "unknown reason",
+	"my_data_skip_empty": "empty",
+	"my_data_skip_invalid": "unreadable",
+	"my_data_skip_too_large": "too big",
+	"my_data_skip_not_markdown": "not a .md file",
+	"my_data_skip_duplicate": "twice in the file",
+	"my_data_skip_unsafe_name": "unsafe name",
+	"my_data_skip_invalid_name": "name refused",
+	"my_data_skip_too_deep": "folders nested too deep",
+	"my_data_skip_name_taken": "name already taken by a folder or a file",
+	"my_data_skip_type_refused": "file type refused in this space",
+	"my_data_skip_failed": "error",
+	"my_data_lost_alarm": "alarms",
+	"my_data_lost_attendees": "attendees",
+	"my_data_lost_repeat": "repeat rule",
+	"my_data_lost_timezone": "time zone",
+	"my_data_lost_nested_folder": "nested folder (brought to the first level)",
+	"my_data_lost_attachment": "attachment",
+	"my_data_lost_priority": "priority",
+	"my_data_lost_subtasks": "subtasks",
+	"my_data_lost_list": "list",
+	"my_data_pick_title": "Choose an archive in my personal space",
+	"my_data_pick_description": "The folders and the .zip or .zip.age files of your personal space.",
+	"my_data_pick_root": "My personal space",
+	"my_data_pick_back": "Previous folder",
+	"my_data_pick_empty": "No folder and no .zip archive here.",
+	"my_data_pick_failed": "The list could not be loaded. Try again.",
+	"my_data_pick_no_space": "You have no personal space.",
+	"my_data_pick_open": "Open the folder {name}",
+	"my_data_pick_choose": "Choose {name}",
+	"my_data_task_name": "Import of my data",
+	"my_data_task_done": "Done. The summary is in My account.",
+	"my_data_task_err_interrupted": "The import was interrupted. Start it again from My account.",
+	"my_data_task_err_passphrase": "The import was interrupted and the passphrase is forgotten. Start it again from My account and give it again.",
+	"my_data_task_err_gone": "The archive was erased or moved before the end. Start the import again from My account.",
+	"my_data_task_err_invalid": "This archive cannot be imported."
 }

@@ -61,6 +61,11 @@ published.
   your notes, events or reminders. Administration, Users has the switch
   "Everyone can export their data", saved with the other settings, and the
   window that erases a component says whether people can still export first.
+- **My data, in My account**: a section to export everything you own (with
+  or without a passphrase) and to bring it back: an archive, or the file of
+  Notes, Calendar or Reminders, merging or replacing. The summary of an
+  import says what was added, already there, updated, skipped and, for a
+  calendar or reminders file from another app, what Orrby does not keep.
 
 ## [1.2.0] - 2026-12-04
 
