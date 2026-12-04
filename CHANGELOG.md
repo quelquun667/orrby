@@ -10,6 +10,12 @@ published.
 
 ## [Unreleased]
 
+- **Export all your data**: one archive with the files of your personal
+  space, your notes, your calendar and your reminders. An administrator can
+  turn exports off (on by default for a home server, off for a team); this
+  does not stop anyone from downloading, one by one, or syncing the files
+  they can open.
+
 ## [1.1.0] - 2026-12-03
 
 Orrby can now be installed as an app, asks you to confirm it is you before

@@ -1,0 +1,380 @@
+package api
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func TestPersonalExportOf(t *testing.T) {
+	for _, c := range []struct {
+		audience, stored string
+		has, want        bool
+	}{
+		{"personal", "", false, true},
+		{"team", "", false, false},
+		{"", "", false, true},
+		{"team", "true", true, true},
+		{"personal", "false", true, false},
+		// A value that is neither falls back on the audience.
+		{"team", "yes", true, false},
+		{"personal", "", true, true},
+	} {
+		if got := personalExportOf(c.audience, c.stored, c.has); got != c.want {
+			t.Errorf("personalExportOf(%q, %q, %v) = %v, want %v", c.audience, c.stored, c.has, got, c.want)
+		}
+	}
+}
+
+func TestAddonExportRefused(t *testing.T) {
+	for _, c := range []struct {
+		rest string
+		on   bool
+		want bool
+	}{
+		{"/export", false, true},
+		{"/export/", false, true},
+		{"/export", true, false},
+		{"/import/merge", false, false},
+		{"/import/replace", false, false},
+		{"/exports", false, false},
+		{"/items/export", false, false},
+		{"", false, false},
+	} {
+		if got := addonExportRefused(c.rest, c.on); got != c.want {
+			t.Errorf("addonExportRefused(%q, %v) = %v, want %v", c.rest, c.on, got, c.want)
+		}
+	}
+}
+
+func TestExportEntryName(t *testing.T) {
+	for _, c := range []struct {
+		name, want string
+		ok         bool
+	}{
+		{"Inbox.md", "notes/Inbox.md", true},
+		{"Work/", "notes/Work/", true},
+		{"Work/Plan.md", "notes/Work/Plan.md", true},
+		{"../evil.md", "", false},
+		{"Work/../../evil.md", "", false},
+		{"/etc/passwd", "", false},
+		{"a\\b.md", "", false},
+		{"./a.md", "", false},
+		{"", "", false},
+	} {
+		got, ok := exportEntryName("notes/", c.name)
+		if got != c.want || ok != c.ok {
+			t.Errorf("exportEntryName(%q) = %q, %v; want %q, %v", c.name, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+// exportAddons are fake addons for the archive: who called each, and what
+// each answers.
+type exportAddons struct {
+	fakeAddons
+	mu      sync.Mutex
+	callers []string
+}
+
+func (a *exportAddons) record(r *http.Request) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	u, _ := RequestUser(r.Context())
+	a.callers = append(a.callers, u.Username+" "+r.Method+" "+r.URL.Path)
+}
+
+func newExportAddons(t *testing.T, calendarStatus int) *exportAddons {
+	t.Helper()
+	a := &exportAddons{}
+	var notesZip bytes.Buffer
+	zw := zip.NewWriter(&notesZip)
+	for _, f := range []struct{ name, body string }{
+		{"Work/", ""}, {"Work/Plan.md", "# Plan"}, {"Inbox.md", "inbox"}, {"../evil.md", "evil"},
+	} {
+		w, err := zw.Create(f.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write([]byte(f.body))
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	notes := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a.record(r)
+		u, _ := RequestUser(r.Context())
+		if r.URL.Path == "/export" {
+			w.Header().Set("Content-Type", "application/zip")
+			if u.Username != "alex" {
+				// Another account's notes: an empty export.
+				var empty bytes.Buffer
+				_ = zip.NewWriter(&empty).Close()
+				_, _ = w.Write(empty.Bytes())
+				return
+			}
+			_, _ = w.Write(notesZip.Bytes())
+			return
+		}
+		w.WriteHeader(http.StatusTeapot)
+	})
+	calendar := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a.record(r)
+		if calendarStatus != http.StatusOK {
+			http.Error(w, "boom", calendarStatus)
+			return
+		}
+		w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
+		_, _ = w.Write([]byte("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:1@orrby\r\nEND:VEVENT\r\n" +
+			"BEGIN:VEVENT\r\nUID:2@orrby\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"))
+	})
+	a.fakeAddons = fakeAddons{
+		states:   map[string]AddonState{"notes": AddonRunning, "calendar": AddonRunning, "reminders": AddonInError},
+		handlers: map[string]http.Handler{"notes": notes, "calendar": calendar},
+	}
+	return a
+}
+
+// exportOf reads GET /account/export as c: its entries and the manifest.
+func exportOf(t *testing.T, f *filesTest, c *http.Cookie) (map[string]string, exportManifestJSON) {
+	t.Helper()
+	rec := f.do(http.MethodGet, "/api/v1/account/export", nil, withCookie(c))
+	got := readZip(t, rec)
+	var m exportManifestJSON
+	if err := json.Unmarshal([]byte(got["orrby-export.json"]), &m); err != nil {
+		t.Fatalf("manifest: %v in %q", err, got["orrby-export.json"])
+	}
+	if !strings.Contains(got["README.txt"], "import this") {
+		t.Errorf("README.txt = %q", got["README.txt"])
+	}
+	return got, m
+}
+
+// The switch: on for a home server, off for a team while it is never
+// written; an administrator changes it (audited), nobody else; GET
+// /auth/me says it to everyone.
+func TestAdminSettingsPersonalExport(t *testing.T) {
+	f := newFilesTest(t)
+	const path = "/api/v1/admin/settings"
+	get := func() bool {
+		rec := f.do(http.MethodGet, path, nil, withCookie(f.adminC))
+		wantStatus(t, rec, http.StatusOK)
+		return decodeAs[adminSettingsJSON](t, rec).PersonalExport
+	}
+	canExport := func(c *http.Cookie) bool {
+		rec := f.do(http.MethodGet, "/api/v1/auth/me", nil, withCookie(c))
+		wantStatus(t, rec, http.StatusOK)
+		return decodeAs[meJSON](t, rec).CanExport
+	}
+
+	if !get() || !canExport(f.alexC) || !canExport(f.adminC) {
+		t.Error("personal audience: exports should be on")
+	}
+	f.exec(`UPDATE settings SET value = 'team' WHERE key = 'audience'`)
+	if get() || canExport(f.alexC) || canExport(f.adminC) {
+		t.Error("team audience: exports should be off")
+	}
+
+	rec := f.do(http.MethodPatch, path, map[string]any{"personalExport": true}, withCookie(f.alexC))
+	wantStatus(t, rec, http.StatusForbidden)
+	if get() {
+		t.Error("a non-admin turned exports on")
+	}
+
+	rec = f.do(http.MethodPatch, path, map[string]any{"personalExport": true}, withCookie(f.adminC))
+	wantStatus(t, rec, http.StatusOK)
+	if !decodeAs[adminSettingsJSON](t, rec).PersonalExport || !get() || !canExport(f.alexC) {
+		t.Error("after PATCH true: exports should be on")
+	}
+	if n := f.count(`SELECT count(*) FROM audit_log WHERE target_id = ?`, settingPersonalExport); n != 1 {
+		t.Errorf("audit rows for the switch = %d, want 1", n)
+	}
+	rec = f.do(http.MethodPatch, path, map[string]any{"personalExport": false}, withCookie(f.adminC))
+	wantStatus(t, rec, http.StatusOK)
+	if get() || canExport(f.alexC) {
+		t.Error("after PATCH false: exports should be off")
+	}
+
+	for _, bad := range []any{"yes", 1, nil} {
+		rec := f.do(http.MethodPatch, path, map[string]any{"personalExport": bad}, withCookie(f.adminC))
+		d := wantError(t, rec, http.StatusUnprocessableEntity, "validation")
+		if d.Fields["personalExport"] != "invalid" {
+			t.Errorf("personalExport %v: fields = %v", bad, d.Fields)
+		}
+	}
+}
+
+// Off, the archive and the addons' exports are refused (the addon is not
+// even called), for an administrator too; the imports still reach the addon.
+func TestAccountExportOff(t *testing.T) {
+	addons := newExportAddons(t, http.StatusOK)
+	f := newFilesTest(t, func(o *Options) { o.Addons = addons })
+	rec := f.do(http.MethodPatch, "/api/v1/admin/settings", map[string]any{"personalExport": false}, withCookie(f.adminC))
+	wantStatus(t, rec, http.StatusOK)
+
+	for _, c := range []*http.Cookie{f.alexC, f.adminC} {
+		d := wantError(t, f.do(http.MethodGet, "/api/v1/account/export", nil, withCookie(c)), http.StatusForbidden, "export_disabled")
+		if !strings.Contains(d.Message, "one by one") {
+			t.Errorf("message = %q: it should say what the switch does not stop", d.Message)
+		}
+		for _, p := range []string{"/api/v1/addons/notes/export", "/api/v1/addons/notes/export/", "/api/v1/addons/calendar/export"} {
+			wantError(t, f.do(http.MethodGet, p, nil, withCookie(c)), http.StatusForbidden, "export_disabled")
+		}
+	}
+	if len(addons.callers) != 0 {
+		t.Errorf("the addons were called: %v", addons.callers)
+	}
+	rec = f.do(http.MethodPost, "/api/v1/addons/notes/import/merge", nil, withCookie(f.alexC))
+	wantStatus(t, rec, http.StatusTeapot)
+
+	// On again: the addon's export answers.
+	rec = f.do(http.MethodPatch, "/api/v1/admin/settings", map[string]any{"personalExport": true}, withCookie(f.adminC))
+	wantStatus(t, rec, http.StatusOK)
+	wantStatus(t, f.do(http.MethodGet, "/api/v1/addons/calendar/export", nil, withCookie(f.alexC)), http.StatusOK)
+}
+
+func TestAccountExportContent(t *testing.T) {
+	addons := newExportAddons(t, http.StatusOK)
+	f := newFilesTest(t, func(o *Options) { o.Addons = addons })
+	f.addNode("docs", f.alexSpace, "", "Docs", true)
+	f.addFile("a", f.alexSpace, "docs", "a.txt", "alpha")
+	f.addNode("empty", f.alexSpace, "docs", "Empty", true)
+	f.addNode("sub", f.alexSpace, "docs", "Sub", true)
+	f.addFile("b", f.alexSpace, "sub", "b.txt", "beta")
+	f.addFile("top", f.alexSpace, "", "top.txt", "top")
+	f.addFile("gone", f.alexSpace, "", "trashed.txt", "trash")
+	f.addNode("oldDir", f.alexSpace, "docs", "Old", true)
+	f.addFile("oldf", f.alexSpace, "oldDir", "old.txt", "old")
+	f.exec(`UPDATE nodes SET deleted_at = 1 WHERE id IN ('gone', 'oldDir', 'oldf')`)
+	// A team space alex reads: not in the archive.
+	f.exec(`INSERT INTO spaces (id, name, type) VALUES (200, 'Team', 'managed')`)
+	f.exec(`INSERT INTO acl_entries (space_id, node_id, principal_type, principal_id, level) VALUES (200, NULL, 'user', ?, 'write')`, f.alex.ID)
+	f.addFile("plan", 200, "", "team-plan.txt", "team")
+	// The admin's own file.
+	f.addFile("adm", f.adminSpace, "", "admin-only.txt", "secret")
+
+	rec := f.do(http.MethodGet, "/api/v1/account/export", nil, withCookie(f.alexC))
+	if cd := rec.Header().Get("Content-Disposition"); !strings.Contains(cd, `"orrby-alex-`) || !strings.Contains(cd, `.zip"`) {
+		t.Errorf("Content-Disposition = %q", cd)
+	}
+	got, m := exportOf(t, f, f.alexC)
+	want := "README.txt,calendar.ics,files/,files/Docs/,files/Docs/Empty/,files/Docs/Sub/,files/Docs/Sub/b.txt,files/Docs/a.txt," +
+		"files/top.txt,notes/,notes/Inbox.md,notes/Work/,notes/Work/Plan.md,orrby-export.json"
+	if zipNames(got) != want {
+		t.Errorf("alex's archive = %s\nwant %s", zipNames(got), want)
+	}
+	if got["files/Docs/a.txt"] != "alpha" || got["notes/Work/Plan.md"] != "# Plan" || !strings.Contains(got["calendar.ics"], "UID:2@orrby") {
+		t.Errorf("contents = %v", got)
+	}
+	for _, never := range []string{"trashed", "old.txt", "team-plan", "admin-only", "evil"} {
+		if strings.Contains(zipNames(got), never) {
+			t.Errorf("%q is in alex's archive", never)
+		}
+	}
+	if m.Format != 1 || m.Username != "alex" || m.CreatedAt == "" ||
+		m.Files != (exportFilesJSON{Path: "files/", PersonalSpace: true, Files: 3, Folders: 3, Bytes: 12}) {
+		t.Errorf("manifest = %+v", m)
+	}
+	wantAddons := []exportAddonJSON{
+		{ID: "notes", State: "exported", Path: "notes/", Items: 2},
+		{ID: "calendar", State: "exported", Path: "calendar.ics", Items: 2},
+		{ID: "reminders", State: "error", Error: "addon_in_error"},
+	}
+	if len(m.Addons) != len(wantAddons) {
+		t.Fatalf("manifest addons = %+v", m.Addons)
+	}
+	for i := range wantAddons {
+		if m.Addons[i] != wantAddons[i] {
+			t.Errorf("manifest addon %d = %+v, want %+v", i, m.Addons[i], wantAddons[i])
+		}
+	}
+	// Each addon was asked as alex, for its export only.
+	for _, c := range addons.callers {
+		if !strings.HasPrefix(c, "alex GET /export") {
+			t.Errorf("addon call %q", c)
+		}
+	}
+
+	// Another account sees only its own: none of alex's files nor notes.
+	addons.callers = nil
+	got, m = exportOf(t, f, f.adminC)
+	if names := zipNames(got); names != "README.txt,calendar.ics,files/,files/admin-only.txt,notes/,orrby-export.json" {
+		t.Errorf("admin's archive = %s", names)
+	}
+	if m.Username != "admin" || m.Files.Files != 1 || m.Addons[0].Items != 0 {
+		t.Errorf("admin's manifest = %+v", m)
+	}
+	for _, c := range addons.callers {
+		if !strings.HasPrefix(c, "admin GET /export") {
+			t.Errorf("addon call %q", c)
+		}
+	}
+
+	// One export at a time per person.
+	if !f.srv.exports.take(f.alex.ID) {
+		t.Fatal("take")
+	}
+	wantError(t, f.do(http.MethodGet, "/api/v1/account/export", nil, withCookie(f.alexC)), http.StatusConflict, "export_running")
+	wantStatus(t, f.do(http.MethodGet, "/api/v1/account/export", nil, withCookie(f.adminC)), http.StatusOK)
+	f.srv.exports.release(f.alex.ID)
+}
+
+// An addon that fails, or that is not added, is told in the manifest; the
+// archive is whole.
+func TestAccountExportAddonFails(t *testing.T) {
+	addons := newExportAddons(t, http.StatusInternalServerError)
+	delete(addons.states, "notes")
+	f := newFilesTest(t, func(o *Options) { o.Addons = addons })
+	f.addFile("top", f.alexSpace, "", "top.txt", "top")
+	got, m := exportOf(t, f, f.alexC)
+	if names := zipNames(got); names != "README.txt,files/,files/top.txt,orrby-export.json" {
+		t.Errorf("archive = %s", names)
+	}
+	want := []exportAddonJSON{
+		{ID: "notes", State: "not_added"},
+		{ID: "calendar", State: "error", Error: "http_500"},
+		{ID: "reminders", State: "error", Error: "addon_in_error"},
+	}
+	for i := range want {
+		if i >= len(m.Addons) || m.Addons[i] != want[i] {
+			t.Errorf("manifest addons = %+v, want %+v", m.Addons, want)
+			break
+		}
+	}
+
+	// An addon over the bound of one export.
+	old := maxAddonExport
+	maxAddonExport = 10
+	t.Cleanup(func() { maxAddonExport = old })
+	addons.handlers["calendar"] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("x", 11)))
+	})
+	_, m = exportOf(t, f, f.alexC)
+	if m.Addons[1] != (exportAddonJSON{ID: "calendar", State: "error", Error: "too_large"}) {
+		t.Errorf("calendar over the bound = %+v", m.Addons[1])
+	}
+}
+
+// Without a session: 401; with an API token: refused like the whole
+// /account area.
+// While exports are off, an API token gets no addon export either.
+func TestAccountExportNeedsASession(t *testing.T) {
+	addons := newExportAddons(t, http.StatusOK)
+	f := newFilesTest(t, func(o *Options) { o.Addons = addons })
+	wantStatus(t, f.do(http.MethodGet, "/api/v1/account/export", nil), http.StatusUnauthorized)
+	tok := f.newToken(f.alexC, "read")
+	rec := f.do(http.MethodGet, "/api/v1/account/export", nil, bearer(tok.Secret))
+	if rec.Code != http.StatusForbidden || rec.Header().Get("Content-Type") == "application/zip" {
+		t.Errorf("with a token: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = f.do(http.MethodPatch, "/api/v1/admin/settings", map[string]any{"personalExport": false}, withCookie(f.adminC))
+	wantStatus(t, rec, http.StatusOK)
+	wantError(t, f.do(http.MethodGet, "/api/v1/addons/calendar/export", nil, bearer(tok.Secret)), http.StatusForbidden, "export_disabled")
+	if len(addons.callers) != 0 {
+		t.Errorf("the addons were called: %v", addons.callers)
+	}
+}

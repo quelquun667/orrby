@@ -173,12 +173,12 @@ type Server struct {
 	// archiveUsers bounds those of each account (archive.go).
 	archiveUsers archiveUsers
 	// zipSlots and zipUsers bound the zips made at once (zip.go).
-	zipSlots      chan struct{}
-	zipUsers      archiveUsers
-	zipTickets    zipTickets // zip_ticket.go
+	zipSlots   chan struct{}
+	zipUsers   archiveUsers
+	zipTickets zipTickets // zip_ticket.go
 	// exports are the accounts whose GET /account/export is being sent
 	// (account_export.go).
-	exports exportLocks
+	exports       exportLocks
 	secretKeyPath string
 	uploadDir     string
 	uploads       uploadState // upload.go
