@@ -452,7 +452,7 @@ func Restore(ctx context.Context, r io.Reader, passphrase string, t Target, prog
 	if err := writeFile(filepath.Join(staging, readyFile), strings.NewReader(FileName(m.CreatedAt)+"\n")); err != nil {
 		return Manifest{}, End{}, diskError(err)
 	}
-	if err := syncPath(staging); err != nil {
+	if err := errors.Join(syncPath(staging), syncPath(t.DataDir)); err != nil {
 		return Manifest{}, End{}, diskError(err)
 	}
 	return m, a.closing, nil

@@ -133,6 +133,36 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+// RemoveSnapshots removes the copies Snapshot wrote, half-written ones too,
+// and nothing else.
+func TestRemoveSnapshots(t *testing.T) {
+	s := newServer(t)
+	dir := filepath.Join(s.dir, "tmp")
+	done := s.snapshot()
+	others := []string{"orrby-1-to-2-20261205T030000Z.db", "notes.txt", "orrby-server-backup-x.db"}
+	half := filepath.Base(done) + ".tmp"
+	for _, n := range append([]string{half}, others...) {
+		if err := os.WriteFile(filepath.Join(dir, n), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := RemoveSnapshots(dir); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(dir)
+	var left []string
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	slices.Sort(others)
+	if !reflect.DeepEqual(left, others) {
+		t.Errorf("left %v, want %v", left, others)
+	}
+	if err := RemoveSnapshots(filepath.Join(dir, "none")); err != nil {
+		t.Errorf("a missing folder: %v", err)
+	}
+}
+
 // EstimateOf counts the objects the live database names, once each.
 func TestEstimateOf(t *testing.T) {
 	s := newServer(t)

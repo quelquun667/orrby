@@ -11,7 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
+	"regexp"
 	"time"
 
 	"github.com/quelquun667/orrby/internal/agecrypt"
@@ -78,6 +81,31 @@ func Snapshot(ctx context.Context, conn *sql.DB, dir string) (string, error) {
 		return "", fmt.Errorf("serverbackup: copy the database: %w", err)
 	}
 	return path, nil
+}
+
+// snapshotName matches the files Snapshot writes, finished or not.
+var snapshotName = regexp.MustCompile(`^orrby-server-backup-\d{8}T\d{6}Z-[0-9a-f]{12}\.db(?:\.tmp(?:-journal)?)?$`)
+
+// RemoveSnapshots removes from dir the copies Snapshot wrote, finished or
+// left half-written by a stop: for the start of the server, when no backup
+// runs. Only regular files with the names Snapshot gives are touched.
+func RemoveSnapshots(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		if e.Type().IsRegular() && snapshotName.MatchString(e.Name()) {
+			if err := os.Remove(filepath.Join(dir, e.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				errs = append(errs, err)
+			}
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // manifestOf fills a manifest from the database copy at path; measure
