@@ -237,22 +237,30 @@ func todoOf(c *ical.Component, zones map[string]*ical.Component, fallback *time.
 	}
 	if rules := c.All("RRULE"); len(rules) > 0 {
 		r, err := ical.ParseRule(rules[0].Value)
-		freq := ""
+		freq, start := "", time.Time{}
 		if err == nil && in.due != nil {
-			freq = r.Simple(time.Date(in.due.Year, in.due.Month, in.due.Day, 0, 0, 0, 0, time.UTC))
+			start = time.Date(in.due.Year, in.due.Month, in.due.Day, 0, 0, 0, 0, time.UTC)
+			freq = r.Simple(start)
 		}
-		if freq == "" || len(rules) > 1 || r.Until != nil || r.Count > 0 {
+		if freq == "" || len(rules) > 1 || r.Until != nil || r.Count > 0 || r.SkipsShortMonths(start) {
 			in.lose(dataport.LostRepeat)
 		}
-		if freq != "" {
+		if freq != "" && !ended(c, r, freq, start, now) {
 			in.repeat = Repeat(strings.ToLower(freq))
 		}
 	}
 	status := strings.ToUpper(strings.TrimSpace(c.Text("STATUS")))
 	if status == "COMPLETED" || c.Has("COMPLETED") {
+		// When it was done: COMPLETED, else the last change of the to-do,
+		// else the stamp of the file, so that importing the same file
+		// twice finds it unchanged; the time of the import only when the
+		// file says none.
 		in.doneAt = sql.NullInt64{Int64: now.UnixMilli(), Valid: true}
-		if at := stampOf(c, "COMPLETED"); at != 0 {
-			in.doneAt.Int64 = at
+		for _, name := range []string{"COMPLETED", "LAST-MODIFIED", "DTSTAMP"} {
+			if at := stampOf(c, name); at != 0 {
+				in.doneAt.Int64 = at
+				break
+			}
 		}
 	}
 	if p := strings.TrimSpace(c.Text("PRIORITY")); p != "" && p != "0" {
@@ -277,12 +285,48 @@ func todoOf(c *ical.Component, zones map[string]*ical.Component, fallback *time.
 	return in, ""
 }
 
+// ended reports whether the series of r (read as freq, from the due date
+// start) is over by its due date or by now: its UNTIL, or the last of its
+// COUNT occurrences counted from DTSTART (else from the due date), falls
+// before either. Orrby keeps no end to a reminder's repeat, so such a
+// to-do comes back once rather than every day since long ago.
+func ended(c *ical.Component, r ical.Rule, freq string, start, now time.Time) bool {
+	var last time.Time
+	switch {
+	case r.Until != nil:
+		last = time.Date(r.Until.Year, r.Until.Month, r.Until.Day, 0, 0, 0, 0, time.UTC)
+	case r.Count > 0:
+		from := start
+		if p, ok := c.Get("DTSTART"); ok {
+			if d, err := ical.ParseDateTime(p); err == nil {
+				from = time.Date(d.Year, d.Month, d.Day, 0, 0, 0, 0, time.UTC)
+			}
+		}
+		n := r.Count - 1
+		switch freq {
+		case "DAILY":
+			last = from.AddDate(0, 0, n)
+		case "WEEKLY":
+			last = from.AddDate(0, 0, 7*n)
+		case "MONTHLY":
+			last = from.AddDate(0, n, 0)
+		default:
+			last = from.AddDate(n, 0, 0)
+		}
+	default:
+		return false
+	}
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	return last.Before(start) || last.Before(today)
+}
+
 // readICS reads the to-dos of an iCalendar file, keeping at most keep of
-// them; ical.ErrInvalid when it is not one.
-func readICS(r io.Reader, keep int, now time.Time) (*icsFile, error) {
+// them; ical.ErrInvalid when it is not one. fallback is the zone of the
+// times without one (a due date, a floating time) when the file has no
+// X-WR-TIMEZONE.
+func readICS(r io.Reader, keep int, now time.Time, fallback *time.Location) (*icsFile, error) {
 	file := &icsFile{}
 	zones := map[string]*ical.Component{}
-	fallback := time.UTC
 	byUID := map[string]int{}
 	_, err := ical.Decode(r, func(cal, c *ical.Component) error {
 		if loc, ok := loadZone(cal.Text("X-WR-TIMEZONE")); ok {
@@ -405,7 +449,7 @@ func (a *Addon) importRoute(replace bool) func(http.ResponseWriter, *http.Reques
 			return
 		}
 		defer func() { _ = f.Close() }()
-		file, err := readICS(f, MaxRemindersPerAccount+1, h.Now())
+		file, err := readICS(f, MaxRemindersPerAccount+1, h.Now(), dataport.Zone(r))
 		if errors.Is(err, ical.ErrInvalid) {
 			dataport.WriteError(w, http.StatusBadRequest, "import_invalid", "the file is not an iCalendar file")
 			return
@@ -493,8 +537,10 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 				res.Unchanged++
 				continue
 			}
+			before := textBytes(cur.title, cur.note)
 			fill(&cur, in)
 			cur.updated = now
+			room += max(textBytes(cur.title, cur.note)-before, 0) // a longer text
 			if err := saveReminder(ctx, tx, cur); err != nil {
 				return nil, err
 			}

@@ -11,9 +11,11 @@ import (
 	"net/http"
 	"os"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/addon/recur"
 )
 
 // MaxListed bounds the entries of Skipped and Simplified together; More
@@ -183,6 +185,16 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// Zone is the zone the ?tz= parameter of an import names (the browser's),
+// for the times without a zone of a file without X-WR-TIMEZONE; UTC when
+// it is missing or names no zone.
+func Zone(r *http.Request) *time.Location {
+	if loc, ok := recur.LoadZone(r.URL.Query().Get("tz")); ok {
+		return loc
+	}
+	return time.UTC
 }
 
 // Spool writes the body of r, at most limit bytes, to a spool file of the

@@ -164,7 +164,7 @@ func TestRemindersFromOtherApps(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		f, err := readICS(bytes.NewReader(b), 100, now)
+		f, err := readICS(bytes.NewReader(b), 100, now, time.UTC)
 		if err != nil {
 			t.Fatal(err)
 		}

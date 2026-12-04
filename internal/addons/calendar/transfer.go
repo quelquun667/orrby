@@ -98,7 +98,7 @@ func (a *Addon) importRoute(replace bool) func(http.ResponseWriter, *http.Reques
 			return
 		}
 		defer func() { _ = f.Close() }()
-		file, err := readICS(f, MaxEventsPerAccount+1)
+		file, err := readICSIn(f, MaxEventsPerAccount+1, dataport.Zone(r))
 		if errors.Is(err, ical.ErrInvalid) {
 			dataport.WriteError(w, http.StatusBadRequest, "import_invalid", "the file is not an iCalendar file")
 			return
@@ -265,6 +265,9 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 			if err := putExceptions(ctx, tx, e.id, owner, in, now); err != nil {
 				return nil, err
 			}
+			// What the update adds on the disk: a longer text, more
+			// changed occurrences.
+			room += max(e.textBytes()-cur.e.textBytes(), 0) + rowOverhead*int64(max(len(in.xs)-len(cur.xs), 0))
 			res.Updated++
 			continue
 		}

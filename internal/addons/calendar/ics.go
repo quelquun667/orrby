@@ -503,7 +503,7 @@ func (z zoneCtx) eventOf(c *ical.Component) (*incoming, string) {
 		if err == nil {
 			freq = r.Simple(naive(in.f.start))
 		}
-		if freq == "" || len(rules) > 1 {
+		if freq == "" || len(rules) > 1 || r.SkipsShortMonths(naive(in.f.start)) {
 			in.lose(dataport.LostRepeat)
 		}
 		if freq != "" {
@@ -586,9 +586,13 @@ func (z zoneCtx) movedOf(c *ical.Component, in *incoming) string {
 // them (the file's total counts them all); ical.ErrInvalid when it is not
 // one. The changed occurrences join their series once the whole file is
 // read, wherever they stand in it.
-func readICS(r io.Reader, keep int) (*icsFile, error) {
+func readICS(r io.Reader, keep int) (*icsFile, error) { return readICSIn(r, keep, time.UTC) }
+
+// readICSIn is readICS with the zone of the times without one when the
+// file has no X-WR-TIMEZONE.
+func readICSIn(r io.Reader, keep int, fallback *time.Location) (*icsFile, error) {
 	file := &icsFile{}
-	z := zoneCtx{zones: map[string]*ical.Component{}, fallback: time.UTC}
+	z := zoneCtx{zones: map[string]*ical.Component{}, fallback: fallback}
 	byUID := map[string]int{}
 	var moved []*ical.Component
 	_, err := ical.Decode(r, func(cal, c *ical.Component) error {

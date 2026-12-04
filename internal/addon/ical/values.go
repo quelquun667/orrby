@@ -361,6 +361,23 @@ func (r Rule) Simple(start time.Time) string {
 	return ""
 }
 
+// SkipsShortMonths reports whether r, read by Simple as a monthly or
+// yearly frequency from the date start, skips the months too short for its
+// day: a monthly series on the 29th, 30th or 31st, or a yearly one on
+// 29 February, not written with the last-day parts of SimpleRule. Orrby's
+// series falls on the last day of those months instead, so the repeat it
+// keeps is not quite the file's.
+func (r Rule) SkipsShortMonths(start time.Time) bool {
+	switch day := start.Day(); {
+	case r.Freq == "MONTHLY" && day > 28:
+		p := lastDayParts(day)
+		return r.Parts["BYMONTHDAY"] != p["BYMONTHDAY"] || r.Parts["BYSETPOS"] != p["BYSETPOS"]
+	case r.Freq == "YEARLY" && start.Month() == time.February && day == 29:
+		return r.Parts["BYMONTHDAY"] != "-1"
+	}
+	return false
+}
+
 // Offset writes a UTC offset in seconds as "+0100" (or "+005328").
 func Offset(sec int) string {
 	sign := "+"
