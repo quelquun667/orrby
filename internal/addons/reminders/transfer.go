@@ -152,7 +152,19 @@ func (in *incoming) lose(what string) {
 type icsFile struct {
 	items   []*incoming
 	skipped []dataport.Skipped
-	total   int
+	// more counts the skipped elements past dataport.MaxListed.
+	more  int
+	total int
+}
+
+// skip lists an element not imported: past dataport.MaxListed it is only
+// counted, so a file of small broken to-dos costs no memory per to-do.
+func (f *icsFile) skip(name, reason string) {
+	if len(f.skipped) >= dataport.MaxListed {
+		f.more++
+		return
+	}
+	f.skipped = append(f.skipped, dataport.Skipped{Name: dataport.Name(name), Reason: reason})
 }
 
 // stampOf is a DATE-TIME value of c in Unix ms (UTC, or the fallback zone
@@ -194,7 +206,7 @@ func cleanTitle(s string) (string, string) {
 }
 
 // todoOf reads a VTODO; why is the reason to skip it.
-func todoOf(c *ical.Component, zones map[string]*ical.Component, fallback *time.Location, now time.Time) (*incoming, string) {
+func todoOf(c *ical.Component, zones *ical.Zones, fallback *time.Location, now time.Time) (*incoming, string) {
 	in := &incoming{uid: strings.TrimSpace(c.Text("UID")), name: c.Text("SUMMARY"), repeat: Once}
 	if len(in.uid) > maxUID || !utf8.ValidString(in.uid) || strings.ContainsFunc(in.uid, unicode.IsControl) {
 		return in, dataport.Invalid
@@ -224,7 +236,7 @@ func todoOf(c *ical.Component, zones map[string]*ical.Component, fallback *time.
 			t := time.Date(d.Year, d.Month, d.Day, d.Hour, d.Minute, 0, 0, time.UTC).In(loc)
 			due = Civil{Year: t.Year(), Month: t.Month(), Day: t.Day(), Hour: t.Hour(), Minute: t.Minute()}
 		case d.TZID != "":
-			if z, ok := ical.ResolveZone(d.TZID, zones); ok {
+			if z, ok := zones.Resolve(d.TZID); ok {
 				loc = z
 			} else {
 				in.lose(dataport.LostTimezone)
@@ -325,30 +337,37 @@ func ended(c *ical.Component, r ical.Rule, freq string, start, now time.Time) bo
 // times without one (a due date, a floating time) when the file has no
 // X-WR-TIMEZONE.
 func readICS(r io.Reader, keep int, now time.Time, fallback *time.Location) (*icsFile, error) {
+	return readICSIn(context.Background(), r, keep, now, fallback)
+}
+
+// readICSIn is readICS that stops with ctx's error once ctx is done: a
+// client gone stops the reading, and the import lock with it.
+func readICSIn(ctx context.Context, r io.Reader, keep int, now time.Time, fallback *time.Location) (*icsFile, error) {
 	file := &icsFile{}
-	zones := map[string]*ical.Component{}
+	zones := &ical.Zones{}
 	byUID := map[string]int{}
 	_, err := ical.Decode(r, func(cal, c *ical.Component) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if loc, ok := loadZone(cal.Text("X-WR-TIMEZONE")); ok {
 			fallback = loc
 		}
 		switch {
 		case c.TooLarge:
 			if c.Name == "VTODO" {
-				file.skipped = append(file.skipped, dataport.Skipped{Name: c.Text("SUMMARY"), Reason: dataport.TooLarge})
+				file.skip(c.Text("SUMMARY"), dataport.TooLarge)
 			}
 		case c.Name == "VTIMEZONE":
-			if id := c.Text("TZID"); id != "" && len(zones) < 1000 {
-				zones[id] = c
-			}
+			zones.Add(c)
 		case c.Name == "VTODO":
 			in, why := todoOf(c, zones, fallback, now)
 			if why != "" {
-				file.skipped = append(file.skipped, dataport.Skipped{Name: in.name, Reason: why})
+				file.skip(in.name, why)
 				return nil
 			}
-			if i, ok := byUID[in.uid]; ok && in.uid != "" {
-				file.items[i] = in
+			if _, ok := byUID[in.uid]; ok && in.uid != "" {
+				file.skip(in.name, dataport.Duplicate) // the first one of an identifier is kept
 				return nil
 			}
 			file.total++
@@ -453,7 +472,10 @@ func (a *Addon) importRoute(replace bool) func(http.ResponseWriter, *http.Reques
 			return
 		}
 		defer func() { _ = f.Close() }()
-		file, err := readICS(f, MaxRemindersPerAccount+1, h.Now(), dataport.Zone(r))
+		file, err := readICSIn(r.Context(), f, MaxRemindersPerAccount+1, h.Now(), dataport.Zone(r))
+		if r.Context().Err() != nil {
+			return // the client is gone
+		}
 		if errors.Is(err, ical.ErrInvalid) {
 			dataport.WriteError(w, http.StatusBadRequest, "import_invalid", "the file is not an iCalendar file")
 			return
@@ -495,6 +517,7 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 	for _, s := range file.skipped {
 		res.Skip(s.Name, s.Reason)
 	}
+	res.More += file.more
 	countBefore, bytesBefore, err := totals(ctx, tx, owner)
 	if err != nil {
 		return nil, err

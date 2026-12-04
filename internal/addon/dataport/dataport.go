@@ -30,6 +30,9 @@ const (
 	TooLarge = "too_large"
 	Invalid  = "invalid"
 	Empty    = "empty"
+	// Duplicate is a second element of an identifier in the same file:
+	// the first one is kept.
+	Duplicate = "duplicate"
 )
 
 // The details an import may lose.

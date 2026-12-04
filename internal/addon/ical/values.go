@@ -452,8 +452,29 @@ func loadZone(name string) (*time.Location, bool) {
 // ("/mozilla.org/20050126_1/Europe/Paris"), or the X-LIC-LOCATION of the
 // file's own VTIMEZONE of that TZID (zones, by TZID). ok is false when none
 // is known: the caller keeps the wall clock in another zone and says so.
+// An import resolves through Zones, which reads each TZID once.
 func ResolveZone(tzid string, zones map[string]*Component) (*time.Location, bool) {
+	return resolve(tzid, func(id string) []string {
+		c, ok := zones[id]
+		if !ok {
+			return nil
+		}
+		return []string{c.Text("X-LIC-LOCATION"), c.Text("X-MICROSOFT-CDO-TZID")}
+	})
+}
+
+// maxTZID is the longest TZID resolved, in bytes: the longest names met
+// carry a prefix of some 30 bytes before an IANA name of at most 30.
+const maxTZID = 255
+
+// resolve is ResolveZone with the zone names of the file's VTIMEZONE of a
+// TZID given by names. It loads at most six names, whatever the TZID: one
+// load for each "/" of a hostile TZID cost 192 µs a date.
+func resolve(tzid string, names func(string) []string) (*time.Location, bool) {
 	tzid = strings.TrimSpace(strings.Trim(tzid, `"`))
+	if len(tzid) > maxTZID {
+		return nil, false
+	}
 	if loc, ok := loadZone(tzid); ok {
 		return loc, true
 	}
@@ -462,21 +483,74 @@ func ResolveZone(tzid string, zones map[string]*Component) (*time.Location, bool
 			return loc, true
 		}
 	}
-	for i := 0; i < len(tzid); i++ {
-		if tzid[i] == '/' {
-			if loc, ok := loadZone(tzid[i+1:]); ok && strings.Contains(tzid[i+1:], "/") {
+	// A prefix before an IANA name of three or two parts
+	// ("America/Argentina/Buenos_Aires", "Europe/Paris").
+	parts := strings.Split(tzid, "/")
+	for _, n := range []int{3, 2} {
+		if len(parts) > n {
+			if loc, ok := loadZone(strings.Join(parts[len(parts)-n:], "/")); ok {
 				return loc, true
 			}
 		}
 	}
-	if c, ok := zones[tzid]; ok {
-		for _, name := range []string{c.Text("X-LIC-LOCATION"), c.Text("X-MICROSOFT-CDO-TZID")} {
-			if loc, ok := loadZone(name); ok {
-				return loc, true
-			}
+	for _, name := range names(tzid) {
+		if loc, ok := loadZone(name); ok {
+			return loc, true
 		}
 	}
 	return nil, false
+}
+
+// MaxZones bounds the VTIMEZONEs a Zones keeps, and the TZIDs it resolves.
+const MaxZones = 1000
+
+// Zones resolves the TZIDs of one file. Add takes its VTIMEZONEs, keeping
+// only the names that tell their zone; Resolve reads each TZID once and
+// remembers the answer, known or not: a file names the same TZID on each
+// of its dates, and time.LoadLocation reads the zone database at every
+// call. Past MaxZones TZIDs, a new one is not resolved. The zero Zones is
+// ready.
+type Zones struct {
+	names map[string][]string       // TZID -> X-LIC-LOCATION, X-MICROSOFT-CDO-TZID
+	seen  map[string]*time.Location // TZID -> its zone, nil when unknown
+	loads int                       // the TZIDs resolved: for a test
+}
+
+// Add takes a VTIMEZONE of the file.
+func (z *Zones) Add(c *Component) {
+	id := c.Text("TZID")
+	if id == "" || len(id) > maxTZID || len(z.names) >= MaxZones {
+		return
+	}
+	var names []string
+	for _, p := range []string{"X-LIC-LOCATION", "X-MICROSOFT-CDO-TZID"} {
+		if v := c.Text(p); v != "" && len(v) <= 64 {
+			names = append(names, strings.Clone(v))
+		}
+	}
+	if z.names == nil {
+		z.names = map[string][]string{}
+	}
+	id = strings.Clone(id)
+	z.names[id] = names
+	delete(z.seen, id) // a date read before its VTIMEZONE
+}
+
+// Resolve is ResolveZone for a TZID of the file.
+func (z *Zones) Resolve(tzid string) (*time.Location, bool) {
+	if loc, ok := z.seen[tzid]; ok {
+		return loc, loc != nil
+	}
+	if len(z.seen) >= MaxZones || len(tzid) > maxTZID+2 {
+		return nil, false
+	}
+	z.loads++
+	loc, ok := resolve(tzid, func(id string) []string { return z.names[id] })
+	if z.seen == nil {
+		z.seen = map[string]*time.Location{}
+	}
+	z.seen[strings.Clone(tzid)] = loc
+	return loc, ok
 }
 
 // windowsZones are the Windows names of the zones most met in Outlook

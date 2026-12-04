@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"context"
 	"io"
 	"slices"
 	"strconv"
@@ -252,13 +253,25 @@ func (in *incoming) lose(what string) {
 type icsFile struct {
 	items   []*incoming
 	skipped []dataport.Skipped
-	total   int
+	// more counts the skipped elements past dataport.MaxListed.
+	more  int
+	total int
+}
+
+// skip lists an element not imported: past dataport.MaxListed it is only
+// counted, so a file of small broken events costs no memory per event.
+func (f *icsFile) skip(name, reason string) {
+	if len(f.skipped) >= dataport.MaxListed {
+		f.more++
+		return
+	}
+	f.skipped = append(f.skipped, dataport.Skipped{Name: dataport.Name(name), Reason: reason})
 }
 
 // zoneCtx reads the times of a file: its VTIMEZONEs by TZID and the zone of
 // a time without one (X-WR-TIMEZONE, else UTC).
 type zoneCtx struct {
-	zones    map[string]*ical.Component
+	zones    *ical.Zones
 	fallback *time.Location
 }
 
@@ -277,7 +290,7 @@ func (z zoneCtx) wall(d ical.DateTime) (c recur.Civil, loc *time.Location, known
 	case d.UTC:
 		return wallOf(time.Date(d.Year, d.Month, d.Day, d.Hour, d.Minute, 0, 0, time.UTC).In(z.fallback)), z.fallback, true
 	case d.TZID != "":
-		if loc, ok := ical.ResolveZone(d.TZID, z.zones); ok {
+		if loc, ok := z.zones.Resolve(d.TZID); ok {
 			return c, loc, true
 		}
 		return c, z.fallback, false
@@ -523,12 +536,16 @@ func (z zoneCtx) eventOf(c *ical.Component) (*incoming, string) {
 		in.lose(dataport.LostRepeat)
 	}
 	if s := in.series(); s.repeats() {
+	exdates:
 		for _, p := range c.All("EXDATE") {
 			list, err := ical.ParseDateTimes(p)
 			if err != nil {
 				continue
 			}
 			for _, d := range list {
+				if len(in.xs) > MaxExceptionsPerEvent {
+					break exdates // the event is skipped (too_large): no need for more
+				}
 				if key := z.key(d, in); s.isOccurrence(key) {
 					in.xs[key.String()] = exception{occurrence: key.String(), cancelled: true,
 						fields: fields{colour: Colours[0]}}
@@ -584,43 +601,97 @@ func (z zoneCtx) movedOf(c *ical.Component, in *incoming) string {
 
 // readICS reads the events of an iCalendar file, keeping at most keep of
 // them (the file's total counts them all); ical.ErrInvalid when it is not
-// one. The changed occurrences join their series once the whole file is
-// read, wherever they stand in it.
-func readICS(r io.Reader, keep int) (*icsFile, error) { return readICSIn(r, keep, time.UTC) }
+// one. The changed occurrences join their series, wherever they stand in
+// the file.
+func readICS(r io.Reader, keep int) (*icsFile, error) {
+	return readICSIn(context.Background(), r, keep, time.UTC)
+}
+
+// movedKept are the properties of a changed occurrence that movedOf,
+// fieldsOf and lostOf read.
+var movedKept = []string{"RECURRENCE-ID", "STATUS", "SUMMARY", "LOCATION", "DESCRIPTION", "COLOR",
+	"DTSTART", "DTEND", "DURATION", "LAST-MODIFIED", zoneProp, "ATTENDEE", "ORGANIZER", "ATTACH"}
+
+// slimMoved is c with only what its occurrence needs: one of each property
+// of movedKept and a VALARM without content when it has one. A changed
+// occurrence read before its series waits in this form.
+func slimMoved(c *ical.Component) *ical.Component {
+	out := &ical.Component{Name: c.Name}
+	for _, name := range movedKept {
+		if p, ok := c.Get(name); ok {
+			params := p.Params
+			p.Params = nil
+			for _, k := range []string{"TZID", "VALUE"} {
+				if v := params[k]; len(v) > 0 {
+					if p.Params == nil {
+						p.Params = map[string][]string{}
+					}
+					p.Params[k] = v[:1]
+				}
+			}
+			out.Props = append(out.Props, p)
+		}
+	}
+	if c.HasChild("VALARM") {
+		out.Children = []*ical.Component{{Name: "VALARM"}}
+	}
+	return out
+}
 
 // readICSIn is readICS with the zone of the times without one when the
-// file has no X-WR-TIMEZONE.
-func readICSIn(r io.Reader, keep int, fallback *time.Location) (*icsFile, error) {
+// file has no X-WR-TIMEZONE. It stops with ctx's error once ctx is done:
+// a client gone stops the reading, and the import lock with it.
+func readICSIn(ctx context.Context, r io.Reader, keep int, fallback *time.Location) (*icsFile, error) {
 	file := &icsFile{}
-	z := zoneCtx{zones: map[string]*ical.Component{}, fallback: fallback}
+	z := zoneCtx{zones: &ical.Zones{}, fallback: fallback}
 	byUID := map[string]int{}
-	var moved []*ical.Component
+	// pending are the changed occurrences read before their series, by
+	// UID, at most MaxExceptionsPerEvent+1 each: past it the series is
+	// skipped (too_large) anyway.
+	pending := map[string][]*ical.Component{}
+	move := func(c *ical.Component, in *incoming) {
+		if len(in.xs) > MaxExceptionsPerEvent {
+			return
+		}
+		if why := z.movedOf(c, in); why != "" {
+			file.skip(c.Text("SUMMARY"), why)
+		}
+	}
 	_, err := ical.Decode(r, func(cal, c *ical.Component) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if loc, ok := recur.LoadZone(cal.Text("X-WR-TIMEZONE")); ok {
 			z.fallback = loc
 		}
 		switch {
 		case c.TooLarge:
 			if c.Name == "VEVENT" {
-				file.skipped = append(file.skipped, dataport.Skipped{Name: c.Text("SUMMARY"), Reason: dataport.TooLarge})
+				file.skip(c.Text("SUMMARY"), dataport.TooLarge)
 			}
 		case c.Name == "VTIMEZONE":
-			if id := c.Text("TZID"); id != "" && len(z.zones) < 1000 {
-				z.zones[id] = c
-			}
+			z.zones.Add(c)
 		case c.Name != "VEVENT":
 		case c.Has("RECURRENCE-ID"):
-			if len(moved) < keep*MaxExceptionsPerEvent {
-				moved = append(moved, c)
+			uid := strings.TrimSpace(c.Text("UID"))
+			if i, ok := byUID[uid]; ok {
+				move(c, file.items[i])
+				return nil
 			}
+			if len(uid) > maxUID || len(pending[uid]) > MaxExceptionsPerEvent {
+				file.skip(c.Text("SUMMARY"), dataport.Invalid)
+				return nil
+			}
+			uid = strings.Clone(uid)
+			pending[uid] = append(pending[uid], slimMoved(c))
 		default:
 			in, why := z.eventOf(c)
 			if why != "" {
-				file.skipped = append(file.skipped, dataport.Skipped{Name: in.name, Reason: why})
+				file.skip(in.name, why)
 				return nil
 			}
-			if i, ok := byUID[in.uid]; ok && in.uid != "" {
-				file.items[i] = in // the last one of an identifier wins
+			if _, ok := byUID[in.uid]; ok && in.uid != "" {
+				file.skip(in.name, dataport.Duplicate) // the first one of an identifier is kept
 				return nil
 			}
 			file.total++
@@ -629,6 +700,10 @@ func readICSIn(r io.Reader, keep int, fallback *time.Location) (*icsFile, error)
 			}
 			if in.uid != "" {
 				byUID[in.uid] = len(file.items)
+				for _, m := range pending[in.uid] {
+					move(m, in)
+				}
+				delete(pending, in.uid)
 			}
 			file.items = append(file.items, in)
 		}
@@ -637,14 +712,9 @@ func readICSIn(r io.Reader, keep int, fallback *time.Location) (*icsFile, error)
 	if err != nil {
 		return nil, err
 	}
-	for _, c := range moved {
-		i, ok := byUID[strings.TrimSpace(c.Text("UID"))]
-		if !ok {
-			file.skipped = append(file.skipped, dataport.Skipped{Name: c.Text("SUMMARY"), Reason: dataport.Invalid})
-			continue
-		}
-		if why := z.movedOf(c, file.items[i]); why != "" {
-			file.skipped = append(file.skipped, dataport.Skipped{Name: c.Text("SUMMARY"), Reason: why})
+	for _, list := range pending {
+		for _, c := range list {
+			file.skip(c.Text("SUMMARY"), dataport.Invalid)
 		}
 	}
 	return file, nil
