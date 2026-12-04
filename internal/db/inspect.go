@@ -86,13 +86,17 @@ func checkBeforeOpen(ctx context.Context, path, backupDir string, known int64) e
 // openReadOnly opens a database file without the write pragmas of Open.
 // Without a -wal file next to it, nothing it holds is outside the main file:
 // immutable=1 then also skips the locks and never creates a -shm file.
-func openReadOnly(path string) (*sql.DB, error) {
+func openReadOnly(path string) (*sql.DB, error) { return openReadOnlyDSN(path, "") }
+
+// openReadOnlyDSN is openReadOnly with more DSN parameters (each starting
+// with "&").
+func openReadOnlyDSN(path, extra string) (*sql.DB, error) {
 	if err := checkPath(path); err != nil {
 		return nil, err
 	}
 	// busy_timeout as in Open: a checkpoint or another instance holding a
 	// lock for a moment must not stop the server from starting.
-	dsn := "file:" + path + "?mode=ro&_pragma=busy_timeout(5000)"
+	dsn := "file:" + path + "?mode=ro&_pragma=busy_timeout(5000)" + extra
 	if _, err := os.Lstat(path + "-wal"); errors.Is(err, fs.ErrNotExist) {
 		dsn += "&immutable=1"
 	}
@@ -107,6 +111,12 @@ func openReadOnly(path string) (*sql.DB, error) {
 	}
 	return conn, nil
 }
+
+// KnownSchema is the newest schema this binary knows: the version of its
+// last migration. A server backup of a newer schema is refused
+// (internal/serverbackup, ErrTooNew); an older one is migrated at the next
+// start, as an update.
+func KnownSchema() (int64, error) { return lastVersion(embedded()) }
 
 // lastVersion is the version of the last migration in fsys.
 func lastVersion(fsys fs.FS) (int64, error) {

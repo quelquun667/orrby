@@ -8,6 +8,7 @@ import type {
 	ServerErrorCode
 } from '#lib/api/types.ts';
 import { createHttpMyData } from '#lib/account/data/client.ts';
+import { createHttpServerBackup } from '#lib/serverbackup/client.ts';
 import { createHttpDirectory } from './directory/index.ts';
 import { createHttpTeams } from './teams/index.ts';
 
@@ -181,6 +182,20 @@ export async function retryAfterConfirm<T>(
 		if (signal?.aborted) throw cancelledError();
 		return await run();
 	}
+}
+
+/**
+ * Opens the confirmation window now, before a request whose answer cannot be
+ * read (a form posted into a frame, a link the browser downloads): resolves
+ * once the server accepted the confirmation, fails as `cancelled` when the
+ * person gave up.
+ */
+export async function confirmNow(how: ConfirmHow): Promise<void> {
+	if (!askToConfirm) {
+		throw new ApiError(403, 'confirm_required', 'This action asks to confirm who you are');
+	}
+	if (!(await askToConfirm(how))) throw cancelledError();
+	confirmations++;
 }
 
 function cancelledError(): ApiError {
@@ -391,6 +406,12 @@ export function createHttpApi(
 			base,
 			request: (method, path, body) => request(method, path, body),
 			raw
+		}),
+		// 1.4 (#23): the backup of the whole server (serverbackup/client.ts).
+		serverBackup: createHttpServerBackup({
+			base,
+			request: (method, path, body, headers) => request(method, path, body, headers),
+			confirmNow
 		})
 	};
 }

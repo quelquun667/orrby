@@ -68,8 +68,14 @@ describe('the tabs of Administration', () => {
 	});
 
 	it('shows no tab that the tests above do not name', () => {
-		const named = ['users', 'storage', 'components', 'about'];
+		const named = ['users', 'storage', 'components', 'about', 'backup'];
 		const v06 = ['overview', 'groups', 'spaces', 'quotas', 'security', 'journal'];
 		expect(ADMIN_TABS.map((tab) => tab.id).sort()).toEqual([...named, ...v06].sort());
+	});
+
+	it('shows Backup (1.4, #23), before About', () => {
+		expect(adminTabShown('backup')).toBe(true);
+		const ids = shownAdminTabs().map((tab) => tab.id);
+		expect(ids.indexOf('backup')).toBe(ids.indexOf('about') - 1);
 	});
 });

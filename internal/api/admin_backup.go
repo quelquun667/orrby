@@ -1,0 +1,525 @@
+package api
+
+// Administration > Backup (issue #23): the state of the backup of the
+// server, its download, the automatic backup's settings, "Run now", and the
+// files of the backup folder. Administrators only (the /admin router); the
+// writes and the download of a file of the folder ask a recent
+// confirmation.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"syscall"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/quelquun667/orrby/internal/audit"
+	"github.com/quelquun667/orrby/internal/db/store"
+	"github.com/quelquun667/orrby/internal/secrets"
+	"github.com/quelquun667/orrby/internal/serverbackup"
+)
+
+const (
+	// backupArchivesMax bounds the files GET /admin/backup lists.
+	backupArchivesMax = 100
+	// backupWriteWait bounds each write of a download: a client that stops
+	// reading lets the backup go after it.
+	backupWriteWait = 5 * time.Minute
+	// backupLoopTick is how often the automatic backup looks at the clock.
+	backupLoopTick = 30 * time.Second
+)
+
+func (s *Server) adminBackupRoutes(r chi.Router) {
+	r.Get("/backup", s.adminBackupState)
+	r.Post("/backup", s.adminBackupDownload)
+	r.Put("/backup/schedule", s.adminBackupSchedule)
+	r.Post("/backup/run", s.adminBackupRun)
+	r.Get("/backup/archives/{name}", s.adminBackupArchive)
+}
+
+// backupRunningJSON is the backup being made.
+type backupRunningJSON struct {
+	Kind      string    `json:"kind"`
+	StartedAt time.Time `json:"started_at"`
+	serverbackup.Progress
+}
+
+// backupScheduleJSON is the schedule as GET shows it.
+type backupScheduleJSON struct {
+	backupSchedule
+	TimeZone      string `json:"time_zone"`
+	PassphraseSet bool   `json:"passphrase_set"`
+}
+
+// backupFolderJSON is the backup folder.
+type backupFolderJSON struct {
+	Path           string `json:"path"`
+	SameDiskAsData bool   `json:"same_disk_as_data"`
+	FreeBytes      int64  `json:"free_bytes"`
+	Problem        string `json:"problem"`
+}
+
+// backupArchiveJSON is a file of the folder.
+type backupArchiveJSON struct {
+	Name      string    `json:"name"`
+	Size      int64     `json:"size"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// backupStateJSON is GET /admin/backup.
+type backupStateJSON struct {
+	Estimate serverbackup.Estimate `json:"estimate"`
+	Running  *backupRunningJSON    `json:"running"`
+	Schedule backupScheduleJSON    `json:"schedule"`
+	Folder   backupFolderJSON      `json:"folder"`
+	Last     *backupLastJSON       `json:"last"`
+	Archives []backupArchiveJSON   `json:"archives"`
+}
+
+// backupScheduleRequest is PUT /admin/backup/schedule's body.
+type backupScheduleRequest struct {
+	Enabled    bool    `json:"enabled"`
+	Frequency  string  `json:"frequency"`
+	Weekday    int     `json:"weekday"`
+	Time       string  `json:"time"`
+	Keep       int     `json:"keep"`
+	Passphrase *string `json:"passphrase,omitempty"`
+}
+
+// backupState reads everything GET /admin/backup shows.
+func (s *Server) backupState(ctx context.Context) (backupStateJSON, error) {
+	core := s.backupCoreOf()
+	var out backupStateJSON
+	est, err := core.estimate(ctx, s.db)
+	if err != nil {
+		return out, err
+	}
+	out.Estimate = est
+	if j := s.backups.running(); j != nil {
+		out.Running = &backupRunningJSON{Kind: j.kind, StartedAt: j.startedAt.UTC(), Progress: j.progress()}
+	}
+	sched, err := s.backupScheduleOf(ctx)
+	if err != nil {
+		return out, err
+	}
+	out.Schedule = backupScheduleJSON{backupSchedule: sched, TimeZone: backupZoneName(time.Local.String(), s.now().In(time.Local))}
+	if _, err := s.backupPassphrase(ctx); err == nil {
+		out.Schedule.PassphraseSet = true
+	} else if !errors.Is(err, errBackupPassphraseNotSet) && !errors.Is(err, errBackupVaultLocked) {
+		return out, err
+	}
+	out.Folder = backupFolderJSON{Path: s.backupDir, Problem: s.backupFolderProblem(),
+		SameDiskAsData: backupSameDisk(s.backupDir, s.dataDir)}
+	if out.Folder.Problem != backupFolderMissing {
+		if free, err := s.backupFree(s.backupDir); err == nil {
+			out.Folder.FreeBytes = clampInt64(free)
+		}
+	}
+	var last backupLastJSON
+	if ok, err := s.backupSettingJSON(ctx, backupLastKey, &last); err != nil {
+		return out, err
+	} else if ok {
+		out.Last = &last
+	}
+	out.Archives = s.backupArchives(core)
+	return out, nil
+}
+
+// backupArchives lists the folder's backups, newest first.
+func (s *Server) backupArchives(core backupCore) []backupArchiveJSON {
+	out := []backupArchiveJSON{}
+	entries, err := s.backupNames()
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		at, ok := core.parseName(e.Name())
+		if !ok || !backupArchiveName(e.Name(), core.parseName) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		out = append(out, backupArchiveJSON{Name: e.Name(), Size: info.Size(), CreatedAt: at.UTC()})
+	}
+	slices.SortFunc(out, func(a, b backupArchiveJSON) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	if len(out) > backupArchivesMax {
+		out = out[:backupArchivesMax]
+	}
+	return out
+}
+
+// GET /admin/backup
+func (s *Server) adminBackupState(w http.ResponseWriter, r *http.Request) {
+	out, err := s.backupState(r.Context())
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// firstByteWriter sets the download's headers at its first byte, and
+// pushes each write's deadline: before it, an error is still answered in
+// JSON.
+type firstByteWriter struct {
+	w       http.ResponseWriter
+	rc      *http.ResponseController
+	name    string
+	started bool
+	n       int64
+}
+
+func (f *firstByteWriter) Write(p []byte) (int, error) {
+	if !f.started {
+		f.started = true
+		h := f.w.Header()
+		h.Set("Content-Type", "application/octet-stream")
+		h.Set("Content-Disposition", contentDisposition(f.name))
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Content-Security-Policy", "sandbox")
+		h.Set("Cache-Control", "no-store")
+		f.w.WriteHeader(http.StatusOK)
+	}
+	_ = f.rc.SetWriteDeadline(time.Now().Add(backupWriteWait))
+	n, err := f.w.Write(p)
+	f.n += int64(n)
+	return n, err
+}
+
+// POST /admin/backup: the archive, written while it is sent. The
+// passphrase comes in the body (a form, or JSON), never in the address.
+func (s *Server) adminBackupDownload(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Has("passphrase") {
+		writeError(w, http.StatusBadRequest, "bad_request", "Send the passphrase in the body, never in the address.")
+		return
+	}
+	passphrase, ok := readExportPassphrase(w, r)
+	if !ok {
+		return
+	}
+	if err := exportPassphraseError(passphrase); err != nil {
+		s.writeTxError(w, r, err)
+		return
+	}
+	ctx := r.Context()
+	job, ok := s.backups.start(backupKindDownload, s.now())
+	if !ok {
+		s.writeTxError(w, r, errBackupRunning)
+		return
+	}
+	defer s.backups.finish(job)
+	if err := s.downloadSpace(ctx); err != nil {
+		s.writeTxError(w, r, err)
+		return
+	}
+	fw := &firstByteWriter{w: w, rc: http.NewResponseController(w), name: s.backupCoreOf().fileName(s.now())}
+	_, end, err := s.runBackup(ctx, job, fw, passphrase)
+	if err == nil {
+		s.auditBackupDownload(r, end, fw.n, "")
+		return
+	}
+	if !fw.started {
+		if ctx.Err() != nil {
+			return
+		}
+		var ae *apiError
+		if errors.As(err, &ae) {
+			s.writeTxError(w, r, err)
+			return
+		}
+		s.internalError(w, r, err)
+		return
+	}
+	reason := exportFailed
+	if ctx.Err() != nil {
+		reason = exportCancelled
+		s.logger.InfoContext(ctx, "backup download stopped: the connection is gone")
+	} else {
+		s.logger.WarnContext(ctx, "backup download stopped", slog.String("error", err.Error()))
+	}
+	s.auditBackupDownload(r, end, fw.n, reason)
+	panic(http.ErrAbortHandler)
+}
+
+// downloadSpace is errBackupNoSpace when the disk of the copy of the
+// database cannot hold it (backupDownloadSpaceNeeded): the archive itself
+// goes to the browser.
+func (s *Server) downloadSpace(ctx context.Context) error {
+	est, err := s.backupCoreOf().estimate(ctx, s.db)
+	if err != nil {
+		return fmt.Errorf("backup: estimate: %w", err)
+	}
+	dir := s.backupWorkDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("backup: the folder of the copy: %w", err)
+	}
+	free, err := s.backupFree(dir)
+	if err != nil {
+		return fmt.Errorf("backup: free space of %s: %w", dir, err)
+	}
+	if free < backupDownloadSpaceNeeded(est) {
+		return errBackupNoSpace
+	}
+	return nil
+}
+
+// auditBackupDownload writes the line of a backup sent (reason "" when
+// whole), even when the session ended meanwhile.
+func (s *Server) auditBackupDownload(r *http.Request, end serverbackup.End, size int64, reason string) {
+	details := map[string]any{"mode": "browser", "objects": end.Objects, "bytes": size, "missing": end.MissingCount}
+	if reason != "" {
+		details["reason"] = reason
+	}
+	s.auditAloneAll(r, []audit.Event{{Action: audit.BackupDownload, Details: details}})
+}
+
+// PUT /admin/backup/schedule
+func (s *Server) adminBackupSchedule(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var req backupScheduleRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	sched := backupSchedule{Enabled: req.Enabled, Frequency: req.Frequency, Weekday: req.Weekday, Time: req.Time, Keep: req.Keep}
+	if err := validateBackupSchedule(sched); err != nil {
+		s.writeTxError(w, r, err)
+		return
+	}
+	newPass := req.Passphrase != nil && *req.Passphrase != ""
+	if newPass {
+		if err := exportPassphraseError(*req.Passphrase); err != nil {
+			s.writeTxError(w, r, err)
+			return
+		}
+	}
+	passSet := false
+	switch _, err := s.backupPassphrase(ctx); {
+	case err == nil:
+		passSet = true
+	case errors.Is(err, errBackupPassphraseNotSet):
+	case errors.Is(err, errBackupVaultLocked):
+		if newPass || sched.Enabled {
+			s.writeTxError(w, r, err)
+			return
+		}
+	default:
+		s.internalError(w, r, err)
+		return
+	}
+	if sched.Enabled && !passSet && !newPass {
+		s.writeTxError(w, r, errBackupPassphraseRequired)
+		return
+	}
+	if sched.Enabled && s.backupFolderProblem() != "" {
+		s.writeTxError(w, r, errBackupFolderUnusable)
+		return
+	}
+	if newPass {
+		if err := s.secrets.Put(ctx, backupPassphraseName, secrets.NewValue(*req.Passphrase)); err != nil {
+			if errors.Is(err, secrets.ErrLocked) {
+				s.writeTxError(w, r, errBackupVaultLocked)
+				return
+			}
+			s.internalError(w, r, err)
+			return
+		}
+	}
+	if err := s.saveBackupSchedule(r, sched, newPass); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	out, err := s.backupState(ctx)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// saveBackupSchedule writes the schedule and its audit line in one
+// transaction.
+func (s *Server) saveBackupSchedule(r *http.Request, sched backupSchedule, passChanged bool) error {
+	raw, err := jsonString(sched)
+	if err != nil {
+		return err
+	}
+	ev := audit.Event{Action: audit.BackupSchedule, Details: map[string]any{
+		"enabled": sched.Enabled, "frequency": sched.Frequency, "weekday": sched.Weekday,
+		"time": sched.Time, "keep": sched.Keep, "passphrase_changed": passChanged,
+	}}
+	ctx := r.Context()
+	return s.withTx(ctx, func(q *store.Queries) error {
+		if err := q.SetSetting(ctx, store.SetSettingParams{Key: backupScheduleKey, Value: raw}); err != nil {
+			return err
+		}
+		// Turned off: the failure of an automatic backup no longer calls
+		// for anything (backupAlertAfter).
+		if !sched.Enabled {
+			if _, err := q.DeleteSetting(ctx, backupAlertKey); err != nil {
+				return err
+			}
+		}
+		return s.audit(ctx, q, r, ev)
+	})
+}
+
+// POST /admin/backup/run: a backup to the folder now, in the background;
+// 202 with the state.
+func (s *Server) adminBackupRun(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if s.backups.running() != nil {
+		s.writeTxError(w, r, errBackupRunning)
+		return
+	}
+	if _, err := s.backupPassphrase(ctx); err != nil {
+		if errors.Is(err, errBackupVaultLocked) {
+			err = errBackupPassphraseNotSet
+		}
+		s.writeTxError(w, r, err)
+		return
+	}
+	if s.backupFolderProblem() != "" {
+		s.writeTxError(w, r, errBackupFolderUnusable)
+		return
+	}
+	if !s.startFolderBackup(false) {
+		s.writeTxError(w, r, errBackupRunning)
+		return
+	}
+	out, err := s.backupState(ctx)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, out)
+}
+
+// startFolderBackup starts a backup to the folder in the background: false
+// when one is already running or the server is closing.
+func (s *Server) startFolderBackup(auto bool) bool {
+	job, ok := s.backups.start(backupKindFolder, s.now())
+	if !ok {
+		return false
+	}
+	ctx, leave, ok := s.life.enter()
+	if !ok {
+		s.backups.finish(job)
+		return false
+	}
+	go func() {
+		defer leave()
+		defer s.backups.finish(job)
+		_ = s.backupToFolder(ctx, job, auto)
+	}()
+	return true
+}
+
+// GET /admin/backup/archives/{name}: a file of the backup folder.
+func (s *Server) adminBackupArchive(w http.ResponseWriter, r *http.Request) {
+	// A GET carries the session's cookie even from a link on another site
+	// (SameSite=Lax): such a link never starts reading an archive.
+	if !backupArchiveFetchAllowed(r.Header.Get("Sec-Fetch-Site")) {
+		writeError(w, http.StatusForbidden, "cross_site",
+			"A backup is only downloaded from Orrby's own pages, not from a link on another site.")
+		return
+	}
+	sess := currentSession(r)
+	if sess == nil || !s.recentlyConfirmed(w, r, sess) {
+		return
+	}
+	core := s.backupCoreOf()
+	name := chi.URLParam(r, "name")
+	if !backupArchiveName(name, core.parseName) || s.backupDir == "" {
+		writeError(w, http.StatusNotFound, "not_found", "No such backup.")
+		return
+	}
+	path := filepath.Join(s.backupDir, name)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0) //nolint:gosec // G304: a name ParseName recognized, in the backup folder
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", "No such backup.")
+		return
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		writeError(w, http.StatusNotFound, "not_found", "No such backup.")
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/octet-stream")
+	h.Set("Content-Disposition", contentDisposition(name))
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "sandbox")
+	h.Set("Cache-Control", "no-store")
+	s.auditAloneAll(r, []audit.Event{{Action: audit.BackupArchiveDownload,
+		Details: map[string]any{"name": name, "bytes": info.Size()}}})
+	http.ServeContent(w, r, "", info.ModTime(), f)
+}
+
+// ServerBackupLoop runs the automatic backup until ctx ends (the
+// scheduler): at its time, and soon after the start when the last
+// successful one is older than a period (backupCatchUp).
+func (s *Server) ServerBackupLoop(ctx context.Context) {
+	tick := s.backups.loopTick
+	if tick <= 0 {
+		tick = backupLoopTick
+	}
+	start := s.now()
+	sched, err := s.backupScheduleOf(ctx)
+	if err != nil && ctx.Err() == nil {
+		s.logger.ErrorContext(ctx, "automatic backup: read its settings", slog.String("error", err.Error()))
+	}
+	lastOK, err := s.backupLastOK(ctx)
+	if err != nil && ctx.Err() == nil {
+		s.logger.ErrorContext(ctx, "automatic backup: read the last one", slog.String("error", err.Error()))
+	}
+	next := nextBackupAt(sched, start, time.Local)
+	if backupCatchUp(sched, lastOK, start) {
+		if catchUp := start.Add(backupCatchUpDelay); next.IsZero() || catchUp.Before(next) {
+			next = catchUp
+		}
+	}
+	t := time.NewTicker(tick)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		cur, err := s.backupScheduleOf(ctx)
+		if err != nil {
+			continue
+		}
+		now := s.now()
+		if cur != sched {
+			sched, next = cur, nextBackupAt(cur, now, time.Local)
+		}
+		if !sched.Enabled || next.IsZero() || now.Before(next) {
+			continue
+		}
+		// Another backup running: tried again at the next tick.
+		if s.startFolderBackup(true) {
+			next = nextBackupAt(sched, now, time.Local)
+		}
+	}
+}
+
+// jsonString is v as JSON text.
+func jsonString(v any) (string, error) {
+	b, err := json.Marshal(v)
+	return string(b), err
+}
+
+var _ io.Writer = (*firstByteWriter)(nil)

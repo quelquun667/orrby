@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 
@@ -242,6 +243,12 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	if s.refuseSetup(w, r) {
 		return
 	}
+	// Not while a backup is restored (setup_restore.go): 409 restore_running.
+	release, ok := s.beginSetup(w)
+	if !ok {
+		return
+	}
+	defer release()
 	var req setupRequest
 	if !decodeJSON(w, r, &req) {
 		return
@@ -363,6 +370,14 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.clearSetupCode()
+	// An archive sent to restore is of no use once setup is done; the next
+	// start would remove it too (initRestore). A PATCH still under way
+	// writes at most the size its creation checked, to a removed file.
+	if dir := s.restoreUploadDir(); dir != "" {
+		if err := os.RemoveAll(dir); err != nil {
+			s.logger.WarnContext(r.Context(), "setup: remove the archives sent to restore", "error", err.Error())
+		}
+	}
 	// The first scans start once the spaces are committed.
 	for _, id := range mounted {
 		s.startMount(r.Context(), id)

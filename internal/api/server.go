@@ -65,8 +65,11 @@ const (
 
 // Options configure the API server.
 type Options struct {
-	Logger *slog.Logger
-	DB     *sql.DB // migrated database
+	// BackupDir is the folder of the automatic server backups (issue #23);
+	// "": <DataDir>/server-backups.
+	BackupDir string
+	Logger    *slog.Logger
+	DB        *sql.DB // migrated database
 	// BaseURL is the instance's public URL ("" if unknown): an accepted Origin,
 	// and https makes cookies Secure.
 	BaseURL   string
@@ -118,6 +121,8 @@ type Options struct {
 	// Tasks is the task queue (internal/tasks, #228), shared with the kinds
 	// that register on it; nil: a queue of one task at a time (tests).
 	Tasks *tasks.Queue
+	// Restore is the restore of a server backup at setup (setup_restore.go).
+	Restore RestoreOptions
 }
 
 // HeavySlots hands out the heavy-job slots (*scheduler.Slots).
@@ -162,6 +167,12 @@ type Server struct {
 	// blobs is storage as a holder: the same object, to swap or describe it.
 	blobs   *storage.Holder
 	dataDir string
+	// backupDir is the folder of the automatic server backups, deleteHold
+	// holds the storage's deletes while one is written, backups runs one
+	// at a time (backup_*.go, admin_backup.go).
+	backupDir  string
+	deleteHold deleteHold
+	backups    backupRunner
 	// version and schemaVersion are reported by GET /admin/about.
 	version       string
 	schemaVersion int64
@@ -367,6 +378,9 @@ type Server struct {
 
 	// apiTokenFailByIP counts the wrong API tokens per address (#276).
 	apiTokenFailByIP *auth.Limiter
+
+	// restore is the restore of a server backup at setup (setup_restore.go).
+	restore restoreState
 }
 
 // NewServer returns the API server.
@@ -415,6 +429,7 @@ func NewServer(o Options) (*Server, error) {
 		storage:           blobs,
 		blobs:             blobs,
 		dataDir:           o.DataDir,
+		backupDir:         backupDirOf(o.BackupDir, o.DataDir),
 		version:           o.Version,
 		schemaVersion:     o.SchemaVersion,
 		updates:           o.Updates,
@@ -474,6 +489,7 @@ func NewServer(o Options) (*Server, error) {
 		srv.logger.Error("register the import of an archive", "error", err.Error())
 	}
 	srv.life = newLifetime()
+	srv.initRestore(o.Restore, done)
 	srv.history = srv.newHistoryKeeper()
 	srv.homeMemo.life, srv.storageMemo.life = srv.life, srv.life
 	if l, ok := o.Addons.(AddonLinks); ok {
@@ -520,6 +536,7 @@ func (s *Server) routes(r chi.Router) {
 	r.Post("/setup/test-storage", s.setupTestStorage)
 	r.Post("/setup/checkup", s.setupCheckup)
 	r.Post("/setup", s.setup)
+	s.setupRestoreRoutes(r)
 
 	r.Post("/auth/login", s.login)
 	r.Post("/auth/logout", s.logout)
@@ -660,6 +677,8 @@ func (s *Server) routes(r chi.Router) {
 		r.Get("/users/{id}/access", s.adminUserAccess)
 		// #278: the overview of the server (admin_overview.go).
 		r.Get("/overview", s.adminOverview)
+		// #23: the backup of the server (admin_backup.go).
+		s.adminBackupRoutes(r)
 		// #303: the directory's name conflicts, "To link" (directory.go).
 		s.directoryRoutes(r)
 	})

@@ -1,0 +1,263 @@
+package api
+
+// The decisions of the backup of the server (issue #23), pure functions
+// tested without a database nor HTTP: the schedule's validation, the next
+// start, the catch-up at start, the free space, the names of the folder.
+
+import (
+	"fmt"
+	"math"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/quelquun667/orrby/internal/serverbackup"
+)
+
+// The frequencies of the automatic backup.
+const (
+	backupDaily  = "daily"
+	backupWeekly = "weekly"
+)
+
+const (
+	// backupKeepMax bounds the backups kept.
+	backupKeepMax = 90
+	// backupSpaceMargin is added to the estimate × 1.05 before writing to
+	// the folder.
+	backupSpaceMargin = 64 << 20
+	// backupTarHeader is what the archive adds for each object: a tar
+	// header of 512 bytes and the padding of its last block, up to 511.
+	backupTarHeader = 1 << 10
+	// backupCatchUpDelay is how long after the start a missed backup runs
+	// (the contract: within 10 minutes).
+	backupCatchUpDelay = 2 * time.Minute
+)
+
+// backupSchedule is the automatic backup's settings (setting
+// backupScheduleKey), off by default (owner's decision, 2026-12-04).
+type backupSchedule struct {
+	Enabled   bool   `json:"enabled"`
+	Frequency string `json:"frequency"`
+	Weekday   int    `json:"weekday"`
+	Time      string `json:"time"`
+	Keep      int    `json:"keep"`
+}
+
+// defaultBackupSchedule is the schedule before any is saved.
+var defaultBackupSchedule = backupSchedule{Frequency: backupDaily, Time: "03:00", Keep: 7}
+
+var (
+	errBackupInvalidKeep = &apiError{status: http.StatusBadRequest, code: "invalid_keep",
+		message: "Keep between 1 and 90 backups."}
+	errBackupInvalidSchedule = &apiError{status: http.StatusBadRequest, code: "invalid_schedule",
+		message: "The frequency is daily or weekly, the day from 0 (Sunday) to 6, the time HH:MM."}
+)
+
+// validateBackupSchedule returns errBackupInvalidKeep or
+// errBackupInvalidSchedule, or nil. Pure.
+func validateBackupSchedule(s backupSchedule) error {
+	if s.Keep < 1 || s.Keep > backupKeepMax {
+		return errBackupInvalidKeep
+	}
+	if s.Frequency != backupDaily && s.Frequency != backupWeekly {
+		return errBackupInvalidSchedule
+	}
+	if s.Weekday < 0 || s.Weekday > 6 {
+		return errBackupInvalidSchedule
+	}
+	if _, _, ok := backupClock(s.Time); !ok {
+		return errBackupInvalidSchedule
+	}
+	return nil
+}
+
+// backupClock reads "HH:MM" (two digits each, 00:00 to 23:59). Pure.
+func backupClock(t string) (hour, minute int, ok bool) {
+	if len(t) != 5 || t[2] != ':' {
+		return 0, 0, false
+	}
+	digit := func(c byte) (int, bool) { return int(c - '0'), c >= '0' && c <= '9' }
+	h1, ok1 := digit(t[0])
+	h2, ok2 := digit(t[1])
+	m1, ok3 := digit(t[3])
+	m2, ok4 := digit(t[4])
+	hour, minute = h1*10+h2, m1*10+m2
+	if !ok1 || !ok2 || !ok3 || !ok4 || hour > 23 || minute > 59 {
+		return 0, 0, false
+	}
+	return hour, minute, true
+}
+
+// backupPeriod is the time between two backups of s.
+func backupPeriod(s backupSchedule) time.Duration {
+	if s.Frequency == backupWeekly {
+		return 7 * 24 * time.Hour
+	}
+	return 24 * time.Hour
+}
+
+// nextBackupAt is the first start of s strictly after after, at its time in
+// loc (the server's time zone), on its weekday when weekly. A time a change
+// of clock skips (spring) runs at the time Go normalizes it to; one it
+// repeats (autumn) runs once. The zero time for an invalid s. Pure.
+func nextBackupAt(s backupSchedule, after time.Time, loc *time.Location) time.Time {
+	hour, minute, ok := backupClock(s.Time)
+	if !ok || validateBackupSchedule(s) != nil {
+		return time.Time{}
+	}
+	local := after.In(loc)
+	for d := 0; d <= 8; d++ {
+		day := local.AddDate(0, 0, d)
+		at := time.Date(day.Year(), day.Month(), day.Day(), hour, minute, 0, 0, loc)
+		if !at.After(after) {
+			continue
+		}
+		if s.Frequency == backupWeekly && int(at.Weekday()) != s.Weekday {
+			continue
+		}
+		return at
+	}
+	return time.Time{}
+}
+
+// backupCatchUp reports whether an automatic backup must run soon after the
+// start: s is on and the last successful one (zero: never) is older than
+// one period. Pure.
+func backupCatchUp(s backupSchedule, lastOK, now time.Time) bool {
+	if !s.Enabled {
+		return false
+	}
+	return lastOK.IsZero() || now.Sub(lastOK) > backupPeriod(s)
+}
+
+// backupArchiveFetchAllowed reports whether a download of a file of the
+// backup folder may go, from the browser's Sec-Fetch-Site: refused only
+// when another site started it ("cross-site"). Orrby's own pages send
+// "same-origin"; an address typed or opened from a bookmark sends "none";
+// a client that is not a browser sends nothing. Pure.
+func backupArchiveFetchAllowed(secFetchSite string) bool {
+	return !strings.EqualFold(strings.TrimSpace(secFetchSite), "cross-site")
+}
+
+// What a backup to the folder does to backup_alert.
+type backupAlertChange int
+
+const (
+	backupAlertKeep backupAlertChange = iota
+	backupAlertSet
+	backupAlertClear
+)
+
+// backupAlertAfter is what the outcome of a backup to the folder does to
+// backup_alert. Its whole life: it is set (or replaced) by an automatic
+// backup that failed while the automatic backup is still on; it is
+// cleared by any backup to the folder that succeeds, and by turning the
+// automatic backup off (PUT /admin/backup/schedule). A backup stopped
+// because Orrby stops (stopped) is not a failure to warn about, and a
+// failed "Run now" leaves it as it is. Pure.
+func backupAlertAfter(ok, auto, stopped, enabled bool) backupAlertChange {
+	switch {
+	case ok:
+		return backupAlertClear
+	case auto && !stopped && enabled:
+		return backupAlertSet
+	default:
+		return backupAlertKeep
+	}
+}
+
+// backupZoneName is the server's time zone as GET /admin/backup shows it,
+// from the zone's name (time.Local.String()) and the time now in that
+// zone: the IANA name when TZ names one ("Europe/Paris", "UTC"), else, for
+// the system's own zone that Go only calls "Local", its abbreviation now
+// and its offset ("CET (UTC+01:00)"). Pure.
+func backupZoneName(name string, now time.Time) string {
+	// TZ=/usr/share/zoneinfo/Europe/Paris names the file.
+	if _, rest, ok := strings.Cut(name, "zoneinfo/"); ok && rest != "" {
+		return rest
+	}
+	if name != "Local" && name != "" {
+		return name
+	}
+	abbr, offset := now.Zone()
+	sign := '+'
+	if offset < 0 {
+		sign, offset = '-', -offset
+	}
+	return fmt.Sprintf("%s (UTC%c%02d:%02d)", abbr, sign, offset/3600, offset%3600/60)
+}
+
+// backupCopyBytes is the free space the copy of the database takes while
+// a backup is written: its size × 1.1, as db.CopyTo asks. Pure.
+func backupCopyBytes(est serverbackup.Estimate) float64 {
+	return float64(max(est.DatabaseBytes, 0)) * 1.1
+}
+
+// backupSpaceNeeded is the free space a backup of est needs in the folder:
+// the database and the objects, plus a tar header for each object, × 1.05,
+// plus backupSpaceMargin; plus the copy of the database when it is taken
+// on the same disk (copyOnDisk), since both are there until the end. Pure.
+func backupSpaceNeeded(est serverbackup.Estimate, copyOnDisk bool) uint64 {
+	total := float64(max(est.DatabaseBytes, 0)) + float64(max(est.ObjectBytes, 0)) +
+		float64(max(est.Objects, 0))*backupTarHeader
+	need := total*1.05 + backupSpaceMargin
+	if copyOnDisk {
+		need += backupCopyBytes(est)
+	}
+	return clampUint64(need)
+}
+
+// backupDownloadSpaceNeeded is the free space a download needs where the
+// copy of the database is taken: only the copy, as the archive goes to the
+// browser. Pure.
+func backupDownloadSpaceNeeded(est serverbackup.Estimate) uint64 {
+	return clampUint64(backupCopyBytes(est))
+}
+
+// backupSpaceOK reports whether free bytes hold a backup of est. Pure.
+func backupSpaceOK(free uint64, est serverbackup.Estimate, copyOnDisk bool) bool {
+	return free >= backupSpaceNeeded(est, copyOnDisk)
+}
+
+func clampUint64(f float64) uint64 {
+	if f >= math.MaxUint64 {
+		return math.MaxUint64
+	}
+	return uint64(f)
+}
+
+// backupArchiveName reports whether name may be served from the backup
+// folder: a single name, no path, that parse (serverbackup.ParseName)
+// recognizes. Pure.
+func backupArchiveName(name string, parse func(string) (time.Time, bool)) bool {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`+"\x00") ||
+		filepath.Base(name) != name || strings.HasPrefix(name, ".") {
+		return false
+	}
+	_, ok := parse(name)
+	return ok
+}
+
+// backupTmpSuffix ends the name of a backup being written.
+const backupTmpSuffix = ".tmp"
+
+// backupLeftover reports whether name is a backup left half-written by an
+// earlier run (its name, then backupTmpSuffix): removed before the next
+// one, as only one runs at a time. Pure.
+func backupLeftover(name string, parse func(string) (time.Time, bool)) bool {
+	base, ok := strings.CutSuffix(name, backupTmpSuffix)
+	return ok && backupArchiveName(base, parse)
+}
+
+// backupDirOf is the backup folder: dir, or <dataDir>/server-backups.
+func backupDirOf(dir, dataDir string) string {
+	if dir != "" {
+		return dir
+	}
+	if dataDir == "" {
+		return ""
+	}
+	return filepath.Join(dataDir, "server-backups")
+}

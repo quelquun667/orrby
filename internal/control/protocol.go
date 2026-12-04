@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"github.com/quelquun667/orrby/internal/api"
+	"github.com/quelquun667/orrby/internal/serverbackup"
 )
 
 // Version is the protocol version of a request and its answer.
@@ -122,6 +123,10 @@ type Request struct {
 	// Enable (OpPasswordReset only) enables the account again if an
 	// administrator disabled it; without it, such an account is refused.
 	Enable bool `json:"enable,omitempty"`
+	// Out is OpBackup's file, an absolute path the server writes; and
+	// Passphrase the backup's (never logged).
+	Out        string `json:"out,omitempty"`
+	Passphrase string `json:"passphrase,omitempty"` //nolint:gosec // G117: sent on the local socket only
 }
 
 // Response is what the running Orrby answers.
@@ -148,7 +153,11 @@ type Response struct {
 	Enabled bool `json:"enabled,omitempty"`
 	// Backup answers OpSecretsReset: the copy of the database taken first.
 	Backup string `json:"backup,omitempty"`
-	Error  *Error `json:"error,omitempty"`
+	// OpBackup's lines: each Progress, then the backup's manifest and end.
+	Progress       *serverbackup.Progress `json:"progress,omitempty"`
+	BackupManifest *serverbackup.Manifest `json:"backupManifest,omitempty"`
+	BackupEnd      *serverbackup.End      `json:"backupEnd,omitempty"`
+	Error          *Error                 `json:"error,omitempty"`
 }
 
 // Error is a refused or failed request.

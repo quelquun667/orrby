@@ -1,0 +1,1033 @@
+package api
+
+// The restore of a server backup from the setup wizard (issue #23): on a new
+// installation (setup not done, no account), the wizard lists the backups of
+// ORRBY_BACKUP_DIR or takes one sent by tus, shows what it holds, and
+// restores it in the background (serverbackup.Restore). Once it is done,
+// RestoreOptions.Done restarts Orrby in the same process, and
+// serverbackup.Recover puts the restored database and key in place before
+// the database is opened again.
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/tus/tusd/v2/pkg/filestore"
+	tusd "github.com/tus/tusd/v2/pkg/handler"
+	"github.com/tus/tusd/v2/pkg/memorylocker"
+
+	expslog "golang.org/x/exp/slog"
+
+	"github.com/quelquun667/orrby/internal/db"
+	"github.com/quelquun667/orrby/internal/db/store"
+	"github.com/quelquun667/orrby/internal/secrets"
+	"github.com/quelquun667/orrby/internal/serverbackup"
+	"github.com/quelquun667/orrby/internal/storage"
+)
+
+const (
+	// restoreUploadBase is where the tus upload of an archive lives.
+	restoreUploadBase = "/api/v1/setup/restore/upload/"
+	// restoreUploadTTL is how long an upload that receives nothing is kept.
+	restoreUploadTTL = 24 * time.Hour
+	// restoreRoomMargin is kept free on the data disk, over what the
+	// restore or the upload writes (as for a backup written to its folder).
+	restoreRoomMargin = 64 << 20
+	// maxRestoreArchives bounds the archives GET /setup/restore lists.
+	maxRestoreArchives = 100
+	// restoreProbeTimeout bounds the call that checks a bucket answers.
+	restoreProbeTimeout = 30 * time.Second
+	// restoreProbeKey is a key no object has: Stat must answer "not found".
+	restoreProbeKey = "orrby-restore-probe"
+
+	// The states of a restore job.
+	restoreRunning = "running"
+	restoreFailed  = "failed"
+	restoreDone    = "done"
+)
+
+// RestoreOptions are what the restore at setup needs from internal/app.
+type RestoreOptions struct {
+	// BackupDir is ORRBY_BACKUP_DIR, an absolute path; "" is
+	// <DataDir>/server-backups.
+	BackupDir string
+	// Done is called once a restore is done (state "done"): the caller
+	// restarts Orrby in the same process, which puts the restore in place.
+	// nil: nothing restarts (tests).
+	Done func()
+}
+
+// errStorageUnreachable marks a storage the restored database names that
+// does not answer (or cannot be built): restore_storage_unreachable.
+var errStorageUnreachable = errors.New("restore: the storage of the backup does not answer")
+
+// restoreJobView is the job of GET /setup/restore.
+type restoreJobView struct {
+	State        string       `json:"state"`
+	Step         string       `json:"step"`
+	ObjectsDone  int64        `json:"objects_done"`
+	ObjectsTotal int64        `json:"objects_total"`
+	BytesDone    int64        `json:"bytes_done"`
+	BytesTotal   int64        `json:"bytes_total"`
+	Error        *errorDetail `json:"error"`
+}
+
+// restoreState is what the restore routes share in one process.
+type restoreState struct {
+	opts  RestoreOptions
+	known int64 // db.KnownSchema (0 if unknown: every backup is too new)
+
+	// The calls to the core, replaced by the tests.
+	readManifest func(ctx context.Context, r io.Reader, passphrase string) (serverbackup.Manifest, error)
+	restore      func(ctx context.Context, r io.Reader, passphrase string, t serverbackup.Target, progress func(serverbackup.Progress)) (serverbackup.Manifest, serverbackup.End, error)
+	parseName    func(name string) (time.Time, bool)
+	freeSpace    func(dir string) (uint64, error)
+	// openStorage opens the storage the restored database names
+	// (Server.openRestoredStorage).
+	openStorage func(ctx context.Context, dbPath string, key []byte) (storage.Storage, error)
+
+	// createMu makes one upload creation at a time.
+	createMu sync.Mutex
+	// patchMu is read-held by each PATCH of an upload for as long as tusd
+	// writes its bytes, and held by a creation, which removes the uploads
+	// before: a creation is refused while a PATCH runs (409 upload_busy),
+	// so no upload it removes is still being written.
+	patchMu sync.RWMutex
+
+	mu sync.Mutex
+	// job is the last restore of this process (nil: none).
+	job *restoreJobView
+	// starting is set while a POST /setup/restore checks its archive, so
+	// that a second restore or a setup cannot start meanwhile.
+	starting bool
+	// setups counts the POST /setup under way.
+	setups int
+	// using is the upload a restore reads (never swept).
+	using string
+}
+
+// initRestore sets the restore's defaults and removes what an earlier run
+// left: every upload once setup is done, the old ones otherwise.
+func (s *Server) initRestore(o RestoreOptions, setupDone bool) {
+	rs := &s.restore
+	rs.opts = o
+	known, err := db.KnownSchema()
+	if err != nil {
+		s.logger.Error("restore: read the newest schema known", "error", err.Error())
+	}
+	rs.known = known
+	rs.readManifest = serverbackup.ReadManifest
+	rs.restore = serverbackup.Restore
+	rs.parseName = serverbackup.ParseName
+	rs.freeSpace = diskFree
+	rs.openStorage = s.openRestoredStorage
+	dir := s.restoreUploadDir()
+	if dir == "" {
+		return
+	}
+	if setupDone {
+		if err := os.RemoveAll(dir); err != nil {
+			s.logger.Warn("restore: remove the uploads left", "error", err.Error())
+		}
+		return
+	}
+	s.sweepRestoreUploads(time.Now())
+}
+
+// restoreUploadDir is the folder of the uploaded archives ("" without an
+// upload folder).
+func (s *Server) restoreUploadDir() string {
+	if s.uploadDir == "" {
+		return ""
+	}
+	return filepath.Join(s.uploadDir, "restore")
+}
+
+// restoreBackupDir is ORRBY_BACKUP_DIR ("" when it is not absolute, or
+// without a data folder).
+func (s *Server) restoreBackupDir() string {
+	dir := s.restore.opts.BackupDir
+	if dir == "" && s.dataDir != "" {
+		dir = filepath.Join(s.dataDir, "server-backups")
+	}
+	if !filepath.IsAbs(dir) {
+		return ""
+	}
+	return filepath.Clean(dir)
+}
+
+func (s *Server) setupRestoreRoutes(r chi.Router) {
+	r.Get("/setup/restore", s.setupRestoreStatus)
+	r.Post("/setup/restore/manifest", s.setupRestoreManifest)
+	r.Post("/setup/restore", s.setupRestoreStart)
+	h, err := s.newRestoreTus()
+	if err != nil {
+		s.logger.Error("restore: uploads are unavailable", "error", err.Error())
+		h = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			writeError(w, http.StatusServiceUnavailable, "unavailable", "Uploads are unavailable on this server.")
+		})
+	} else {
+		h = http.StripPrefix(strings.TrimSuffix(restoreUploadBase, "/"), s.serveRestoreUpload(h))
+	}
+	// Creation, HEAD and PATCH only (tus core): chi answers the others 405.
+	for _, p := range []string{"/setup/restore/upload", "/setup/restore/upload/*"} {
+		for _, m := range []string{http.MethodPost, http.MethodHead, http.MethodPatch} {
+			r.Method(m, p, h)
+		}
+	}
+}
+
+// ---- Guards ----
+
+// hasAccounts reports whether any account exists.
+func hasAccounts(ctx context.Context, conn *sql.DB) (bool, error) {
+	var n int64
+	err := conn.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT 1 FROM users LIMIT 1)`).Scan(&n)
+	return n > 0, err
+}
+
+// restoreAllowed is the rule of the restore at setup: only on a new
+// installation, setup not done and no account. Pure.
+func restoreAllowed(setupDone, accounts bool) bool { return !setupDone && !accounts }
+
+// refuseRestore answers and returns true when a restore route must not run:
+// setup is done or an account exists (409 setup_done), or the setup code is
+// missing or wrong (403, 429).
+func (s *Server) refuseRestore(w http.ResponseWriter, r *http.Request) bool {
+	done, err := isSetupDone(r.Context(), s.q)
+	if err != nil {
+		s.internalError(w, r, err)
+		return true
+	}
+	accounts, err := hasAccounts(r.Context(), s.db)
+	if err != nil {
+		s.internalError(w, r, err)
+		return true
+	}
+	if !restoreAllowed(done, accounts) {
+		writeError(w, http.StatusConflict, "setup_done", "Setup has already been done.")
+		return true
+	}
+	return !s.requireSetupCode(w, r)
+}
+
+// setupDoneSince answers 409 setup_done and returns true when setup was done,
+// an account was made, or the setup code was cleared since refuseRestore
+// ran. Without the code check: the request already proved it.
+func (s *Server) setupDoneSince(w http.ResponseWriter, r *http.Request) bool {
+	done, err := isSetupDone(r.Context(), s.q)
+	if err != nil {
+		s.internalError(w, r, err)
+		return true
+	}
+	accounts, err := hasAccounts(r.Context(), s.db)
+	if err != nil {
+		s.internalError(w, r, err)
+		return true
+	}
+	if !restoreAllowed(done, accounts) || s.SetupCode() == "" {
+		writeError(w, http.StatusConflict, "setup_done", "Setup has already been done.")
+		return true
+	}
+	return false
+}
+
+// busyLocked reports whether a restore runs, is starting, or is done (Orrby
+// is about to restart): nothing else may start then. rs.mu is held.
+func (rs *restoreState) busyLocked() bool {
+	return rs.starting || (rs.job != nil && rs.job.State != restoreFailed)
+}
+
+func writeRestoreRunning(w http.ResponseWriter) {
+	writeError(w, http.StatusConflict, "restore_running", "A backup is being restored.")
+}
+
+// beginSetup lets a POST /setup run unless a restore runs (409
+// restore_running); release ends it.
+func (s *Server) beginSetup(w http.ResponseWriter) (release func(), ok bool) {
+	rs := &s.restore
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rs.busyLocked() {
+		writeRestoreRunning(w)
+		return nil, false
+	}
+	rs.setups++
+	return func() {
+		rs.mu.Lock()
+		rs.setups--
+		rs.mu.Unlock()
+	}, true
+}
+
+// ---- GET /setup/restore ----
+
+type restoreArchive struct {
+	Name      string    `json:"name"`
+	Size      int64     `json:"size"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type restoreUpload struct {
+	ID       string `json:"id"`
+	Size     int64  `json:"size"`
+	Received int64  `json:"received"`
+}
+
+func (s *Server) setupRestoreStatus(w http.ResponseWriter, r *http.Request) {
+	if s.refuseRestore(w, r) {
+		return
+	}
+	s.sweepRestoreUploads(s.now())
+	dir := s.restoreBackupDir()
+	up, err := s.currentRestoreUpload(r.Context())
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	s.restore.mu.Lock()
+	var job *restoreJobView
+	if s.restore.job != nil {
+		j := *s.restore.job
+		job = &j
+	}
+	s.restore.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"folder": map[string]any{"path": dir, "archives": listRestoreArchives(dir, s.restore.parseName)},
+		"upload": up,
+		"job":    job,
+	})
+}
+
+// listRestoreArchives lists the backups of dir: regular files whose name
+// parseName takes, newest first, maxRestoreArchives at most. A folder that
+// cannot be read lists none.
+func listRestoreArchives(dir string, parseName func(string) (time.Time, bool)) []restoreArchive {
+	out := []restoreArchive{}
+	if dir == "" {
+		return out
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		at, ok := parseName(e.Name())
+		if !ok || !e.Type().IsRegular() {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		out = append(out, restoreArchive{Name: e.Name(), Size: info.Size(), CreatedAt: at.UTC()})
+	}
+	slices.SortFunc(out, func(a, b restoreArchive) int {
+		if c := b.CreatedAt.Compare(a.CreatedAt); c != 0 {
+			return c
+		}
+		return strings.Compare(b.Name, a.Name)
+	})
+	if len(out) > maxRestoreArchives {
+		out = out[:maxRestoreArchives]
+	}
+	return out
+}
+
+// ---- The source of a restore ----
+
+type restoreRequest struct {
+	Source struct {
+		Folder *string `json:"folder"`
+		Upload *string `json:"upload"`
+	} `json:"source"`
+	Passphrase string `json:"passphrase"`
+}
+
+var errBackupNotFound = &apiError{status: http.StatusNotFound, code: "backup_not_found", message: "No such backup."}
+
+// restoreSourcePath is the file a request names: a backup of the folder
+// (a name parseName takes, never a path) or a finished upload. 404
+// backup_not_found for anything else.
+func (s *Server) restoreSourcePath(ctx context.Context, req restoreRequest) (path, upload string, ae *apiError) {
+	src := req.Source
+	switch {
+	case src.Folder != nil && src.Upload == nil:
+		name, dir := *src.Folder, s.restoreBackupDir()
+		if _, ok := s.restore.parseName(name); !ok || dir == "" || name != filepath.Base(name) {
+			return "", "", errBackupNotFound
+		}
+		path = filepath.Join(dir, name)
+	case src.Upload != nil && src.Folder == nil:
+		id, dir := *src.Upload, s.restoreUploadDir()
+		if !uploadIDPattern.MatchString(id) || dir == "" {
+			return "", "", errBackupNotFound
+		}
+		info, err := restoreUploadStore(dir).GetUpload(ctx, id)
+		if err != nil {
+			return "", "", errBackupNotFound
+		}
+		fi, err := info.GetInfo(ctx)
+		if err != nil || fi.SizeIsDeferred || fi.Offset != fi.Size {
+			return "", "", errBackupNotFound
+		}
+		path, upload = filepath.Join(dir, id), id
+	default:
+		return "", "", &apiError{status: http.StatusBadRequest, code: "bad_request",
+			message: "Name a backup of the folder or an upload, not both."}
+	}
+	// A regular file, never a link to elsewhere.
+	if st, err := os.Lstat(path); err != nil || !st.Mode().IsRegular() {
+		return "", "", errBackupNotFound
+	}
+	return path, upload, nil
+}
+
+// openRestoreSource opens path without following a link.
+func openRestoreSource(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0) //nolint:gosec // G304: a checked name in a known folder
+}
+
+// restoreErrorOf maps an error of the core to the error of the contract;
+// nil for an unexpected error. Pure.
+func restoreErrorOf(err error) *apiError {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, serverbackup.ErrPassphrase):
+		return &apiError{status: http.StatusBadRequest, code: "backup_passphrase_wrong",
+			message: "The passphrase does not open this backup."}
+	case errors.Is(err, serverbackup.ErrTooNew):
+		return errBackupTooNew
+	case errors.Is(err, serverbackup.ErrNotBackup), errors.Is(err, serverbackup.ErrIncomplete):
+		return &apiError{status: http.StatusBadRequest, code: "backup_invalid",
+			message: "This file is not a complete Orrby server backup."}
+	case errors.Is(err, serverbackup.ErrNoSpace), errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
+		return errRestoreNoSpace
+	case errors.Is(err, errStorageUnreachable), errors.Is(err, serverbackup.ErrStorage):
+		return &apiError{status: http.StatusBadGateway, code: "restore_storage_unreachable",
+			message: "The storage the backup names does not answer: nothing was put in place."}
+	}
+	return nil
+}
+
+var (
+	errBackupTooNew = &apiError{status: http.StatusConflict, code: "backup_too_new",
+		message: "This backup comes from a newer version of Orrby: install that version first."}
+	errRestoreNoSpace = &apiError{status: http.StatusInsufficientStorage, code: "backup_no_space",
+		message: "The server does not have enough free space for this backup."}
+)
+
+// readRestoreManifest opens path and reads its manifest with passphrase.
+func (s *Server) readRestoreManifest(ctx context.Context, path, passphrase string) (serverbackup.Manifest, *apiError, error) {
+	f, err := openRestoreSource(path)
+	if err != nil {
+		return serverbackup.Manifest{}, errBackupNotFound, nil
+	}
+	defer func() { _ = f.Close() }()
+	m, err := s.restore.readManifest(ctx, f, passphrase)
+	if err != nil {
+		if ae := restoreErrorOf(err); ae != nil {
+			return m, ae, nil
+		}
+		return m, nil, err
+	}
+	if m.Schema > s.restore.known {
+		return m, errBackupTooNew, nil
+	}
+	return m, nil, nil
+}
+
+// decodeRestoreRequest reads the body of the manifest and restore routes.
+func decodeRestoreRequest(w http.ResponseWriter, r *http.Request) (restoreRequest, bool) {
+	var req restoreRequest
+	return req, decodeJSON(w, r, &req)
+}
+
+// ---- POST /setup/restore/manifest ----
+
+type restoreMount struct {
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Present bool   `json:"present"`
+}
+
+// restoreMounts says, for each mounted space of the backup, whether its
+// folder exists on this machine.
+func restoreMounts(ms []serverbackup.Mount) []restoreMount {
+	out := make([]restoreMount, 0, len(ms))
+	for _, m := range ms {
+		st, err := os.Stat(m.Path)
+		out = append(out, restoreMount{Name: m.Name, Path: m.Path, Present: err == nil && st.IsDir() && filepath.IsAbs(m.Path)})
+	}
+	return out
+}
+
+func (s *Server) setupRestoreManifest(w http.ResponseWriter, r *http.Request) {
+	if s.refuseRestore(w, r) {
+		return
+	}
+	req, ok := decodeRestoreRequest(w, r)
+	if !ok {
+		return
+	}
+	path, _, ae := s.restoreSourcePath(r.Context(), req)
+	if ae != nil {
+		writeError(w, ae.status, ae.code, ae.message)
+		return
+	}
+	m, ae, err := s.readRestoreManifest(r.Context(), path, req.Passphrase)
+	switch {
+	case err != nil:
+		s.internalError(w, r, err)
+		return
+	case ae != nil:
+		writeError(w, ae.status, ae.code, ae.message)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"manifest":     m,
+		"mounts":       restoreMounts(m.Mounts),
+		"will_migrate": m.Schema < s.restore.known,
+	})
+}
+
+// ---- POST /setup/restore ----
+
+// restoreRoomNeeded is the free space a restore of m needs on the data
+// disk before it starts: the database and the key, the objects too when
+// they go to the local storage, by 5 % more, plus restoreRoomMargin. Pure.
+func restoreRoomNeeded(m serverbackup.Manifest) uint64 { return restoreRoomNeededWith(m, 0) }
+
+// restoreRoomNeededWith is restoreRoomNeeded once present bytes of objects
+// are already in the local storage: an earlier restore of the same archive
+// that stopped on a full disk wrote them, and the core keeps an object that
+// is there with its size. They are not needed again, up to ObjectBytes.
+// Pure.
+func restoreRoomNeededWith(m serverbackup.Manifest, present int64) uint64 {
+	need := max(m.DatabaseBytes, 0) + 1<<10
+	if m.Storage.Kind == storage.KindLocal {
+		need += max(m.ObjectBytes-max(present, 0), 0)
+	}
+	return uint64(need) + uint64(need)/20 + restoreRoomMargin //nolint:gosec // G115: need is positive
+}
+
+// localObjectBytes is what the objects and thumbnails of the local storage
+// under dataDir hold: regular files only, never through a link.
+func localObjectBytes(dataDir string) int64 {
+	var n int64
+	for _, sub := range []string{"objects", "thumbs"} {
+		_ = filepath.WalkDir(filepath.Join(dataDir, "files", sub), func(_ string, d fs.DirEntry, err error) error {
+			if err != nil || !d.Type().IsRegular() {
+				return nil //nolint:nilerr // what cannot be read is not counted
+			}
+			if info, err := d.Info(); err == nil {
+				n += info.Size()
+			}
+			return nil
+		})
+	}
+	return n
+}
+
+func (s *Server) setupRestoreStart(w http.ResponseWriter, r *http.Request) {
+	if s.refuseRestore(w, r) {
+		return
+	}
+	req, ok := decodeRestoreRequest(w, r)
+	if !ok {
+		return
+	}
+	rs := &s.restore
+	// No upload is created (which removes the one before) while this
+	// restore picks its archive.
+	rs.createMu.Lock()
+	defer rs.createMu.Unlock()
+	rs.mu.Lock()
+	switch {
+	case rs.busyLocked():
+		rs.mu.Unlock()
+		writeRestoreRunning(w)
+		return
+	case rs.setups > 0:
+		rs.mu.Unlock()
+		writeError(w, http.StatusConflict, "setup_done", "Setup is being done.")
+		return
+	}
+	rs.starting = true
+	rs.mu.Unlock()
+	started := false
+	defer func() {
+		if !started {
+			rs.mu.Lock()
+			rs.starting = false
+			rs.mu.Unlock()
+		}
+	}()
+	// refuseRestore ran before the body was read, which may take up to the
+	// server's read timeout: a setup may have started and finished
+	// meanwhile. Now that starting is set no setup can begin (beginSetup),
+	// and none was under way (setups == 0 above), so this check is final.
+	if s.setupDoneSince(w, r) {
+		return
+	}
+
+	if s.dataDir == "" {
+		s.internalError(w, r, errors.New("restore: no data folder"))
+		return
+	}
+	path, upload, ae := s.restoreSourcePath(r.Context(), req)
+	if ae != nil {
+		writeError(w, ae.status, ae.code, ae.message)
+		return
+	}
+	m, ae, err := s.readRestoreManifest(r.Context(), path, req.Passphrase)
+	switch {
+	case err != nil:
+		s.internalError(w, r, err)
+		return
+	case ae != nil:
+		writeError(w, ae.status, ae.code, ae.message)
+		return
+	}
+	free, err := rs.freeSpace(s.dataDir)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	// Objects an earlier attempt wrote are kept (same size): only what is
+	// missing is needed. After this check, the restore writes at most the
+	// database, the key and ObjectBytes less what is already there; an
+	// object replaced because its size differs is written to a temporary
+	// file then renamed, so one object at a time more, under the margin.
+	present := int64(0)
+	if m.Storage.Kind == storage.KindLocal {
+		present = localObjectBytes(s.dataDir)
+	}
+	if free < restoreRoomNeededWith(m, present) {
+		writeError(w, errRestoreNoSpace.status, errRestoreNoSpace.code, errRestoreNoSpace.message)
+		return
+	}
+	ctx, leave, ok := s.life.enter()
+	if !ok {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "Orrby is stopping.")
+		return
+	}
+	rs.mu.Lock()
+	rs.starting = false
+	rs.using = upload
+	rs.job = &restoreJobView{State: restoreRunning, Step: serverbackup.StepDatabase}
+	rs.mu.Unlock()
+	started = true
+	go s.runRestore(ctx, leave, path, upload, req.Passphrase)
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// runRestore restores the archive at path in the background, then, once it
+// is done, asks for the restart.
+func (s *Server) runRestore(ctx context.Context, leave func(), path, upload, passphrase string) {
+	rs := &s.restore
+	done := false
+	defer func() {
+		leave()
+		if done && rs.opts.Done != nil {
+			rs.opts.Done()
+		}
+	}()
+	progress := func(p serverbackup.Progress) {
+		rs.mu.Lock()
+		defer rs.mu.Unlock()
+		j := rs.job
+		j.Step, j.ObjectsDone, j.ObjectsTotal, j.BytesDone, j.BytesTotal = p.Step, p.ObjectsDone, p.ObjectsTotal, p.BytesDone, p.BytesTotal
+	}
+	err := func() (err error) {
+		defer func() {
+			if p := recover(); p != nil {
+				err = fmt.Errorf("restore: panic: %v", p)
+			}
+		}()
+		f, err := openRestoreSource(path)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = f.Close() }()
+		target := serverbackup.Target{DataDir: s.dataDir, KnownSchema: rs.known, Storage: rs.openStorage}
+		_, _, err = rs.restore(ctx, f, passphrase, target, progress)
+		return err
+	}()
+	rs.mu.Lock()
+	rs.using = ""
+	if err != nil {
+		ae := restoreErrorOf(err)
+		if ae == nil {
+			ae = &apiError{code: "internal", message: "Something went wrong on the server."}
+		}
+		rs.job.State, rs.job.Error = restoreFailed, &errorDetail{Code: ae.code, Message: ae.message}
+		rs.mu.Unlock()
+		s.logger.Warn("restore failed: the new installation stays as it was", "code", ae.code, "error", err.Error())
+		return
+	}
+	rs.job.State, rs.job.Error = restoreDone, nil
+	rs.mu.Unlock()
+	if upload != "" {
+		s.removeRestoreUpload(upload)
+	}
+	s.logger.Info("restore finished: Orrby restarts to open the restored server")
+	done = true
+}
+
+// ---- The storage the restored database names ----
+
+// openRestoredStorage opens the storage that the restored database at
+// dbPath names, with its key: the secret store of that database (with
+// key), then storage.Select, the local one under <DataDir>/files. A storage
+// that cannot be built, or a bucket that does not answer, is
+// errStorageUnreachable.
+func (s *Server) openRestoredStorage(ctx context.Context, dbPath string, key []byte) (storage.Storage, error) {
+	conn, err := sql.Open("sqlite", "file:"+dbPath+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return nil, err
+	}
+	conn.SetMaxOpenConns(1)
+	defer func() { _ = conn.Close() }()
+	if err := renewSweepTokens(ctx, conn); err != nil {
+		return nil, err
+	}
+	keyDir, err := os.MkdirTemp(s.dataDir, "restore-key-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(keyDir) }()
+	keyPath := filepath.Join(keyDir, "secret.key")
+	if err := os.WriteFile(keyPath, key, 0o600); err != nil {
+		return nil, err
+	}
+	vault, err := secrets.Open(ctx, conn, s.logger, keyPath)
+	if err != nil {
+		return nil, err
+	}
+	st, status, err := storage.Select(ctx, store.New(conn), vault, filepath.Join(s.dataDir, "files"))
+	if err != nil {
+		return nil, err
+	}
+	if status.State != storage.StateReady {
+		return nil, fmt.Errorf("%w: %s", errStorageUnreachable, status.State)
+	}
+	if status.Kind != storage.KindS3 {
+		return st, nil
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, restoreProbeTimeout)
+	defer cancel()
+	if _, err := st.Stat(probeCtx, restoreProbeKey); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		return nil, fmt.Errorf("%w: %w", errStorageUnreachable, err)
+	}
+	return unreachableOnError{st}, nil
+}
+
+// renewSweepTokens gives the restored database new tokens of the orphan
+// sweep (orphans.go), the current and the next one. The backed-up server
+// may still run on the same bucket and add objects the restored database
+// does not name: with the tokens it had, the restored server would match
+// the marker it left and delete them as orphans. With new ones, a marker
+// already there holds the sweep of the restored server until an
+// administrator removes it; a storage without a marker (a new local one)
+// gets one at the first start. The tokens are created here, before the
+// objects are restored, replaced at each start (markStorageAtStart), and
+// never removed.
+func renewSweepTokens(ctx context.Context, conn *sql.DB) error {
+	for _, k := range []string{sweepTokenSetting, sweepNextTokenSetting} {
+		if _, err := conn.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
+			ON CONFLICT (key) DO UPDATE SET value = excluded.value`, k, rand.Text()); err != nil {
+			return fmt.Errorf("restore: renew the sweep tokens: %w", err)
+		}
+	}
+	return nil
+}
+
+// unreachableOnError marks the errors of a bucket as errStorageUnreachable,
+// a full disk aside (there is none on the server's side).
+type unreachableOnError struct{ storage.Storage }
+
+func markUnreachable(err error) error {
+	if err == nil || errors.Is(err, storage.ErrNotFound) || errors.Is(err, context.Canceled) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", errStorageUnreachable, err)
+}
+
+func (u unreachableOnError) Put(ctx context.Context, key string, r io.Reader) (int64, error) {
+	n, err := u.Storage.Put(ctx, key, r)
+	return n, markUnreachable(err)
+}
+
+func (u unreachableOnError) Stat(ctx context.Context, key string) (storage.Info, error) {
+	info, err := u.Storage.Stat(ctx, key)
+	return info, markUnreachable(err)
+}
+
+// ---- The upload of an archive (tus) ----
+
+func restoreUploadStore(dir string) filestore.FileStore {
+	fsStore := filestore.New(dir)
+	fsStore.DirModePerm = 0o700
+	fsStore.FileModePerm = 0o600
+	return fsStore
+}
+
+// restoreStore answers a full disk 507 backup_no_space; the bytes written
+// stay, so the upload resumes once there is room.
+type restoreStore struct{ filestore.FileStore }
+
+func (d restoreStore) NewUpload(ctx context.Context, info tusd.FileInfo) (tusd.Upload, error) {
+	u, err := d.FileStore.NewUpload(ctx, info)
+	if err != nil {
+		return nil, restoreDiskError(err)
+	}
+	return restoreUploadFile{u}, nil
+}
+
+func (d restoreStore) GetUpload(ctx context.Context, id string) (tusd.Upload, error) {
+	u, err := d.FileStore.GetUpload(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return restoreUploadFile{u}, nil
+}
+
+type restoreUploadFile struct{ tusd.Upload }
+
+func (u restoreUploadFile) WriteChunk(ctx context.Context, offset int64, src io.Reader) (int64, error) {
+	n, err := u.Upload.WriteChunk(ctx, offset, src)
+	return n, restoreDiskError(err)
+}
+
+func restoreDiskError(err error) error {
+	if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
+		return tusError(errRestoreNoSpace)
+	}
+	return err
+}
+
+func (s *Server) newRestoreTus() (http.Handler, error) {
+	dir := s.restoreUploadDir()
+	if dir == "" {
+		return nil, errors.New("no upload folder configured")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("create the restore upload folder: %w", err)
+	}
+	composer := tusd.NewStoreComposer()
+	composer.UseCore(restoreStore{restoreUploadStore(dir)})
+	memorylocker.New().UseIn(composer)
+	return tusd.NewHandler(tusd.Config{
+		StoreComposer:           composer,
+		BasePath:                restoreUploadBase,
+		DisableDownload:         true,
+		DisableConcatenation:    true,
+		Cors:                    &tusd.CorsConfig{Disable: true},
+		NetworkTimeout:          s.uploads.net(),
+		Logger:                  expslog.New(tusdLogHandler{s.logger.Handler()}),
+		PreUploadCreateCallback: s.beforeRestoreUpload,
+	})
+}
+
+// restoreUploadFits reports whether an archive of size bytes fits on a disk
+// with free bytes, keeping restoreRoomMargin free. Pure.
+func restoreUploadFits(free uint64, size int64) bool {
+	return size >= 0 && free >= restoreRoomMargin && uint64(size) <= free-restoreRoomMargin
+}
+
+// beforeRestoreUpload checks a new upload's size against the free space,
+// drops the client's metadata, and removes the upload made before: one at a
+// time. serveRestoreUpload holds createMu and patchMu: no PATCH writes to the
+// uploads removed here, so their bytes are free once they are removed, and
+// after this check only the new upload's declared size can be written.
+func (s *Server) beforeRestoreUpload(ev tusd.HookEvent) (tusd.HTTPResponse, tusd.FileInfoChanges, error) {
+	none := tusd.HTTPResponse{}
+	if ev.Upload.SizeIsDeferred {
+		return none, tusd.FileInfoChanges{}, tusError(&apiError{status: http.StatusBadRequest,
+			code: "bad_request", message: "Upload-Length is required."})
+	}
+	dir := s.restoreUploadDir()
+	free, err := s.restore.freeSpace(dir)
+	if err != nil {
+		return none, tusd.FileInfoChanges{}, err
+	}
+	if !restoreUploadFits(free+s.restoreUploadsBytes(), ev.Upload.Size) {
+		return none, tusd.FileInfoChanges{}, tusError(errRestoreNoSpace)
+	}
+	for _, id := range s.restoreUploadIDs() {
+		s.removeRestoreUpload(id)
+	}
+	return none, tusd.FileInfoChanges{MetaData: tusd.MetaData{}}, nil
+}
+
+// serveRestoreUpload checks a tus request of the restore before tusd runs:
+// the setup guard and code on every request, creation (POST, without
+// bytes), HEAD and PATCH only, and no new bytes while a restore runs.
+func (s *Server) serveRestoreUpload(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if m := r.Header.Get("X-HTTP-Method-Override"); r.Method == http.MethodPost && m != "" {
+			r.Method = strings.ToUpper(m)
+			r.Header.Del("X-HTTP-Method-Override")
+		}
+		if s.refuseRestore(w, r) {
+			return
+		}
+		id := strings.Trim(r.URL.Path, "/")
+		switch {
+		case id == "" && r.Method == http.MethodPost:
+			if r.Header.Get("Upload-Length") == "" {
+				writeError(w, http.StatusBadRequest, "bad_request", "Upload-Length is required.")
+				return
+			}
+			if r.ContentLength != 0 {
+				writeError(w, http.StatusBadRequest, "bad_request", "Send the bytes with PATCH.")
+				return
+			}
+			s.restore.createMu.Lock()
+			defer s.restore.createMu.Unlock()
+			if s.restoreBusy() {
+				writeRestoreRunning(w)
+				return
+			}
+			if !s.restore.patchMu.TryLock() {
+				writeError(w, http.StatusConflict, "upload_busy",
+					"Another upload is being received: wait for it to end, then try again.")
+				return
+			}
+			defer s.restore.patchMu.Unlock()
+		case id != "" && (r.Method == http.MethodHead || r.Method == http.MethodPatch):
+			if r.Method == http.MethodPatch {
+				// Held until tusd has written the bytes; the id is looked up
+				// under it, so a PATCH never writes to an upload a creation
+				// removed.
+				s.restore.patchMu.RLock()
+				defer s.restore.patchMu.RUnlock()
+			}
+			if !uploadIDPattern.MatchString(id) || !slices.Contains(s.restoreUploadIDs(), id) {
+				writeError(w, http.StatusNotFound, "not_found", "No such upload.")
+				return
+			}
+			if r.Method == http.MethodPatch && s.restoreBusy() {
+				writeRestoreRunning(w)
+				return
+			}
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed on this endpoint.")
+			return
+		}
+		rc := http.NewResponseController(w)
+		if err := rc.SetReadDeadline(time.Now().Add(s.uploads.net())); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			s.logger.Warn("restore upload: cannot extend the read deadline", "error", err.Error())
+		}
+		if err := rc.SetWriteDeadline(time.Now().Add(2 * s.uploads.net())); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			s.logger.Warn("restore upload: cannot extend the write deadline", "error", err.Error())
+		}
+		next.ServeHTTP(relativeLocation{ResponseWriter: w}, r)
+	})
+}
+
+func (s *Server) restoreBusy() bool {
+	s.restore.mu.Lock()
+	defer s.restore.mu.Unlock()
+	return s.restore.busyLocked()
+}
+
+// restoreUploadIDs lists the uploads of the restore folder.
+func (s *Server) restoreUploadIDs() []string {
+	dir := s.restoreUploadDir()
+	if dir == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var ids []string
+	for _, e := range entries {
+		if id, ok := strings.CutSuffix(e.Name(), ".info"); ok && uploadIDPattern.MatchString(id) && e.Type().IsRegular() {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// restoreUploadsBytes is what the uploads of the restore folder hold: a
+// new upload replaces them, so their bytes count as free.
+func (s *Server) restoreUploadsBytes() uint64 {
+	var n uint64
+	for _, id := range s.restoreUploadIDs() {
+		if st, err := os.Lstat(filepath.Join(s.restoreUploadDir(), id)); err == nil && st.Mode().IsRegular() {
+			n += uint64(st.Size()) //nolint:gosec // G115: a size is positive
+		}
+	}
+	return n
+}
+
+// currentRestoreUpload is the upload of the restore folder, nil if none.
+func (s *Server) currentRestoreUpload(ctx context.Context) (*restoreUpload, error) {
+	for _, id := range s.restoreUploadIDs() {
+		up, err := restoreUploadStore(s.restoreUploadDir()).GetUpload(ctx, id)
+		if err != nil {
+			continue
+		}
+		info, err := up.GetInfo(ctx)
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, tusd.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &restoreUpload{ID: id, Size: info.Size, Received: info.Offset}, nil
+	}
+	return nil, nil
+}
+
+// removeRestoreUpload removes an upload's files.
+func (s *Server) removeRestoreUpload(id string) {
+	dir := s.restoreUploadDir()
+	if dir == "" || !uploadIDPattern.MatchString(id) {
+		return
+	}
+	for _, name := range []string{id, id + ".info"} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			s.logger.Warn("restore: remove an upload", "upload", id, "error", err.Error())
+		}
+	}
+}
+
+// sweepRestoreUploads removes the uploads that received nothing for
+// restoreUploadTTL, but the one a restore reads.
+func (s *Server) sweepRestoreUploads(now time.Time) {
+	s.restore.mu.Lock()
+	using := s.restore.using
+	s.restore.mu.Unlock()
+	dir := s.restoreUploadDir()
+	for _, id := range s.restoreUploadIDs() {
+		if id == using {
+			continue
+		}
+		infoSt, err := os.Lstat(filepath.Join(dir, id+".info"))
+		if err != nil {
+			continue
+		}
+		if now.Sub(uploadLastWrite(infoSt, statOrNil(filepath.Join(dir, id)))) > restoreUploadTTL {
+			s.removeRestoreUpload(id)
+		}
+	}
+}

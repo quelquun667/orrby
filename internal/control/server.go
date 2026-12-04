@@ -86,6 +86,10 @@ type Server struct {
 	// registry bounds them), only the waits end.
 	ctx    context.Context
 	cancel context.CancelFunc
+	// longCtx ends as Close starts: a backup (OpBackup) stops then, where
+	// the other commands are waited for.
+	longCtx    context.Context
+	longCancel context.CancelFunc
 	// one: one command at a time; a second one is refused at once.
 	one       sync.Mutex
 	wg        sync.WaitGroup
@@ -104,6 +108,7 @@ func Start(o Options) (*Server, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{o: o, self: self, ln: ln, ctx: ctx, cancel: cancel}
+	s.longCtx, s.longCancel = context.WithCancel(ctx)
 	s.wg.Add(1)
 	go s.accept()
 	return s, nil
@@ -113,6 +118,7 @@ func Start(o Options) (*Server, error) {
 // served, and removes the socket file.
 func (s *Server) Close() {
 	s.closeOnce.Do(func() {
+		s.longCancel()
 		_ = s.ln.Close()
 		done := make(chan struct{})
 		go func() { s.wg.Wait(); close(done) }()
@@ -170,6 +176,10 @@ func (s *Server) serve(c *net.UnixConn) {
 	if req.V != Version {
 		s.answer(c, Response{Error: &Error{Code: CodeBadVersion,
 			Message: fmt.Sprintf("this command speaks version %d, the running Orrby version %d: use the orrby of the running version", req.V, Version)}})
+		return
+	}
+	if req.Op == OpBackup {
+		s.serveBackup(c, fmt.Sprintf("local socket uid=%d", uid), req)
 		return
 	}
 	if !s.one.TryLock() {

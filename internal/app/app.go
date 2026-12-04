@@ -23,12 +23,14 @@ import (
 	"github.com/quelquun667/orrby/internal/addonhost"
 	"github.com/quelquun667/orrby/internal/addons/all"
 	"github.com/quelquun667/orrby/internal/api"
+	"github.com/quelquun667/orrby/internal/audit"
 	"github.com/quelquun667/orrby/internal/config"
 	"github.com/quelquun667/orrby/internal/control"
 	"github.com/quelquun667/orrby/internal/db"
 	"github.com/quelquun667/orrby/internal/db/store"
 	"github.com/quelquun667/orrby/internal/scheduler"
 	"github.com/quelquun667/orrby/internal/secrets"
+	"github.com/quelquun667/orrby/internal/serverbackup"
 	"github.com/quelquun667/orrby/internal/space"
 	"github.com/quelquun667/orrby/internal/storage"
 	"github.com/quelquun667/orrby/internal/sysmem"
@@ -67,6 +69,35 @@ type Options struct {
 	addons []addon.Addon
 	// startTimeout replaces addonhost.DefaultStartTimeout when not zero.
 	startTimeout time.Duration
+	// recover replaces serverbackup.Recover when not nil.
+	recover func(dataDir string, logger *slog.Logger) (bool, error)
+	// onRestart, when not nil, gets the function a finished restore calls
+	// to restart Orrby (tests call it themselves).
+	onRestart func(restart func())
+	// listen, when not nil, gives the listener of each run (Listener is
+	// closed by the run before).
+	listen func() (net.Listener, error)
+}
+
+// ErrRestart is what Run returns when it stopped to start again in the same
+// process: a restore at setup is done, and the next start puts it in place
+// (serverbackup.Recover). Serve starts it again.
+var ErrRestart = errors.New("app: restart to open the restored server")
+
+// Serve runs Orrby until ctx ends (a signal), and starts it again in the
+// same process each time a run asks it (ErrRestart): a signal always stops
+// it for good.
+func Serve(ctx context.Context, o Options) error {
+	for {
+		err := Run(ctx, o)
+		if !errors.Is(err, ErrRestart) {
+			return err
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+		o.Listener = nil // closed by the run that ended
+	}
 }
 
 // Run runs Orrby until ctx ends (a signal), then stops it in order: the
@@ -90,9 +121,26 @@ func Run(ctx context.Context, o Options) (err error) {
 	// point, what was started stops in the reverse order, so the database
 	// closes last.
 
+	// A restore made at setup is put in place (or an unfinished one
+	// removed) before the database is opened: at every start.
+	recoverRestore := o.recover
+	if recoverRestore == nil {
+		recoverRestore = serverbackup.Recover
+	}
+	restored, err := recoverRestore(cfg.DataDir, logger)
+	if err != nil {
+		return err
+	}
+
 	// Read-only first: a database Orrby refuses is left as it was, before
 	// Open switches it to WAL.
 	backupDir := filepath.Join(cfg.DataDir, "backups")
+	// The database copies a server backup takes there are removed: no
+	// backup runs yet, so any one left comes from a stop in the middle of
+	// one.
+	if err := serverbackup.RemoveSnapshots(backupDir); err != nil {
+		logger.Warn("remove the database copies left by a server backup", "folder", backupDir, "error", err.Error())
+	}
 	if err := db.CheckBeforeOpen(ctx, cfg.DBPath(), backupDir); err != nil {
 		return err
 	}
@@ -119,6 +167,9 @@ func Run(ctx context.Context, o Options) (err error) {
 		return err
 	}
 	logger.Info("database ready", "path", cfg.DBPath(), "schema_version", schemaVersion, "boot_count", boots)
+	if restored {
+		noteRestored(ctx, database, logger)
+	}
 
 	// A key that is missing, unusable or does not match the stored secrets
 	// locks them and is logged, not fatal: the files must stay reachable.
@@ -209,6 +260,17 @@ func Run(ctx context.Context, o Options) (err error) {
 	// The check for a new version: once a day, on by default, a switch in
 	// Administration > About (internal/update).
 	updates := update.New(store.New(database), logger)
+	// A restore at setup, once done, restarts Orrby (ErrRestart).
+	restart := make(chan struct{}, 1)
+	askRestart := func() {
+		select {
+		case restart <- struct{}{}:
+		default:
+		}
+	}
+	if o.onRestart != nil {
+		o.onRestart(askRestart)
+	}
 	apiServer, err := api.NewServer(api.Options{
 		Logger:         logger,
 		DB:             database,
@@ -220,6 +282,7 @@ func Run(ctx context.Context, o Options) (err error) {
 		Version:        o.Version,
 		SchemaVersion:  schemaVersion,
 		SecretKeyPath:  cfg.SecretKeyPath(),
+		BackupDir:      cfg.BackupDir,
 		UploadDir:      filepath.Join(cfg.DataDir, "uploads"),
 		Secrets:        vault,
 		Mounts:         mounts,
@@ -232,6 +295,7 @@ func Run(ctx context.Context, o Options) (err error) {
 		Updates:        updates,
 		// The published image sets ORRBY_INSTALL=docker (Dockerfile).
 		Install: os.Getenv("ORRBY_INSTALL"),
+		Restore: api.RestoreOptions{BackupDir: cfg.BackupDir, Done: askRestart},
 	})
 	if err != nil {
 		if toolsLn != nil {
@@ -309,6 +373,11 @@ func Run(ctx context.Context, o Options) (err error) {
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
+	if o.listen != nil {
+		if o.Listener, err = o.listen(); err != nil {
+			return err
+		}
+	}
 	serveErr := make(chan error, 1)
 	go func() {
 		addr := srv.Addr
@@ -324,10 +393,14 @@ func Run(ctx context.Context, o Options) (err error) {
 		serveErr <- srv.ListenAndServe()
 	}()
 
+	restarting := false
 	select {
 	case err := <-serveErr:
 		return err
 	case <-ctx.Done():
+	case <-restart:
+		restarting = true
+		logger.Info("restarting to open the restored server")
 	}
 
 	// Graceful shutdown: stop accepting connections, let running requests
@@ -347,7 +420,20 @@ func Run(ctx context.Context, o Options) (err error) {
 		logger.Warn("HTTP server", "error", err.Error())
 	}
 	logger.Info("stopped")
+	if restarting {
+		return ErrRestart
+	}
 	return nil
+}
+
+// noteRestored writes "restore done" in the audit log, at the first start
+// of a restored server. A failure is logged: the server serves anyway.
+func noteRestored(ctx context.Context, database *sql.DB, logger *slog.Logger) {
+	logger.Info("restored server opened: the backup restored at setup is in place")
+	err := audit.Record(ctx, store.New(database), audit.Event{At: time.Now(), Action: audit.BackupRestore})
+	if err != nil {
+		logger.Warn("audit: note the restore", "error", err.Error())
+	}
 }
 
 // memoryLimit reads the memory of the machine or its container, sets the

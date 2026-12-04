@@ -320,13 +320,8 @@ func copyBeforeMigrating(ctx context.Context, db *sql.DB, dir string, from, to i
 	if err != nil {
 		return "", fmt.Errorf("measure the database: %w", err)
 	}
-	free, err := freeSpace(dir)
-	if err != nil {
-		return "", fmt.Errorf("measure the free space in %s: %w", dir, err)
-	}
-	if need := size + size/10; free < need {
-		return "", fmt.Errorf("%s free are needed in %s, there are %s; free some space or remove old copies",
-			megabytes(need, true), dir, megabytes(free, false))
+	if err := checkFree(dir, size); err != nil {
+		return "", err
 	}
 
 	logger.Info("copying the database before migrating",
@@ -483,13 +478,8 @@ func BackupBefore(ctx context.Context, db *sql.DB, dir, what string, at time.Tim
 	if err != nil {
 		return "", fmt.Errorf("measure the database: %w", err)
 	}
-	free, err := freeSpace(dir)
-	if err != nil {
-		return "", fmt.Errorf("measure the free space in %s: %w", dir, err)
-	}
-	if need := size + size/10; free < need {
-		return "", fmt.Errorf("%s free are needed in %s, there are %s; free some space or remove old copies",
-			megabytes(need, true), dir, megabytes(free, false))
+	if err := checkFree(dir, size); err != nil {
+		return "", err
 	}
 	base := fmt.Sprintf("orrby-before-%s-%s", what, at.UTC().Format(backupStamp))
 	for n := 1; n <= 100; n++ {

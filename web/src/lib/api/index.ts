@@ -15,7 +15,9 @@ export const api: Api = MOCK_API
 			demoConfirm: demoConfirmFromUrl(),
 			// Old files and duplicates for the Storage page; `&cleanup=none` leaves them out.
 			demoCleanup: new URLSearchParams(globalThis.location?.search).get('cleanup') !== 'none',
-			demoUpdate: demoUpdateFromUrl()
+			demoUpdate: demoUpdateFromUrl(),
+			demoBackup: demoBackupFromUrl(),
+			demoRestore: demoRestoreFromUrl()
 		})
 	: createHttpApi();
 
@@ -23,6 +25,22 @@ export const api: Api = MOCK_API
 function presetFromUrl(): 'ready' | 'login' | undefined {
 	const value = new URLSearchParams(globalThis.location?.search).get('mock');
 	return value === 'ready' || value === 'login' ? value : undefined;
+}
+
+/** `&backup=set`, `failed`, `running` or `samedisk`: the server backup page (dev:mock only). */
+function demoBackupFromUrl(): 'set' | 'failed' | 'running' | 'samedisk' | undefined {
+	const value = new URLSearchParams(globalThis.location?.search).get('backup');
+	return value === 'set' || value === 'failed' || value === 'running' || value === 'samedisk'
+		? value
+		: undefined;
+}
+
+/** `&restore=empty`, `running`, `failed` or `done`: the restore at setup (dev:mock only). */
+function demoRestoreFromUrl(): 'empty' | 'running' | 'failed' | 'done' | undefined {
+	const value = new URLSearchParams(globalThis.location?.search).get('restore');
+	return value === 'empty' || value === 'running' || value === 'failed' || value === 'done'
+		? value
+		: undefined;
 }
 
 /** `&update=docker`, `binary`, `off`, `error` or `current`: the check for a new version (dev:mock only). */

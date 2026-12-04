@@ -87,6 +87,13 @@ export const ADMIN_TABS = [
 		shown: true
 	},
 	{
+		id: 'backup',
+		route: '/(app)/admin/backup',
+		href: '/admin/backup',
+		label: m.admin_tab_backup,
+		shown: true
+	},
+	{
 		id: 'about',
 		route: '/(app)/admin/about',
 		href: '/admin/about',

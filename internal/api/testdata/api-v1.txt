@@ -93,6 +93,48 @@ GET /api/v1/admin/audit/settings response . object
 GET /api/v1/admin/audit/settings response .inForceDays number
 GET /api/v1/admin/audit/settings response .pendingFrom string nullable
 GET /api/v1/admin/audit/settings response .retentionDays number
+GET /api/v1/admin/backup response . object
+GET /api/v1/admin/backup response .archives array
+GET /api/v1/admin/backup response .archives[] object
+GET /api/v1/admin/backup response .archives[].created_at string(time)
+GET /api/v1/admin/backup response .archives[].name string
+GET /api/v1/admin/backup response .archives[].size number
+GET /api/v1/admin/backup response .estimate object
+GET /api/v1/admin/backup response .estimate.database_bytes number
+GET /api/v1/admin/backup response .estimate.object_bytes number
+GET /api/v1/admin/backup response .estimate.objects number
+GET /api/v1/admin/backup response .folder object
+GET /api/v1/admin/backup response .folder.free_bytes number
+GET /api/v1/admin/backup response .folder.path string
+GET /api/v1/admin/backup response .folder.problem string
+GET /api/v1/admin/backup response .folder.same_disk_as_data boolean
+GET /api/v1/admin/backup response .last object nullable
+GET /api/v1/admin/backup response .last.at string(time)
+GET /api/v1/admin/backup response .last.duration_ms number
+GET /api/v1/admin/backup response .last.error object nullable
+GET /api/v1/admin/backup response .last.error.code string
+GET /api/v1/admin/backup response .last.error.message string
+GET /api/v1/admin/backup response .last.kind string
+GET /api/v1/admin/backup response .last.missing number
+GET /api/v1/admin/backup response .last.name string
+GET /api/v1/admin/backup response .last.ok boolean
+GET /api/v1/admin/backup response .last.size number
+GET /api/v1/admin/backup response .running object nullable
+GET /api/v1/admin/backup response .running.bytes_done number
+GET /api/v1/admin/backup response .running.bytes_total number
+GET /api/v1/admin/backup response .running.kind string
+GET /api/v1/admin/backup response .running.objects_done number
+GET /api/v1/admin/backup response .running.objects_total number
+GET /api/v1/admin/backup response .running.started_at string(time)
+GET /api/v1/admin/backup response .running.step string
+GET /api/v1/admin/backup response .schedule object
+GET /api/v1/admin/backup response .schedule.enabled boolean
+GET /api/v1/admin/backup response .schedule.frequency string
+GET /api/v1/admin/backup response .schedule.keep number
+GET /api/v1/admin/backup response .schedule.passphrase_set boolean
+GET /api/v1/admin/backup response .schedule.time string
+GET /api/v1/admin/backup response .schedule.time_zone string
+GET /api/v1/admin/backup response .schedule.weekday number
 GET /api/v1/admin/directory/conflicts response . object
 GET /api/v1/admin/directory/conflicts response .conflicts array
 GET /api/v1/admin/directory/conflicts response .conflicts[] object
@@ -212,6 +254,11 @@ GET /api/v1/admin/links response .links[].maxFiles number nullable
 GET /api/v1/admin/links response .links[].optionsLocked boolean
 GET /api/v1/admin/links response .links[].state string
 GET /api/v1/admin/overview response . object
+GET /api/v1/admin/overview response .backup_alert object nullable
+GET /api/v1/admin/overview response .backup_alert.at string(time)
+GET /api/v1/admin/overview response .backup_alert.error object
+GET /api/v1/admin/overview response .backup_alert.error.code string
+GET /api/v1/admin/overview response .backup_alert.error.message string
 GET /api/v1/admin/overview response .disk object
 GET /api/v1/admin/overview response .disk.freeBytes number
 GET /api/v1/admin/overview response .disk.growth30dBytes number nullable
@@ -924,6 +971,41 @@ GET /api/v1/setup/mounts response .mounts[].name string
 GET /api/v1/setup/mounts response .mounts[].path string
 GET /api/v1/setup/mounts response .mounts[].problem string optional
 GET /api/v1/setup/mounts response .mounts[].readOnlyFs boolean
+GET /api/v1/setup/restore response . object
+GET /api/v1/setup/restore response .folder object
+GET /api/v1/setup/restore response .folder.archives array
+GET /api/v1/setup/restore response .folder.archives[] object
+GET /api/v1/setup/restore response .folder.archives[].created_at string(time)
+GET /api/v1/setup/restore response .folder.archives[].name string
+GET /api/v1/setup/restore response .folder.archives[].size number
+GET /api/v1/setup/restore response .folder.path string
+GET /api/v1/setup/restore response .job object nullable
+GET /api/v1/setup/restore response .job.bytes_done number
+GET /api/v1/setup/restore response .job.bytes_total number
+GET /api/v1/setup/restore response .job.error object nullable
+GET /api/v1/setup/restore response .job.error.attemptsLeft number nullable optional
+GET /api/v1/setup/restore response .job.error.code string
+GET /api/v1/setup/restore response .job.error.confirm object nullable optional
+GET /api/v1/setup/restore response .job.error.confirm.method string
+GET /api/v1/setup/restore response .job.error.confirm.needsCode boolean
+GET /api/v1/setup/restore response .job.error.fields object optional
+GET /api/v1/setup/restore response .job.error.fields.* string
+GET /api/v1/setup/restore response .job.error.findings array optional
+GET /api/v1/setup/restore response .job.error.findings[] object
+GET /api/v1/setup/restore response .job.error.findings[].id string
+GET /api/v1/setup/restore response .job.error.findings[].params object optional
+GET /api/v1/setup/restore response .job.error.findings[].params.* any
+GET /api/v1/setup/restore response .job.error.findings[].reason string optional
+GET /api/v1/setup/restore response .job.error.findings[].status string
+GET /api/v1/setup/restore response .job.error.message string
+GET /api/v1/setup/restore response .job.objects_done number
+GET /api/v1/setup/restore response .job.objects_total number
+GET /api/v1/setup/restore response .job.state string
+GET /api/v1/setup/restore response .job.step string
+GET /api/v1/setup/restore response .upload object nullable
+GET /api/v1/setup/restore response .upload.id string
+GET /api/v1/setup/restore response .upload.received number
+GET /api/v1/setup/restore response .upload.size number
 GET /api/v1/setup/status response . object
 GET /api/v1/setup/status response .done boolean
 GET /api/v1/spaces response . object
@@ -1591,6 +1673,50 @@ POST /api/v1/admin/addons/apply response .addons[].version string
 POST /api/v1/admin/addons/apply response .toolsAvailable boolean
 POST /api/v1/admin/addons/apply response .toolsChecking boolean
 POST /api/v1/admin/addons/apply response .toolsUnneeded boolean
+POST /api/v1/admin/backup request . object
+POST /api/v1/admin/backup request .passphrase string
+POST /api/v1/admin/backup/run response . object
+POST /api/v1/admin/backup/run response .archives array
+POST /api/v1/admin/backup/run response .archives[] object
+POST /api/v1/admin/backup/run response .archives[].created_at string(time)
+POST /api/v1/admin/backup/run response .archives[].name string
+POST /api/v1/admin/backup/run response .archives[].size number
+POST /api/v1/admin/backup/run response .estimate object
+POST /api/v1/admin/backup/run response .estimate.database_bytes number
+POST /api/v1/admin/backup/run response .estimate.object_bytes number
+POST /api/v1/admin/backup/run response .estimate.objects number
+POST /api/v1/admin/backup/run response .folder object
+POST /api/v1/admin/backup/run response .folder.free_bytes number
+POST /api/v1/admin/backup/run response .folder.path string
+POST /api/v1/admin/backup/run response .folder.problem string
+POST /api/v1/admin/backup/run response .folder.same_disk_as_data boolean
+POST /api/v1/admin/backup/run response .last object nullable
+POST /api/v1/admin/backup/run response .last.at string(time)
+POST /api/v1/admin/backup/run response .last.duration_ms number
+POST /api/v1/admin/backup/run response .last.error object nullable
+POST /api/v1/admin/backup/run response .last.error.code string
+POST /api/v1/admin/backup/run response .last.error.message string
+POST /api/v1/admin/backup/run response .last.kind string
+POST /api/v1/admin/backup/run response .last.missing number
+POST /api/v1/admin/backup/run response .last.name string
+POST /api/v1/admin/backup/run response .last.ok boolean
+POST /api/v1/admin/backup/run response .last.size number
+POST /api/v1/admin/backup/run response .running object nullable
+POST /api/v1/admin/backup/run response .running.bytes_done number
+POST /api/v1/admin/backup/run response .running.bytes_total number
+POST /api/v1/admin/backup/run response .running.kind string
+POST /api/v1/admin/backup/run response .running.objects_done number
+POST /api/v1/admin/backup/run response .running.objects_total number
+POST /api/v1/admin/backup/run response .running.started_at string(time)
+POST /api/v1/admin/backup/run response .running.step string
+POST /api/v1/admin/backup/run response .schedule object
+POST /api/v1/admin/backup/run response .schedule.enabled boolean
+POST /api/v1/admin/backup/run response .schedule.frequency string
+POST /api/v1/admin/backup/run response .schedule.keep number
+POST /api/v1/admin/backup/run response .schedule.passphrase_set boolean
+POST /api/v1/admin/backup/run response .schedule.time string
+POST /api/v1/admin/backup/run response .schedule.time_zone string
+POST /api/v1/admin/backup/run response .schedule.weekday number
 POST /api/v1/admin/checkup response . object
 POST /api/v1/admin/checkup response .checkedAt string(time)
 POST /api/v1/admin/checkup response .findings array
@@ -2119,6 +2245,44 @@ POST /api/v1/setup/checkup response .findings[].params object optional
 POST /api/v1/setup/checkup response .findings[].params.* any
 POST /api/v1/setup/checkup response .findings[].reason string optional
 POST /api/v1/setup/checkup response .findings[].status string
+POST /api/v1/setup/restore request . object
+POST /api/v1/setup/restore request .passphrase string
+POST /api/v1/setup/restore request .source object
+POST /api/v1/setup/restore request .source.folder string nullable
+POST /api/v1/setup/restore request .source.upload string nullable
+POST /api/v1/setup/restore/manifest request . object
+POST /api/v1/setup/restore/manifest request .passphrase string
+POST /api/v1/setup/restore/manifest request .source object
+POST /api/v1/setup/restore/manifest request .source.folder string nullable
+POST /api/v1/setup/restore/manifest request .source.upload string nullable
+POST /api/v1/setup/restore/manifest response . object
+POST /api/v1/setup/restore/manifest response .manifest object
+POST /api/v1/setup/restore/manifest response .manifest.accounts number
+POST /api/v1/setup/restore/manifest response .manifest.components array
+POST /api/v1/setup/restore/manifest response .manifest.components[] string
+POST /api/v1/setup/restore/manifest response .manifest.created_at string(time)
+POST /api/v1/setup/restore/manifest response .manifest.database_bytes number
+POST /api/v1/setup/restore/manifest response .manifest.format number
+POST /api/v1/setup/restore/manifest response .manifest.mounts array
+POST /api/v1/setup/restore/manifest response .manifest.mounts[] object
+POST /api/v1/setup/restore/manifest response .manifest.mounts[].name string
+POST /api/v1/setup/restore/manifest response .manifest.mounts[].path string
+POST /api/v1/setup/restore/manifest response .manifest.object_bytes number
+POST /api/v1/setup/restore/manifest response .manifest.objects number
+POST /api/v1/setup/restore/manifest response .manifest.orrby_version string
+POST /api/v1/setup/restore/manifest response .manifest.schema number
+POST /api/v1/setup/restore/manifest response .manifest.spaces number
+POST /api/v1/setup/restore/manifest response .manifest.storage object
+POST /api/v1/setup/restore/manifest response .manifest.storage.bucket string optional
+POST /api/v1/setup/restore/manifest response .manifest.storage.endpoint string optional
+POST /api/v1/setup/restore/manifest response .manifest.storage.kind string
+POST /api/v1/setup/restore/manifest response .manifest.storage.prefix string optional
+POST /api/v1/setup/restore/manifest response .mounts array
+POST /api/v1/setup/restore/manifest response .mounts[] object
+POST /api/v1/setup/restore/manifest response .mounts[].name string
+POST /api/v1/setup/restore/manifest response .mounts[].path string
+POST /api/v1/setup/restore/manifest response .mounts[].present boolean
+POST /api/v1/setup/restore/manifest response .will_migrate boolean
 POST /api/v1/setup/test-storage request . object
 POST /api/v1/setup/test-storage request .s3 object
 POST /api/v1/setup/test-storage request .s3.accessKey string
@@ -2169,6 +2333,55 @@ POST /api/v1/zip response .token string
 PUT /api/v1/admin/addons/{id}/settings response . object
 PUT /api/v1/admin/addons/{id}/settings response .id string
 PUT /api/v1/admin/addons/{id}/settings response .settings any
+PUT /api/v1/admin/backup/schedule request . object
+PUT /api/v1/admin/backup/schedule request .enabled boolean
+PUT /api/v1/admin/backup/schedule request .frequency string
+PUT /api/v1/admin/backup/schedule request .keep number
+PUT /api/v1/admin/backup/schedule request .passphrase string nullable optional
+PUT /api/v1/admin/backup/schedule request .time string
+PUT /api/v1/admin/backup/schedule request .weekday number
+PUT /api/v1/admin/backup/schedule response . object
+PUT /api/v1/admin/backup/schedule response .archives array
+PUT /api/v1/admin/backup/schedule response .archives[] object
+PUT /api/v1/admin/backup/schedule response .archives[].created_at string(time)
+PUT /api/v1/admin/backup/schedule response .archives[].name string
+PUT /api/v1/admin/backup/schedule response .archives[].size number
+PUT /api/v1/admin/backup/schedule response .estimate object
+PUT /api/v1/admin/backup/schedule response .estimate.database_bytes number
+PUT /api/v1/admin/backup/schedule response .estimate.object_bytes number
+PUT /api/v1/admin/backup/schedule response .estimate.objects number
+PUT /api/v1/admin/backup/schedule response .folder object
+PUT /api/v1/admin/backup/schedule response .folder.free_bytes number
+PUT /api/v1/admin/backup/schedule response .folder.path string
+PUT /api/v1/admin/backup/schedule response .folder.problem string
+PUT /api/v1/admin/backup/schedule response .folder.same_disk_as_data boolean
+PUT /api/v1/admin/backup/schedule response .last object nullable
+PUT /api/v1/admin/backup/schedule response .last.at string(time)
+PUT /api/v1/admin/backup/schedule response .last.duration_ms number
+PUT /api/v1/admin/backup/schedule response .last.error object nullable
+PUT /api/v1/admin/backup/schedule response .last.error.code string
+PUT /api/v1/admin/backup/schedule response .last.error.message string
+PUT /api/v1/admin/backup/schedule response .last.kind string
+PUT /api/v1/admin/backup/schedule response .last.missing number
+PUT /api/v1/admin/backup/schedule response .last.name string
+PUT /api/v1/admin/backup/schedule response .last.ok boolean
+PUT /api/v1/admin/backup/schedule response .last.size number
+PUT /api/v1/admin/backup/schedule response .running object nullable
+PUT /api/v1/admin/backup/schedule response .running.bytes_done number
+PUT /api/v1/admin/backup/schedule response .running.bytes_total number
+PUT /api/v1/admin/backup/schedule response .running.kind string
+PUT /api/v1/admin/backup/schedule response .running.objects_done number
+PUT /api/v1/admin/backup/schedule response .running.objects_total number
+PUT /api/v1/admin/backup/schedule response .running.started_at string(time)
+PUT /api/v1/admin/backup/schedule response .running.step string
+PUT /api/v1/admin/backup/schedule response .schedule object
+PUT /api/v1/admin/backup/schedule response .schedule.enabled boolean
+PUT /api/v1/admin/backup/schedule response .schedule.frequency string
+PUT /api/v1/admin/backup/schedule response .schedule.keep number
+PUT /api/v1/admin/backup/schedule response .schedule.passphrase_set boolean
+PUT /api/v1/admin/backup/schedule response .schedule.time string
+PUT /api/v1/admin/backup/schedule response .schedule.time_zone string
+PUT /api/v1/admin/backup/schedule response .schedule.weekday number
 PUT /api/v1/admin/file-types request . object
 PUT /api/v1/admin/file-types request .rules array
 PUT /api/v1/admin/file-types request .rules[] object
@@ -2318,6 +2531,15 @@ error archive_gone
 error archive_too_large
 error archive_unsupported
 error backend_locked
+error backup_failed
+error backup_folder_unusable
+error backup_invalid
+error backup_no_space
+error backup_not_found
+error backup_passphrase_wrong
+error backup_path
+error backup_running
+error backup_too_new
 error bad_request
 error body . object
 error body .error object
@@ -2345,6 +2567,7 @@ error confirm_mismatch
 error confirm_required
 error conflict
 error conflict_stale
+error cross_site
 error directory_unavailable
 error export_disabled
 error export_running
@@ -2362,6 +2585,8 @@ error internal
 error invalid
 error invalid_code
 error invalid_credentials
+error invalid_keep
+error invalid_schedule
 error last_admin
 error link_disabled
 error link_from_settings
@@ -2385,6 +2610,7 @@ error not_implemented
 error not_local
 error passphrase_invalid
 error passphrase_needed
+error passphrase_not_set
 error passphrase_required
 error passphrase_too_short
 error passphrase_wrong
@@ -2393,6 +2619,8 @@ error password_changed
 error quota_exceeded
 error rate_limited
 error rescue_admin
+error restore_running
+error restore_storage_unreachable
 error search_query_too_long
 error search_query_too_short
 error self_action
@@ -2462,6 +2690,14 @@ map (*Server).publicLink kind
 map (*Server).publicLink maxFileBytes
 map (*Server).publicLink passwordRequired
 map (*Server).setupMounts mounts
+map (*Server).setupRestoreManifest manifest
+map (*Server).setupRestoreManifest mounts
+map (*Server).setupRestoreManifest will_migrate
+map (*Server).setupRestoreStatus folder
+map (*Server).setupRestoreStatus folder.archives
+map (*Server).setupRestoreStatus folder.path
+map (*Server).setupRestoreStatus job
+map (*Server).setupRestoreStatus upload
 map (*Server).setupStatus done
 map (*Server).startChallenge twoFactor
 map (*Server).startChallenge twoFactor.expiresIn
@@ -2505,6 +2741,8 @@ route GET /api/v1/admin/addons/{id}/settings
 route GET /api/v1/admin/audit
 route GET /api/v1/admin/audit.csv
 route GET /api/v1/admin/audit/settings
+route GET /api/v1/admin/backup
+route GET /api/v1/admin/backup/archives/{name}
 route GET /api/v1/admin/directory/conflicts
 route GET /api/v1/admin/directory/sync/held
 route GET /api/v1/admin/file-types
@@ -2551,6 +2789,7 @@ route GET /api/v1/public/{token}/zip
 route GET /api/v1/recent
 route GET /api/v1/search
 route GET /api/v1/setup/mounts
+route GET /api/v1/setup/restore
 route GET /api/v1/setup/status
 route GET /api/v1/spaces
 route GET /api/v1/spaces/{id}/children
@@ -2561,6 +2800,8 @@ route GET /api/v1/storage/report
 route GET /api/v1/tasks
 route GET /api/v1/trash
 route GET /api/v1/zip/{token}
+route HEAD /api/v1/setup/restore/upload
+route HEAD /api/v1/setup/restore/upload/*
 route PATCH /api/v1/admin/audit/settings
 route PATCH /api/v1/admin/groups/{id}
 route PATCH /api/v1/admin/password-rules
@@ -2571,6 +2812,8 @@ route PATCH /api/v1/admin/storage/mounts/{id}
 route PATCH /api/v1/admin/users/{id}
 route PATCH /api/v1/links/{id}
 route PATCH /api/v1/nodes/{id}
+route PATCH /api/v1/setup/restore/upload
+route PATCH /api/v1/setup/restore/upload/*
 route POST /api/v1/account/export
 route POST /api/v1/account/import
 route POST /api/v1/account/password
@@ -2578,6 +2821,8 @@ route POST /api/v1/account/sso/link
 route POST /api/v1/account/sso/unlink
 route POST /api/v1/account/tokens
 route POST /api/v1/admin/addons/apply
+route POST /api/v1/admin/backup
+route POST /api/v1/admin/backup/run
 route POST /api/v1/admin/checkup
 route POST /api/v1/admin/directory/conflicts/{id}/ignore
 route POST /api/v1/admin/directory/conflicts/{id}/link
@@ -2607,12 +2852,17 @@ route POST /api/v1/nodes/{id}/restore
 route POST /api/v1/public/{token}/password
 route POST /api/v1/setup
 route POST /api/v1/setup/checkup
+route POST /api/v1/setup/restore
+route POST /api/v1/setup/restore/manifest
+route POST /api/v1/setup/restore/upload
+route POST /api/v1/setup/restore/upload/*
 route POST /api/v1/setup/test-storage
 route POST /api/v1/setup/verify-code
 route POST /api/v1/tasks/{id}/cancel
 route POST /api/v1/tasks/{id}/retry
 route POST /api/v1/zip
 route PUT /api/v1/admin/addons/{id}/settings
+route PUT /api/v1/admin/backup/schedule
 route PUT /api/v1/admin/file-types
 route PUT /api/v1/admin/storage/s3/keys
 route PUT /api/v1/favorites/{nodeId}

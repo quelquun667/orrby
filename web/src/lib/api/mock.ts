@@ -16,6 +16,8 @@ import { normalizeSetupCode, validatePassword, validateUsername } from '#lib/aut
 import { ApiError } from './client.ts';
 import { withConfirmDemo, type ConfirmDemo } from './mock-confirm.ts';
 import { mockDirectory } from './mock-directory.ts';
+import { mockServerBackup, type BackupDemo, type RestoreDemo } from '#lib/serverbackup/mock.ts';
+import type { BackupAlert } from '#lib/serverbackup/types.ts';
 import { createMockTeams } from './mock-teams/index.ts';
 import { isBucketName } from '#lib/setup/model.ts';
 import { categoryOfMime } from '#lib/home/model.ts';
@@ -128,6 +130,17 @@ interface State {
 	history?: hist.MockHistory;
 }
 
+/** The overview carries `backup_alert`, read from the backup mock (1.4). */
+function withBackupAlert<T extends Api['teams']>(teams: T, alert: () => BackupAlert | null): T {
+	return {
+		...teams,
+		overview: {
+			...teams.overview,
+			get: async () => ({ ...(await teams.overview.get()), backup_alert: alert() })
+		}
+	};
+}
+
 export interface MockOptions {
 	/** #329: the sensitive actions ask a confirmation first (mock-confirm.ts): `password`, `code` (two-step sign-in) or `sso`. */
 	demoConfirm?: ConfirmDemo;
@@ -168,6 +181,10 @@ export interface MockOptions {
 	demoCleanup?: boolean;
 	/** 1.2: the check for a new version, `&update=` (mock-updates.ts). */
 	demoUpdate?: upd.UpdateDemo;
+	/** 1.4: the server backup, `&backup=` (serverbackup/mock.ts). */
+	demoBackup?: BackupDemo;
+	/** 1.4: the restore at setup, `&restore=` (serverbackup/mock.ts). */
+	demoRestore?: RestoreDemo;
 	/**
 	 * Node ids hidden from the signed-in person by an access entry, for the
 	 * version history routes only (the mock has no access entries): what hangs
@@ -777,10 +794,19 @@ export function createMockApi(options: MockOptions = {}): Api {
 		return state.v02b;
 	}
 
+	const backup = mockServerBackup({
+		delay,
+		now,
+		demo: options.demoBackup,
+		restoreDemo: options.demoRestore,
+		checkSetupCode: (code) => checkSetupCode(read(), code),
+		requireAdmin: () => void adminUser(read())
+	});
+
 	const api: Api = {
 		async setupStatus() {
 			await delay();
-			return { done: read().done };
+			return { done: read().done || backup.restored() };
 		},
 
 		async verifySetupCode(code: string) {
@@ -1867,13 +1893,18 @@ export function createMockApi(options: MockOptions = {}): Api {
 		},
 
 		// v0.6: each issue writes its mock in its own file (mock-teams/index.ts).
-		teams: createMockTeams({
-			delay,
-			now,
-			users: () => read().users,
-			signedIn: () => sessionUser(read()),
-			admin: () => adminUser(read())
-		}),
+		teams: withBackupAlert(
+			createMockTeams({
+				delay,
+				now,
+				users: () => read().users,
+				signedIn: () => sessionUser(read()),
+				admin: () => adminUser(read())
+			}),
+			() => backup.alert()
+		),
+		// 1.4 (#23): the backup of the whole server (serverbackup/mock.ts).
+		serverBackup: backup,
 		// 1.3 (#8, #22): the section "My data" of My account (account/data/mock.ts).
 		myData: createMockMyData({
 			delay,
