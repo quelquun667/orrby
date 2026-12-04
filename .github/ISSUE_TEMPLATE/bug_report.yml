@@ -7,7 +7,7 @@ body:
     attributes:
       label: Orrby version
       description: The release or image tag you run.
-      placeholder: v1.2.0
+      placeholder: v1.3.0
     validations:
       required: true
   - type: dropdown

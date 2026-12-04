@@ -10,65 +10,53 @@ published.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-04
+
+You can now take your data out of Orrby and bring it back: your notes, your
+calendar and your reminders one by one, or everything you own in one archive.
+
+### New
+
+- **Export and import Notes, Calendar and Reminders**: the Export button of
+  each downloads your notes as Markdown files in a zip, and your events or
+  reminders as an `.ics` file that other calendar apps open. Import such a
+  file, or one from another app, by merging (nothing is doubled) or by
+  replacing what you have (your password is asked again). Search finds the
+  imported notes a few moments later: they are indexed after the import, so
+  that a large one does not hold up the rest of the server. See [Export and
+  import your data](docs/export-import.md).
+- **Export everything you own**: My account, My data makes one archive with
+  the files of your personal space, your notes, your calendar and your
+  reminders. A passphrase of at least 12 characters can protect it: Orrby or
+  the [age](https://age-encryption.org) tool opens it, and Orrby does not
+  keep the passphrase.
+- **Bring an archive back**, from My data: merging doubles nothing; replacing
+  puts your personal files in the trash first and asks your password again.
+  The import runs in the background and ends with a summary of what was
+  added, updated, left as it was or skipped. Imported files carry the date of
+  the import.
+- **Turn exports off**: the administrator's switch "Everyone can export their
+  data", in Administration, Users, is on for a server set up "For me and my
+  family" and off for one set up "For a team". It does not stop anyone from
+  importing, nor from downloading or syncing the files they can open.
+
 ### Fixed
 
 - **An update that changes only a component's tables** (Notes, Calendar,
   Reminders...) now copies the database first, to
-  `backups/orrby-before-component-update-<date>.db`, so that you can go back
-  to the version you ran before. When the copy cannot be taken (no space
-  left, for example), that component is not updated and shows the reason in
-  Administration, Components; the others start. When that update fails,
-  the next starts of the same version reuse the same copy instead of taking
-  another, and the error names it: it always takes you back to the version
-  that ran just before. An update that also changes the core's tables uses
-  the core's copy for the components instead of taking a second one. See
-  [Roll back](docs/upgrade.md#roll-back).
+  `backups/orrby-before-component-update-<date>.db`, so that you can go back.
+  If the copy cannot be taken, that component is not updated and
+  Administration, Components says why; the others start. See [Roll
+  back](docs/upgrade.md#roll-back).
 
-### New
+### Upgrade
 
-- **Notes, export and import**: export all your notes as Markdown files in a
-  zip (a folder per notebook, tags and pins kept), and import such a zip, or
-  the Markdown files of another app, by merging (nothing doubled) or
-  replacing. An account holds at most 1,000 notebooks and 10,000 tags.
-  Search finds the imported notes a few moments after the import: they are
-  indexed after it, a few at a time, so that a large import no longer makes
-  the rest of the server wait.
-- **Calendar and Reminders, export and import**: export your own events or
-  reminders as an `.ics` file that other calendar apps open, and import one
-  back, merging (nothing doubled) or replacing what you have. For notes,
-  events and reminders alike, replacing asks you to confirm your password
-  first.
-- **Export all your data**: one archive with the files of your personal
-  space, your notes, your calendar and your reminders. An administrator can
-  turn exports off (on by default for a home server, off for a team); this
-  does not stop anyone from downloading, one by one, or syncing the files
-  they can open.
-- **Protect the archive with a passphrase**: the archive of all your data
-  can be encrypted with a passphrase of at least 12 characters. Orrby or the
-  [age](https://age-encryption.org) tool opens it; nothing else does, and
-  Orrby does not keep the passphrase.
-- **Bring your data back**: import an Orrby archive, protected by a
-  passphrase or not, into your account. Merge doubles nothing; replace puts
-  your personal files in the trash first, where you can still restore them,
-  and asks for your password again. The import runs in the background and
-  ends with a summary of what was added, updated, left as it was or skipped.
-  A file you changed since the archive is replaced as an upload replaces
-  it: a new version when your space keeps the version history; otherwise
-  the old file goes to the trash (it counts in your quota) and the summary
-  counts it as replaced. Imported files carry the date of the import, not
-  the date they had. If Orrby stops in the middle of an import, the summary
-  says it was interrupted (not cancelled), keeps what was already brought
-  back, and the import does not start again by itself: start it again from
-  My account.
-- **An Export button in Notes, Calendar and Reminders**: one click downloads
-  your notes, events or reminders. Administration, Users has the switch
-  "Everyone can export their data", saved with the other settings, and the
-  window that erases a component says whether people can still export first.
-- **My data, in My account**: a section to export everything you own (with
-  or without a passphrase) and to bring it back: an archive, or the file of
-  Notes, Calendar or Reminders, merging or replacing. The summary of an
-  import says what was added, already there, updated, skipped and, for a
-  calendar or reminders file from another app, what Orrby does not keep.
+- The database goes from schema 37 to 38. Orrby copies it first, to
+  `backups/orrby-37-to-38-<date>.db`, and Notes, Calendar and Reminders use
+  that same copy for their own tables. The Compose file has not changed.
+- To go back to 1.2.0, put that copy back as in [Roll
+  back](docs/upgrade.md#roll-back): 1.2.0 refuses a database at schema 38 and
+  leaves it untouched. What was done with 1.3.0 is lost.
 
 ## [1.2.0] - 2026-12-04
 
@@ -764,7 +752,8 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/quelquun667/orrby/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/quelquun667/orrby/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/quelquun667/orrby/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/quelquun667/orrby/releases/tag/v1.0.0
