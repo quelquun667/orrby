@@ -75,6 +75,9 @@ var (
 	ErrBackupNoSpace = error(errBackupNoSpace)
 	ErrBackupStorage = error(errBackupStorage)
 	ErrBackupPath    = error(errBackupPath)
+	// ErrBackupPassphrase: the passphrase may not protect a backup (too
+	// short, or not plain text).
+	ErrBackupPassphrase = errors.New("api: the passphrase may not protect a backup")
 )
 
 // backupCore is the archive's code (internal/serverbackup); tests replace
@@ -665,7 +668,7 @@ func syncDir(dir string) {
 // the passphrase's (too short).
 func (s *Server) BackupToFile(ctx context.Context, path, passphrase string, progress func(serverbackup.Progress)) (serverbackup.Manifest, serverbackup.End, error) {
 	if err := exportPassphraseError(passphrase); err != nil {
-		return serverbackup.Manifest{}, serverbackup.End{}, err
+		return serverbackup.Manifest{}, serverbackup.End{}, ErrBackupPassphrase
 	}
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return serverbackup.Manifest{}, serverbackup.End{}, errBackupPath

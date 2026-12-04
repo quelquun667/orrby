@@ -8,6 +8,7 @@ import (
 	"github.com/quelquun667/orrby/internal/addonhost"
 	"github.com/quelquun667/orrby/internal/api"
 	"github.com/quelquun667/orrby/internal/control"
+	"github.com/quelquun667/orrby/internal/serverbackup"
 )
 
 // The optional calls of the control socket that this Orrby serves. The
@@ -21,6 +22,7 @@ var (
 	_ control.TwoFactorResetter = controlAdmin{}
 	_ control.PasswordResetter  = controlAdmin{}
 	_ control.SecretsResetter   = controlAdmin{}
+	_ control.Backuper          = controlAdmin{}
 )
 
 // controlAdmin is what the control socket serves (orrby install, uninstall
@@ -64,6 +66,10 @@ func (c controlAdmin) ResetPassword(ctx context.Context, actor, username string,
 // ResetSecrets answers `orrby secrets reset --yes` (control.SecretsResetter).
 func (c controlAdmin) ResetSecrets(ctx context.Context, actor string) (string, error) {
 	return c.srv.ResetSecrets(ctx, actor)
+}
+
+func (c controlAdmin) BackupToFile(ctx context.Context, path, passphrase string, progress func(serverbackup.Progress)) (serverbackup.Manifest, serverbackup.End, error) {
+	return c.srv.BackupToFile(ctx, path, passphrase, progress)
 }
 
 func (c controlAdmin) Configurable(id string) (known, configurable bool) {

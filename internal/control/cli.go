@@ -47,6 +47,11 @@ type Env struct {
 	Stdout, Stderr io.Writer
 	// Terminal: Stdin is a terminal, so the erase prompt can be answered.
 	Terminal bool
+	// Getenv reads the environment (nil: os.Getenv), and ReadSecret asks
+	// a passphrase at the terminal without echo (nil: Stdin's terminal);
+	// tests hand their own.
+	Getenv     func(string) string
+	ReadSecret func(prompt string) (string, error)
 	// Lang is the command's own language, used until Orrby answers.
 	Lang string
 	// Stopped is what the command reads while Orrby is stopped (nil: the
@@ -78,6 +83,9 @@ type command struct {
 	configSet       bool
 	enable          bool
 	help            bool
+	// orrby backup: the file written (--out) or checked (--in), and the
+	// passphrase's file.
+	out, in, passFile string
 }
 
 // usageError is a wrong command line: its message key and arguments.
@@ -132,6 +140,8 @@ func parse(args []string) (command, error) {
 		}
 		c.op = OpPasswordReset
 		return c, nil
+	case "backup":
+		return parseBackup(args[1:])
 	case "secrets":
 		// orrby secrets reset [--yes]
 		switch {
@@ -235,6 +245,9 @@ func Main(args []string, env Env) int {
 	}
 	if c.op == OpTwoFactorReset {
 		return resetTwoFactor(c, path, env, lang)
+	}
+	if c.op == OpBackup || c.op == opBackupCheck {
+		return runBackupCommand(c, path, env, lang)
 	}
 	if c.op == OpPasswordReset || c.op == OpSecretsReset {
 		return resetAccess(c, path, env, lang)
