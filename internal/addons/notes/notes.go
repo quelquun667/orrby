@@ -41,6 +41,8 @@ type Addon struct {
 	// indexing: the indexer runs (indexer.go); indexAgain: a kick came
 	// while it ran.
 	indexing, indexAgain bool
+	// indexGen: the generation of the indexer, one per Start.
+	indexGen uint64
 }
 
 // New returns a Notes addon, not started.
@@ -113,6 +115,7 @@ func (a *Addon) Start(_ context.Context, h addon.Host) error {
 	a.mu.Lock()
 	a.host = h
 	a.mu.Unlock()
+	a.newIndexGen()
 	a.kickIndexer()
 	return nil
 }

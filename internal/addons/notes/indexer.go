@@ -29,11 +29,14 @@ var (
 var indexPause = 120 * time.Millisecond
 
 // indexRetry is the wait before the indexer tries again after an error (a
-// lock held longer than busy_timeout), indexRetries times at most; the
-// next import or start tries again.
+// lock held longer than busy_timeout, a full disk), doubled at each error
+// in a row up to indexRetryMax. The indexer never gives up while the addon
+// runs: the queued notes stay out of search until they are indexed.
+// indexWarnEvery bounds the warnings of a lasting failure.
 var (
-	indexRetry   = 5 * time.Second
-	indexRetries = 5
+	indexRetry     = 5 * time.Second
+	indexRetryMax  = 5 * time.Minute
+	indexWarnEvery = 5 * time.Minute
 )
 
 // deferIndex makes the triggers queue the notes tx writes instead of
@@ -54,6 +57,11 @@ func indexNow(ctx context.Context, tx *sql.Tx) error {
 // kickIndexer starts the indexer, unless it runs already: then it goes on
 // once more when it would stop, so that the notes queued meanwhile are not
 // left waiting. One indexer at a time for the addon.
+//
+// The indexer belongs to a generation: Start opens a new one, so that a
+// kick lost on a stopping host (the registry stops the host before
+// Addon.Stop, and Go then runs nothing) never leaves the flags set for the
+// next start of the same Addon.
 func (a *Addon) kickIndexer() {
 	a.mu.Lock()
 	h := a.host
@@ -66,59 +74,106 @@ func (a *Addon) kickIndexer() {
 		a.mu.Unlock()
 		return
 	}
-	a.indexing = true
+	a.indexing, a.indexAgain = true, false
+	gen := a.indexGen
 	a.mu.Unlock()
-	h.Go("notes.index", func(ctx context.Context) { a.runIndexer(ctx, h) })
+	h.Go("notes.index", func(ctx context.Context) { a.runIndexer(ctx, h, gen) })
 }
+
+// newIndexGen forgets the indexer of an earlier start: called by Start,
+// before its kick.
+func (a *Addon) newIndexGen() {
+	a.mu.Lock()
+	a.indexGen++
+	a.indexing, a.indexAgain = false, false
+	a.mu.Unlock()
+}
+
+// indexerStopped, when set (tests), runs once an indexer has decided to
+// stop and cleared its flag, before it returns.
+var indexerStopped func()
 
 // runIndexer indexes the queue until it is empty and nothing was kicked
 // meanwhile, or ctx ends (the addon stops: the queue waits for the next
-// start).
-func (a *Addon) runIndexer(ctx context.Context, h addon.Host) {
+// start). An error never ends it: it waits, longer each time (indexRetry
+// doubled up to indexRetryMax), and tries again.
+func (a *Addon) runIndexer(ctx context.Context, h addon.Host, gen uint64) {
+	// The flag is cleared on every way out, but only for its generation:
+	// an indexer of an earlier start never clears the flag of a later one.
+	stopped := false
 	defer func() {
-		a.mu.Lock()
-		a.indexing, a.indexAgain = false, false
-		a.mu.Unlock()
-	}()
-	for {
-		if err := indexAll(ctx, h.DB()); err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			h.Logger().Warn("notes index: a batch failed", "error", err.Error())
-			if !a.retryIndex(ctx, h) {
-				return
-			}
-		}
-		a.mu.Lock()
-		again := a.indexAgain
-		a.indexAgain = false
-		a.mu.Unlock()
-		if !again {
+		if stopped {
 			return
 		}
+		a.mu.Lock()
+		if a.indexGen == gen {
+			a.indexing, a.indexAgain = false, false
+		}
+		a.mu.Unlock()
+	}()
+	r := retrier{wait: indexRetry}
+	for {
+		if err := indexAll(ctx, h.DB()); err != nil {
+			if ctx.Err() != nil || !r.fail(ctx, h, err) {
+				return
+			}
+			continue
+		}
+		r = retrier{wait: indexRetry}
+		// Decide to stop and clear the flag under the same lock: a kick
+		// that comes after it starts a new indexer, none is lost.
+		a.mu.Lock()
+		if a.indexGen != gen || !a.indexAgain {
+			if a.indexGen == gen {
+				a.indexing = false
+			}
+			stopped = true
+			a.mu.Unlock()
+			if indexerStopped != nil {
+				indexerStopped()
+			}
+			return
+		}
+		a.indexAgain = false
+		a.mu.Unlock()
 	}
 }
 
-// retryIndex waits and indexes again after an error, indexRetries times at
-// most; false when it gave up or ctx ended.
-func (a *Addon) retryIndex(ctx context.Context, h addon.Host) bool {
-	for range indexRetries {
-		select {
-		case <-ctx.Done():
-			return false
-		case <-time.After(indexRetry):
-		}
-		err := indexAll(ctx, h.DB())
-		if err == nil {
-			return true
-		}
-		if ctx.Err() != nil {
-			return false
-		}
-		h.Logger().Warn("notes index: a batch failed", "error", err.Error())
+// retrier is the wait of the indexer after errors in a row: indexRetry,
+// doubled at each error up to indexRetryMax, and a warning in the log at
+// the first error, then no more often than every indexWarnEvery of
+// waiting.
+type retrier struct {
+	wait, sinceWarn time.Duration
+	failed          int
+}
+
+// fail logs err when it is time to, then waits; false when ctx ended.
+func (r *retrier) fail(ctx context.Context, h addon.Host, err error) bool {
+	r.failed++
+	if r.failed == 1 || r.sinceWarn >= indexWarnEvery {
+		h.Logger().Warn("notes index: a batch failed, the indexer tries again",
+			"error", err.Error(), "failures", r.failed, "next_try_in", r.wait.String())
+		r.sinceWarn = 0
 	}
-	return false
+	if !indexSleep(ctx, r.wait) {
+		return false
+	}
+	r.sinceWarn += r.wait
+	r.wait = min(2*r.wait, indexRetryMax)
+	return true
+}
+
+// indexSleep waits d, or less when ctx ends: false then. Tests replace it.
+var indexSleep = func(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
 }
 
 // indexAll runs batches until none is left, resting indexPause between two.
