@@ -24,6 +24,8 @@ var txExempt = map[string]string{ //nolint:gosec // function names and their rea
 	// confirmed action, applied to its end (a known limit, listed in #352).
 	"internal/addonhost/apply.go:eraseLocked": "an administrator's plan",
 	"internal/secrets/secrets.go:eraseAll":    "the vault's reset",
+	// The server's start, before it serves: no request exists yet.
+	"internal/db/inspect.go:RecordBootOf": "the count of a start",
 	// A device's sync: let in by its own device token, never a session.
 	"internal/addons/devices/store.go:inTx": "a device token",
 	// The components' handlers run on the request's own context, which a
