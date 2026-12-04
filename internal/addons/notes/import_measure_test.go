@@ -67,7 +67,10 @@ func TestMeasureImportLock(t *testing.T) {
 				}
 			}
 			zipped := measureZip(t, n, c.size, c.header, "new")
-			other, err := sql.Open("sqlite", dsn)
+			// The other writer never checkpoints the WAL itself: its wait is
+			// then the wait for the write lock only, not the copy of the
+			// WAL into the database that a commit may do after its end.
+			other, err := sql.Open("sqlite", dsn+"&_pragma=wal_autocheckpoint(0)")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -83,10 +86,9 @@ func TestMeasureImportLock(t *testing.T) {
 			}
 			imported := time.Since(start)
 			p.phase("index")
-			if err := indexAll(t.Context(), db); err != nil {
-				t.Fatal(err)
-			}
+			batches, slow, longest := measureIndex(t, db)
 			indexed := time.Since(start)
+			t.Logf("%d batches, the longest %.2f s, %d over 1 s", batches, longest.Seconds(), slow)
 			p.stop()
 			if got := e.found(alex, "uniqnew19999"); len(got) != 1 {
 				t.Errorf("the last note is not found: %v", got)
@@ -192,4 +194,27 @@ func (p *probe) report(phase string) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return fmt.Sprintf("longest wait %.2f s, %d of %d writes failed", p.longest[phase].Seconds(), p.failed[phase], p.writes[phase])
+}
+
+// measureIndex runs the indexer as indexAll does, batch by batch, and
+// returns the number of batches, of batches over 1 s, and the longest.
+func measureIndex(t *testing.T, db *sql.DB) (batches, slow int, longest time.Duration) {
+	t.Helper()
+	for {
+		t0 := time.Now()
+		n, err := indexBatch(t.Context(), db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 {
+			return batches, slow, longest
+		}
+		d := time.Since(t0)
+		batches++
+		longest = max(longest, d)
+		if d > time.Second {
+			slow++
+		}
+		time.Sleep(indexPause)
+	}
 }
