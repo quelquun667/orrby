@@ -219,6 +219,27 @@ func (s *Server) refuseRestore(w http.ResponseWriter, r *http.Request) bool {
 	return !s.requireSetupCode(w, r)
 }
 
+// setupDoneSince answers 409 setup_done and returns true when setup was done,
+// an account was made, or the setup code was cleared since refuseRestore
+// ran. Without the code check: the request already proved it.
+func (s *Server) setupDoneSince(w http.ResponseWriter, r *http.Request) bool {
+	done, err := isSetupDone(r.Context(), s.q)
+	if err != nil {
+		s.internalError(w, r, err)
+		return true
+	}
+	accounts, err := hasAccounts(r.Context(), s.db)
+	if err != nil {
+		s.internalError(w, r, err)
+		return true
+	}
+	if !restoreAllowed(done, accounts) || s.SetupCode() == "" {
+		writeError(w, http.StatusConflict, "setup_done", "Setup has already been done.")
+		return true
+	}
+	return false
+}
+
 // busyLocked reports whether a restore runs, is starting, or is done (Orrby
 // is about to restart): nothing else may start then. rs.mu is held.
 func (rs *restoreState) busyLocked() bool {
@@ -526,6 +547,13 @@ func (s *Server) setupRestoreStart(w http.ResponseWriter, r *http.Request) {
 			rs.mu.Unlock()
 		}
 	}()
+	// refuseRestore ran before the body was read, which may take up to the
+	// server's read timeout: a setup may have started and finished
+	// meanwhile. Now that starting is set no setup can begin (beginSetup),
+	// and none was under way (setups == 0 above), so this check is final.
+	if s.setupDoneSince(w, r) {
+		return
+	}
 
 	if s.dataDir == "" {
 		s.internalError(w, r, errors.New("restore: no data folder"))
