@@ -38,6 +38,9 @@ type Addon struct {
 	host addon.Host
 	// imports holds the accounts whose import runs: one at a time each.
 	imports map[addon.UserID]bool
+	// indexing: the indexer runs (indexer.go); indexAgain: a kick came
+	// while it ran.
+	indexing, indexAgain bool
 }
 
 // New returns a Notes addon, not started.
@@ -50,8 +53,9 @@ var (
 	_ addon.Searcher   = (*Addon)(nil)
 )
 
-// Manifest describes the Notes addon. It answers requests only: no task
-// and no memory held while idle.
+// Manifest describes the Notes addon. It answers requests, and indexes the
+// notes of an import after it (indexer.go): no task and no memory held
+// while idle.
 func (a *Addon) Manifest() addon.Manifest {
 	return addon.Manifest{
 		ID:             ID,
@@ -65,6 +69,9 @@ func (a *Addon) Manifest() addon.Manifest {
 			{Name: "a_notes_note_tags"},
 			{Name: "a_notes_fts", Module: "fts5"},
 			{Name: "a_notes_search", Module: "fts5"},
+			{Name: "a_notes_index_queue"},
+			{Name: "a_notes_index_gone"},
+			{Name: "a_notes_index_defer"},
 		},
 		Menu: []addon.MenuEntry{
 			{ID: "notes", LabelKey: "addon_notes_menu", Path: "/a/notes", Icon: "notebook-pen"},
@@ -100,11 +107,13 @@ func (a *Addon) Migrations() fs.FS {
 	return sub
 }
 
-// Start keeps the Host; Notes has no background task.
+// Start keeps the Host, and indexes in the background the notes an import
+// left queued when Orrby stopped before the end of its indexing.
 func (a *Addon) Start(_ context.Context, h addon.Host) error {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	a.host = h
+	a.mu.Unlock()
+	a.kickIndexer()
 	return nil
 }
 
@@ -238,7 +247,9 @@ type hit struct {
 	updated  int64
 }
 
-// search runs the text search for viewer, at most limit notes.
+// search runs the text search for viewer, at most limit notes. A note
+// queued for the indexer is left out: the index may still hold the values
+// it had before an import changed it.
 func search(ctx context.Context, db *sql.DB, viewer addon.UserID, query string, limit int) ([]hit, error) {
 	match := matchQuery(query)
 	if match == "" || limit <= 0 {
@@ -249,6 +260,7 @@ func search(ctx context.Context, db *sql.DB, viewer addon.UserID, query string, 
 		       snippet(a_notes_search, 1, '', '', '…', 16)
 		FROM a_notes_search JOIN a_notes_notes n ON n.id = a_notes_search.rowid
 		WHERE a_notes_search MATCH ? AND n.owner_id = ?
+		  AND NOT EXISTS (SELECT 1 FROM a_notes_index_queue q WHERE q.note_id = n.id)
 		ORDER BY bm25(a_notes_search, 10.0, 1.0, 0.0), n.id LIMIT ?`,
 		ownerMatch(viewer, match), int64(viewer), limit)
 	if err != nil {

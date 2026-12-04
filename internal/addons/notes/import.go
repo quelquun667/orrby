@@ -159,6 +159,7 @@ func (a *Addon) importNotes(replace bool) func(http.ResponseWriter, *http.Reques
 			fail(w, h, err)
 			return
 		}
+		a.kickIndexer()
 		writeJSON(w, http.StatusOK, res)
 	}
 }
@@ -442,12 +443,20 @@ func runImport(ctx context.Context, h addon.Host, owner addon.UserID, zr *zip.Re
 		if err := im.check(count, bytes); err != nil {
 			return err
 		}
+		// The notes are indexed after the commit, in small batches
+		// (indexer.go): the text index no longer holds the write lock.
+		if err := deferIndex(ctx, tx); err != nil {
+			return err
+		}
 		if replace {
 			if err := wipeNotes(ctx, tx, h, owner); err != nil {
 				return err
 			}
 		}
-		return im.write()
+		if err := im.write(); err != nil {
+			return err
+		}
+		return indexNow(ctx, tx)
 	})
 	return im.res, err
 }
@@ -829,8 +838,8 @@ func (im *importer) check(count, bytes int64) error {
 }
 
 // write makes the planned labels, then writes the planned notes, with
-// statements prepared once. The text search follows, by the triggers of
-// a_notes_notes.
+// statements prepared once. The triggers of a_notes_notes queue the notes
+// for the text index (deferIndex).
 func (im *importer) write() error {
 	var stmts []*sql.Stmt
 	defer func() {
