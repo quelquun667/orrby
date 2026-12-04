@@ -505,6 +505,65 @@ func TestAdminBackupAlert(t *testing.T) {
 	}
 }
 
+// backup_alert's life: set by a failed automatic backup, cleared by
+// turning the automatic backup off; never set by a backup stopped because
+// Orrby stops, nor by one that fails once the automatic backup is off.
+func TestAdminBackupAlertLife(t *testing.T) {
+	b := newBackupEnv(t)
+	auto := func(ctx context.Context) {
+		t.Helper()
+		job, _ := b.srv.backups.start(backupKindFolder, b.clock)
+		defer b.srv.backups.finish(job)
+		if err := b.srv.backupToFolder(ctx, job, true); err == nil {
+			t.Fatal("no error")
+		}
+	}
+	alert := func() *backupAlertJSON {
+		t.Helper()
+		a, err := b.srv.backupAlert(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	wantStatus(t, b.schedule(onSchedule()), http.StatusOK)
+	b.fake.fail = errors.New("the core broke")
+	auto(t.Context())
+	if alert() == nil {
+		t.Fatal("no alert after a failed automatic backup")
+	}
+	// Turned off: the alert goes.
+	off := onSchedule()
+	delete(off, "passphrase")
+	off["enabled"] = false
+	wantStatus(t, b.schedule(off), http.StatusOK)
+	if a := alert(); a != nil {
+		t.Fatalf("alert after turning it off = %+v", a)
+	}
+	// A failure once it is off (a backup started before): no alert.
+	auto(t.Context())
+	if a := alert(); a != nil {
+		t.Errorf("alert from a backup that failed once off = %+v", a)
+	}
+	// On again; Orrby stops during an automatic backup: no alert, no WARN.
+	off["enabled"] = true
+	wantStatus(t, b.schedule(off), http.StatusOK)
+	b.logs.Reset()
+	ctx, cancel := context.WithCancel(t.Context())
+	b.fake.during = cancel
+	b.fake.fail = context.Canceled
+	auto(ctx)
+	if a := alert(); a != nil {
+		t.Errorf("alert from a backup stopped by a shutdown = %+v", a)
+	}
+	if strings.Contains(b.logs.String(), `"level":"WARN"`) || !strings.Contains(b.logs.String(), "Orrby is stopping") {
+		t.Errorf("logs of a stopped backup:\n%s", b.logs.String())
+	}
+	if st := b.state(); st.Last == nil || st.Last.OK {
+		t.Errorf("last = %+v, want the stopped backup recorded", st.Last)
+	}
+}
+
 // The deletes of objects wait while a backup is written, and leave the
 // queue whole; they go once it ends, whatever ends it.
 func TestAdminBackupHoldsDeletes(t *testing.T) {

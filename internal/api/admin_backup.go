@@ -363,6 +363,13 @@ func (s *Server) saveBackupSchedule(r *http.Request, sched backupSchedule, passC
 		if err := q.SetSetting(ctx, store.SetSettingParams{Key: backupScheduleKey, Value: raw}); err != nil {
 			return err
 		}
+		// Turned off: the failure of an automatic backup no longer calls
+		// for anything (backupAlertAfter).
+		if !sched.Enabled {
+			if _, err := q.DeleteSetting(ctx, backupAlertKey); err != nil {
+				return err
+			}
+		}
 		return s.audit(ctx, q, r, ev)
 	})
 }

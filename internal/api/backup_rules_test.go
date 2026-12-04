@@ -108,6 +108,25 @@ func TestBackupCatchUp(t *testing.T) {
 	}
 }
 
+func TestBackupAlertAfter(t *testing.T) {
+	for _, c := range []struct {
+		ok, auto, stopped, enabled bool
+		want                       backupAlertChange
+	}{
+		{ok: true, auto: true, enabled: true, want: backupAlertClear},
+		{ok: true, auto: false, enabled: false, want: backupAlertClear},
+		{ok: false, auto: true, enabled: true, want: backupAlertSet},
+		{ok: false, auto: true, stopped: true, enabled: true, want: backupAlertKeep},
+		{ok: false, auto: true, enabled: false, want: backupAlertKeep},
+		{ok: false, auto: false, enabled: true, want: backupAlertKeep},
+	} {
+		if got := backupAlertAfter(c.ok, c.auto, c.stopped, c.enabled); got != c.want {
+			t.Errorf("backupAlertAfter(ok %v, auto %v, stopped %v, enabled %v) = %v, want %v",
+				c.ok, c.auto, c.stopped, c.enabled, got, c.want)
+		}
+	}
+}
+
 func TestBackupZoneName(t *testing.T) {
 	load := func(name string) *time.Location {
 		loc, err := time.LoadLocation(name)

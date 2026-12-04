@@ -132,6 +132,33 @@ func backupCatchUp(s backupSchedule, lastOK, now time.Time) bool {
 	return lastOK.IsZero() || now.Sub(lastOK) > backupPeriod(s)
 }
 
+// What a backup to the folder does to backup_alert.
+type backupAlertChange int
+
+const (
+	backupAlertKeep backupAlertChange = iota
+	backupAlertSet
+	backupAlertClear
+)
+
+// backupAlertAfter is what the outcome of a backup to the folder does to
+// backup_alert. Its whole life: it is set (or replaced) by an automatic
+// backup that failed while the automatic backup is still on; it is
+// cleared by any backup to the folder that succeeds, and by turning the
+// automatic backup off (PUT /admin/backup/schedule). A backup stopped
+// because Orrby stops (stopped) is not a failure to warn about, and a
+// failed "Run now" leaves it as it is. Pure.
+func backupAlertAfter(ok, auto, stopped, enabled bool) backupAlertChange {
+	switch {
+	case ok:
+		return backupAlertClear
+	case auto && !stopped && enabled:
+		return backupAlertSet
+	default:
+		return backupAlertKeep
+	}
+}
+
 // backupZoneName is the server's time zone as GET /admin/backup shows it,
 // from the zone's name (time.Local.String()) and the time now in that
 // zone: the IANA name when TZ names one ("Europe/Paris", "UTC"), else, for
