@@ -7,6 +7,7 @@ package dataport
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -202,12 +203,14 @@ func Zone(r *http.Request) *time.Location {
 
 // Spool writes the body of r, at most limit bytes, to a spool file of the
 // core and returns it at its start; the caller closes it, which removes it.
-// It has answered (413 import_too_large, or 500) when it returns nil.
-func Spool(w http.ResponseWriter, r *http.Request, h addon.Host, limit int64) *os.File {
+// It has answered when it returns nil: 413 import_too_large, 500, or what
+// fail answers for the error of Host.Spool (the addon's own mapping: 507
+// <addon>_disk_full for addon.ErrDiskFull, 503 once the addon is stopped).
+func Spool(w http.ResponseWriter, r *http.Request, h addon.Host, limit int64,
+	fail func(http.ResponseWriter, addon.Host, error)) *os.File {
 	f, err := h.Spool()
 	if err != nil {
-		h.Logger().Error("import: no spool file", "err", err)
-		WriteError(w, http.StatusInternalServerError, "internal", "internal error")
+		fail(w, h, fmt.Errorf("import: no spool file: %w", err))
 		return nil
 	}
 	_, err = io.Copy(f, http.MaxBytesReader(w, r.Body, limit))

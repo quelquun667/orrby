@@ -467,7 +467,7 @@ func (a *Addon) importRoute(replace bool) func(http.ResponseWriter, *http.Reques
 			return
 		}
 		defer end()
-		f := dataport.Spool(w, r, h, maxImport)
+		f := dataport.Spool(w, r, h, maxImport, fail)
 		if f == nil {
 			return
 		}
