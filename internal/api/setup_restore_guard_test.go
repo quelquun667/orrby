@@ -118,6 +118,24 @@ func TestRestoreResumesWithTheRoomStillMissing(t *testing.T) {
 	}
 }
 
+// An archive sent to restore is removed once a normal setup is done; a
+// setup that fails keeps it.
+func TestSetupRemovesTheArchiveSentToRestore(t *testing.T) {
+	re := newRestoreEnv(t)
+	id := re.createUpload(4)
+	wantStatus(t, re.patch(id, 0, "good"), http.StatusNoContent)
+	bad := setupBody("admin")
+	bad["admin"] = map[string]any{"username": "admin", "password": "short"}
+	wantStatus(t, re.do(http.MethodPost, "/api/v1/setup", bad), http.StatusUnprocessableEntity)
+	if ids := re.srv.restoreUploadIDs(); len(ids) != 1 {
+		t.Fatalf("a failed setup removed the upload: %v", ids)
+	}
+	wantStatus(t, re.do(http.MethodPost, "/api/v1/setup", setupBody("admin")), http.StatusCreated)
+	if _, err := os.Lstat(re.srv.restoreUploadDir()); !os.IsNotExist(err) {
+		t.Errorf("the upload folder stays after setup: %v", err)
+	}
+}
+
 // A new upload is refused while a PATCH of the one before still writes: the
 // creation would remove its files, the PATCH would go on writing to a removed
 // file, and the bytes it adds were counted as free.
