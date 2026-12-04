@@ -231,3 +231,47 @@ func TestCheckpointBesideALongReader(t *testing.T) {
 		t.Errorf("busy_timeout after the checkpoint = %d, want 5000", wait)
 	}
 }
+
+// An indexer of an earlier start that ends late, on its cancelled context,
+// never clears the flag of the indexer the next start runs.
+func TestOldIndexerLeavesTheNewFlag(t *testing.T) {
+	e := newEnv(t)
+	// Queued notes: the old indexer ends on its context, by the deferred
+	// clearing, not by the stop it decides under the lock.
+	if _, err := e.importDirect(alex, false, many(t, 3, "g")); err != nil {
+		t.Fatal(err)
+	}
+	e.a.mu.Lock()
+	old := e.a.indexGen
+	e.a.mu.Unlock()
+	e.a.newIndexGen()
+	e.a.mu.Lock()
+	e.a.indexing = true // the indexer of the new start runs
+	e.a.mu.Unlock()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	e.a.runIndexer(ctx, e.h, old)
+	e.a.mu.Lock()
+	defer e.a.mu.Unlock()
+	if !e.a.indexing {
+		t.Error("an indexer of an earlier start cleared the flag of the next one")
+	}
+}
+
+// checkIndex compares the index with the notes (rank 1): it fails while a
+// note waits for the indexer, and passes once the indexer has run.
+func TestCheckIndexSeesAQueuedNote(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.importDirect(alex, false, many(t, 3, "q")); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkIndex(t.Context(), e.db); err == nil {
+		t.Fatal("the check passed with queued notes: it does not compare the index with the notes")
+	}
+	if err := indexAll(t.Context(), e.db); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkIndex(t.Context(), e.db); err != nil {
+		t.Fatalf("after the indexer: %v", err)
+	}
+}
