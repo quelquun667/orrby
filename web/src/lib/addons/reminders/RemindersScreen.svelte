@@ -12,6 +12,8 @@
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
+	import ExportButton from '../shared/ExportButton.svelte';
+	import ExportHelp from '../shared/ExportHelp.svelte';
 	import { errorMessage } from './errors.ts';
 	import { realFiles, type RemindersFiles } from './files-port.ts';
 	import { remindersApi } from './index.ts';
@@ -185,11 +187,13 @@
 		<div class="grid gap-2 border-b p-3">
 			<div class="flex items-center gap-2">
 				<h1 class="flex-1 text-lg font-bold">{m.reminders_title()}</h1>
+				<ExportButton addon="reminders" helpId="reminders-export-help" />
 				<Button size="sm" onclick={() => (creating = true)}>
 					<PlusIcon aria-hidden="true" />
 					{m.reminders_new()}
 				</Button>
 			</div>
+			<ExportHelp id="reminders-export-help" />
 			<nav aria-label={m.reminders_lists_label()}>
 				<ul class="grid grid-cols-4 gap-1">
 					{#each LISTS as l (l.id)}

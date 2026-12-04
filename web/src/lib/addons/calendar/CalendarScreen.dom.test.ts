@@ -1,6 +1,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Api } from '#lib/api/types.ts';
+import { session } from '#lib/auth/session.svelte.ts';
 import CalendarScreen from './CalendarScreen.svelte';
 import type { CalendarApi, CalendarEvent } from './types';
 
@@ -269,5 +270,18 @@ describe('the month on a phone', () => {
 		const dots = document.querySelector('[data-day="2026-11-24"] [data-slot="day-dots"]')!;
 		expect(dots.querySelectorAll('.rounded-full')).toHaveLength(4);
 		expect(dots.textContent).toContain('+2');
+	});
+});
+
+describe('the Export button of the screen', () => {
+	afterEach(() => {
+		session.canExport = false;
+	});
+
+	it('links to the calendar export', async () => {
+		session.canExport = true;
+		await show('');
+		const link = document.querySelector<HTMLAnchorElement>('a[data-export]');
+		expect(link?.getAttribute('href')).toBe('/api/v1/addons/calendar/export');
 	});
 });

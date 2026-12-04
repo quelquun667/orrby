@@ -11,6 +11,8 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
+	import ExportButton from '../shared/ExportButton.svelte';
+	import ExportHelp from '../shared/ExportHelp.svelte';
 	import EventDialog from './EventDialog.svelte';
 	import { realFiles, type CalendarFiles } from './files-port.ts';
 	import { calendarApi } from './index.ts';
@@ -240,11 +242,13 @@
 				</button>
 			{/each}
 		</div>
+		<ExportButton addon="calendar" helpId="calendar-export-help" />
 		<Button size="sm" onclick={() => create(anchor < today ? today : anchor)}>
 			<PlusIcon aria-hidden="true" />
 			<span class="max-sm:sr-only">{m.calendar_new()}</span>
 		</Button>
 	</header>
+	<ExportHelp id="calendar-export-help" class="border-b px-3 py-1" />
 
 	<div class="min-h-0 flex-1 overflow-y-auto">
 		{#if phase === 'loading'}

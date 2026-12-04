@@ -1,6 +1,7 @@
 <script lang="ts">
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import { api } from '#lib/api/index.ts';
+	import { session } from '#lib/auth/session.svelte.ts';
 	import type { AddonImpact, AdminAddon } from '#lib/api/types.ts';
 	import Field from '#lib/components/auth/Field.svelte';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
@@ -99,6 +100,9 @@
 				<Dialog.Description>
 					{eraseOnly ? m.addons_erase_text() : m.addons_remove_text()}
 				</Dialog.Description>
+				<p class="text-sm text-muted-foreground" data-export-note>
+					{session.canExport ? m.addons_remove_export_on() : m.addons_remove_export_off()}
+				</p>
 			</Dialog.Header>
 
 			{#if !eraseOnly}
