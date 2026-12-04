@@ -198,7 +198,7 @@ func spoolFile(ctx context.Context, h addon.Host) (*os.File, error) {
 // maxHeldText bounds the text of the notes an import keeps in memory between
 // reading the zip and writing it: the rest is read again from the spooled
 // zip, a second time, when it is written.
-const maxHeldText = 64 << 20
+var maxHeldText int64 = 64 << 20
 
 // incoming is a note of the zip, read and checked before the transaction.
 type incoming struct {
@@ -423,7 +423,7 @@ func runImport(ctx context.Context, h addon.Host, owner addon.UserID, zr *zip.Re
 	}
 	im := &importer{ctx: ctx, owner: owner, now: now,
 		res: importResult{Skipped: []skippedJSON{}, Simplified: []simplifiedJSON{}}}
-	err = inTx(ctx, h, func(tx *sql.Tx) error {
+	err = inImportTx(ctx, h, func(tx *sql.Tx) error {
 		im.tx = tx
 		defer im.closeStatements()
 		var count, bytes int64
@@ -450,6 +450,42 @@ func runImport(ctx context.Context, h addon.Host, owner addon.UserID, zr *zip.Re
 		return im.write()
 	})
 	return im.res, err
+}
+
+// importCache is the page cache, in KiB, of the connection of an import while
+// it writes: with the default one (2 MiB), SQLite writes the pages of the
+// transaction out again and again before its end, under the write lock.
+const importCache = 64 << 10
+
+// inImportTx runs fn in a transaction of a connection of its own, whose page
+// cache is importCache while it runs, then as it was.
+func inImportTx(ctx context.Context, h addon.Host, fn func(tx *sql.Tx) error) error {
+	conn, err := h.DB().Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	var cache int64
+	if err := conn.QueryRowContext(ctx, `PRAGMA cache_size`).Scan(&cache); err != nil {
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, `PRAGMA cache_size = -`+strconv.Itoa(importCache)); err != nil {
+		return err
+	}
+	// Set back even when the request is gone: the connection goes back to
+	// the pool. A pragma only, no write.
+	defer func() {
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `PRAGMA cache_size = `+strconv.FormatInt(cache, 10))
+	}()
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	return tx.Commit()
 }
 
 // totals reads the number of owner's notes and the bytes of their text.
