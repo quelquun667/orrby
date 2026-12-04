@@ -102,6 +102,11 @@ func TestAccountImportStopIsNotACancel(t *testing.T) {
 	if got := it.tree(it.alexSpace); got["a.txt"] != "a" {
 		t.Errorf("what was imported before the stop is gone: %v", got)
 	}
+	for _, a := range rep.Addons {
+		if a.ID == "calendar" && (a.State != "not_done" || a.Reason != "interrupted") {
+			t.Errorf("the addons left after the stop are %+v, not interrupted", a)
+		}
+	}
 
 	// The next start: failed with import_interrupted, the summary kept.
 	addons.mu.Lock()
