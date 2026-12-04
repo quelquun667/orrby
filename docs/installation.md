@@ -249,6 +249,10 @@ The wizard runs a checkup before it creates anything, and Administration, Storag
 - **Disk size**, `Plan for at least 32 GB, or enlarge the disk`: with the files on the server's disk, a data disk under 32 GB is too small for a file cloud, whatever is free today (it is not checked with S3, where the files live elsewhere). Orrby works anyway. A disk of 32 GB or more shows `The disk is big enough.`
 - **HTTPS certificate**, status `Not checked`: with an `http` address in `ORRBY_BASE_URL` it says `Orrby's address is plain HTTP: passwords travel unencrypted.`; without `ORRBY_BASE_URL`, `Orrby does not know its public address: it did not check the certificate.` Orrby looks at the certificate of `ORRBY_BASE_URL` only, so with a plain http address there is nothing to check.
 
+## What Orrby sends out
+
+Orrby reports nothing about you or your files to anyone. The one request it makes on its own is the check for a new version: once a day, `GET https://api.github.com/repos/quelquun667/orrby/releases/latest`, with the headers `Accept: application/vnd.github+json` and `User-Agent: Orrby` and nothing else: no version number, no identifier. GitHub sees the address of your server, as for any request. Orrby keeps only the version number of the answer. It is on by default; untick **Check every day for a new version** in Administration, About, then **Save**, and Orrby makes no request at all. The other connections go to what you set up yourself, such as an S3 storage, a directory (LDAP), a single sign-on provider, or the address of `ORRBY_BASE_URL` for the certificate check.
+
 ## Install as an app
 
 Orrby can be put on the home screen of a phone, or in the apps of a computer, and then opens in its own window, without the address bar. It is only a window on your server: nothing is stored on the device for use offline, so with no connection to the server it shows nothing.
