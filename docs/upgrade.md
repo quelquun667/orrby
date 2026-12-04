@@ -1,6 +1,46 @@
 # Upgrade and roll back
 
-Last checked: 2026-12-03, with Docker Compose and the `deploy/docker-compose.yml` of `main` at 2abc527: the image of the tag `v1.0.0` (schema 37) updated to an image built from `main` (schema 37, unchanged), put back to 1.0.0 by its tag alone, then updated again; both images were built locally and tagged, so there was no `docker compose pull`. The trial used the project name `rel110` (volume `rel110_data`, where yours is `orrby_data`), the container name `rel110-orrby` and port 18610 in place of `orrby` and 8080. "Without Docker" was not run. The sections "From X to Y" below keep the date and the trial of their own update: they were not run again.
+Last checked: 2026-12-04, with Docker Compose and the `deploy/docker-compose.yml` of `main`: the image of the tag `v1.1.0` (schema 37) updated to an image of 1.2.0 (schema 37, unchanged), put back to 1.1.0 by its tag alone, then updated again; both images were built locally and tagged, so there was no `docker compose pull`. The trial used the project name `rel120` (volume `rel120_data`, where yours is `orrby_data`), the container name `rel120-orrby` and port 18620 in place of `orrby` and 8080. "Without Docker" was not run. The sections "From X to Y" below keep the date and the trial of their own update: they were not run again.
+
+## From 1.1.0 to 1.2.0
+
+Last checked: 2026-12-04, on amd64, with Docker Compose: the 1.1.0 image (built from the tag `v1.1.0`) and the 1.2.0 image (built from COMMITNOTE), with the Compose file of `main`, which is identical to the one of 1.1.0. The images were built locally and tagged, so there was no pull. One override file named the image and the container, and put the container on the host network (`network_mode: host`, `ORRBY_PORT=18620`, `ORRBY_BASE_URL=http://127.0.0.1:18620`, `ORRBY_TOOLS_LISTEN` empty, so no Tools container); the project name was `rel120` (so its volume was `rel120_data`, where yours is `orrby_data`). The container could reach GitHub.
+
+This is the last update you have to find on your own: from 1.2.0, Administration tells you when a new version is out, with the steps to update (see [Upgrade](#upgrade)).
+
+1. Back up first ([Back up and restore](backup-restore.md)) and note that you run 1.1.0.
+2. The Compose file has not changed since 1.1.0: keep yours and your `docker-compose.override.yml`.
+3. Set `ORRBY_IMAGE_TAG=1.2.0`, then `docker compose pull` and `docker compose up -d` (with `--profile outils` when you run the Tools container). In the trial (local images, no pull): `ORRBY_IMAGE_TAG=1.2.0 docker compose -p rel120 up -d` recreated the container in 0.38 s, and `/healthz` answered 200 at 0.48 s.
+4. Read the log. The schema stays at 37, so Orrby takes no copy of the database: `database ready` with `schema_version` 37, then `orrby listening` with `version` 1.2.0:
+
+   ```sh
+   docker logs orrby | grep -E 'database ready|listening'
+   ```
+
+5. About a minute after the start, Orrby asks GitHub for the latest version, and writes it in its log (the trial ran before 1.2.0 was published, so the latest was 1.1.0):
+
+   ```sh
+   docker logs orrby | grep 'update check'
+   ```
+
+   ```
+   "msg":"update check","latest":"1.1.0"
+   ```
+
+   Administration, About, **Updates** then says that Orrby is up to date. To turn the check off: [What Orrby sends out](installation.md#what-orrby-sends-out).
+6. Nothing else changes for your data, accounts, links or tokens.
+
+Measured in the Docker trial:
+
+- 1.1.0, `up -d` in 0.18 s, set up with the code from `docker logs`, with a managed storage: the administrator "alex" with two-step sign-in, and "emma"; two files uploaded by tus (a 5 MiB file of random bytes, SHA-256 `b8848c59104a569b...`, and a text file); a share link of the 5 MiB file with a password; an API token of "alex"; Notes added, with one note. The browser sessions of "alex" and "emma" were kept for after the update.
+- Updating to 1.2.0: `database ready` at schema 37, and `/data/backups` held only the copy taken when Notes was added. `orrby listening` came 58 ms after `database ready`.
+- Found again: both files with the same SHA-256, read with the session of "alex" kept from 1.1.0; the share link (page 200, the password accepted, a download without a session with the same SHA-256); the token (200 on `/api/v1/spaces`); the note; two-step sign-in of "alex" (his sign-in asked for the code). The sessions of 1.1.0 still answered 200.
+- New in 1.2.0: right after the start, `GET /api/v1/admin/about` gave `updates` with `"enabled": true`, `"state": "pending"`, `"current": "1.2.0"`, `"install": "docker"` (set by the image) and `"arch": "amd64"`. The log line `update check` with `"latest": "1.1.0"` came 78 s after `up -d`; `updates` then gave `"state": "up_to_date"`, `"latest": "1.1.0"` and the time of the check, and `GET /api/v1/auth/me` of "alex" had no `update` field (the field comes only when the latest release is newer than the one running). "emma", who is not an administrator, had no `update` field either, and `GET /api/v1/admin/about` answered her `403 forbidden`.
+- The switch: `PATCH /api/v1/admin/settings` with `{"updateCheck": false}`, with the session of "alex" kept from 1.1.0, answered 200 (no confirmation asked); `updates` gave `"enabled": false` and `"state": "off"`, and the audit log had the line `setting.update` for `update_check` (`"old": null`, `"new": "false"`) by "alex".
+- Memory (`docker stats`, 3 samples 10 s apart, from 20 s after a start with no request), a fresh start with no component: 1.2.0 31.6 to 31.8 MiB; 1.1.0 32.6 MiB the same way. Each was measured twice, once first and once right after the other; started second, both read higher (1.2.0 34.5 to 34.9 MiB, 1.1.0 51.6 to 52.4 MiB), so a single start says little within a few MiB.
+- Image: 27.5 MB on disk (`du -skx /` in the container, as the CI: 27,540 kB, under the limit of 30,000 kB); the 1.1.0 image measured 27,508 kB the same way.
+
+To go back to 1.1.0: the schema is the same, so there is no copy to put back. In the trial, with the check turned off, `ORRBY_IMAGE_TAG=1.1.0 docker compose -p rel120 up -d` recreated the container in 0.29 s, `/healthz` answered 200 at 0.39 s, and 1.1.0 gave `database ready` at schema 37 with no restart and no warning; everything listed above was there (the sessions, the files and their SHA-256, the link, the token, the note, two-step sign-in). 1.1.0 leaves alone the two settings 1.2.0 writes (`update_check` and `update_check_state`): its `GET /api/v1/admin/settings` and `GET /api/v1/admin/about` answered 200 without them. Updating to 1.2.0 again worked the same way (`/healthz` 200 at 0.35 s), and the check was still off; turned on again, Orrby asked GitHub at once (`"state": "up_to_date"` 0.41 s after the `PATCH`).
 
 ## From 1.0.0 to 1.1.0
 
