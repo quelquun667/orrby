@@ -1,12 +1,14 @@
-import { flushSync, mount, unmount } from 'svelte';
+import { goto } from '$app/navigation';
+import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RECHECK_EVERY_MS, RECHECK_MAX_READS } from '#lib/admin/updates.ts';
-import { api } from '#lib/api/index.ts';
+import { api, ApiError } from '#lib/api/index.ts';
 import type { AdminUpdates, User } from '#lib/api/types.ts';
 import { session } from '#lib/auth/session.svelte.ts';
 import SidebarHost from '#lib/components/app/SidebarHost.test-host.svelte';
 import { pending } from '#lib/forms/pending.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
+import AdminLayout from '../../../routes/(app)/admin/+layout.svelte';
 import UpdateBanner from './UpdateBanner.svelte';
 import UpdatesSection from './UpdatesSection.svelte';
 
@@ -276,5 +278,34 @@ describe('About, Updates', () => {
 		flushSync();
 		expect(read).toHaveBeenCalledTimes(1 + RECHECK_MAX_READS);
 		expect(document.body.textContent).toContain(m.updates_check_slow());
+	});
+});
+
+describe('the administration layout', () => {
+	function openLayout() {
+		const children = createRawSnippet(() => ({ render: () => '<p>page</p>' }));
+		mounted.push(mount(AdminLayout, { target: document.body, props: { children } }));
+		flushSync();
+	}
+
+	it('leads to the sign-in page when reading the notice finds the session gone (401)', async () => {
+		vi.mocked(goto).mockClear();
+		vi.mocked(goto).mockResolvedValue(undefined);
+		vi.spyOn(api, 'me').mockRejectedValue(new ApiError(401, 'unauthenticated', 'no'));
+		openLayout();
+		await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/login'));
+	});
+
+	it('stays on the page when the session is there', async () => {
+		vi.mocked(goto).mockClear();
+		const me = vi.spyOn(api, 'me').mockResolvedValue({
+			user: admin,
+			addons: [],
+			update: { current: '1.1.0', latest: '1.2.0' }
+		} as unknown as Awaited<ReturnType<typeof api.me>>);
+		openLayout();
+		await vi.waitFor(() => expect(session.update).toEqual({ current: '1.1.0', latest: '1.2.0' }));
+		expect(me).toHaveBeenCalledTimes(1);
+		expect(goto).not.toHaveBeenCalled();
 	});
 });

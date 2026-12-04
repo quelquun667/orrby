@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import UpdateBanner from '#lib/components/admin/UpdateBanner.svelte';
 	import { resolve } from '$app/paths';
@@ -18,9 +19,12 @@
 	const TABS = shownAdminTabs();
 
 	// 1.2: GET /auth/me again on entering the administration, so the update
-	// notice is the server's of now (a sign-in does not read it).
+	// notice is the server's of now (a sign-in does not read it). A 401 means
+	// the session is gone: the same way to the sign-in page as the page's calls.
 	onMount(() => {
-		void session.refreshAddons();
+		void session.refreshAddons().then(async (signedIn) => {
+			if (!signedIn) await goto(resolve('/login'));
+		});
 	});
 </script>
 
