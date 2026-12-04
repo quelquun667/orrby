@@ -38,8 +38,8 @@ func TestIdentityNameUpgradeFrom34(t *testing.T) {
 		}
 	}
 	for name, sqlText := range schemaObjects(t, d) {
-		if name != "table user_identities" && name != "table mounts" && name != "table sessions" &&
-			objects[name] != sqlText { // mounts: 00036 adds trash_mark; sessions: 00037 confirmed_at
+		if name != "table user_identities" && name != "table mounts" && name != "table sessions" && name != "table tasks" &&
+			objects[name] != sqlText { // mounts: 00036 adds trash_mark; sessions: 00037 confirmed_at; tasks: 00038 adds result
 			t.Errorf("%s changed through the upgrade:\nbefore %s\nafter  %s", name, objects[name], sqlText)
 		}
 	}

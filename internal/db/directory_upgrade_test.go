@@ -42,7 +42,7 @@ func TestDirectoryUpgradeFrom33(t *testing.T) {
 	}
 	objectsAfter := schemaObjects(t, d)
 	for name, sqlText := range objects {
-		if name == "table users" || name == "table groups" || name == "table mounts" || name == "table sessions" { // mounts: 00036 adds trash_mark; sessions: 00037 confirmed_at
+		if name == "table users" || name == "table groups" || name == "table mounts" || name == "table sessions" || name == "table tasks" { // mounts: 00036 adds trash_mark; sessions: 00037 confirmed_at; tasks: 00038 adds result
 			continue
 		}
 		if objectsAfter[name] != sqlText {
