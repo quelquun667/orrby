@@ -3,7 +3,9 @@ package notes
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -142,4 +144,90 @@ func TestIndexerWaitEndsWithTheAddon(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.mustBeWhole()
+}
+
+// walBytes is the size of the WAL of the file database db.
+func walBytes(t *testing.T, db *sql.DB) int64 {
+	t.Helper()
+	var file string
+	if err := db.QueryRowContext(t.Context(), `SELECT file FROM pragma_database_list WHERE name = 'main'`).Scan(&file); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(file + "-wal")
+	if errors.Is(err, os.ErrNotExist) {
+		return 0
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st.Size()
+}
+
+// The import and each batch of the indexer empty the WAL after their
+// commit: the next write of the server does not copy them under its lock.
+func TestImportAndBatchesCheckpoint(t *testing.T) {
+	e := envOn(t, openFile(t))
+	if _, err := e.importDirect(alex, false, many(t, 300, "k")); err != nil {
+		t.Fatal(err)
+	}
+	if w := walBytes(t, e.db); w != 0 {
+		t.Errorf("WAL after the import = %d bytes, want 0", w)
+	}
+	if n, err := indexBatch(t.Context(), e.db); err != nil || n == 0 {
+		t.Fatalf("batch = %d, %v", n, err)
+	}
+	if w := walBytes(t, e.db); w != 0 {
+		t.Errorf("WAL after a batch = %d bytes, want 0", w)
+	}
+	if err := indexAll(t.Context(), e.db); err != nil {
+		t.Fatal(err)
+	}
+	e.mustBeWhole()
+}
+
+// A long reader (an export) holds the WAL: the checkpoint gives up after
+// checkpointWait, not the 5 s of the busy_timeout of the server, during
+// which it would hold the write lock; no error, and the busy_timeout of
+// the connection is set back.
+func TestCheckpointBesideALongReader(t *testing.T) {
+	db := openFile(t)
+	e := envOn(t, db)
+	if _, err := e.importDirect(alex, false, many(t, 50, "r")); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Close() }()
+	// A read transaction: a bare BEGIN is deferred (_txlock applies to the
+	// transactions of database/sql only).
+	if _, err := reader.ExecContext(t.Context(), `BEGIN DEFERRED`); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := reader.QueryRowContext(t.Context(), `SELECT count(*) FROM a_notes_notes`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), `UPDATE a_notes_notes SET title = 'x' WHERE id = (SELECT min(id) FROM a_notes_notes)`); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Now()
+	if err := checkpoint(t.Context(), db); err != nil {
+		t.Fatalf("checkpoint beside a reader: %v", err)
+	}
+	if took := time.Since(t0); took > 2*time.Second {
+		t.Errorf("the checkpoint waited %v for the reader, want about %v", took, checkpointWait)
+	}
+	_, _ = reader.ExecContext(t.Context(), `ROLLBACK`)
+	_ = reader.Close()
+	db.SetMaxIdleConns(1)
+	db.SetMaxOpenConns(1) // the connection the checkpoint used, or one as fresh
+	var wait int
+	if err := db.QueryRowContext(t.Context(), `PRAGMA busy_timeout`).Scan(&wait); err != nil {
+		t.Fatal(err)
+	}
+	if wait != 5000 {
+		t.Errorf("busy_timeout after the checkpoint = %d, want 5000", wait)
+	}
 }

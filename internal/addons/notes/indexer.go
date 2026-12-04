@@ -3,6 +3,8 @@ package notes
 import (
 	"context"
 	"database/sql"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/quelquun667/orrby/internal/addon"
@@ -211,7 +213,55 @@ func indexBatch(ctx context.Context, db *sql.DB) (int, error) {
 		n, err = indexQueued(ctx, tx)
 		return err
 	})
+	if err == nil && n > 0 {
+		err = checkpoint(ctx, db)
+	}
 	return n, err
+}
+
+// checkpointWait is the busy_timeout of the connection while it
+// checkpoints: short, because a TRUNCATE checkpoint holds the write lock
+// while it waits for the readers (an export) to end.
+var checkpointWait = 250 * time.Millisecond
+
+// checkpoint copies the WAL into the database and empties it, after the
+// commit of an import and of each batch of the indexer. Without it, the
+// WAL grows by the whole import and its index (2 GiB for 240 MiB of
+// notes), and the next write of the server that runs into the automatic
+// checkpoint copies it under the write lock: 10.6 s of wait measured for
+// another write, 1.7 s with it. A busy database (a reader that does not
+// end within checkpointWait) is no error: the checkpoint is left to the
+// next one.
+func checkpoint(ctx context.Context, db *sql.DB) error {
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	var wait int64
+	if err := conn.QueryRowContext(ctx, `PRAGMA busy_timeout`).Scan(&wait); err != nil {
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, `PRAGMA busy_timeout = `+strconv.FormatInt(checkpointWait.Milliseconds(), 10)); err != nil {
+		return err
+	}
+	// Set back even when ctx ended: the connection goes back to the pool.
+	defer func() {
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `PRAGMA busy_timeout = `+strconv.FormatInt(wait, 10))
+	}()
+	var busy, log, done int64
+	err = conn.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &log, &done)
+	if err != nil && isBusy(err) {
+		return nil
+	}
+	return err
+}
+
+// isBusy tells a database busy or locked.
+func isBusy(err error) bool {
+	m := err.Error()
+	return strings.Contains(m, "SQLITE_BUSY") || strings.Contains(m, "database is locked") ||
+		strings.Contains(m, "SQLITE_LOCKED") || strings.Contains(m, "database table is locked")
 }
 
 // purgeGone sends to the index the 'delete' of the oldest values kept in

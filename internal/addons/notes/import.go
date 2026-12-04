@@ -458,6 +458,13 @@ func runImport(ctx context.Context, h addon.Host, owner addon.UserID, zr *zip.Re
 		}
 		return indexNow(ctx, tx)
 	})
+	if err == nil {
+		// The import is committed: its WAL goes into the database now,
+		// not in the next write of someone else (indexer.go, checkpoint).
+		if cerr := checkpoint(ctx, h.DB()); cerr != nil {
+			h.Logger().Warn("notes import: the checkpoint failed", "error", cerr.Error())
+		}
+	}
 	return im.res, err
 }
 
