@@ -163,11 +163,15 @@
 		uploadProblem = null;
 		pick = null;
 		uploading = { name: file.name, received: 0, total: file.size };
-		const code = await run((code) => Promise.resolve(code)).catch(() => null);
-		if (code === null) return;
 		handle = startRestoreUpload(
 			file,
-			{ endpoint: api.serverBackup.restoreUploadEndpoint(), code },
+			{
+				endpoint: api.serverBackup.restoreUploadEndpoint(),
+				// Read before each request: after a restart, the new code typed is the one sent.
+				code: () => run((code) => Promise.resolve(code)),
+				// The same file continues the upload the server holds (`upload` of GET /setup/restore).
+				serverUpload: info?.upload ?? null
+			},
 			{
 				onProgress: (received, total) => {
 					if (uploading) uploading = { name: file.name, received, total };
@@ -319,7 +323,8 @@
 	onDestroy(() => {
 		alive = false;
 		clearTimeout(timer);
-		void handle?.cancel();
+		// Leaving (a code lost to a restart, Back) keeps the upload: the same file continues it.
+		void handle?.stop();
 	});
 
 	/** The lines of the summary: what the archive holds, as the server's manifest says. */

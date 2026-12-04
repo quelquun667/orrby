@@ -31,6 +31,11 @@ export interface RestoreUploadHandle {
 	start(): void;
 	/** Stops for good and asks the server to forget it. */
 	cancel(): Promise<void>;
+	/**
+	 * Stops sending, and keeps the upload and its address: the screen is left
+	 * (a code lost to a restart, Back), and the same file chosen later continues.
+	 */
+	stop(): Promise<void>;
 }
 
 /** The id of an upload: the last segment of the address the server gave. */
@@ -39,31 +44,172 @@ export function uploadIdOf(url: string | null | undefined): string {
 	return decodeURIComponent(path.slice(path.lastIndexOf('/') + 1));
 }
 
+/** The upload of this tab, kept so a file chosen again continues it (after a restart of Orrby, a reload). */
+export interface KeptUpload {
+	/** The address the server gave the upload. */
+	url: string;
+	/** What tells the same file again: its name, size and date. */
+	name: string;
+	size: number;
+	lastModified: number;
+}
+
+/** Where the address of the upload is kept: the tab's sessionStorage, or memory when there is none. */
+export interface KeptUploadStore {
+	get(): KeptUpload | null;
+	set(kept: KeptUpload): void;
+	clear(): void;
+}
+
+const KEPT_KEY = 'orrby.restore.upload';
+
+/** The store of the tab: sessionStorage (a reload keeps it), with memory under it. */
+export function sessionUploadStore(): KeptUploadStore {
+	let memory: KeptUpload | null = null;
+	const storage = (): Storage | null => {
+		try {
+			return typeof sessionStorage === 'undefined' ? null : sessionStorage;
+		} catch {
+			return null;
+		}
+	};
+	return {
+		get() {
+			try {
+				const raw = storage()?.getItem(KEPT_KEY);
+				if (raw) {
+					const kept = JSON.parse(raw) as KeptUpload;
+					if (typeof kept.url === 'string' && typeof kept.size === 'number') return kept;
+				}
+			} catch {
+				// A broken or refused storage: memory still holds it.
+			}
+			return memory;
+		},
+		set(kept) {
+			memory = kept;
+			try {
+				storage()?.setItem(KEPT_KEY, JSON.stringify(kept));
+			} catch {
+				// Memory only.
+			}
+		},
+		clear() {
+			memory = null;
+			try {
+				storage()?.removeItem(KEPT_KEY);
+			} catch {
+				// Memory only.
+			}
+		}
+	};
+}
+
+/** The one store of the page: the wizard's screens come and go (a lost code), the upload stays. */
+export const keptUploads: KeptUploadStore = sessionUploadStore();
+
+type FileId = Pick<File, 'name' | 'size' | 'lastModified'>;
+
 /**
- * Sends the archive by tus 1.0: `X-Setup-Code` on every request, the file
- * continued from where the server stopped after a cut (the same file sent
- * again finds its stored upload), and no retry on a full disk (507) or on a
- * refusal: only the network and the server's own trouble are tried again.
+ * The address to continue for this file, or null to start a new upload. The
+ * upload this tab kept wins when it is the same file (name, size, date), and
+ * a kept upload of another file means a new one. With nothing kept (another
+ * tab, a browser opened again), the unfinished upload the server reports is
+ * continued when its size is the file's: the server holds one upload at a
+ * time, and a wrong file of the very same size would fail at the summary
+ * (`backup_invalid`), not restore anything.
+ */
+export function resumeUrlFor(
+	file: FileId,
+	kept: KeptUpload | null,
+	server: RestoreUpload | null,
+	endpoint: string
+): string | null {
+	if (kept) {
+		const same =
+			kept.name === file.name &&
+			kept.size === file.size &&
+			kept.lastModified === file.lastModified;
+		return same ? kept.url : null;
+	}
+	if (server && server.received < server.size && server.size === file.size) {
+		return `${endpoint.replace(/\/+$/, '')}/${encodeURIComponent(server.id)}`;
+	}
+	return null;
+}
+
+/** Whether a failed request of the upload may be tried again. */
+export function retryUpload(status: number, code: string | undefined): boolean {
+	// A refused setup code (Orrby restarted with a new one) waits for the person: never again by itself.
+	if (status === 403 || code === 'setup_code_invalid') return false;
+	return status !== 507 && shouldRetry(status);
+}
+
+export interface RestoreUploadOptions {
+	endpoint: string;
+	/** The setup code now: read before every request, so a new code typed after a restart is the one sent. */
+	code: () => string | Promise<string>;
+	/** The unfinished upload of `GET /setup/restore`, continued when nothing is kept for this file. */
+	serverUpload?: RestoreUpload | null;
+	/** Where the address is kept (`keptUploads` by default). */
+	store?: KeptUploadStore;
+	/** Tests only: the HTTP stack tus sends its requests with. */
+	httpStack?: tus.HttpStack;
+}
+
+/**
+ * Sends the archive by tus 1.0, with the setup code read again before every
+ * request, and continues an interrupted upload of the same file from where
+ * the server stopped. tus-js-client forgets the address of an upload whose
+ * HEAD gets a 4xx, and the HEAD after a restart of Orrby carries the old
+ * code (403): so this module keeps the address itself (`keptUploads`) and
+ * gives it back to tus (`uploadUrl`) when the same file is chosen again with
+ * the new code. No retry on a full disk (507) or on a refusal: only the
+ * network and the server's own trouble are tried again.
  */
 export function startRestoreUpload(
 	file: File,
-	options: { endpoint: string; code: string },
+	options: RestoreUploadOptions,
 	events: RestoreUploadEvents
 ): RestoreUploadHandle {
+	const store = options.store ?? keptUploads;
+	const resumeUrl = resumeUrlFor(
+		file,
+		store.get(),
+		options.serverUpload ?? null,
+		options.endpoint
+	);
 	const upload = new tus.Upload(file, {
 		endpoint: options.endpoint,
-		headers: { [SETUP_CODE_HEADER]: options.code },
+		uploadUrl: resumeUrl,
 		chunkSize: RESTORE_CHUNK,
 		retryDelays: [...RETRY_DELAYS_MS],
 		metadata: { filename: file.name },
-		storeFingerprintForResuming: true,
-		removeFingerprintOnSuccess: true,
+		// The address is kept here (`store`), not in tus's storage, which forgets it on a 403.
+		storeFingerprintForResuming: false,
+		...(options.httpStack ? { httpStack: options.httpStack } : {}),
+		async onBeforeRequest(req) {
+			req.setHeader(SETUP_CODE_HEADER, await options.code());
+		},
+		onUploadUrlAvailable() {
+			if (upload.url) {
+				store.set({
+					url: upload.url,
+					name: file.name,
+					size: file.size,
+					lastModified: file.lastModified
+				});
+			}
+		},
 		onShouldRetry(error) {
-			const status = (error as tus.DetailedError).originalResponse?.getStatus() ?? 0;
-			return status !== 507 && shouldRetry(status);
+			const response = (error as tus.DetailedError).originalResponse;
+			return retryUpload(response?.getStatus() ?? 0, codeFromBody(response?.getBody()));
 		},
 		onProgress: (received, total) => events.onProgress(received, total),
-		onSuccess: () => events.onDone(uploadIdOf(upload.url)),
+		onSuccess: () => {
+			store.clear();
+			events.onDone(uploadIdOf(upload.url));
+		},
 		onError(error) {
 			const response = (error as tus.DetailedError).originalResponse;
 			events.onError({
@@ -74,19 +220,14 @@ export function startRestoreUpload(
 	});
 	return {
 		start() {
-			void upload
-				.findPreviousUploads()
-				.then(
-					(previous) => previous[0],
-					() => undefined
-				)
-				.then((match) => {
-					if (match) upload.resumeFromPreviousUpload(match);
-					upload.start();
-				});
+			upload.start();
 		},
 		async cancel() {
+			store.clear();
 			await upload.abort(true).catch(() => {});
+		},
+		async stop() {
+			await upload.abort(false).catch(() => {});
 		}
 	};
 }
