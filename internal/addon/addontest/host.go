@@ -106,6 +106,7 @@ type Host struct {
 	secrets  map[string]addon.Secret
 	links    []fakeLink
 	nextID   int64
+	unlinked bool // UnlinkObjectIn wrote a row: settle reads the table
 	thumbs   map[string][]addon.Thumbnail
 	ran      []string
 	every    map[string]func(ctx context.Context)
@@ -286,7 +287,7 @@ func (h *Host) LastChange(context.Context) (int64, error) {
 	return h.Feed[len(h.Feed)-1].Seq, nil
 }
 
-// Links returns in-memory links.
+// Links returns in-memory links; UnlinkObjectIn follows its transaction.
 func (h *Host) Links() addon.Links { return fakeLinks{h} }
 
 // Secrets returns in-memory secrets, checked with addon.SecretName.
@@ -539,9 +540,12 @@ func (n fakeNodes) Open(_ context.Context, id string) (io.ReadSeekCloser, error)
 
 type fakeLinks struct{ h *Host }
 
-func (l fakeLinks) Link(_ context.Context, by addon.UserID, objectID, nodeID string) error {
+func (l fakeLinks) Link(ctx context.Context, by addon.UserID, objectID, nodeID string) error {
 	if !access.Allows(l.h.level(by, nodeID), access.View) {
 		return addon.ErrNotFound
+	}
+	if err := l.settle(ctx); err != nil {
+		return err
 	}
 	l.h.mu.Lock()
 	defer l.h.mu.Unlock()
@@ -555,21 +559,86 @@ func (l fakeLinks) Link(_ context.Context, by addon.UserID, objectID, nodeID str
 	return nil
 }
 
-func (l fakeLinks) Unlink(_ context.Context, objectID string, linkID int64) error {
+func (l fakeLinks) Unlink(ctx context.Context, objectID string, linkID int64) error {
+	if err := l.settle(ctx); err != nil {
+		return err
+	}
 	l.h.mu.Lock()
 	defer l.h.mu.Unlock()
 	l.h.links = filterLinks(l.h.links, func(k fakeLink) bool { return k.id != linkID || k.objectID != objectID })
 	return nil
 }
 
-func (l fakeLinks) UnlinkObjectIn(ctx context.Context, _ *sql.Tx, objectID string) error {
+// UnlinkObjectIn writes the object's id in a table of the addon's database
+// (addontest_unlinked), by tx: the links go when tx commits and stay when it
+// rolls back, as the core's do. settle applies the committed rows before the
+// links are next used, outside any transaction. A test that reads the links
+// while tx is open and the database has one connection waits for it.
+func (l fakeLinks) UnlinkObjectIn(ctx context.Context, tx *sql.Tx, objectID string) error {
 	if l.h.UnlinkErr != nil {
 		return l.h.UnlinkErr
 	}
-	return l.UnlinkObject(ctx, objectID)
+	if tx == nil {
+		return l.UnlinkObject(ctx, objectID)
+	}
+	if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS addontest_unlinked (object_id TEXT NOT NULL)`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO addontest_unlinked (object_id) VALUES (?)`, objectID); err != nil {
+		return err
+	}
+	l.h.mu.Lock()
+	l.h.unlinked = true
+	l.h.mu.Unlock()
+	return nil
 }
 
-func (l fakeLinks) UnlinkObject(_ context.Context, objectID string) error {
+// settle removes the links of the objects UnlinkObjectIn unlinked in a
+// transaction that committed. The mark is cleared before the table is read:
+// an UnlinkObjectIn that commits later sets it again.
+func (l fakeLinks) settle(ctx context.Context) error {
+	l.h.mu.Lock()
+	pending := l.h.unlinked
+	l.h.unlinked = false
+	l.h.mu.Unlock()
+	if !pending {
+		return nil
+	}
+	rows, err := l.h.Database.QueryContext(ctx, `SELECT object_id FROM addontest_unlinked`)
+	if err != nil {
+		if strings.Contains(err.Error(), "no such table") {
+			return nil // every transaction that wrote it rolled back
+		}
+		return err
+	}
+	gone := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		gone[id] = true
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	if _, err := l.h.Database.ExecContext(ctx, `DELETE FROM addontest_unlinked`); err != nil {
+		return err
+	}
+	l.h.mu.Lock()
+	defer l.h.mu.Unlock()
+	l.h.links = filterLinks(l.h.links, func(k fakeLink) bool { return !gone[k.objectID] })
+	return nil
+}
+
+func (l fakeLinks) UnlinkObject(ctx context.Context, objectID string) error {
+	if err := l.settle(ctx); err != nil {
+		return err
+	}
 	l.h.mu.Lock()
 	defer l.h.mu.Unlock()
 	l.h.links = filterLinks(l.h.links, func(k fakeLink) bool { return k.objectID != objectID })
@@ -586,7 +655,10 @@ func filterLinks(in []fakeLink, keep func(fakeLink) bool) []fakeLink {
 	return out
 }
 
-func (l fakeLinks) OfObject(_ context.Context, viewer addon.UserID, objectID string) ([]addon.LinkedNode, error) {
+func (l fakeLinks) OfObject(ctx context.Context, viewer addon.UserID, objectID string) ([]addon.LinkedNode, error) {
+	if err := l.settle(ctx); err != nil {
+		return nil, err
+	}
 	l.h.mu.Lock()
 	links := append([]fakeLink(nil), l.h.links...)
 	l.h.mu.Unlock()
@@ -620,9 +692,12 @@ func (l fakeLinks) OfObjects(ctx context.Context, viewer addon.UserID, objectIDs
 	return out, nil
 }
 
-func (l fakeLinks) OfNode(_ context.Context, viewer addon.UserID, nodeID string) ([]string, error) {
+func (l fakeLinks) OfNode(ctx context.Context, viewer addon.UserID, nodeID string) ([]string, error) {
 	if !access.Allows(l.h.level(viewer, nodeID), access.View) {
 		return nil, addon.ErrNotFound
+	}
+	if err := l.settle(ctx); err != nil {
+		return nil, err
 	}
 	l.h.mu.Lock()
 	defer l.h.mu.Unlock()

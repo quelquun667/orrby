@@ -10,6 +10,13 @@ published.
 
 ## [Unreleased]
 
+### Added
+
+- Notes: export all your notes as Markdown files in a zip (a folder per
+  notebook, tags and pins kept), and import such a zip, or the Markdown
+  files of another app, by merging (nothing doubled) or replacing.
+  An account holds at most 1,000 notebooks and 10,000 tags.
+
 ### New
 
 - **Bring your data back**: import an Orrby archive, protected by a

@@ -36,6 +36,8 @@ var migrations embed.FS
 type Addon struct {
 	mu   sync.Mutex
 	host addon.Host
+	// imports holds the accounts whose import runs: one at a time each.
+	imports map[addon.UserID]bool
 }
 
 // New returns a Notes addon, not started.

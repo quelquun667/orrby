@@ -177,6 +177,10 @@ func newNoteID() int64 {
 const (
 	MaxNotesPerAccount = 20000
 	MaxBytesPerAccount = 256 << 20
+	// MaxNotebooksPerAccount and MaxTagsPerAccount bound the labels of
+	// one account, made by hand or by an import.
+	MaxNotebooksPerAccount = 1000
+	MaxTagsPerAccount      = 10000
 	// rowOverhead is what a new note takes on disk besides its text: the
 	// row, its indexes and its entry in the search index.
 	rowOverhead = 4 << 10
