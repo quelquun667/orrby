@@ -358,6 +358,26 @@ func TestAdminBackupRunNeedsPassphrase(t *testing.T) {
 	wantBackupCode(t, b.do(http.MethodPost, "/api/v1/admin/backup/run", nil, withCookie(b.admin)), http.StatusConflict, "passphrase_not_set")
 }
 
+// The automatic backup turned on stays on through "Run now", a successful
+// one or a failed one: only PUT /admin/backup/schedule writes the schedule.
+func TestAdminBackupRunKeepsTheSchedule(t *testing.T) {
+	b := newBackupEnv(t)
+	wantStatus(t, b.schedule(onSchedule()), http.StatusOK)
+	want := backupSchedule{Enabled: true, Frequency: "daily", Weekday: 0, Time: "03:00", Keep: 2}
+	for _, fail := range []error{nil, errors.New("the core broke"), nil} {
+		b.fake.fail = fail
+		b.clock = b.clock.Add(time.Minute)
+		wantStatus(t, b.runNow(), http.StatusAccepted)
+		st := b.state()
+		if st.Schedule.backupSchedule != want || !st.Schedule.PassphraseSet {
+			t.Fatalf("after Run now (fail %v): schedule = %+v", fail, st.Schedule)
+		}
+	}
+	if n := b.count(`SELECT count(*) FROM audit_log WHERE action = 'backup.schedule'`); n != 1 {
+		t.Errorf("schedule lines = %d, want only the save", n)
+	}
+}
+
 // The rotation removes only the oldest recognized names, never the new
 // one; a failed backup removes nothing; the disk full leaves no .tmp.
 func TestAdminBackupFolderAndRotation(t *testing.T) {
