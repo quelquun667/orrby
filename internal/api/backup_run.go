@@ -80,6 +80,20 @@ var (
 	ErrBackupPassphrase = errors.New("api: the passphrase may not protect a backup")
 )
 
+// BackupTmpLeftError is BackupToFile's refusal when <out>.tmp is there: a
+// command stopped on the way left it. It is also ErrBackupPath.
+type BackupTmpLeftError struct {
+	// Tmp is the file left; Out the file asked.
+	Tmp, Out string
+}
+
+func (e *BackupTmpLeftError) Error() string {
+	return "api: " + e.Tmp + " is left by a backup that was stopped"
+}
+
+// Is makes it ErrBackupPath.
+func (e *BackupTmpLeftError) Is(target error) bool { return target == ErrBackupPath }
+
 // backupCore is the archive's code (internal/serverbackup); tests replace
 // a part of it. A nil field is serverbackup's.
 type backupCore struct {
@@ -697,6 +711,10 @@ func (s *Server) BackupToFile(ctx context.Context, path, passphrase string, prog
 	}
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 		return serverbackup.Manifest{}, serverbackup.End{}, errBackupPath
+	}
+	// Never removed here: it is not known to be ours.
+	if _, err := os.Lstat(path + backupTmpSuffix); !errors.Is(err, os.ErrNotExist) {
+		return serverbackup.Manifest{}, serverbackup.End{}, &BackupTmpLeftError{Tmp: path + backupTmpSuffix, Out: path}
 	}
 	job, ok := s.backups.start(backupKindCommand, s.now())
 	if !ok {

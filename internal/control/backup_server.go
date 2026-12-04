@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -88,7 +90,12 @@ func (s *Server) serveBackup(c *net.UnixConn, actor string, req Request) {
 
 // backupError is the refusal of err.
 func backupError(err error) *Error {
+	var left *api.BackupTmpLeftError
 	switch {
+	case errors.As(err, &left):
+		return &Error{Code: CodeBackupPath, Message: fmt.Sprintf(
+			"%s is left by a backup that was stopped on the way. Remove it (rm %s), then run again: orrby backup --out %s",
+			left.Tmp, shellQuote(left.Tmp), shellQuote(left.Out))}
 	case errors.Is(err, api.ErrBackupRunning):
 		return &Error{Code: CodeBackupRunning, Message: "a backup of the server is already being made: try again once it is done"}
 	case errors.Is(err, api.ErrBackupNoSpace):
@@ -104,6 +111,15 @@ func backupError(err error) *Error {
 	default:
 		return &Error{Code: CodeBackupFailed, Message: "the backup failed (see the server log); nothing was kept"}
 	}
+}
+
+// shellQuote is path as it can be pasted in a shell: as it is when it
+// holds only plain characters, else between single quotes.
+func shellQuote(path string) string {
+	if path != "" && strings.Trim(path, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-+=:,@") == "" {
+		return path
+	}
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 }
 
 // write sends one line of an answer: false when it could not.

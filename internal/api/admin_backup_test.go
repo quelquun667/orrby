@@ -695,6 +695,20 @@ func TestBackupToFile(t *testing.T) {
 			t.Errorf("%s: %v", bad, err)
 		}
 	}
+	// A .tmp left by a command stopped on the way: refused, named, kept.
+	left := filepath.Join(dir, "left.orrby")
+	if err := os.WriteFile(left+backupTmpSuffix, []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writes := b.fake.writes
+	_, _, err = b.srv.BackupToFile(t.Context(), left, backupPass, nil)
+	var tmpErr *BackupTmpLeftError
+	if !errors.Is(err, ErrBackupPath) || !errors.As(err, &tmpErr) || tmpErr.Tmp != left+backupTmpSuffix || tmpErr.Out != left {
+		t.Errorf("a .tmp left: %v", err)
+	}
+	if got, _ := os.ReadFile(left + backupTmpSuffix); string(got) != "half" || b.fake.writes != writes || b.state().Running != nil { //nolint:gosec // the test's own file
+		t.Errorf("the .tmp %q, writes %d", got, b.fake.writes-writes)
+	}
 	if _, _, err := b.srv.BackupToFile(t.Context(), filepath.Join(dir, "short.orrby"), "short", nil); !errors.Is(err, ErrBackupPassphrase) {
 		t.Errorf("short: %v", err)
 	}
