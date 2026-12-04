@@ -77,6 +77,20 @@ export function frameErrorCode(document: Document | null | undefined): string | 
 	}
 }
 
+/**
+ * How long the confirmation must still hold for a download to start without
+ * asking: the form or the link reaches the server a moment later, and the
+ * session's `until` is by the server's clock.
+ */
+export const CONFIRM_MARGIN_MS = 60_000;
+
+/** The session's last confirmation (`MeResponse.confirm.until`) still holds, with the margin, at `now`. Pure. */
+export function confirmationHolds(until: string | null, now: number): boolean {
+	if (!until) return false;
+	const at = Date.parse(until);
+	return Number.isFinite(at) && at - now > CONFIRM_MARGIN_MS;
+}
+
 /** The schedule as the form holds it: the values the fields show, as typed. */
 export interface ScheduleDraft {
 	enabled: boolean;

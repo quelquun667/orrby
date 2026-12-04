@@ -9,7 +9,9 @@ import {
 	scheduleRequest,
 	shouldPoll,
 	validateSchedule,
-	draftOf
+	draftOf,
+	confirmationHolds,
+	CONFIRM_MARGIN_MS
 } from './rules.ts';
 import { uploadIdOf, waitForServer } from './restore.ts';
 
@@ -115,11 +117,12 @@ describe('the routes of the server backup', () => {
 				calls.push(
 					`${method} ${path} ${JSON.stringify(body ?? null)} ${JSON.stringify(headers ?? {})}`
 				);
-				return undefined as never;
+				return (path === '/auth/me'
+					? { confirm: { method: 'password', needsCode: false, until: null } }
+					: undefined) as never;
 			},
-			raw: async (method, path) => {
-				calls.push(`${method} ${path} raw`);
-				throw Object.assign(new Error('x'), { code: 'other' });
+			confirmNow: async () => {
+				calls.push('confirm window');
 			}
 		});
 		const schedule = {
@@ -136,7 +139,8 @@ describe('the routes of the server backup', () => {
 		await api.restoreState('CODE');
 		await api.restoreManifest('CODE', request);
 		await api.restoreStart('CODE', request);
-		await api.confirmArchive('orrby-backup-1.orrby').catch(() => {});
+		await api.confirmArchive('orrby-backup-1.orrby');
+		await api.confirmDownload();
 		expect(calls).toEqual([
 			'GET /admin/backup null {}',
 			`PUT /admin/backup/schedule ${JSON.stringify(schedule)} {}`,
@@ -144,13 +148,46 @@ describe('the routes of the server backup', () => {
 			'GET /setup/restore null {"X-Setup-Code":"CODE"}',
 			`POST /setup/restore/manifest ${JSON.stringify(request)} {"X-Setup-Code":"CODE"}`,
 			`POST /setup/restore ${JSON.stringify(request)} {"X-Setup-Code":"CODE"}`,
-			'GET /admin/backup/archives/orrby-backup-1.orrby raw'
+			// The confirmation is read from the session, never probed on the
+			// backup routes: an archive is never started or read to learn it.
+			'GET /auth/me null {}',
+			'confirm window',
+			'GET /auth/me null {}',
+			'confirm window'
 		]);
 		expect(api.downloadUrl()).toBe('/api/v1/admin/backup');
 		expect(api.archiveUrl('orrby-backup-1.orrby')).toBe(
 			'/api/v1/admin/backup/archives/orrby-backup-1.orrby'
 		);
 		expect(api.restoreUploadEndpoint()).toBe('/api/v1/setup/restore/upload/');
+	});
+
+	it('opens no window while the confirmation still holds, and one when it is about to end', async () => {
+		let until: string | null = new Date(Date.now() + 5 * 60_000).toISOString();
+		let windows = 0;
+		const api = createHttpServerBackup({
+			base: '/api/v1',
+			request: async () => ({ confirm: { method: 'password', needsCode: false, until } }) as never,
+			confirmNow: async () => {
+				windows++;
+			}
+		});
+		await api.confirmDownload();
+		await api.confirmArchive('orrby-backup-1.orrby');
+		expect(windows).toBe(0);
+		until = new Date(Date.now() + 10_000).toISOString();
+		await api.confirmDownload();
+		expect(windows).toBe(1);
+	});
+
+	it('says the confirmation holds only with the margin left', () => {
+		const now = Date.parse('2026-12-05T12:00:00Z');
+		expect(confirmationHolds(null, now)).toBe(false);
+		expect(confirmationHolds('not a date', now)).toBe(false);
+		expect(confirmationHolds(new Date(now + CONFIRM_MARGIN_MS).toISOString(), now)).toBe(false);
+		expect(confirmationHolds(new Date(now + CONFIRM_MARGIN_MS + 1000).toISOString(), now)).toBe(
+			true
+		);
 	});
 
 	it('has, in the mock, every field of the answers of the contract', async () => {

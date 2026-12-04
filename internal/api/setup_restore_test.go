@@ -188,7 +188,11 @@ func TestRestoreErrorOf(t *testing.T) {
 		serverbackup.ErrNoSpace:                          "backup_no_space",
 		&os.PathError{Op: "write", Err: syscall.ENOSPC}:  "backup_no_space",
 		fmt.Errorf("%w: s3 down", errStorageUnreachable): "restore_storage_unreachable",
-		errors.New("something else"):                     "",
+		// What the core gives for a storage that refuses a write on the
+		// way, and for a full local disk while objects are written.
+		fmt.Errorf("%w: 503", serverbackup.ErrStorage):                                                 "restore_storage_unreachable",
+		fmt.Errorf("%w: %w", serverbackup.ErrNoSpace, &os.PathError{Op: "write", Err: syscall.ENOSPC}): "backup_no_space",
+		errors.New("something else"): "",
 	} {
 		got := ""
 		if ae := restoreErrorOf(err); ae != nil {

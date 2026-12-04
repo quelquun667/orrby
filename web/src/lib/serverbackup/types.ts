@@ -190,12 +190,13 @@ export interface ServerBackupApi {
 	run(): Promise<BackupState>;
 	/**
 	 * Makes the recent confirmation happen before a download that goes by a
-	 * form (the answer of a form cannot be read): a POST with an empty
-	 * passphrase, which a confirmed session answers `passphrase_too_short`
-	 * (nothing starts) and a stale one `confirm_required`.
+	 * form (the answer of a form cannot be read): GET /auth/me says until when
+	 * the session's confirmation holds (`confirm.until`); with less than a
+	 * minute left, the confirmation window opens. Nothing is sent to the
+	 * backup routes. Fails as `cancelled` when the window is closed.
 	 */
 	confirmDownload(): Promise<void>;
-	/** The same for a file of the folder: reads the answer's start, then drops it. */
+	/** The same before a file of the folder is downloaded by a link. */
 	confirmArchive(name: string): Promise<void>;
 	/** The address a form posts the passphrase to. */
 	downloadUrl(): string;

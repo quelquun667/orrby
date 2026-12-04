@@ -184,6 +184,20 @@ export async function retryAfterConfirm<T>(
 	}
 }
 
+/**
+ * Opens the confirmation window now, before a request whose answer cannot be
+ * read (a form posted into a frame, a link the browser downloads): resolves
+ * once the server accepted the confirmation, fails as `cancelled` when the
+ * person gave up.
+ */
+export async function confirmNow(how: ConfirmHow): Promise<void> {
+	if (!askToConfirm) {
+		throw new ApiError(403, 'confirm_required', 'This action asks to confirm who you are');
+	}
+	if (!(await askToConfirm(how))) throw cancelledError();
+	confirmations++;
+}
+
 function cancelledError(): ApiError {
 	return new ApiError(0, 'cancelled', 'The confirmation was cancelled');
 }
@@ -397,7 +411,7 @@ export function createHttpApi(
 		serverBackup: createHttpServerBackup({
 			base,
 			request: (method, path, body, headers) => request(method, path, body, headers),
-			raw
+			confirmNow
 		})
 	};
 }

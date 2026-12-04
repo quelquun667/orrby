@@ -391,7 +391,7 @@ func restoreErrorOf(err error) *apiError {
 			message: "This file is not a complete Orrby server backup."}
 	case errors.Is(err, serverbackup.ErrNoSpace), errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
 		return errBackupNoSpace
-	case errors.Is(err, errStorageUnreachable):
+	case errors.Is(err, errStorageUnreachable), errors.Is(err, serverbackup.ErrStorage):
 		return &apiError{status: http.StatusBadGateway, code: "restore_storage_unreachable",
 			message: "The storage the backup names does not answer: nothing was put in place."}
 	}

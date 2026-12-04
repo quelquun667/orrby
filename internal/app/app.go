@@ -84,10 +84,6 @@ type Options struct {
 // (serverbackup.Recover). Serve starts it again.
 var ErrRestart = errors.New("app: restart to open the restored server")
 
-// auditRestored is the audit action of a restore put in place, at the first
-// start of the restored server (declared in internal/audit with the backup's
-// actions).
-const auditRestored = audit.Action("backup.restore")
 
 // Serve runs Orrby until ctx ends (a signal), and starts it again in the
 // same process each time a run asks it (ErrRestart): a signal always stops
@@ -140,6 +136,12 @@ func Run(ctx context.Context, o Options) (err error) {
 	// Read-only first: a database Orrby refuses is left as it was, before
 	// Open switches it to WAL.
 	backupDir := filepath.Join(cfg.DataDir, "backups")
+	// The database copies a server backup takes there are removed: no
+	// backup runs yet, so any one left comes from a stop in the middle of
+	// one.
+	if err := serverbackup.RemoveSnapshots(backupDir); err != nil {
+		logger.Warn("remove the database copies left by a server backup", "folder", backupDir, "error", err.Error())
+	}
 	if err := db.CheckBeforeOpen(ctx, cfg.DBPath(), backupDir); err != nil {
 		return err
 	}
@@ -294,7 +296,7 @@ func Run(ctx context.Context, o Options) (err error) {
 		Updates:        updates,
 		// The published image sets ORRBY_INSTALL=docker (Dockerfile).
 		Install: os.Getenv("ORRBY_INSTALL"),
-		Restore: api.RestoreOptions{BackupDir: os.Getenv("ORRBY_BACKUP_DIR"), Done: askRestart},
+		Restore: api.RestoreOptions{BackupDir: cfg.BackupDir, Done: askRestart},
 	})
 	if err != nil {
 		if toolsLn != nil {
@@ -429,7 +431,7 @@ func Run(ctx context.Context, o Options) (err error) {
 // of a restored server. A failure is logged: the server serves anyway.
 func noteRestored(ctx context.Context, database *sql.DB, logger *slog.Logger) {
 	logger.Info("restored server opened: the backup restored at setup is in place")
-	err := audit.Record(ctx, store.New(database), audit.Event{At: time.Now(), Action: auditRestored})
+	err := audit.Record(ctx, store.New(database), audit.Event{At: time.Now(), Action: audit.BackupRestore})
 	if err != nil {
 		logger.Warn("audit: note the restore", "error", err.Error())
 	}
