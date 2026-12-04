@@ -51,8 +51,15 @@ const (
 	maxRestoreArchives = 100
 	// restoreProbeTimeout bounds the call that checks a bucket answers.
 	restoreProbeTimeout = 30 * time.Second
-	// restoreProbeKey is a key no object has: Stat must answer "not found".
-	restoreProbeKey = "orrby-restore-probe"
+	// restoreProbeKey is the key Stat asks for to check that a bucket
+	// answers. It must be a key the storage accepts (storage.ValidKey: any
+	// other is refused with ErrInvalidKey before the bucket is asked, and
+	// every restore to a bucket failed) and never the key of a file. The
+	// sweep marker's key is both: the nil UUID, which no random (version 4)
+	// key of a file can be, and an object Orrby already reads in its bucket.
+	// Stat only reads: "not found" (no marker yet) and an answer (the
+	// marker of the backed up server) both mean the bucket answers.
+	restoreProbeKey = sweepMarkerKey
 
 	// The states of a restore job.
 	restoreRunning = "running"
