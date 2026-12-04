@@ -230,6 +230,19 @@ func TestAdminBackupErrors(t *testing.T) {
 	wantBackupCode(t, b.download(backupPass), http.StatusInsufficientStorage, "backup_no_space")
 	b.srv.backups.core = b.fake.core()
 
+	// The disk of the copy too full for it, measured before anything is
+	// held or copied: 507; one byte more and the download goes.
+	need := backupDownloadSpaceNeeded(serverbackup.Estimate{DatabaseBytes: 100})
+	var measured []string
+	b.srv.backups.freeOf = func(dir string) (uint64, error) { measured = append(measured, dir); return need - 1, nil }
+	wantBackupCode(t, b.download(backupPass), http.StatusInsufficientStorage, "backup_no_space")
+	if b.fake.writes != 0 || !slices.Equal(measured, []string{b.srv.backupWorkDir()}) {
+		t.Errorf("writes %d, free space measured in %v", b.fake.writes, measured)
+	}
+	b.srv.backups.freeOf = func(string) (uint64, error) { return need, nil }
+	wantStatus(t, b.download(backupPass), http.StatusOK)
+	b.fake.writes = 0
+
 	// The storage out of service: 503.
 	b.srv.storage = storage.NewHolder(storage.Unavailable{State: storage.StateVaultLocked},
 		storage.Status{Kind: storage.KindS3, State: storage.StateVaultLocked})
@@ -431,10 +444,19 @@ func TestAdminBackupFolderAndRotation(t *testing.T) {
 		t.Errorf("alert = %+v", a)
 	}
 
-	// Not enough space before writing: nothing written.
+	// Not enough space before writing: nothing written. The folder and the
+	// copy of the database are on one disk here, so the copy counts: room
+	// for the archive alone is not enough.
+	if !backupSameDisk(b.dir, b.srv.backupWorkDir()) {
+		t.Fatal("the test's folders are on two disks")
+	}
 	b.fake.fail = nil
+	fakeEst := serverbackup.Estimate{DatabaseBytes: 100, Objects: 2, ObjectBytes: 50}
 	b.srv.backups.freeOf = func(string) (uint64, error) {
-		return backupSpaceNeeded(serverbackup.Estimate{DatabaseBytes: 100, ObjectBytes: 50}) - 1, nil
+		return backupSpaceNeeded(fakeEst, true) - 1, nil
+	}
+	if backupSpaceNeeded(fakeEst, true)-1 < backupSpaceNeeded(fakeEst, false) {
+		t.Fatal("the room left does not hold the archive alone")
 	}
 	writes := b.fake.writes
 	b.clock = b.clock.Add(time.Minute)

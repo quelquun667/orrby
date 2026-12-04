@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -218,6 +219,10 @@ func (s *Server) adminBackupDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.backups.finish(job)
+	if err := s.downloadSpace(ctx); err != nil {
+		s.writeTxError(w, r, err)
+		return
+	}
 	fw := &firstByteWriter{w: w, rc: http.NewResponseController(w), name: s.backupCoreOf().fileName(s.now())}
 	_, end, err := s.runBackup(ctx, job, fw, passphrase)
 	if err == nil {
@@ -245,6 +250,28 @@ func (s *Server) adminBackupDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditBackupDownload(r, end, fw.n, reason)
 	panic(http.ErrAbortHandler)
+}
+
+// downloadSpace is errBackupNoSpace when the disk of the copy of the
+// database cannot hold it (backupDownloadSpaceNeeded): the archive itself
+// goes to the browser.
+func (s *Server) downloadSpace(ctx context.Context) error {
+	est, err := s.backupCoreOf().estimate(ctx, s.db)
+	if err != nil {
+		return fmt.Errorf("backup: estimate: %w", err)
+	}
+	dir := s.backupWorkDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("backup: the folder of the copy: %w", err)
+	}
+	free, err := s.backupFree(dir)
+	if err != nil {
+		return fmt.Errorf("backup: free space of %s: %w", dir, err)
+	}
+	if free < backupDownloadSpaceNeeded(est) {
+		return errBackupNoSpace
+	}
+	return nil
 }
 
 // auditBackupDownload writes the line of a backup sent (reason "" when

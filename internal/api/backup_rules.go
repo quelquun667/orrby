@@ -27,6 +27,9 @@ const (
 	// backupSpaceMargin is added to the estimate × 1.05 before writing to
 	// the folder.
 	backupSpaceMargin = 64 << 20
+	// backupTarHeader is what the archive adds for each object: a tar
+	// header of 512 bytes and the padding of its last block, up to 511.
+	backupTarHeader = 1 << 10
 	// backupCatchUpDelay is how long after the start a missed backup runs
 	// (the contract: within 10 minutes).
 	backupCatchUpDelay = 2 * time.Minute
@@ -150,20 +153,43 @@ func backupZoneName(name string, now time.Time) string {
 	return fmt.Sprintf("%s (UTC%c%02d:%02d)", abbr, sign, offset/3600, offset%3600/60)
 }
 
+// backupCopyBytes is the free space the copy of the database takes while
+// a backup is written: its size × 1.1, as db.CopyTo asks. Pure.
+func backupCopyBytes(est serverbackup.Estimate) float64 {
+	return float64(max(est.DatabaseBytes, 0)) * 1.1
+}
+
 // backupSpaceNeeded is the free space a backup of est needs in the folder:
-// its size × 1.05, plus backupSpaceMargin. Pure.
-func backupSpaceNeeded(est serverbackup.Estimate) uint64 {
-	total := float64(max(est.DatabaseBytes, 0)) + float64(max(est.ObjectBytes, 0))
+// the database and the objects, plus a tar header for each object, × 1.05,
+// plus backupSpaceMargin; plus the copy of the database when it is taken
+// on the same disk (copyOnDisk), since both are there until the end. Pure.
+func backupSpaceNeeded(est serverbackup.Estimate, copyOnDisk bool) uint64 {
+	total := float64(max(est.DatabaseBytes, 0)) + float64(max(est.ObjectBytes, 0)) +
+		float64(max(est.Objects, 0))*backupTarHeader
 	need := total*1.05 + backupSpaceMargin
-	if need >= math.MaxUint64 {
-		return math.MaxUint64
+	if copyOnDisk {
+		need += backupCopyBytes(est)
 	}
-	return uint64(need)
+	return clampUint64(need)
+}
+
+// backupDownloadSpaceNeeded is the free space a download needs where the
+// copy of the database is taken: only the copy, as the archive goes to the
+// browser. Pure.
+func backupDownloadSpaceNeeded(est serverbackup.Estimate) uint64 {
+	return clampUint64(backupCopyBytes(est))
 }
 
 // backupSpaceOK reports whether free bytes hold a backup of est. Pure.
-func backupSpaceOK(free uint64, est serverbackup.Estimate) bool {
-	return free >= backupSpaceNeeded(est)
+func backupSpaceOK(free uint64, est serverbackup.Estimate, copyOnDisk bool) bool {
+	return free >= backupSpaceNeeded(est, copyOnDisk)
+}
+
+func clampUint64(f float64) uint64 {
+	if f >= math.MaxUint64 {
+		return math.MaxUint64
+	}
+	return uint64(f)
 }
 
 // backupArchiveName reports whether name may be served from the backup

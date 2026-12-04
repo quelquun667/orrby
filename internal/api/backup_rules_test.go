@@ -144,16 +144,34 @@ func TestBackupZoneName(t *testing.T) {
 }
 
 func TestBackupSpace(t *testing.T) {
-	est := serverbackup.Estimate{DatabaseBytes: 1000, ObjectBytes: 1_000_000}
-	need := uint64(float64(1_001_000)*1.05) + 64<<20
-	if got := backupSpaceNeeded(est); got != need {
-		t.Errorf("need = %d, want %d", got, need)
+	// 10 000 small objects: their tar headers (1 KiB each) are more than
+	// their bytes, and more than the 5 % margin.
+	est := serverbackup.Estimate{DatabaseBytes: 1_000_000, Objects: 10_000, ObjectBytes: 1_000_000}
+	archive := uint64(float64(1_000_000+1_000_000+10_000*1024)*1.05) + 64<<20
+	if got := backupSpaceNeeded(est, false); got != archive {
+		t.Errorf("need on another disk = %d, want %d", got, archive)
 	}
-	if !backupSpaceOK(need, est) || backupSpaceOK(need-1, est) {
-		t.Error("the bound is wrong")
+	// On the disk of the data, the copy of the database (× 1.1) is there too.
+	withCopy := archive + 1_100_000
+	if got := backupSpaceNeeded(est, true); got != withCopy {
+		t.Errorf("need on the data disk = %d, want %d", got, withCopy)
 	}
-	if backupSpaceNeeded(serverbackup.Estimate{ObjectBytes: 1 << 62, DatabaseBytes: 1 << 62}) < 1<<63 {
+	if !backupSpaceOK(archive, est, false) || backupSpaceOK(archive-1, est, false) {
+		t.Error("the bound on another disk is wrong")
+	}
+	if !backupSpaceOK(withCopy, est, true) || backupSpaceOK(withCopy-1, est, true) {
+		t.Error("the bound on the data disk is wrong")
+	}
+	// A download: only the copy of the database.
+	if got := backupDownloadSpaceNeeded(est); got != 1_100_000 {
+		t.Errorf("download need = %d", got)
+	}
+	huge := serverbackup.Estimate{ObjectBytes: 1 << 62, DatabaseBytes: 1 << 62, Objects: 1 << 62}
+	if backupSpaceNeeded(huge, true) < 1<<63 || backupDownloadSpaceNeeded(huge) < 1<<62 {
 		t.Error("a huge estimate overflowed")
+	}
+	if backupSpaceNeeded(serverbackup.Estimate{DatabaseBytes: -1, Objects: -1, ObjectBytes: -1}, true) != 64<<20 {
+		t.Error("a negative estimate counted")
 	}
 }
 

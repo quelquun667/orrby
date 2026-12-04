@@ -543,7 +543,9 @@ func (s *Server) writeToFolder(ctx context.Context, job *backupJob) (name string
 	if err != nil {
 		return "", 0, end, fmt.Errorf("backup: free space of the folder: %w", err)
 	}
-	if !backupSpaceOK(free, est) {
+	// The copy of the database stays next to the archive until the end
+	// when both are on one disk.
+	if !backupSpaceOK(free, est, backupSameDisk(s.backupDir, s.backupWorkDir())) {
 		return "", 0, end, errBackupNoSpace
 	}
 	name = core.fileName(s.now())
