@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestPersonalExportOf(t *testing.T) {
@@ -397,9 +398,10 @@ func TestAccountExportAddonHeaders(t *testing.T) {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	evil := []byte("../evil.md")
+	planDate := time.Date(2026, 12, 4, 9, 30, 0, 0, time.UTC)
 	extra := append([]byte{0x75, 0x70, 15, 0, 1, 0, 0, 0, 0}, evil...) // 15: version, CRC and the 10 bytes of the name
 	for _, h := range []*zip.FileHeader{
-		{Name: "Plan.md", Method: zip.Deflate, Extra: extra},
+		{Name: "Plan.md", Method: zip.Deflate, Extra: extra, Modified: planDate},
 		{Name: "Odd.md", Method: 99},
 	} {
 		var w io.Writer
@@ -436,6 +438,10 @@ func TestAccountExportAddonHeaders(t *testing.T) {
 			seen = true
 			if bytes.Contains(e.Extra, []byte{0x75, 0x70}) || bytes.Contains(e.Extra, evil) {
 				t.Errorf("the addon's Extra was copied: %x", e.Extra)
+			}
+			// The note keeps its date: a raw copy that drops it reads 1980.
+			if !e.Modified.Equal(planDate) {
+				t.Errorf("notes/Plan.md dated %v, want %v", e.Modified, planDate)
 			}
 			rc, err := e.Open()
 			if err != nil {

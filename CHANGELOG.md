@@ -21,7 +21,9 @@ calendar and your reminders one by one, or everything you own in one archive.
   each downloads your notes as Markdown files in a zip, and your events or
   reminders as an `.ics` file that other calendar apps open. Import such a
   file, or one from another app, by merging (nothing is doubled) or by
-  replacing what you have (your password is asked again). See [Export and
+  replacing what you have (your password is asked again). Search finds the
+  imported notes a few moments later: they are indexed after the import, so
+  that a large one does not hold up the rest of the server. See [Export and
   import your data](docs/export-import.md).
 - **Export everything you own**: My account, My data makes one archive with
   the files of your personal space, your notes, your calendar and your

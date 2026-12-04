@@ -25,6 +25,7 @@ What Orrby does today:
   - an overview for administrators: the disk, who takes the most room, the quotas near their limit, the refused uploads
   - sign in with Active Directory or LDAP: the people of the groups you choose, administrators from a group, accounts disabled when they leave ([Connect Active Directory or LDAP](docs/directory.md))
   - sign in with single sign-on (OpenID Connect: Entra ID, Keycloak, Authentik…), closed until you choose an access group or email domains ([Sign in with single sign-on (SSO)](docs/sso.md))
+- Export everything you own in one archive (your personal files, notes, calendar and reminders), protected by a passphrase if you want, and bring it back into this server or another; export and import the file of Notes, Calendar or Reminders ([Export and import your data](docs/export-import.md))
 - Personal API tokens, for a script or for the drive: read only or read and write, with an end date, and never an administrator
 - Several accounts, each with its own space, a trash, and two-step sign-in (a 6-digit code from an app on the phone, and 10 recovery codes; [Accounts and sign-in](docs/accounts.md))
 - Favorites (a star on any file or folder you can read) and Recent (the files changed lately, in all the spaces you reach), each a page of its own, and a home page you arrange: move, hide or add blocks, kept with your account
