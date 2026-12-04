@@ -48,12 +48,12 @@ func TestExportPassphraseError(t *testing.T) {
 		{"eleven", "eleven char", errPassphraseTooShort},
 		{"twelve", "twelve chars", nil},
 		{"12 spaces", strings.Repeat(" ", 12), errPassphraseTooShort},
-		{"12 no-break spaces", strings.Repeat(" ", 12), errPassphraseTooShort},
-		{"12 zero-width spaces", strings.Repeat("​", 12), errPassphraseTooShort},
-		{"word joiners and spaces", strings.Repeat("⁠ 　", 6), errPassphraseTooShort},
+		{"12 no-break spaces", strings.Repeat("\u00a0", 12), errPassphraseTooShort},
+		{"12 zero-width spaces", strings.Repeat("\u200b", 12), errPassphraseTooShort},
+		{"word joiners and spaces", strings.Repeat("\u2060 \u3000", 6), errPassphraseTooShort},
 		{"padded with spaces", "   eleven char   ", errPassphraseTooShort},
-		{"6 letters with a separate accent", strings.Repeat("é", 6), errPassphraseTooShort},
-		{"12 letters with a separate accent", strings.Repeat("é", 12), nil},
+		{"6 letters with a separate accent", strings.Repeat("e\u0301", 6), errPassphraseTooShort},
+		{"12 letters with a separate accent", strings.Repeat("e\u0301", 12), nil},
 		{"NUL inside", "abcdefghijk\x00l", errPassphraseInvalid},
 		{"tab inside", "abcdefghijk\tl", errPassphraseInvalid},
 		{"invalid UTF-8", strings.Repeat("\xff", 12), errPassphraseInvalid},
@@ -74,8 +74,8 @@ func TestAccountExportPassphraseRefused(t *testing.T) {
 	f.addFile("top", f.alexSpace, "", "top.txt", "top")
 	for _, c := range []struct{ p, json, code string }{
 		{"eleven char", `"eleven char"`, "passphrase_too_short"},
-		{strings.Repeat("​", 12), `"` + strings.Repeat(`​`, 12) + `"`, "passphrase_too_short"},
-		{strings.Repeat("é", 6), `"` + strings.Repeat("é", 6) + `"`, "passphrase_too_short"},
+		{strings.Repeat("\u200b", 12), `"` + strings.Repeat(`\u200b`, 12) + `"`, "passphrase_too_short"},
+		{strings.Repeat("e\u0301", 6), `"` + strings.Repeat("e\u0301", 6) + `"`, "passphrase_too_short"},
 		{"abcdefghijk\x00l", `"abcdefghijk\u0000l"`, "passphrase_invalid"},
 		{strings.Repeat("\xff", 12), `"` + strings.Repeat("\xff", 12) + `"`, "passphrase_invalid"},
 		{"abcdefghijklmn\xffopqrstuvwxy", "\"abcdefghijklmn\xffopqrstuvwxy\"", "passphrase_invalid"},
@@ -103,7 +103,7 @@ func TestAccountExportPassphraseRefused(t *testing.T) {
 func TestAccountExportPassphraseFormAndJSON(t *testing.T) {
 	f := newFilesTest(t)
 	f.addFile("top", f.alexSpace, "", "top.txt", "top")
-	p := "Crème brûlée à l'été é́ \U0001F600"
+	p := "Crème brûlée à l'été é\u0301 \U0001F600"
 	form := postExport(f, p, withCookie(f.alexC))
 	wantStatus(t, form, http.StatusOK)
 	js := f.do(http.MethodPost, "/api/v1/account/export", map[string]any{"passphrase": p}, withCookie(f.alexC))
