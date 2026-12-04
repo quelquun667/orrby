@@ -158,3 +158,21 @@ func TestReadStopsWithContext(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// TestReadMovedAfterSeriesBounded: changed occurrences after their series
+// stop being kept one past MaxExceptionsPerEvent too.
+func TestReadMovedAfterSeriesBounded(t *testing.T) {
+	parts := []string{dailyA}
+	for day := 1; day <= MaxExceptionsPerEvent+3; day++ {
+		d := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, day).Format("20060102")
+		parts = append(parts, vevent("UID:a", "RECURRENCE-ID;TZID=Europe/Paris:"+d+"T090000", "SUMMARY:m",
+			"DTSTART;TZID=Europe/Paris:"+d+"T110000"))
+	}
+	file, err := readICS(strings.NewReader(calendarOf(parts...)), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(file.items[0].xs); n != MaxExceptionsPerEvent+1 {
+		t.Errorf("%d exceptions kept", n)
+	}
+}
