@@ -1,5 +1,7 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
+	import { session } from '#lib/auth/session.svelte.ts';
+	import UpdateBanner from '#lib/components/admin/UpdateBanner.svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { shownAdminTabs } from '#lib/admin/tabs.ts';
@@ -14,6 +16,12 @@
 	let { children }: { children: Snippet } = $props();
 
 	const TABS = shownAdminTabs();
+
+	// 1.2: GET /auth/me again on entering the administration, so the update
+	// notice is the server's of now (a sign-in does not read it).
+	onMount(() => {
+		void session.refreshAddons();
+	});
 </script>
 
 <svelte:head>
@@ -38,6 +46,7 @@
 			</a>
 		{/each}
 	</nav>
+	<UpdateBanner />
 	<div class="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
 		{@render children()}
 	</div>

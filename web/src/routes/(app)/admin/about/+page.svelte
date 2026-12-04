@@ -5,15 +5,23 @@
 	import { session } from '#lib/auth/session.svelte.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+	import UpdatesSection from '#lib/components/admin/UpdatesSection.svelte';
+	import SaveBar from '#lib/forms/SaveBar.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 
 	/*
 	 * Administration > About: the version this process runs, its data folder
 	 * and the schema of its database, read from the server (GET /admin/about).
 	 * The upgrade guide sends people here to note the version they run.
+	 * 1.2: "Updates", the check for a new version (UpdatesSection).
 	 */
 	let status = $state<'loading' | 'ready' | 'error'>('loading');
 	let about = $state<AdminAbout | null>(null);
+
+	async function expired() {
+		session.expire();
+		await goto(resolve('/login'));
+	}
 
 	async function load() {
 		status = 'loading';
@@ -68,5 +76,10 @@
 				</div>
 			{/if}
 		</dl>
+		{#if about.updates}
+			<UpdatesSection updates={about.updates} onexpired={expired} />
+		{/if}
 	{/if}
 </section>
+
+<SaveBar />

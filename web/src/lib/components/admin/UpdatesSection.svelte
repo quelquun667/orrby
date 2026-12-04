@@ -1,0 +1,333 @@
+<script lang="ts">
+	import CheckIcon from '@lucide/svelte/icons/check';
+	import CopyIcon from '@lucide/svelte/icons/copy';
+	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
+	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
+	import { onDestroy, untrack } from 'svelte';
+	import { toast } from 'svelte-sonner';
+	import {
+		backupUrl,
+		binarySteps,
+		docUrl,
+		dockerSteps,
+		noticeOf,
+		RECHECK_EVERY_MS,
+		RECHECK_MAX_READS,
+		type UpdateStep
+	} from '#lib/admin/updates.ts';
+	import { api, ApiError, type AdminUpdates } from '#lib/api/index.ts';
+	import { session } from '#lib/auth/session.svelte.ts';
+	import Switch from '#lib/components/ui/switch/switch.svelte';
+	import { pending } from '#lib/forms/pending.svelte.ts';
+	import { formatExactDate } from '#lib/i18n/format.ts';
+	import { getLocale } from '#lib/i18n/locale.ts';
+	import * as m from '#lib/paraglide/messages.js';
+
+	/*
+	 * Administration > About, "Updates": the daily check for a new version,
+	 * its switch (saved with "Save", like the other settings), and when a
+	 * newer release is out, the steps of the way Orrby is installed, each
+	 * command with a copy button; the other installation is folded below.
+	 * Orrby never updates itself (owner's decision, 2026-12-04).
+	 */
+	let {
+		updates: initial,
+		onexpired
+	}: { updates: AdminUpdates; onexpired: () => void | Promise<void> } = $props();
+
+	let updates = $state.raw(untrack(() => initial));
+	let draft = $state(untrack(() => initial.enabled));
+	/** The reads after turning the switch back on ran out while it was still checking. */
+	let slow = $state(false);
+	let pollTimer: ReturnType<typeof setTimeout> | undefined;
+	let gone = false;
+
+	const locale = getLocale();
+	const count = $derived(draft !== updates.enabled ? 1 : 0);
+
+	$effect(() =>
+		pending.register({
+			get count() {
+				return count;
+			},
+			save,
+			discard: () => {
+				draft = updates.enabled;
+			}
+		})
+	);
+
+	// The banner and the menu dot follow what this page reads.
+	$effect(() => {
+		session.update = noticeOf(updates);
+	});
+
+	async function save() {
+		try {
+			await api.updateAdminSettings({ updateCheck: draft });
+			toast.success(m.updates_saved());
+		} catch (error) {
+			if (error instanceof ApiError && error.status === 401) await onexpired();
+			else toast.error(m.updates_save_failed());
+			return;
+		}
+		slow = false;
+		await reread();
+		draft = updates.enabled;
+		if (updates.checking) poll(0);
+	}
+
+	async function reread() {
+		try {
+			const about = await api.adminAbout();
+			if (about.updates) updates = about.updates;
+		} catch (error) {
+			if (error instanceof ApiError && error.status === 401) await onexpired();
+		}
+	}
+
+	/** Reads again until the request is done, RECHECK_MAX_READS times at most. */
+	function poll(reads: number) {
+		clearTimeout(pollTimer);
+		if (gone) return;
+		if (reads >= RECHECK_MAX_READS) {
+			slow = true;
+			return;
+		}
+		pollTimer = setTimeout(async () => {
+			await reread();
+			if (updates.checking) poll(reads + 1);
+		}, RECHECK_EVERY_MS);
+	}
+
+	// Opened while a request asked by the switch is running: wait for it too.
+	if (untrack(() => initial.checking)) poll(0);
+
+	onDestroy(() => {
+		gone = true;
+		clearTimeout(pollTimer);
+	});
+
+	let copied = $state<string | null>(null);
+	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+	async function copy(id: string, command: string) {
+		try {
+			await navigator.clipboard.writeText(command);
+			copied = id;
+			toast.success(m.addons_tools_copied());
+			clearTimeout(copiedTimer);
+			copiedTimer = setTimeout(() => {
+				copied = null;
+			}, 2000);
+		} catch {
+			toast.error(m.addons_tools_copy_failed());
+		}
+	}
+
+	function when(iso: string | null): string {
+		return iso ? formatExactDate(new Date(iso), locale) : '';
+	}
+
+	function reason(u: AdminUpdates): string {
+		switch (u.error) {
+			case 'network':
+				return m.updates_error_network();
+			case 'timeout':
+				return m.updates_error_timeout();
+			case 'redirect':
+				return m.updates_error_redirect();
+			case 'status':
+				return m.updates_error_status({ status: String(u.errorStatus) });
+			case 'too_large':
+				return m.updates_error_too_large();
+			default:
+				return m.updates_error_invalid_response();
+		}
+	}
+
+	const stateText = $derived.by(() => {
+		switch (updates.state) {
+			case 'off':
+				return m.updates_state_off();
+			case 'pending':
+				return m.updates_state_pending();
+			case 'available':
+				return m.admin_update_banner({ latest: updates.latest, current: updates.current });
+			case 'up_to_date':
+				return m.updates_state_up_to_date({ current: updates.current });
+			default:
+				return m.updates_state_unreleased({
+					latest: updates.latest,
+					current: updates.current
+				});
+		}
+	});
+
+	type Install = AdminUpdates['install'];
+	const other = $derived<Install>(updates.install === 'docker' ? 'binary' : 'docker');
+
+	function kindName(kind: Install): string {
+		return kind === 'docker' ? m.updates_install_docker() : m.updates_install_binary();
+	}
+
+	function stepsOf(kind: Install): UpdateStep[] {
+		return kind === 'docker'
+			? dockerSteps(updates.latest)
+			: binarySteps(updates.latest, updates.arch);
+	}
+
+	function stepText(id: string): string {
+		switch (id) {
+			case 'tag':
+				return m.updates_step_tag();
+			case 'pull':
+				return m.updates_step_pull();
+			case 'logs':
+				return m.updates_step_logs();
+			case 'download':
+				return m.updates_step_download({ arch: updates.arch });
+			case 'install':
+				return m.updates_step_install();
+			default:
+				return m.updates_step_backup();
+		}
+	}
+</script>
+
+<!-- The links of this section go to GitHub (the release, the documentation at its tag). -->
+<!-- eslint-disable svelte/no-navigation-without-resolve -->
+{#snippet steps(kind: Install)}
+	<ol class="flex flex-col gap-3" data-steps={kind}>
+		{#each stepsOf(kind) as step, i (step.id)}
+			<li class="flex flex-col gap-2">
+				<p>
+					<span class="font-semibold tabular-nums">{i + 1}.</span>
+					{stepText(step.id)}
+					{#if step.id === 'backup'}
+						<a
+							href={backupUrl(kind, updates.latest)}
+							target="_blank"
+							rel="noopener noreferrer"
+							class="font-semibold text-primary-ink underline underline-offset-2 hover:no-underline"
+						>
+							{m.updates_backup_link()}
+						</a>
+					{/if}
+				</p>
+				{#if step.command}
+					<div
+						class="flex flex-wrap items-start gap-2"
+						data-command={`${kind}-${step.id}`}
+					>
+						<pre
+							class="rounded min-w-0 flex-1 overflow-x-auto bg-secondary px-3 py-2 font-mono text-[0.8125rem] leading-relaxed"><code
+								>{step.command}</code
+							></pre>
+						<button
+							type="button"
+							class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-secondary px-3 text-sm font-semibold hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:outline-none"
+							aria-label={m.updates_copy_label({ n: String(i + 1) })}
+							onclick={() => copy(`${kind}-${step.id}`, step.command ?? '')}
+						>
+							{#if copied === `${kind}-${step.id}`}
+								<CheckIcon class="size-4" aria-hidden="true" />
+							{:else}
+								<CopyIcon class="size-4" aria-hidden="true" />
+							{/if}
+							{m.addons_tools_copy()}
+						</button>
+					</div>
+				{/if}
+			</li>
+		{/each}
+	</ol>
+{/snippet}
+
+<section id="updates" class="mt-8 flex flex-col gap-4" aria-labelledby="updates-title">
+	<h3 id="updates-title" class="text-lg font-semibold">{m.updates_title()}</h3>
+
+	<div class="flex items-start gap-3 rounded-lg border border-border p-4">
+		<Switch
+			bind:checked={draft}
+			disabled={pending.saving}
+			aria-labelledby="updates-switch-label"
+			aria-describedby="updates-switch-hint"
+		/>
+		<div class="min-w-0">
+			<p id="updates-switch-label" class="font-semibold">{m.updates_switch()}</p>
+			<p id="updates-switch-hint" class="text-sm text-muted-foreground">
+				{m.updates_switch_hint()}
+			</p>
+		</div>
+	</div>
+
+	<div
+		role="status"
+		data-updates-state={updates.checking ? 'checking' : updates.state}
+		class="flex flex-col gap-1.5 rounded-lg border border-border bg-card p-4"
+	>
+		{#if updates.checking && !slow}
+			<p class="flex items-center gap-2 font-semibold">
+				<LoaderCircleIcon
+					class="size-4 animate-spin motion-reduce:animate-none"
+					aria-hidden="true"
+				/>
+				{m.updates_state_checking()}
+			</p>
+		{:else}
+			<p class="font-semibold">{stateText}</p>
+			{#if slow}
+				<p class="text-sm text-muted-foreground">{m.updates_check_slow()}</p>
+			{/if}
+		{/if}
+		{#if updates.checkedAt}
+			<p class="text-sm text-muted-foreground">
+				{m.updates_checked_at({ date: when(updates.checkedAt) })}
+			</p>
+		{/if}
+		{#if updates.error && updates.attemptAt}
+			<p class="text-sm text-destructive" data-updates-error>
+				{m.updates_error({ date: when(updates.attemptAt), reason: reason(updates) })}
+			</p>
+		{/if}
+		{#if updates.releaseUrl}
+			<a
+				href={updates.releaseUrl}
+				target="_blank"
+				rel="noopener noreferrer"
+				class="inline-flex w-fit items-center gap-1 text-sm font-semibold text-primary-ink underline underline-offset-2 hover:no-underline"
+			>
+				{m.updates_release_notes()}
+				<ExternalLinkIcon class="size-3.5" aria-hidden="true" />
+			</a>
+		{/if}
+	</div>
+
+	{#if updates.state === 'available'}
+		<div class="flex flex-col gap-4 rounded-lg border border-border p-4" data-update-how>
+			<h4 class="font-semibold">{m.updates_how_title()}</h4>
+			<p class="text-sm text-muted-foreground">
+				{m.updates_detected({ kind: kindName(updates.install) })}
+			</p>
+			{@render steps(updates.install)}
+			<details class="rounded-md border border-border" data-other={other}>
+				<summary class="cursor-pointer px-3 py-2 font-semibold">
+					{m.updates_other({ kind: kindName(other) })}
+				</summary>
+				<div class="border-t border-border p-3">
+					{@render steps(other)}
+				</div>
+			</details>
+			<a
+				href={docUrl(updates.latest, 'upgrade.md', 'upgrade')}
+				target="_blank"
+				rel="noopener noreferrer"
+				class="inline-flex w-fit items-center gap-1 text-sm font-semibold text-primary-ink underline underline-offset-2 hover:no-underline"
+			>
+				{m.updates_full_guide()}
+				<ExternalLinkIcon class="size-3.5" aria-hidden="true" />
+			</a>
+		</div>
+	{/if}
+</section>
+<!-- eslint-enable svelte/no-navigation-without-resolve -->
