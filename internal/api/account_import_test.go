@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/agecrypt"
 	"github.com/quelquun667/orrby/internal/db/store"
 )
 
@@ -646,5 +647,38 @@ func TestAccountImportNoSecondStart(t *testing.T) {
 	_, err = k.Run(t.Context(), addonTask(it.alex.ID, params, 1), func(float64) {})
 	if code := taskErrorCode(err); code != "passphrase_needed" {
 		t.Errorf("passphrase forgotten: %v", err)
+	}
+}
+
+// An archive encrypted with a passphrase: refused without it or with a
+// wrong one, at once; imported with it. The passphrase is written nowhere.
+func TestAccountImportEncrypted(t *testing.T) {
+	defer agecrypt.SetWorkFactorForTests(10)()
+	it := newImportTest(t)
+	plain := buildZip(t, []zipItem{manifestItem(), {name: "files/secret.txt", body: "hidden", method: zip.Deflate}})
+	var enc bytes.Buffer
+	w, err := agecrypt.Encrypt(&enc, "correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = w.Write(plain)
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	arc := it.archiveIn(it.alexSpace, "", "a.zip.age", enc.Bytes())
+	for pass, want := range map[string]string{"": "passphrase_required", "wrong one": "passphrase_wrong"} {
+		rec := it.do(http.MethodPost, "/api/v1/account/import", map[string]any{"node": arc, "mode": "merge", "passphrase": pass}, withCookie(it.alexC))
+		if body := decodeMap(t, rec.Body); rec.Code != http.StatusUnprocessableEntity || body["error"].(map[string]any)["code"] != want {
+			t.Errorf("passphrase %q: %d %v", pass, rec.Code, body)
+		}
+	}
+	rec := it.do(http.MethodPost, "/api/v1/account/import", map[string]any{"node": arc, "mode": "merge", "passphrase": "correct horse battery"}, withCookie(it.alexC))
+	wantStatus(t, rec, http.StatusAccepted)
+	task, rep := it.waitTask(decodeAs[importStartedJSON](t, rec).Task)
+	if task.State != "done" || rep.Files.Added != 1 || it.tree(it.alexSpace)["secret.txt"] != "hidden" {
+		t.Errorf("task %s: %+v", task.State, rep.Files)
+	}
+	if strings.Contains(task.Params, "horse") || it.count(`SELECT count(*) FROM audit_log WHERE details LIKE '%horse%'`) != 0 {
+		t.Errorf("the passphrase was written: %s", task.Params)
 	}
 }

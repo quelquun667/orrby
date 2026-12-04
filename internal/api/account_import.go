@@ -35,6 +35,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/agecrypt"
 	"github.com/quelquun667/orrby/internal/audit"
 	"github.com/quelquun667/orrby/internal/db/store"
 	"github.com/quelquun667/orrby/internal/quota"
@@ -56,13 +57,36 @@ const (
 func importNeedsConfirm(mode string) bool { return mode != importMerge }
 
 // ageHeader starts every file age encrypts (age-encryption.org/v1).
-const ageHeader = "age-encryption.org/v1\n"
+const ageHeader = agecrypt.Magic
 
-// openAgeArchive decrypts an archive encrypted with a passphrase (age's
-// scrypt recipient), into w; errPassphraseWrong when the passphrase does not
-// open it. nil while Orrby has no age reader: an encrypted archive is then
-// refused (encrypted_unsupported).
-var openAgeArchive func(r io.Reader, passphrase string, w io.Writer) error
+// maxImportDecrypts bounds the archives whose key is being derived at once,
+// on the whole server: scrypt at agecrypt.MaxWorkFactor takes about 256 MiB
+// for about a second. The rest of a decryption streams in little memory.
+const maxImportDecrypts = 2
+
+var importDecrypts = make(chan struct{}, maxImportDecrypts)
+
+// openAge opens the age file r with passphrase (agecrypt.Decrypt), in one
+// of the maxImportDecrypts slots while the key is derived:
+// errPassphraseWrong when the passphrase does not open it, import_invalid
+// (encryption) when it is not encrypted with a passphrase or asks too much
+// work.
+func openAge(ctx context.Context, r io.Reader, passphrase string) (io.Reader, error) {
+	select {
+	case importDecrypts <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	plain, err := agecrypt.Decrypt(r, passphrase)
+	<-importDecrypts
+	switch {
+	case errors.Is(err, agecrypt.ErrWrongPassphrase):
+		return nil, errPassphraseWrong
+	case errors.Is(err, agecrypt.ErrNotPassphrase), errors.Is(err, agecrypt.ErrWorkFactor), errors.Is(err, agecrypt.ErrNotAge):
+		return nil, &importInvalid{Reason: "encryption"}
+	}
+	return plain, err
+}
 
 var (
 	errImportRunning = &apiError{status: http.StatusConflict, code: "import_running",
@@ -181,42 +205,25 @@ func (s *Server) accountImport(w http.ResponseWriter, r *http.Request) {
 		s.writeTxError(w, r, errImportRunning)
 		return
 	}
-	arc, err := s.openImportArchive(ctx, node, req.Passphrase)
+	arc, err := s.openImportArchive(ctx, node, req.Passphrase, true)
 	if err != nil {
 		s.writeImportError(w, r, err)
 		return
 	}
-	plan, err := planImport(arc.zip, defaultImportLimits)
-	arc.close()
-	if err != nil {
-		s.writeImportError(w, r, err)
-		return
-	}
-	idx, err := s.spaceIndex(ctx, s.q, sp.ID)
-	if err != nil {
-		s.writeTxError(w, r, err)
-		return
-	}
-	need := importNeed(req.Mode, plan, idx)
-	st, err := quota.Load(ctx, s.q, quota.SubjectOfKey(quotaUserFor(sp, sess.user.ID)))
-	if err != nil {
-		s.internalError(w, r, err)
-		return
-	}
-	if !st.Allows(st.Used, 0, need) {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]importErrorJSON{"error": {
-			Code: "import_over_quota", Message: "The files of this archive do not fit in your storage quota.",
-			Need: &need, Used: &st.Used, Limit: st.Limit}})
-		return
-	}
-	if err := s.DiskRoom(need); err != nil {
-		if errors.Is(err, ErrNoRoom) {
-			writeJSON(w, http.StatusInsufficientStorage, map[string]importErrorJSON{"error": {
-				Code: "no_room", Message: "The server's disk has no room for the files of this archive.", Need: &need}})
+	defer arc.close()
+	// An encrypted archive is read whole by the task only: the same checks
+	// then fail the task (import_invalid, import_over_quota, no_room)
+	// before anything is written.
+	if arc.zip != nil {
+		plan, err := planImport(arc.zip, defaultImportLimits)
+		if err != nil {
+			s.writeImportError(w, r, err)
 			return
 		}
-		s.internalError(w, r, err)
-		return
+		if err := s.importRoom(ctx, sess.user, sp, req.Mode, plan); err != nil {
+			s.writeImportError(w, r, err)
+			return
+		}
 	}
 	p := importParams{Mode: req.Mode, Encrypted: arc.encrypted}
 	if arc.encrypted {
@@ -236,8 +243,55 @@ func (s *Server) accountImport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, importStartedJSON{Task: t.ID})
 }
 
+// importNoRoom: the files of an archive do not fit in the quota (quota
+// true) or on the disk.
+type importNoRoom struct {
+	quota      bool
+	need, used int64
+	limit      *int64
+}
+
+func (e *importNoRoom) Error() string { return fmt.Sprintf("import: no room for %d bytes", e.need) }
+
+// importRoom checks that the files of plan fit, before anything is
+// written: in the quota (the trash counts in it) and on the disk, with the
+// uploads' margin.
+func (s *Server) importRoom(ctx context.Context, user store.User, sp store.Space, mode string, plan importPlan) error {
+	idx, err := s.spaceIndex(ctx, s.q, sp.ID)
+	if err != nil {
+		return err
+	}
+	need := importNeed(mode, plan, idx)
+	st, err := quota.Load(ctx, s.q, quota.SubjectOfKey(quotaUserFor(sp, user.ID)))
+	if err != nil {
+		return err
+	}
+	if !st.Allows(st.Used, 0, need) {
+		return &importNoRoom{quota: true, need: need, used: st.Used, limit: st.Limit}
+	}
+	if err := s.DiskRoom(need); err != nil {
+		if errors.Is(err, ErrNoRoom) {
+			return &importNoRoom{need: need}
+		}
+		return err
+	}
+	return nil
+}
+
 // writeImportError answers an error of the quick checks.
 func (s *Server) writeImportError(w http.ResponseWriter, r *http.Request, err error) {
+	var room *importNoRoom
+	if errors.As(err, &room) {
+		if room.quota {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]importErrorJSON{"error": {
+				Code: "import_over_quota", Message: "The files of this archive do not fit in your storage quota.",
+				Need: &room.need, Used: &room.used, Limit: room.limit}})
+			return
+		}
+		writeJSON(w, http.StatusInsufficientStorage, map[string]importErrorJSON{"error": {
+			Code: "no_room", Message: "The server's disk has no room for the files of this archive.", Need: &room.need}})
+		return
+	}
 	var inv *importInvalid
 	if errors.As(err, &inv) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]importErrorJSON{"error": {
@@ -287,8 +341,11 @@ type importArchive struct {
 // openImportArchive opens the archive n: as it is stored when the storage
 // reads at any offset (local), else copied to a spool file; decrypted into
 // a spool file when age encrypted it (errPassphraseRequired without a
-// passphrase, errPassphraseWrong when it does not open it).
-func (s *Server) openImportArchive(ctx context.Context, n store.Node, passphrase string) (importArchive, error) {
+// passphrase, errPassphraseWrong when it does not open it). With keyOnly,
+// an encrypted archive is only opened with its passphrase (the key
+// derived, nothing decrypted: zip is nil), so that POST /account/import
+// answers in a second however large it is; the task decrypts it whole.
+func (s *Server) openImportArchive(ctx context.Context, n store.Node, passphrase string, keyOnly bool) (importArchive, error) {
 	rc, err := s.openBlob(ctx, n)
 	if err != nil {
 		return importArchive{}, err
@@ -308,11 +365,18 @@ func (s *Server) openImportArchive(ctx context.Context, n store.Node, passphrase
 		if passphrase == "" {
 			return importArchive{}, errPassphraseRequired
 		}
-		if openAgeArchive == nil {
-			return importArchive{}, &importInvalid{Reason: "encrypted_unsupported"}
+		plain, err := openAge(ctx, ctxReader{ctx: ctx, r: rc}, passphrase)
+		if err != nil {
+			return importArchive{}, err
 		}
+		if keyOnly {
+			return importArchive{encrypted: true, close: func() {}}, nil
+		}
+		// The plain archive is smaller than the encrypted one (age adds a
+		// header and 16 bytes per 64 KiB).
 		f, size, err := s.spoolImport(n.Size, func(w io.Writer) error {
-			return openAgeArchive(ctxReader{ctx: ctx, r: rc}, passphrase, w)
+			_, err := io.Copy(w, plain)
+			return err
 		})
 		if err != nil {
 			return importArchive{}, err
@@ -560,14 +624,19 @@ func (k importKind) Run(ctx context.Context, t addon.Task, progress func(float64
 	if err != nil {
 		return addon.TaskResult{}, &addon.TaskError{Code: "archive_gone", Err: err}
 	}
-	arc, err := s.openImportArchive(ctx, node, pass)
+	arc, err := s.openImportArchive(ctx, node, pass, false)
 	if err != nil {
-		return addon.TaskResult{}, &addon.TaskError{Code: "import_invalid", Err: err}
+		return addon.TaskResult{}, importTaskError(err)
 	}
 	defer arc.close()
 	plan, err := planImport(arc.zip, defaultImportLimits)
 	if err != nil {
-		return addon.TaskResult{}, &addon.TaskError{Code: "import_invalid", Err: err}
+		return addon.TaskResult{}, importTaskError(err)
+	}
+	// Again, for an encrypted archive the request could not read: nothing
+	// is written yet.
+	if err := s.importRoom(ctx, user, sp, p.Mode, plan); err != nil {
+		return addon.TaskResult{}, importTaskError(err)
 	}
 	for _, sk := range plan.Skipped {
 		rep.Files.skip(sk.Name, sk.Reason)
@@ -597,6 +666,27 @@ func (k importKind) Run(ctx context.Context, t addon.Task, progress func(float64
 		return addon.TaskResult{}, &addon.TaskError{Code: "failed", Err: err}
 	}
 	return addon.TaskResult{}, nil
+}
+
+// importTaskError is the task's error of a check that failed before
+// anything was written: the code of the request's answer. Pure.
+func importTaskError(err error) error {
+	var (
+		room *importNoRoom
+		inv  *importInvalid
+		ae   *apiError
+	)
+	switch {
+	case errors.As(err, &room) && room.quota:
+		return &addon.TaskError{Code: "import_over_quota", Err: err}
+	case errors.As(err, &room):
+		return &addon.TaskError{Code: "no_room", Err: err}
+	case errors.As(err, &inv), errors.Is(err, errEntryTooLong):
+		return &addon.TaskError{Code: "import_invalid", Err: err}
+	case errors.As(err, &ae):
+		return &addon.TaskError{Code: ae.code, Err: err}
+	}
+	return &addon.TaskError{Code: "failed", Err: err}
 }
 
 // importEvent is the line of the audit log of an import: who, the mode and
