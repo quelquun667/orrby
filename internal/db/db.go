@@ -499,11 +499,11 @@ func BackupBefore(ctx context.Context, db *sql.DB, dir, what string, at time.Tim
 }
 
 // PruneBefore keeps the newest keep copies BackupBefore took for what, and
-// protect (the copy just taken, whatever its name says about the clock), and
-// removes the others. Newest is by the time in the name, then the -n suffix.
+// every protect (the copy just taken, whatever its name says about the
+// clock, or one a caller must keep longer), and removes the others. Newest is by the time in the name, then the -n suffix.
 // Only regular files named orrby-before-<what>-<stamp>[-n].db are touched;
 // copies taken for another what, and Migrate's, never are.
-func PruneBefore(dir, what string, keep int, protect string) error {
+func PruneBefore(dir, what string, keep int, protect ...string) error {
 	if !backupWhat.MatchString(what) {
 		return fmt.Errorf("backup: invalid name %q", what)
 	}
@@ -536,9 +536,15 @@ func PruneBefore(dir, what string, keep int, protect string) error {
 		}
 		return copies[i].n < copies[j].n
 	})
+	kept := make(map[string]bool, len(protect))
+	for _, p := range protect {
+		if p != "" {
+			kept[filepath.Base(p)] = true
+		}
+	}
 	var errs []error
 	for _, c := range copies[:max(0, len(copies)-keep)] {
-		if c.name == filepath.Base(protect) {
+		if kept[c.name] {
 			continue
 		}
 		errs = append(errs, removeIfThere(filepath.Join(dir, c.name)))

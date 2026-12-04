@@ -273,7 +273,7 @@ func (r *Registry) Boot(ctx context.Context, core Core) error {
 	for _, e := range starting {
 		r.startLocked(ctx, e, settings[e.id], prior)
 	}
-	r.pruneUpdateCopies(prior, starting)
+	r.pruneUpdateCopies(ctx, prior, starting)
 	return nil
 }
 

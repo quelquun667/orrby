@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -185,15 +186,16 @@ func (r *Registry) applyHeld(ctx context.Context, plan Plan) (Outcome, error) {
 		return Outcome{}, err
 	}
 	var out Outcome
+	var prior priorCopy
 	if needCopy {
 		if r.backups == "" {
 			return out, fmt.Errorf("%w: no backup directory", errNoCopy)
 		}
-		path, err := db.BackupBefore(ctx, r.db, r.backups, backupWhat, r.now(), r.logger)
+		backup, first, err := r.applyCopy(ctx, steps)
 		if err != nil {
 			return out, fmt.Errorf("%w: %w", errNoCopy, err)
 		}
-		out.Backup = path
+		out.Backup, prior = backup, priorCopy{Path: first}
 		if testHookAfterCopy != nil {
 			testHookAfterCopy()
 		}
@@ -215,7 +217,7 @@ func (r *Registry) applyHeld(ctx context.Context, plan Plan) (Outcome, error) {
 			if err := inflight.Cause(ctx); err != nil {
 				return out, err
 			}
-			if err := r.run(ctx, s, priorCopy{Path: out.Backup}); err != nil {
+			if err := r.run(ctx, s, prior); err != nil {
 				res.State = stateOf(s.e)
 				out.Results = append(out.Results, res)
 				return out, fmt.Errorf("addons: %s %s: %w", verb(s.c), s.e.id, err)
@@ -225,14 +227,74 @@ func (r *Registry) applyHeld(ctx context.Context, plan Plan) (Outcome, error) {
 		res.State = stateOf(s.e)
 		out.Results = append(out.Results, res)
 	}
-	// Older copies go once the plan ran to its end, never for a plan
-	// refused or failed after its copy: the one just taken stays (#329).
-	if out.Backup != "" {
-		if err := db.PruneBefore(r.backups, backupWhat, keepBackups, out.Backup); err != nil {
+	// Older copies go once the plan ran to its end and every addon it added
+	// runs, never for a plan refused or failed after its copy, nor for an
+	// add whose migration failed (startLocked puts it in error and run
+	// returns nil): the one just taken stays (#329), and so does the copy
+	// taken before an update that has not finished (settleChain).
+	first, _ := r.settleChain(ctx)
+	if out.Backup != "" && addsRun(steps) {
+		if err := db.PruneBefore(r.backups, backupWhat, keepBackups, out.Backup, first); err != nil {
 			r.logger.Error("remove the older copies taken before an addon change", "error", err.Error())
 		}
 	}
 	return out, nil
+}
+
+// applyCopy copies the database before a plan changes it, as BackupBefore
+// named after backupWhat. An add of an addon installed at an older schema
+// begins an update of the addons, as Boot's does (copyForUpdates): while
+// such an update has not finished, a plan that only adds takes no other
+// copy and reuses the first one; a plan that erases always takes its own
+// (the data it erases was maybe written since). It returns the copy of the
+// plan (Outcome.Backup) and the one a migration that fails names (prior):
+// the first copy of the update when there is one. r.mu is held.
+func (r *Registry) applyCopy(ctx context.Context, steps []step) (backup, prior string, err error) {
+	var vs []schemaVersion
+	erase := false
+	for _, s := range steps {
+		switch {
+		case s.do && !s.c.Remove:
+			// One that cannot be read fails the same way in migrate.
+			if v, err := r.readVersion(ctx, s.e); err == nil {
+				vs = append(vs, v)
+			}
+		case s.do && s.c.Erase:
+			erase = true
+		}
+	}
+	awaiting := len(awaitingCopy(vs)) > 0
+	var chain *updateChain
+	if awaiting {
+		if chain, err = r.loadChain(ctx); err != nil {
+			return "", "", err
+		}
+	}
+	if reuse := planCopy(vs, chain); reuse != "" {
+		prior = filepath.Join(r.backups, reuse)
+		if !erase {
+			r.logger.Info("reusing the copy taken before this update began: it has not finished", "backup", prior)
+			return prior, prior, nil
+		}
+		backup, err = db.BackupBefore(ctx, r.db, r.backups, backupWhat, r.now(), r.logger)
+		return backup, prior, err
+	}
+	if awaiting {
+		backup, err = r.newChain(ctx, vs, backupWhat)
+		return backup, backup, err
+	}
+	backup, err = db.BackupBefore(ctx, r.db, r.backups, backupWhat, r.now(), r.logger)
+	return backup, backup, err
+}
+
+// addsRun says whether every addon the plan added runs.
+func addsRun(steps []step) bool {
+	for _, s := range steps {
+		if s.do && !s.c.Remove && stateOf(s.e) != api.AddonRunning {
+			return false
+		}
+	}
+	return true
 }
 
 func verb(c Change) string {

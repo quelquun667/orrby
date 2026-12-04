@@ -248,8 +248,9 @@ func TestBootNamesTheCopyAndPrunesAfterSuccess(t *testing.T) {
 		t.Fatalf("state %v", s)
 	}
 	copies = updateCopies(t, backups)
-	// The newest three by their name: the oldest left is the last of 2020.
-	if len(copies) != keepUpdateCopies || !strings.HasSuffix(copies[0], old[len(old)-1]+".db") || !slices.Contains(copies, taken) {
+	// The success reuses the copy taken before the failure, then keeps the
+	// newest three by their name: two of 2020 and that copy.
+	if len(copies) != keepUpdateCopies || !strings.HasSuffix(copies[0], old[len(old)-2]+".db") || !slices.Contains(copies, taken) {
 		t.Fatalf("copies after success: %v", copies)
 	}
 }

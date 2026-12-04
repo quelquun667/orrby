@@ -3,8 +3,12 @@ package addonhost
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 
 	"github.com/pressly/goose/v3"
 
@@ -82,13 +86,16 @@ func (c priorCopy) named(err error) error {
 	return fmt.Errorf("%w (the copy taken before this update is %s)", err, c.Path)
 }
 
-// copyForUpdates takes, once, the copy the addons to start need before they
-// migrate (awaitingCopy), outside the start timeout of each: a large
-// database must not put an addon in error for being slow. It is called by
-// Boot before any addon starts; r.mu is held. When nothing awaits, it takes
-// no copy and returns the zero priorCopy. When the copy fails, Err says why
-// and the addons that await it are put in error by migrate (guard); the
-// others start.
+// copyForUpdates returns the copy the addons to start need before they
+// migrate (awaitingCopy), taken outside the start timeout of each: a large
+// database must not put an addon in error for being slow. While an update
+// has not finished (a migration failed, or one is still pending), it takes
+// no other copy: it reuses the first one, taken before any migration of
+// that update (updateChain), so a retry never stands for a copy at an
+// intermediate version. It is called by Boot before any addon starts; r.mu
+// is held. When nothing awaits, it returns the zero priorCopy. When there is
+// no copy, Err says why and the addons that await it are put in error by
+// migrate (guard); the others start.
 func (r *Registry) copyForUpdates(ctx context.Context, starting []*entry) priorCopy {
 	vs := make([]schemaVersion, 0, len(starting))
 	for _, e := range starting {
@@ -108,7 +115,18 @@ func (r *Registry) copyForUpdates(ctx context.Context, starting []*entry) priorC
 	if r.backups == "" {
 		return priorCopy{Err: errors.New("no backup directory")}
 	}
-	path, err := db.BackupBefore(ctx, r.db, r.backups, updateCopyWhat, r.now(), r.logger)
+	chain, err := r.loadChain(ctx)
+	if err != nil {
+		r.logger.Error("database not copied: the addons that wait for it are not migrated",
+			"addons", ids, "error", err.Error())
+		return priorCopy{Err: err}
+	}
+	if reuse := planCopy(vs, chain); reuse != "" {
+		path := filepath.Join(r.backups, reuse)
+		r.logger.Info("reusing the copy taken before this update began: it has not finished", "backup", path, "addons", ids)
+		return priorCopy{Path: path}
+	}
+	path, err := r.newChain(ctx, vs, updateCopyWhat)
 	if err != nil {
 		r.logger.Error("database not copied: the addons that wait for it are not migrated",
 			"addons", ids, "error", err.Error())
@@ -116,6 +134,166 @@ func (r *Registry) copyForUpdates(ctx context.Context, starting []*entry) priorC
 	}
 	r.logger.Info("database copied before the addons migrate", "backup", path, "addons", ids)
 	return priorCopy{Path: path}
+}
+
+// chainKey is the settings row that names the copy taken before an update of
+// the addons began, while that update has not finished.
+//
+// It lives in the live database, written just after the copy: the copy
+// itself never holds it (newChain drops a row left before copying), so it
+// stays the database as it was. Putting that copy back removes the row with
+// the rest, and the next update takes a copy of the database as it is then;
+// a file beside the copies would outlive the restore and point at a copy
+// older than the data written since.
+const chainKey = "addons_update_copy"
+
+// updateChain is the value of chainKey: the copy (a file name in the backup
+// directory) and the addons' schema versions it holds.
+type updateChain struct {
+	Copy string           `json:"copy"`
+	From map[string]int64 `json:"from"`
+}
+
+// chainCopyName matches the copies a chain may name: Boot's and Apply's.
+var chainCopyName = regexp.MustCompile(
+	`^orrby-before-(?:` + updateCopyWhat + `|` + backupWhat + `)-\d{8}T\d{6}Z(?:-\d+)?\.db$`)
+
+// planCopy says, from the addons' schema versions and the update left
+// unfinished (nil when none), which copy to reuse: chain's, when it holds
+// every addon that awaits a copy installed at a version no newer than now
+// (the update it was taken for, or a later one, has not finished). It
+// returns "" when a new copy is needed, or none (awaitingCopy is empty).
+func planCopy(vs []schemaVersion, chain *updateChain) string {
+	ids := awaitingCopy(vs)
+	if len(ids) == 0 || chain == nil || chain.Copy == "" {
+		return ""
+	}
+	current := make(map[string]int64, len(vs))
+	for _, v := range vs {
+		current[v.ID] = v.Current
+	}
+	for _, id := range ids {
+		from, ok := chain.From[id]
+		if !ok || from <= 0 || from > current[id] {
+			return ""
+		}
+	}
+	return chain.Copy
+}
+
+// chainDone says whether the update chain was taken for has finished: no
+// addon it holds, among vs, is still installed with a migration pending.
+// An addon of chain that this build does not have is not in vs.
+func chainDone(chain updateChain, vs []schemaVersion) bool {
+	for _, v := range vs {
+		if _, ok := chain.From[v.ID]; ok && v.Current > 0 && v.Current < v.Known {
+			return false
+		}
+	}
+	return true
+}
+
+// loadChain reads the update left unfinished: nil when there is none, when
+// its row cannot be read as one, or when its copy is gone (removed by hand):
+// a new copy is taken then.
+func (r *Registry) loadChain(ctx context.Context) (*updateChain, error) {
+	var raw string
+	err := r.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, chainKey).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the copy of the unfinished update: %w", err)
+	}
+	var c updateChain
+	if err := json.Unmarshal([]byte(raw), &c); err != nil || !chainCopyName.MatchString(c.Copy) {
+		r.logger.Warn("the copy of the unfinished update is not readable: a new copy is taken", "value", raw)
+		return nil, nil
+	}
+	path := filepath.Join(r.backups, c.Copy)
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+		r.logger.Warn("the copy taken before the unfinished update is gone: a new copy is taken", "backup", path)
+		return nil, nil
+	}
+	return &c, nil
+}
+
+// newChain copies the database (BackupBefore, named after what) before an
+// update of the addons begins, and records the copy in chainKey. The row an
+// earlier update left is dropped first, so the copy never holds one. When
+// the row cannot be written, the copy is removed and there is none: a copy
+// that a retry would not find again is never left to be pruned instead of
+// the next.
+func (r *Registry) newChain(ctx context.Context, vs []schemaVersion, what string) (string, error) {
+	if err := r.dropChain(ctx); err != nil {
+		return "", err
+	}
+	path, err := db.BackupBefore(ctx, r.db, r.backups, what, r.now(), r.logger)
+	if err != nil {
+		return "", err
+	}
+	from := make(map[string]int64, len(vs))
+	for _, v := range vs {
+		from[v.ID] = v.Current
+	}
+	raw, err := json.Marshal(updateChain{Copy: filepath.Base(path), From: from})
+	if err == nil {
+		_, err = r.db.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
+			ON CONFLICT (key) DO UPDATE SET value = excluded.value`, chainKey, string(raw))
+	}
+	if err != nil {
+		if rmErr := os.Remove(path); rmErr != nil {
+			r.logger.Error("remove a copy that could not be recorded", "backup", path, "error", rmErr.Error())
+		}
+		return "", fmt.Errorf("record the copy taken before this update: %w", err)
+	}
+	return path, nil
+}
+
+func (r *Registry) dropChain(ctx context.Context) error {
+	if _, err := r.db.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, chainKey); err != nil {
+		return fmt.Errorf("forget the copy of an earlier update: %w", err)
+	}
+	return nil
+}
+
+// settleChain forgets the update left unfinished once it has finished
+// (chainDone). It returns the chain's copy, for the pruning to keep, and
+// whether the update is still pending: true too when the chain's versions
+// or its row cannot be read or dropped (the copy is kept, the next run
+// settles it). r.mu is held.
+func (r *Registry) settleChain(ctx context.Context) (string, bool) {
+	chain, err := r.loadChain(ctx)
+	if err != nil {
+		r.logger.Error("read the copy of the unfinished update", "error", err.Error())
+		return "", true
+	}
+	if chain == nil {
+		return "", false
+	}
+	path := filepath.Join(r.backups, chain.Copy)
+	vs := make([]schemaVersion, 0, len(chain.From))
+	for id := range chain.From {
+		e := r.byID[id]
+		if e == nil {
+			continue
+		}
+		v, err := r.readVersion(ctx, e)
+		if err != nil {
+			r.logger.Warn("read the addon's schema version after the update", "addon", id, "error", err.Error())
+			return path, true
+		}
+		vs = append(vs, v)
+	}
+	if !chainDone(*chain, vs) {
+		return path, true
+	}
+	if err := r.dropChain(ctx); err != nil {
+		r.logger.Error("the update finished", "backup", path, "error", err.Error())
+		return path, true
+	}
+	r.logger.Info("the update of the addons finished: the copy taken before it is kept", "backup", path)
+	return path, false
 }
 
 // readVersion reads an addon's schema version and the build's last one,
@@ -179,10 +357,12 @@ func provider(database *sql.DB, a addon.Addon, m addon.Manifest) (*goose.Provide
 }
 
 // pruneUpdateCopies removes the older copies taken before the addons
-// migrated, once every addon that awaited this one migrated: a failed
-// migration keeps them all.
-func (r *Registry) pruneUpdateCopies(c priorCopy, starting []*entry) {
-	if c.Path == "" {
+// migrated, once the update this boot copied for has finished (settleChain):
+// a failed or pending migration keeps them all. The copy taken before the
+// update began is kept, as the newest.
+func (r *Registry) pruneUpdateCopies(ctx context.Context, c priorCopy, starting []*entry) {
+	first, pending := r.settleChain(ctx)
+	if c.Path == "" || pending {
 		return
 	}
 	for _, e := range starting {
@@ -190,7 +370,7 @@ func (r *Registry) pruneUpdateCopies(c priorCopy, starting []*entry) {
 			return
 		}
 	}
-	if err := db.PruneBefore(r.backups, updateCopyWhat, keepUpdateCopies, c.Path); err != nil {
+	if err := db.PruneBefore(r.backups, updateCopyWhat, keepUpdateCopies, c.Path, first); err != nil {
 		r.logger.Error("remove the older copies taken before the addons migrated", "error", err.Error())
 	}
 }
