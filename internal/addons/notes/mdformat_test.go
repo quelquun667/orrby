@@ -21,7 +21,7 @@ func TestMarkdownRoundTrip(t *testing.T) {
 		{ID: "x", Title: "", Body: ""},
 		{ID: `a"b\c`, Title: `Guillemets "et" \ barres: #pas un commentaire`, Tags: []string{"a, b", "[c]", "'d'"}, Created: at, Updated: at,
 			Body: "---\ntitle: piège\n---\ntexte\r\nfin sans saut"},
-		{ID: "u", Title: "Unicode ‍ ok", Body: "\ufeffBOM au début du texte\n \n"},
+		{ID: "u", Title: "Unicode \u200d ok", Body: "\ufeffBOM au début du texte\n\u2028\n"},
 	} {
 		var b bytes.Buffer
 		if err := writeMarkdown(&b, n); err != nil {
@@ -107,7 +107,7 @@ func TestSafeFileNames(t *testing.T) {
 		"CON":                 "_CON",
 		"nul.txt":             "_nul.txt",
 		"Console":             "Console",
-		"a‮b\x00c":            "a_b_c",
+		"a\u202eb\x00c":       "a_b_c",
 	}
 	for in, want := range cases {
 		if got := safeFileName(in); got != want {
