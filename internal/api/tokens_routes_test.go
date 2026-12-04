@@ -107,7 +107,7 @@ var tokenRouteDecisions = map[string]bool{
 	"DELETE /api/v1/upload":                         true,
 	"DELETE /api/v1/upload/*":                       true,
 	"GET /api/v1/account/tokens":                    false,
-	"GET /api/v1/addons/{id}/*":                     true,
+	"GET /api/v1/addons/{id}/*":                     true, // but not GET /addons/{id}/export (tokenRefusedRoutes): a token never takes all of a person's data out
 	"GET /api/v1/admin/about":                       false,
 	"GET /api/v1/admin/addons":                      false,
 	"GET /api/v1/admin/addons/{id}/impact":          false,

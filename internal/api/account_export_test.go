@@ -422,10 +422,21 @@ func TestAccountExportNeedsASession(t *testing.T) {
 	if rec.Code != http.StatusForbidden || rec.Header().Get("Content-Type") == "application/zip" {
 		t.Errorf("with a token: %d %s", rec.Code, rec.Body.String())
 	}
-	rec = f.do(http.MethodPatch, "/api/v1/admin/settings", map[string]any{"personalExport": false}, withCookie(f.adminC))
-	wantStatus(t, rec, http.StatusOK)
-	wantError(t, f.do(http.MethodGet, "/api/v1/addons/calendar/export", nil, bearer(tok.Secret)), http.StatusForbidden, "export_disabled")
+	archive := decodeAs[errorBody](t, rec)
+	// An addon's export is refused to a token as the archive is, exports on
+	// or off; its other routes still answer it.
+	for _, on := range []bool{true, false} {
+		rec = f.do(http.MethodPatch, "/api/v1/admin/settings", map[string]any{"personalExport": on}, withCookie(f.adminC))
+		wantStatus(t, rec, http.StatusOK)
+		for _, p := range []string{"/api/v1/addons/calendar/export", "/api/v1/addons/notes/export/"} {
+			d := wantError(t, f.do(http.MethodGet, p, nil, bearer(tok.Secret)), http.StatusForbidden, archive.Error.Code)
+			if d.Message != archive.Error.Message {
+				t.Errorf("%s with a token: %q, the archive says %q", p, d.Message, archive.Error.Message)
+			}
+		}
+	}
 	if len(addons.callers) != 0 {
 		t.Errorf("the addons were called: %v", addons.callers)
 	}
+	wantStatus(t, f.do(http.MethodGet, "/api/v1/addons/notes/other", nil, bearer(tok.Secret)), http.StatusTeapot)
 }
