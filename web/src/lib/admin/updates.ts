@@ -72,6 +72,17 @@ export function binarySteps(latest: string, arch: string): UpdateStep[] {
 	];
 }
 
+/** The technical names the step texts show in code font, in English and in French. */
+const CODE_NAMES = /(docker-compose\.yml|ORRBY_IMAGE_TAG|\.env|database ready|latest)/;
+
+/** A step text cut in pieces: the technical names (`code`) apart from the sentence. */
+export function textParts(text: string): { text: string; code: boolean }[] {
+	return text
+		.split(CODE_NAMES)
+		.map((piece, i) => ({ text: piece, code: i % 2 === 1 }))
+		.filter((part) => part.text !== '');
+}
+
 /** The back-up page of each installation. */
 export function backupUrl(install: AdminUpdates['install'], version: string): string {
 	return install === 'docker'

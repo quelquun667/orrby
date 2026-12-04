@@ -13,6 +13,7 @@
 		noticeOf,
 		RECHECK_EVERY_MS,
 		RECHECK_MAX_READS,
+		textParts,
 		type UpdateStep
 	} from '#lib/admin/updates.ts';
 	import { api, ApiError, type AdminUpdates } from '#lib/api/index.ts';
@@ -106,6 +107,7 @@
 	onDestroy(() => {
 		gone = true;
 		clearTimeout(pollTimer);
+		clearTimeout(copiedTimer);
 	});
 
 	let copied = $state<string | null>(null);
@@ -202,7 +204,10 @@
 			<li class="flex flex-col gap-2">
 				<p>
 					<span class="font-semibold tabular-nums">{i + 1}.</span>
-					{stepText(step.id)}
+					{#each textParts(stepText(step.id)) as part, p (p)}{#if part.code}<code
+								class="rounded bg-secondary px-1 py-0.5 font-mono text-[0.8125rem] break-words"
+								>{part.text}</code
+							>{:else}{part.text}{/if}{/each}
 					{#if step.id === 'backup'}
 						<a
 							href={backupUrl(kind, updates.latest)}
@@ -219,8 +224,13 @@
 						class="flex flex-wrap items-start gap-2"
 						data-command={`${kind}-${step.id}`}
 					>
+						<!-- A phone shows each command whole (it wraps) with "Copy" under it; a
+						     desktop keeps one line, scrolling sideways, with "Copy" beside it. -->
 						<pre
-							class="rounded min-w-0 flex-1 overflow-x-auto bg-secondary px-3 py-2 font-mono text-[0.8125rem] leading-relaxed"><code
+							tabindex="0"
+							role="region"
+							aria-label={m.updates_command_label({ n: String(i + 1) })}
+							class="rounded min-w-0 basis-full overflow-x-auto bg-secondary px-3 py-2 font-mono text-[0.8125rem] leading-relaxed break-all whitespace-pre-wrap focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:outline-none sm:basis-0 sm:flex-1 sm:break-normal sm:whitespace-pre"><code
 								>{step.command}</code
 							></pre>
 						<button

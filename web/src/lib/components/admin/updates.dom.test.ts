@@ -309,3 +309,70 @@ describe('the administration layout', () => {
 		expect(goto).not.toHaveBeenCalled();
 	});
 });
+
+describe('About, Updates: commands and texts', () => {
+	it('gives each scrolling command a keyboard stop, a region role and a name', () => {
+		section({ ...available, install: 'binary' });
+		const pres = [...document.querySelectorAll<HTMLElement>('pre')];
+		// 2 commands of the binary installation, 3 of the folded Docker one.
+		expect(pres).toHaveLength(5);
+		for (const pre of pres) {
+			expect(pre.getAttribute('tabindex')).toBe('0');
+			expect(pre.getAttribute('role')).toBe('region');
+			expect(pre.getAttribute('aria-label')).toMatch(/^Command of step \d$/);
+		}
+		const first = document.querySelector('[data-steps="binary"] pre')!;
+		expect(first.getAttribute('aria-label')).toBe(m.updates_command_label({ n: '2' }));
+	});
+
+	it('writes the technical names in code font, in the sentences', () => {
+		section(available);
+		const names = (n: number) =>
+			[...document.querySelectorAll(`[data-steps="docker"] li:nth-child(${n}) p code`)].map(
+				(c) => c.textContent
+			);
+		// Step 2: the pinned version, the .env file, the default.
+		expect(names(2)).toEqual(['ORRBY_IMAGE_TAG', '.env', 'docker-compose.yml', 'latest']);
+		expect(names(3)).toEqual(['docker-compose.yml']);
+		expect(names(4)).toEqual(['database ready']);
+		const tag = document.querySelector('[data-steps="docker"] li:nth-child(2) p')!;
+		expect(tag.textContent).toContain(m.updates_step_tag());
+	});
+
+	it('reads no more once unmounted while a read is waiting', async () => {
+		vi.useFakeTimers();
+		let answer: (about: Awaited<ReturnType<typeof api.adminAbout>>) => void = () => {};
+		const read = vi.spyOn(api, 'adminAbout').mockImplementation(
+			() =>
+				new Promise((resolve) => {
+					answer = resolve;
+				})
+		);
+		// Opened while a request is running: it reads again after 3 s.
+		section({ ...off, enabled: true, state: 'pending', checking: true });
+		const instance = mounted.pop()!;
+		await vi.advanceTimersByTimeAsync(RECHECK_EVERY_MS);
+		expect(read).toHaveBeenCalledTimes(1);
+		// The page is left while that read is waiting; its answer is "still checking".
+		void unmount(instance);
+		answer({
+			version: '1.1.0',
+			dataDir: '/data',
+			schemaVersion: 37,
+			updates: { ...off, enabled: true, state: 'pending', checking: true }
+		});
+		await vi.advanceTimersByTimeAsync(RECHECK_EVERY_MS * 5);
+		expect(read).toHaveBeenCalledTimes(1);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it('leaves no timer of the Copy mark behind once unmounted', async () => {
+		vi.useFakeTimers();
+		section(available);
+		const timers = vi.getTimerCount();
+		document.querySelector<HTMLButtonElement>('[data-command="docker-pull"] button')!.click();
+		await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(timers));
+		void unmount(mounted.pop()!);
+		expect(vi.getTimerCount()).toBe(timers);
+	});
+});

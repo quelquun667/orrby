@@ -1,6 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { archiveArch, binarySteps, docUrl, dockerSteps, isRelease, noticeOf } from './updates.ts';
+import {
+	archiveArch,
+	binarySteps,
+	docUrl,
+	dockerSteps,
+	isRelease,
+	noticeOf,
+	textParts
+} from './updates.ts';
 import type { AdminUpdates } from '#lib/api/types.ts';
 
 /*
@@ -24,6 +32,37 @@ describe('the update steps', () => {
 					.replace(/^ARCH=amd64$/, 'ARCH=amd64')
 			);
 		for (const line of lines) expect(docs, line).toContain(line);
+	});
+
+	it('cut a text around the technical names', () => {
+		expect(textParts('Dans docker-compose.yml, latest par défaut')).toEqual([
+			{ text: 'Dans ', code: false },
+			{ text: 'docker-compose.yml', code: true },
+			{ text: ', ', code: false },
+			{ text: 'latest', code: true },
+			{ text: ' par défaut', code: false }
+		]);
+		expect(textParts('database ready')).toEqual([{ text: 'database ready', code: true }]);
+		expect(textParts('Nothing to cut')).toEqual([{ text: 'Nothing to cut', code: false }]);
+	});
+
+	it('say, in both languages, that the version step is only for who pinned one', () => {
+		const read = (lang: string) =>
+			JSON.parse(readFileSync(new URL(`../../../messages/${lang}.json`, import.meta.url), 'utf8'));
+		const fr = read('fr').updates_step_tag as string;
+		const en = read('en').updates_step_tag as string;
+		for (const text of [fr, en]) {
+			for (const name of ['ORRBY_IMAGE_TAG', '.env', 'docker-compose.yml', 'latest']) {
+				expect(text, name).toContain(name);
+				expect(
+					textParts(text).some((part) => part.code && part.text === name),
+					name
+				).toBe(true);
+			}
+		}
+		expect(fr).toContain('Si vous avez fixé une version avec ORRBY_IMAGE_TAG');
+		expect(fr).toContain('sinon, passez à l’étape suivante');
+		expect(en).toContain('otherwise, go on to the next step');
 	});
 
 	it('only take a release number', () => {
