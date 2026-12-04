@@ -114,7 +114,7 @@ func Run(ctx context.Context, o Options) (err error) {
 	}
 	// Counted once the migrations succeeded: a copy taken before a failed
 	// migration is reused only while this counter has not moved.
-	boots, err := db.RecordBoot(ctx, database)
+	boots, err := db.RecordBootOf(ctx, database, o.Version)
 	if err != nil {
 		return err
 	}

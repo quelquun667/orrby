@@ -30,6 +30,17 @@ func recordBoot(t *testing.T, database *sql.DB) int64 {
 	return n
 }
 
+// recordBootOf counts a start of Orrby version ver, as the server does before
+// Boot: the version keeps the row of an unfinished update up to date.
+func recordBootOf(t *testing.T, database *sql.DB, ver string) int64 {
+	t.Helper()
+	n, err := db.RecordBootOf(t.Context(), database, ver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 // lifeRegistry is a registry of version ver, booted over database, whose
 // core took core before migrating at this start ("" when it did not).
 func lifeRegistry(t *testing.T, database *sql.DB, backups, ver, core string, addons ...addon.Addon) (*Registry, func()) {
@@ -50,7 +61,7 @@ func lifeRegistry(t *testing.T, database *sql.DB, backups, ver, core string, add
 // the addons.
 func bootAs(t *testing.T, database *sql.DB, backups, ver, core string, addons ...addon.Addon) map[string]api.AddonState {
 	t.Helper()
-	recordBoot(t, database)
+	recordBootOf(t, database, ver)
 	reg, stop := lifeRegistry(t, database, backups, ver, core, addons...)
 	defer stop()
 	states := map[string]api.AddonState{}

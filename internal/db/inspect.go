@@ -132,21 +132,62 @@ func lastVersion(fsys fs.FS) (int64, error) {
 // server starts on a migrated database.
 const bootCountKey = "boot_count"
 
+// UpdateCopyKey is the settings row that names the copy taken before an
+// update of the addons began, while that update has not finished (a JSON
+// object with at least "version" and "boot": see addonhost). RecordBootOf
+// keeps its counter up to date.
+const UpdateCopyKey = "addons_update_copy"
+
 // RecordBoot increments the boot counter in settings and returns its new
 // value. The server calls it once the migrations succeeded, before serving:
 // a copy taken before a migration is only reused while the counter in the
 // copy still equals the live one, so data written by an Orrby started in
 // between is never left out of the copy.
 func RecordBoot(ctx context.Context, db *sql.DB) (int64, error) {
+	return RecordBootOf(ctx, db, "")
+}
+
+// RecordBootOf is RecordBoot for a server of the given version. In the same
+// transaction, when the row of an unfinished update of the addons
+// (UpdateCopyKey) is of that version and holds the previous counter, it takes
+// the new one: this start is the very next one after the start that last took
+// the row up, so nothing ran in between that the copy lacks. Without it, a
+// start that stops between here and the addons' boot would leave a jump in
+// the counter and the next start would copy again, away from the copy the
+// errors name. Any other row (another version, an older counter, not JSON) is
+// left as it is, and the addons close it. An empty version touches no row.
+func RecordBootOf(ctx context.Context, db *sql.DB, version string) (int64, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("record the server start: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
 	var n string
-	err := db.QueryRowContext(ctx,
+	err = tx.QueryRowContext(ctx,
 		`INSERT INTO settings (key, value) VALUES (?, '1')
 		 ON CONFLICT (key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)
 		 RETURNING value`, bootCountKey).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("record the server start: %w", err)
 	}
-	return strconv.ParseInt(n, 10, 64)
+	boot, err := strconv.ParseInt(n, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("record the server start: %w", err)
+	}
+	if version != "" {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE settings SET value = json_set(value, '$.boot', ?1)
+			 WHERE key = ?2 AND json_valid(value)
+			   AND CASE WHEN json_valid(value) THEN json_extract(value, '$.version') = ?3
+			                                    AND json_extract(value, '$.boot') = ?1 - 1 END`,
+			boot, UpdateCopyKey, version); err != nil {
+			return 0, fmt.Errorf("keep the copy of the unfinished update up to date: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("record the server start: %w", err)
+	}
+	return boot, nil
 }
 
 // BootCount reads the boot counter RecordBoot increments; 0 when the row is

@@ -154,7 +154,7 @@ func (r *Registry) copyForUpdates(ctx context.Context, starting []*entry) priorC
 // next (chainFresh): another version, or a start of an Orrby that does not
 // know the row (an older release run in between, which may have written
 // data the copy lacks), closes it, and a new copy is taken.
-const chainKey = "addons_update_copy"
+const chainKey = db.UpdateCopyKey
 
 // updateChain is the value of chainKey: the copy (a file name in the backup
 // directory), and for each addon of the update the schema version it had
@@ -166,7 +166,9 @@ const chainKey = "addons_update_copy"
 //
 // Version is the version of Orrby that took or took up the row, and Boot the
 // boot counter (db.RecordBoot) of the last start that did: each start of the
-// same version that takes it up writes its own.
+// same version that takes it up writes its own, and db.RecordBootOf writes it
+// at once, in the transaction that counts the start, so a start that stops
+// before Boot does not leave a jump.
 type updateChain struct {
 	Copy    string           `json:"copy"`
 	From    map[string]int64 `json:"from"`
