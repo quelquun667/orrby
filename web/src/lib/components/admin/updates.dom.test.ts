@@ -304,7 +304,9 @@ describe('the administration layout', () => {
 			update: { current: '1.1.0', latest: '1.2.0' }
 		} as unknown as Awaited<ReturnType<typeof api.me>>);
 		openLayout();
-		await vi.waitFor(() => expect(session.update).toEqual({ current: '1.1.0', latest: '1.2.0' }));
+		await vi.waitFor(() =>
+			expect(session.update).toEqual({ current: '1.1.0', latest: '1.2.0' })
+		);
 		expect(me).toHaveBeenCalledTimes(1);
 		expect(goto).not.toHaveBeenCalled();
 	});

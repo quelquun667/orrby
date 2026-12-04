@@ -48,7 +48,9 @@ describe('the update steps', () => {
 
 	it('say, in both languages, that the version step is only for who pinned one', () => {
 		const read = (lang: string) =>
-			JSON.parse(readFileSync(new URL(`../../../messages/${lang}.json`, import.meta.url), 'utf8'));
+			JSON.parse(
+				readFileSync(new URL(`../../../messages/${lang}.json`, import.meta.url), 'utf8')
+			);
 		const fr = read('fr').updates_step_tag as string;
 		const en = read('en').updates_step_tag as string;
 		for (const text of [fr, en]) {
