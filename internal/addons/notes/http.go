@@ -724,6 +724,14 @@ func (a *Addon) createLabel(kind string) func(http.ResponseWriter, *http.Request
 			if taken, err := nameTaken(r.Context(), tx, kind, caller.ID, name, 0); err != nil || taken {
 				return cmpErr(err, errNameTaken)
 			}
+			var count int64
+			if err := tx.QueryRowContext(r.Context(), `SELECT count(*) FROM `+labelTables[kind].table+` WHERE owner_id = ?`,
+				int64(caller.ID)).Scan(&count); err != nil {
+				return err
+			}
+			if limit := labelLimits[kind]; count >= limit {
+				return &overLimit{Unit: kind, Existing: count, Adding: 1, Limit: limit}
+			}
 			res, err := tx.ExecContext(r.Context(), labelTables[kind].insert, int64(caller.ID), name, sortKey(name), l.created)
 			if err != nil {
 				return err
@@ -731,6 +739,10 @@ func (a *Addon) createLabel(kind string) func(http.ResponseWriter, *http.Request
 			l.id, err = res.LastInsertId()
 			return err
 		})
+		if ol := (*overLimit)(nil); errors.As(err, &ol) {
+			writeOverLimit(w, "notes_over_limit", "you have reached the limit of your "+kind, ol)
+			return
+		}
 		if err != nil {
 			fail(w, h, err)
 			return
