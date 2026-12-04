@@ -3867,6 +3867,7 @@
 	"my_data_export_protected_button": "Exporter avec la phrase de passe",
 	"my_data_exporting": "Préparation de l’archive…",
 	"my_data_export_starting": "Le téléchargement démarre dans quelques secondes. S’il ne démarre pas, réessayez dans un instant.",
+	"my_data_export_failed": "Le serveur n’a pas pu préparer l’archive. Réessayez dans un instant ; si cela continue, rechargez la page.",
 	"my_data_export_off": "L’administrateur a coupé les exports sur ce serveur : vous ne pouvez pas exporter vos données ici. Les fichiers que vous pouvez ouvrir restent téléchargeables un par un.",
 	"my_data_err_too_short": "La phrase de passe doit avoir au moins 12 caractères.",
 	"my_data_err_invalid": "La phrase de passe doit être du texte simple, sans caractère de contrôle.",

@@ -146,6 +146,8 @@ describe('the export of all my data', () => {
 		expect(frame.name).not.toBe('');
 		expect(form().target).toBe(frame.name);
 		expect(frame.hidden).toBe(true);
+		const liveRegion = document.querySelector('[data-export-status]');
+		expect(liveRegion?.getAttribute('role')).toBe('status');
 		form().requestSubmit();
 		// Only the passphrase goes, under its name; the second field has none.
 		expect(sent).toEqual([{ entries: [['passphrase', PHRASE]], prevented: false }]);
@@ -156,7 +158,8 @@ describe('the export of all my data', () => {
 		).toBe('');
 		const note = document.querySelector('[data-export-sent]')!;
 		expect(note.getAttribute('data-export-sent')).toBe('started');
-		expect(note.getAttribute('role')).toBe('status');
+		// The text goes into a live region that was there before the click.
+		expect(note.closest('[role="status"]')).toBe(liveRegion);
 		expect(note.textContent?.trim()).toBe(m.my_data_export_starting());
 	});
 
@@ -195,7 +198,9 @@ describe('the export of all my data', () => {
 		const note = document.querySelector('[data-export-sent]')!;
 		expect(note.getAttribute('data-export-sent')).toBe('failed');
 		expect(note.getAttribute('role')).toBe('alert');
-		expect(note.textContent?.trim()).toBe(m.my_data_export_starting());
+		// Its own words, not those of a download on its way.
+		expect(note.textContent?.trim()).toBe(m.my_data_export_failed());
+		expect(document.querySelector('[data-export-sent="started"]')).toBeNull();
 	});
 });
 

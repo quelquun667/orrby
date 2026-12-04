@@ -140,16 +140,17 @@
 				</Button>
 			</div>
 		{/if}
-		{#if sent}
-			<p
-				role={sent === 'failed' ? 'alert' : 'status'}
-				class={[
-					'mt-3 text-sm',
-					sent === 'failed' ? 'text-warning' : 'text-muted-foreground'
-				]}
-				data-export-sent={sent}
-			>
-				{m.my_data_export_starting()}
+		<!-- The live region is there before the click, so that its text is announced. -->
+		<div role="status" data-export-status>
+			{#if sent === 'started'}
+				<p class="mt-3 text-sm text-muted-foreground" data-export-sent="started">
+					{m.my_data_export_starting()}
+				</p>
+			{/if}
+		</div>
+		{#if sent === 'failed'}
+			<p role="alert" class="mt-3 text-sm text-warning" data-export-sent="failed">
+				{m.my_data_export_failed()}
 			</p>
 		{/if}
 		{#if protect}

@@ -3817,6 +3817,7 @@
 	"my_data_export_protected_button": "Export with the passphrase",
 	"my_data_exporting": "Preparing the archive…",
 	"my_data_export_starting": "The download starts in a few seconds. If it does not start, try again in a moment.",
+	"my_data_export_failed": "The server could not prepare the archive. Try again in a moment; if it keeps happening, reload the page.",
 	"my_data_export_off": "An administrator turned exports off on this server, so you cannot export your data here. The files you can open can still be downloaded one by one.",
 	"my_data_err_too_short": "The passphrase must have at least 12 characters.",
 	"my_data_err_invalid": "The passphrase must be plain text, without control characters.",
