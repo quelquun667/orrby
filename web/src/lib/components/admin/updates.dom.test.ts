@@ -285,7 +285,9 @@ describe('About, Updates', () => {
 			homeDiskForQuotaUsers: false,
 			updateCheck: true
 		});
-		const read = vi.spyOn(api, 'adminAbout').mockRejectedValue(new TypeError('Failed to fetch'));
+		const read = vi
+			.spyOn(api, 'adminAbout')
+			.mockRejectedValue(new TypeError('Failed to fetch'));
 		section(off);
 		const toggle = () => document.querySelector('[role="switch"]') as HTMLButtonElement;
 		toggle().click();
