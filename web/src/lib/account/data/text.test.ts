@@ -25,7 +25,6 @@ import { readReport } from './rules.ts';
 const read = (path: string) =>
 	readFileSync(new URL(`../../../../../${path}`, import.meta.url), 'utf8');
 const IMPORT = read('internal/api/account_import.go');
-const EXPORT = read('internal/api/account_export.go');
 const DATAPORT = read('internal/addon/dataport/dataport.go');
 
 const generic = () => m.my_data_err_generic();

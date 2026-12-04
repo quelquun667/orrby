@@ -230,6 +230,8 @@
 						personalExport: step.personalExport
 					});
 					savedExport = settings.personalExport ?? step.personalExport;
+					// The buttons and the removal window read `canExport`: follow it now.
+					await session.refreshAddons();
 				} else if (step.linkCreation !== undefined) {
 					const settings = await api.updateAdminSettings({
 						linkCreation: step.linkCreation
@@ -748,6 +750,7 @@
 						<input
 							type="checkbox"
 							class="size-4.5 cursor-pointer accent-primary"
+							aria-describedby="export-default-hint"
 							checked={wantedExport}
 							onchange={(event) =>
 								edit(
