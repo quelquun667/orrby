@@ -25,6 +25,7 @@ import (
 	"github.com/quelquun667/orrby/internal/auth"
 	"github.com/quelquun667/orrby/internal/checkup"
 	"github.com/quelquun667/orrby/internal/directory"
+	"github.com/quelquun667/orrby/internal/serverbackup"
 	"github.com/quelquun667/orrby/internal/setup"
 )
 
@@ -203,30 +204,42 @@ var apiV1Routes = map[string]v1Route{
 	"* /public/{token}/upload/*":    {}, // tus
 	"GET /public/{token}/zip":       {},
 
-	"GET /recent":               {resp: []any{typ[recentResponse]()}},
-	"GET /search":               {resp: []any{typ[searchResponse]()}},
-	"POST /setup":               {req: []any{typ[setupRequest]()}, resp: []any{obj{"user": typ[userJSON]()}}},
-	"POST /setup/checkup":       {req: []any{typ[setupCheckupRequest]()}, resp: []any{typ[checkup.Report]()}},
-	"GET /setup/mounts":         {resp: []any{obj{"mounts": typ[[]setup.Mount]()}}},
-	"GET /setup/status":         {resp: []any{obj{"done": typ[bool]()}}},
-	"POST /setup/test-storage":  {req: []any{typ[testStorageRequest]()}, resp: []any{typ[testStorageResponse]()}},
-	"POST /setup/verify-code":   {},
-	"GET /spaces":               {resp: []any{obj{"spaces": typ[[]spaceJSON]()}}},
-	"GET /spaces/{id}/children": {resp: []any{typ[childrenResponse]()}},
-	"GET /spaces/{id}/entries":  {resp: []any{typ[entriesResponse]()}},
-	"GET /storage/duplicates":   {resp: []any{typ[duplicatesJSON]()}},
-	"GET /storage/folders/{id}": {resp: []any{typ[storageFolderJSON]()}},
-	"GET /storage/report":       {resp: []any{typ[storageReportJSON]()}},
-	"GET /tasks":                {resp: []any{obj{"tasks": typ[[]taskJSON](), "cursor": typ[int64]()}}},
-	"POST /tasks/{id}/cancel":   {},
-	"POST /tasks/{id}/retry":    {resp: []any{typ[taskJSON]()}},
-	"GET /trash":                {resp: []any{obj{"items": typ[[]trashItemJSON]()}}},
-	"DELETE /trash":             {},
-	"DELETE /trash/{id}":        {},
-	"* /upload":                 {}, // tus
-	"* /upload/*":               {}, // tus
-	"POST /zip":                 {req: []any{typ[zipRequest]()}, resp: []any{typ[zipPlanJSON]()}},
-	"GET /zip/{token}":          {},
+	"GET /recent":              {resp: []any{typ[recentResponse]()}},
+	"GET /search":              {resp: []any{typ[searchResponse]()}},
+	"POST /setup":              {req: []any{typ[setupRequest]()}, resp: []any{obj{"user": typ[userJSON]()}}},
+	"POST /setup/checkup":      {req: []any{typ[setupCheckupRequest]()}, resp: []any{typ[checkup.Report]()}},
+	"GET /setup/mounts":        {resp: []any{obj{"mounts": typ[[]setup.Mount]()}}},
+	"GET /setup/status":        {resp: []any{obj{"done": typ[bool]()}}},
+	"POST /setup/test-storage": {req: []any{typ[testStorageRequest]()}, resp: []any{typ[testStorageResponse]()}},
+	"POST /setup/verify-code":  {},
+	// The restore of a server backup at setup (setup_restore.go, #23).
+	"GET /setup/restore": {resp: []any{obj{"folder": obj{"path": typ[string](), "archives": typ[[]restoreArchive]()},
+		"upload": typ[*restoreUpload](), "job": typ[*restoreJobView]()}}},
+	"POST /setup/restore/manifest": {req: []any{typ[restoreRequest]()}, resp: []any{obj{
+		"manifest": typ[serverbackup.Manifest](), "mounts": typ[[]restoreMount](), "will_migrate": typ[bool]()}}},
+	"POST /setup/restore":           {req: []any{typ[restoreRequest]()}},
+	"POST /setup/restore/upload":    {}, // tus
+	"HEAD /setup/restore/upload":    {}, // tus
+	"PATCH /setup/restore/upload":   {}, // tus
+	"POST /setup/restore/upload/*":  {}, // tus
+	"HEAD /setup/restore/upload/*":  {}, // tus
+	"PATCH /setup/restore/upload/*": {}, // tus
+	"GET /spaces":                   {resp: []any{obj{"spaces": typ[[]spaceJSON]()}}},
+	"GET /spaces/{id}/children":     {resp: []any{typ[childrenResponse]()}},
+	"GET /spaces/{id}/entries":      {resp: []any{typ[entriesResponse]()}},
+	"GET /storage/duplicates":       {resp: []any{typ[duplicatesJSON]()}},
+	"GET /storage/folders/{id}":     {resp: []any{typ[storageFolderJSON]()}},
+	"GET /storage/report":           {resp: []any{typ[storageReportJSON]()}},
+	"GET /tasks":                    {resp: []any{obj{"tasks": typ[[]taskJSON](), "cursor": typ[int64]()}}},
+	"POST /tasks/{id}/cancel":       {},
+	"POST /tasks/{id}/retry":        {resp: []any{typ[taskJSON]()}},
+	"GET /trash":                    {resp: []any{obj{"items": typ[[]trashItemJSON]()}}},
+	"DELETE /trash":                 {},
+	"DELETE /trash/{id}":            {},
+	"* /upload":                     {}, // tus
+	"* /upload/*":                   {}, // tus
+	"POST /zip":                     {req: []any{typ[zipRequest]()}, resp: []any{typ[zipPlanJSON]()}},
+	"GET /zip/{token}":              {},
 }
 
 // The error body every route uses (errors.go).

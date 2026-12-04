@@ -177,8 +177,12 @@ func (s *Server) setupRestoreRoutes(r chi.Router) {
 	} else {
 		h = http.StripPrefix(strings.TrimSuffix(restoreUploadBase, "/"), s.serveRestoreUpload(h))
 	}
-	r.Handle("/setup/restore/upload", h)
-	r.Handle("/setup/restore/upload/*", h)
+	// Creation, HEAD and PATCH only (tus core): chi answers the others 405.
+	for _, p := range []string{"/setup/restore/upload", "/setup/restore/upload/*"} {
+		for _, m := range []string{http.MethodPost, http.MethodHead, http.MethodPatch} {
+			r.Method(m, p, h)
+		}
+	}
 }
 
 // ---- Guards ----
