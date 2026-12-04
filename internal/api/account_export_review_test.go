@@ -10,7 +10,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/quelquun667/orrby/internal/agecrypt"
 )
@@ -101,5 +103,53 @@ func TestAccountExportEncryptedCut(t *testing.T) {
 	got, err := io.ReadAll(plain)
 	if err == nil {
 		t.Fatalf("a cut archive decrypts to the end (%d bytes): its last chunk was written", len(got))
+	}
+}
+
+// blockAfter is a response writer that, once more than n bytes were sent,
+// tells it did and waits for release: a slow client holding an archive open.
+type blockAfter struct {
+	*httptest.ResponseRecorder
+	n       int
+	reached chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (b *blockAfter) Write(p []byte) (int, error) {
+	if b.Body.Len() > b.n {
+		b.once.Do(func() { close(b.reached) })
+		<-b.release
+	}
+	return b.ResponseRecorder.Write(p)
+}
+
+// The key lock is held for the derivation only, not for the whole archive:
+// while one encrypted export is still streaming, another account's encrypted
+// export is protected at once (200), not told "busy".
+func TestAccountExportKeyLockFreeWhileStreaming(t *testing.T) {
+	f := newFilesTest(t)
+	big := make([]byte, 300<<10)
+	_, _ = rand.Read(big)
+	f.addFile("big", f.alexSpace, "", "big.bin", string(big))
+	f.createUser(f.adminC, "bob", false)
+	bobC := sessionCookieOf(t, f.login("bob", userPassword, false))
+
+	form := url.Values{"passphrase": {exportPass}}.Encode()
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/account/export", strings.NewReader(form))
+	r.Header.Set("Origin", testOrigin)
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.AddCookie(f.alexC)
+	w := &blockAfter{ResponseRecorder: httptest.NewRecorder(), n: 64 << 10, reached: make(chan struct{}), release: make(chan struct{})}
+	done := make(chan struct{})
+	go func() { defer close(done); f.h.ServeHTTP(w, r) }()
+	defer func() { close(w.release); <-done }()
+	select {
+	case <-w.reached:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the first export never began to stream")
+	}
+	if rec := postExport(f, exportPass, withCookie(bobC)); rec.Code != http.StatusOK {
+		t.Errorf("second export while the first streams = %d, want 200 (the key lock is held for the whole archive); body %.80s", rec.Code, rec.Body.String())
 	}
 }
