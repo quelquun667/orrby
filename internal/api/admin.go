@@ -536,6 +536,8 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	s.dropUserUploads(ctx, id)
 	s.deleteQueuedBlobs(ctx, keys)
 	s.dropOwnedHistoryLines(ctx, historySpaces)
+	// Its tasks went with it: the passphrases of its imports too.
+	s.forgetEndedImports(ctx)
 	w.WriteHeader(http.StatusNoContent)
 }
 

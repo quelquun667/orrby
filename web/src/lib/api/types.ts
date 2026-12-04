@@ -4645,7 +4645,13 @@ export type AuditDetailKey =
 	| 'folders'
 	| 'files'
 	| 'addons'
-	| 'items';
+	| 'items'
+	| 'added'
+	| 'unchanged'
+	| 'skipped'
+	| 'trashed'
+	| 'cancelled'
+	| 'replaced';
 
 export interface AuditResponse {
 	events: AuditEvent[];

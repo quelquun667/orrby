@@ -217,11 +217,19 @@ func TestImportPureRules(t *testing.T) {
 		{Path: "b.txt", File: &zip.File{FileHeader: zip.FileHeader{UncompressedSize64: 50}}},
 	}}
 	have := map[string]store.Node{"a.txt": {Size: 80}}
-	if got := importNeed(importMerge, plan, have); got != 70 {
+	if got := importNeed(importMerge, plan, have, true); got != 70 {
 		t.Errorf("merge need = %d, want 70", got)
 	}
-	if got := importNeed(importReplace, plan, have); got != 150 {
+	if got := importNeed(importReplace, plan, have, true); got != 150 {
 		t.Errorf("replace need = %d, want 150", got)
+	}
+	// Without the history, the old file goes to the trash, which counts:
+	// the new one counts whole, unless it has the old one's size.
+	if got := importNeed(importMerge, plan, have, false); got != 150 {
+		t.Errorf("merge need without the history = %d, want 150", got)
+	}
+	if got := importNeed(importMerge, plan, map[string]store.Node{"a.txt": {Size: 100}}, false); got != 50 {
+		t.Errorf("merge need of a file of the same size without the history = %d, want 50", got)
 	}
 }
 

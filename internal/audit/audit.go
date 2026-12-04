@@ -313,7 +313,7 @@ var DetailKeys = []string{
 	// An archive of all of a person's data (account.export): its counts.
 	"files", "addons", "items",
 	// Such an archive brought back (account.import): its summary's counts.
-	"added", "unchanged", "skipped", "trashed", "cancelled",
+	"added", "unchanged", "skipped", "trashed", "cancelled", "replaced",
 }
 
 // ReasonUnknownName is the reason of a failed sign-in under a name no

@@ -8,6 +8,8 @@ package api
 
 import (
 	"archive/zip"
+	"bufio"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -290,3 +292,146 @@ func shortName(name string) string {
 }
 
 func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }
+
+// Signatures and lengths of the records of a zip archive (APPNOTE 4.3).
+const (
+	zipDirHeaderSig = 0x02014b50
+	zipEndSig       = 0x06054b50
+	zip64LocSig     = 0x07064b50
+	zip64EndSig     = 0x06064b50
+	zipDirHeaderLen = 46
+	zipEndLen       = 22
+	zip64LocLen     = 20
+	zip64EndLen     = 56
+)
+
+// openImportZip opens the zip archive ra of size bytes once its central
+// directory holds at most defaultImportLimits.Entries entries
+// (zipEntriesOver): zip.NewReader keeps about 235 bytes for every entry
+// before planImport could count them, so an archive of a million tiny
+// entries would take hundreds of MiB first.
+func openImportZip(ra io.ReaderAt, size int64) (*zip.Reader, error) {
+	if zipEntriesOver(ra, size, defaultImportLimits.Entries) {
+		return nil, &importInvalid{Reason: "too_many_entries"}
+	}
+	zr, err := zip.NewReader(ra, size)
+	if err != nil {
+		return nil, &importInvalid{Reason: "not_zip"}
+	}
+	return zr, nil
+}
+
+// zipEntriesOver reports whether the zip archive ra of size bytes holds more
+// than most entries, in constant memory: the count its end record declares
+// (its zip64 form too), then the headers of its central directory counted
+// one by one from where zip.NewReader starts reading them, since it reads
+// every header there and checks the declared count on its low 16 bits only:
+// an end record may lie. At most most+1 headers are read. An archive whose
+// end record cannot be read is left to zip.NewReader, which refuses it.
+func zipEntriesOver(ra io.ReaderAt, size int64, most int) bool {
+	records, starts, ok := zipDirectory(ra, size)
+	if !ok {
+		return false
+	}
+	if records > uint64(most) { //nolint:gosec // most >= 0
+		return true
+	}
+	for _, start := range starts {
+		if zipHeadersOver(ra, size, start, most) {
+			return true
+		}
+	}
+	return false
+}
+
+// zipDirectory reads the end record of the zip archive ra of size bytes as
+// zip.NewReader does: the declared count of entries and where the central
+// directory may start (zip.NewReader takes the second when the first holds
+// no header).
+func zipDirectory(ra io.ReaderAt, size int64) (records uint64, starts []int64, ok bool) {
+	le := binary.LittleEndian
+	var (
+		buf    []byte
+		endOff int64 = -1
+	)
+	for _, n := range []int64{1024, 65 * 1024} {
+		n = min(n, size)
+		buf = make([]byte, n)
+		if _, err := ra.ReadAt(buf, size-n); err != nil && !errors.Is(err, io.EOF) {
+			return 0, nil, false
+		}
+		if p := zipEndIn(buf); p >= 0 {
+			buf, endOff = buf[p:], size-n+int64(p)
+			break
+		}
+		if n == size {
+			break
+		}
+	}
+	if endOff < 0 {
+		return 0, nil, false
+	}
+	records = uint64(le.Uint16(buf[10:]))
+	dirSize, dirOff := uint64(le.Uint32(buf[12:])), uint64(le.Uint32(buf[16:]))
+	if records == 0xffff || dirSize == 0xffffffff || dirOff == 0xffffffff {
+		if loc := endOff - zip64LocLen; loc >= 0 {
+			b := make([]byte, zip64LocLen)
+			if _, err := ra.ReadAt(b, loc); err != nil {
+				return 0, nil, false
+			}
+			if le.Uint32(b) == zip64LocSig && le.Uint32(b[4:]) == 0 && le.Uint32(b[16:]) == 1 {
+				p := le.Uint64(b[8:])
+				if p > uint64(size) { //nolint:gosec // size >= 0
+					return 0, nil, false
+				}
+				e := make([]byte, zip64EndLen)
+				if _, err := ra.ReadAt(e, int64(p)); err != nil || le.Uint32(e) != zip64EndSig { //nolint:gosec // p <= size
+					return 0, nil, false
+				}
+				endOff = int64(p) //nolint:gosec // p <= size
+				records, dirSize, dirOff = le.Uint64(e[32:]), le.Uint64(e[40:]), le.Uint64(e[48:])
+			}
+		}
+	}
+	if dirSize > uint64(size) || dirOff > uint64(size) { //nolint:gosec // size >= 0
+		return records, nil, true
+	}
+	if start := endOff - int64(dirSize); start >= 0 && start < size { //nolint:gosec // dirSize <= size
+		starts = append(starts, start)
+	}
+	if o := int64(dirOff); len(starts) == 0 || o != starts[0] { //nolint:gosec // dirOff <= size
+		starts = append(starts, o)
+	}
+	return records, starts, true
+}
+
+// zipEndIn returns where the end record starts in b, the end of an
+// archive, or -1 (zip.NewReader's findSignatureInBlock).
+func zipEndIn(b []byte) int {
+	for i := len(b) - zipEndLen; i >= 0; i-- {
+		if binary.LittleEndian.Uint32(b[i:]) == zipEndSig {
+			if n := int(binary.LittleEndian.Uint16(b[i+zipEndLen-2:])); n+zipEndLen+i > len(b) {
+				return -1
+			}
+			return i
+		}
+	}
+	return -1
+}
+
+// zipHeadersOver reports whether more than most headers of a central
+// directory follow one another from start, read through a small buffer.
+func zipHeadersOver(ra io.ReaderAt, size, start int64, most int) bool {
+	r := bufio.NewReaderSize(io.NewSectionReader(ra, start, size-start), 32<<10)
+	var h [zipDirHeaderLen]byte
+	for n := 0; n <= most; n++ {
+		if _, err := io.ReadFull(r, h[:]); err != nil || binary.LittleEndian.Uint32(h[:]) != zipDirHeaderSig {
+			return false
+		}
+		skip := int(binary.LittleEndian.Uint16(h[28:])) + int(binary.LittleEndian.Uint16(h[30:])) + int(binary.LittleEndian.Uint16(h[32:]))
+		if _, err := r.Discard(skip); err != nil {
+			return false
+		}
+	}
+	return true
+}

@@ -130,21 +130,46 @@ type importErrorJSON struct {
 
 // importState holds the passphrases of the imports queued or running (in
 // memory only: a restart forgets them, and the task fails with
-// passphrase_needed) and serializes the check of "one import at a time".
+// passphrase_needed), and the people whose POST /account/import is
+// checking, so that one person starts one import at a time while other
+// people never wait for them.
 type importState struct {
-	mu    sync.Mutex
-	start sync.Mutex
-	pass  map[string]heldPassphrase
+	mu   sync.Mutex
+	busy map[int64]bool
+	pass map[string]heldPassphrase
 }
 
 type heldPassphrase struct {
 	value string
 	at    time.Time
+	// task is the import's task, 0 until it is queued.
+	task int64
 }
 
-// passphraseTTL drops a passphrase whose task never ran (cancelled while
-// queued).
+// passphraseTTL drops a passphrase whose task never ran, past every other
+// way (forgetEnded).
 const passphraseTTL = 24 * time.Hour
+
+// begin marks owner's POST /account/import as checking: false when one of
+// theirs already is (409 import_running). The lock is the person's: the
+// copy of the archive, the key's derivation and the index of the space run
+// outside any lock other people wait on.
+func (st *importState) begin(owner int64) (release func(), ok bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.busy[owner] {
+		return nil, false
+	}
+	if st.busy == nil {
+		st.busy = map[int64]bool{}
+	}
+	st.busy[owner] = true
+	return func() {
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		delete(st.busy, owner)
+	}, true
+}
 
 func (st *importState) hold(key, value string, now time.Time) {
 	st.mu.Lock()
@@ -160,6 +185,16 @@ func (st *importState) hold(key, value string, now time.Time) {
 	st.pass[key] = heldPassphrase{value: value, at: now}
 }
 
+// bind ties the passphrase held under key to its task, once queued.
+func (st *importState) bind(key string, task int64) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if p, ok := st.pass[key]; ok {
+		p.task = task
+		st.pass[key] = p
+	}
+}
+
 // take returns and forgets the passphrase held under key.
 func (st *importState) take(key string) (string, bool) {
 	st.mu.Lock()
@@ -167,6 +202,49 @@ func (st *importState) take(key string) (string, bool) {
 	p, ok := st.pass[key]
 	delete(st.pass, key)
 	return p.value, ok
+}
+
+// held counts the passphrases held (for the tests).
+func (st *importState) held() int {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return len(st.pass)
+}
+
+// forgetEnded forgets the passphrases whose task will not run: waiting
+// reports false for it (cancelled while queued, gone with its account).
+// The task's state is read outside the lock; a passphrase not yet tied to
+// its task is kept (its request is still answering).
+func (st *importState) forgetEnded(waiting func(task int64) bool) {
+	st.mu.Lock()
+	tied := map[string]int64{}
+	for k, p := range st.pass {
+		if p.task != 0 {
+			tied[k] = p.task
+		}
+	}
+	st.mu.Unlock()
+	for k, id := range tied {
+		if !waiting(id) {
+			st.take(k)
+		}
+	}
+}
+
+// forgetEndedImports forgets the passphrases of the imports that will not
+// run (importState.forgetEnded): called when a task is cancelled, when an
+// account is deleted, and every hour with the purge of the tasks. The
+// task's Run takes its passphrase as it starts, and its Cleanup forgets it
+// when it ends without running; this is for the ways a task ends without
+// either (a cancel while queued, a deleted account's tasks).
+func (s *Server) forgetEndedImports(ctx context.Context) {
+	s.imports.forgetEnded(func(id int64) bool {
+		t, err := s.q.GetTask(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false
+		}
+		return err != nil || t.State == tasks.StateQueued || t.State == tasks.StateRunning
+	})
 }
 
 // accountImport: POST /account/import. Only an archive the caller owns, a
@@ -194,8 +272,12 @@ func (s *Server) accountImport(w http.ResponseWriter, r *http.Request) {
 		s.writeTxError(w, r, err)
 		return
 	}
-	s.imports.start.Lock()
-	defer s.imports.start.Unlock()
+	release, ok := s.imports.begin(sess.user.ID)
+	if !ok {
+		s.writeTxError(w, r, errImportRunning)
+		return
+	}
+	defer release()
 	active, err := s.q.ActiveTasksOfKind(ctx, store.ActiveTasksOfKindParams{OwnerID: sess.user.ID, Kind: importKindName})
 	if err != nil {
 		s.internalError(w, r, err)
@@ -231,14 +313,19 @@ func (s *Server) accountImport(w http.ResponseWriter, r *http.Request) {
 		s.imports.hold(p.Key, req.Passphrase, s.now())
 	}
 	params, _ := json.Marshal(p) //nolint:errchkjson // plain struct
+	// No ByToken: an API token never reaches /account (403
+	// token_not_allowed, tokenRouteAllowed).
 	t, err := s.tasks.Enqueue(ctx, tasks.Request{Owner: sess.user.ID, Kind: importKindName, InputNodeID: node.ID,
-		Params: params, ByToken: sess.apiToken})
+		Params: params})
 	if err != nil {
 		if p.Key != "" {
 			s.imports.take(p.Key)
 		}
 		s.writeTaskError(w, r, err)
 		return
+	}
+	if p.Key != "" {
+		s.imports.bind(p.Key, t.ID)
 	}
 	writeJSON(w, http.StatusAccepted, importStartedJSON{Task: t.ID})
 }
@@ -261,7 +348,11 @@ func (s *Server) importRoom(ctx context.Context, user store.User, sp store.Space
 	if err != nil {
 		return err
 	}
-	need := importNeed(mode, plan, idx)
+	recording, err := s.q.SpaceRecordsHistory(ctx, sp.ID)
+	if err != nil {
+		return fmt.Errorf("read the history of space %d: %w", sp.ID, err)
+	}
+	need := importNeed(mode, plan, idx, recording != 0)
 	st, err := quota.Load(ctx, s.q, quota.SubjectOfKey(quotaUserFor(sp, user.ID)))
 	if err != nil {
 		return err
@@ -381,18 +472,18 @@ func (s *Server) openImportArchive(ctx context.Context, n store.Node, passphrase
 		if err != nil {
 			return importArchive{}, err
 		}
-		zr, err := zip.NewReader(f, size)
+		zr, err := openImportZip(f, size)
 		if err != nil {
 			_ = f.Close()
-			return importArchive{}, &importInvalid{Reason: "not_zip"}
+			return importArchive{}, err
 		}
 		return importArchive{zip: zr, encrypted: true, close: func() { _ = f.Close() }}, nil
 	}
 	if ra, ok := rc.(io.ReaderAt); ok {
-		zr, err := zip.NewReader(ra, n.Size)
+		zr, err := openImportZip(ra, n.Size)
 		if err != nil {
 			_ = rc.Close()
-			return importArchive{}, &importInvalid{Reason: "not_zip"}
+			return importArchive{}, err
 		}
 		return importArchive{zip: zr, close: func() { _ = rc.Close() }}, nil
 	}
@@ -404,10 +495,10 @@ func (s *Server) openImportArchive(ctx context.Context, n store.Node, passphrase
 	if err != nil {
 		return importArchive{}, err
 	}
-	zr, err := zip.NewReader(f, size)
+	zr, err := openImportZip(f, size)
 	if err != nil {
 		_ = f.Close()
-		return importArchive{}, &importInvalid{Reason: "not_zip"}
+		return importArchive{}, err
 	}
 	return importArchive{zip: zr, close: func() { _ = f.Close() }}, nil
 }
@@ -486,14 +577,26 @@ func (s *Server) spaceIndex(ctx context.Context, q *store.Queries, spaceID int64
 }
 
 // importNeed is the room the files of plan take in the quota and on the
-// disk: all of them for a replace (the trash still counts); for a merge, a
-// file at a path where a file is counts only by what it grows. Pure.
-func importNeed(mode string, plan importPlan, idx map[string]store.Node) int64 {
+// disk: all of them for a replace (the trash still counts). For a merge, a
+// file at a path where a file is follows the rule of an upload that
+// replaces it (creditOf): when the space's history records (recording),
+// the old content becomes an old version, which counts in no quota, so the
+// file counts only by what it grows; when it does not, the old file goes
+// to the trash, which counts, so the file counts whole, unless it has the
+// old one's size: most likely the same bytes, left as they are (a change
+// of the same size is caught when it is written: partial, over_quota).
+// Pure.
+func importNeed(mode string, plan importPlan, idx map[string]store.Node, recording bool) int64 {
 	var need int64
 	for _, f := range plan.Files {
 		size := int64(f.File.UncompressedSize64) //nolint:gosec // bounded by planImport
 		if old, ok := idx[f.Path]; ok && mode == importMerge && !old.IsDir {
-			size = max(size-old.Size, 0)
+			switch {
+			case recording:
+				size = max(size-old.Size, 0)
+			case size == old.Size:
+				size = 0
+			}
 		}
 		need += size
 	}
@@ -531,12 +634,18 @@ type importReportJSON struct {
 
 // importFilesJSON is the files part of the summary. State: done, partial
 // (stopped on the way: Reason over_quota, no_room, cancelled, failed),
-// not_done (Reason cancelled, failed).
+// not_done (Reason cancelled, failed). A file changed since the archive
+// follows the rule of an upload that replaces it (importOutcome): Updated
+// counts the ones that got a new version (the same file, the old content
+// in the history), Replaced the ones whose old file went to the trash (the
+// space's history does not record: a new file, without the old one's
+// shares and links).
 type importFilesJSON struct {
 	State     string           `json:"state"`
 	Reason    string           `json:"reason,omitempty"`
 	Added     int              `json:"added"`
 	Updated   int              `json:"updated"`
+	Replaced  int              `json:"replaced"`
 	Unchanged int              `json:"unchanged"`
 	Folders   int              `json:"folders"`
 	Trashed   int              `json:"trashed"`
@@ -700,8 +809,8 @@ func importEvent(u store.User, rep importReportJSON) audit.Event {
 		}
 	}
 	return audit.Event{Action: audit.AccountImport, Target: userTarget(u), Details: map[string]any{
-		"mode": rep.Mode, "added": rep.Files.Added, "updated": rep.Files.Updated, "unchanged": rep.Files.Unchanged,
-		"skipped": len(rep.Files.Skipped) + rep.Files.More, "trashed": rep.Files.Trashed,
+		"mode": rep.Mode, "added": rep.Files.Added, "updated": rep.Files.Updated, "replaced": rep.Files.Replaced,
+		"unchanged": rep.Files.Unchanged, "skipped": len(rep.Files.Skipped) + rep.Files.More, "trashed": rep.Files.Trashed,
 		"addons": addons, "items": items, "cancelled": rep.Cancelled,
 	}}
 }
@@ -804,6 +913,8 @@ func (s *Server) importFiles(ctx context.Context, user store.User, sp store.Spac
 			rep.Unchanged++
 		case res == "updated":
 			rep.Updated++
+		case res == "replaced":
+			rep.Replaced++
 		default:
 			rep.Added++
 		}
@@ -883,7 +994,8 @@ func (s *Server) importOneFile(ctx context.Context, user store.User, sp store.Sp
 	if has {
 		target.ReplaceID = old.ID
 	}
-	if err := s.importStore(ctx, user, target, tmp, size, sum); err != nil {
+	made, err := s.importStore(ctx, user, target, tmp, size, sum)
+	if err != nil {
 		switch {
 		case errors.Is(err, errQuotaExceeded):
 			return "", errImportStop{reason: "over_quota"}
@@ -892,10 +1004,23 @@ func (s *Server) importOneFile(ctx context.Context, user store.User, sp store.Sp
 		}
 		return importReasonFailed, err
 	}
-	if has {
-		return "updated", nil
+	return importOutcome(has, old.ID, made.ID), nil
+}
+
+// importOutcome is what writing a file of the archive did, as an upload
+// that replaces a file does it (finishNode): "added" where no file was;
+// "updated" when the file kept its node (a new version, the old content in
+// the history); "replaced" when it got a new node (the space's history
+// does not record: the old file went to the trash, and its shares and
+// links stayed with it). Pure.
+func importOutcome(had bool, oldID, madeID string) string {
+	switch {
+	case !had:
+		return "added"
+	case madeID == oldID:
+		return "updated"
 	}
-	return "added", nil
+	return "replaced"
 }
 
 // isFileTypeRefused reports a refusal of a file type rule (checkFileTypeIn).
@@ -924,6 +1049,25 @@ func (s *Server) sameContent(ctx context.Context, old store.Node, size int64, su
 	return hex.EncodeToString(h.Sum(nil)) == sum, nil
 }
 
+// importSpoolPattern names the spool files of spoolEntry.
+const importSpoolPattern = "import-*"
+
+// cleanImportSpool deletes the spool files spoolEntry left when Orrby
+// stopped in the middle of an import (they are deleted as soon as their
+// file is stored otherwise). Called once at the start of the task worker,
+// before any import runs: no file of a running import is there then.
+func (s *Server) cleanImportSpool() {
+	if s.uploadDir == "" {
+		return
+	}
+	left, _ := filepath.Glob(filepath.Join(s.uploadDir, spoolDirName, importSpoolPattern))
+	for _, p := range left {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			s.logger.Warn("import: delete a spool file left by a stop", "error", err.Error())
+		}
+	}
+}
+
 // spoolEntry writes the entry f to a named spool file of the data's disk,
 // at most the bytes it declared, and returns its path and SHA-256. The
 // name is the spool's own, never the entry's.
@@ -935,7 +1079,7 @@ func (s *Server) spoolEntry(ctx context.Context, f *zip.File) (string, string, e
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", "", err
 	}
-	out, err := os.CreateTemp(dir, "import-*")
+	out, err := os.CreateTemp(dir, importSpoolPattern)
 	if err != nil {
 		return "", "", err
 	}
@@ -967,23 +1111,24 @@ func (s *Server) spoolEntry(ctx context.Context, f *zip.File) (string, string, e
 // intent, then the node (new, or the new content of target.ReplaceID) in
 // one transaction that checks the rights, the file type rules and the quota
 // again.
-func (s *Server) importStore(ctx context.Context, user store.User, target uploadTarget, tmp string, size int64, sum string) error {
+func (s *Server) importStore(ctx context.Context, user store.User, target uploadTarget, tmp string, size int64, sum string) (store.Node, error) {
 	if err := s.checkFileTypeIn(ctx, s.q, target.SpaceID, target.Name); err != nil {
-		return err
+		return store.Node{}, err
 	}
 	if err := s.quotaFitsEarly(ctx, user, target, size); err != nil {
-		return err
+		return store.Node{}, err
 	}
 	key := uuid.NewString()
 	uploadID := "import-" + key
 	if err := s.beginStoring(ctx, key, uploadID); err != nil {
-		return err
+		return store.Node{}, err
 	}
 	defer s.endStoring(key)
 	n, err := s.transferFile(ctx, key, tmp, uploadID)
 	if err == nil && n != size {
 		err = fmt.Errorf("import: stored %d bytes, expected %d", n, size)
 	}
+	var node store.Node
 	if err == nil {
 		var dropped []string
 		err = s.withTxRetry(ctx, func(q *store.Queries) error {
@@ -994,7 +1139,7 @@ func (s *Server) importStore(ctx context.Context, user store.User, target upload
 			if err := s.checkFileTypeIn(ctx, q, target.SpaceID, target.Name); err != nil {
 				return err
 			}
-			if _, dropped, err = s.finishNode(ctx, q, u, target, size, key, sum); err != nil {
+			if node, dropped, err = s.finishNode(ctx, q, u, target, size, key, sum); err != nil {
 				return err
 			}
 			if n, err := q.DeleteUploadIntent(ctx, key); err != nil {
@@ -1006,11 +1151,11 @@ func (s *Server) importStore(ctx context.Context, user store.User, target upload
 		})
 		if err == nil {
 			s.deleteQueuedBlobs(ctx, dropped)
-			return nil
+			return node, nil
 		}
 	}
 	s.abandonObject(context.WithoutCancel(ctx), key)
-	return err
+	return store.Node{}, err
 }
 
 // importAddons hands each addon its part of the archive (exportParts), as
