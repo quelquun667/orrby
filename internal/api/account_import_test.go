@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -110,7 +111,7 @@ func TestPlanImportNames(t *testing.T) {
 		{name: "files//etc/passwd", body: "root"},
 		{name: "files/a\\b.txt", body: "b"},
 		{name: "files/ lead.txt", body: "l"},
-		{name: "files/bad‮txt.exe", body: "x"},
+		{name: "files/bad\u202etxt.exe", body: "x"},
 		{name: "files/Café.txt", body: "1"},
 		{name: nfd, body: "2"},
 		{name: "files/" + strings.Repeat("d/", 65) + "f.txt", body: "deep"},
@@ -137,12 +138,12 @@ func TestPlanImportNames(t *testing.T) {
 		reasons[s.Name] = s.Reason
 	}
 	for name, want := range map[string]string{
-		"files/../evil.txt": importReasonUnsafe,
-		"files//etc/passwd": importReasonUnsafe,
-		"files/a\\b.txt":    importReasonUnsafe,
-		"files/ lead.txt":   importReasonName,
-		"files/bad‮txt.exe": importReasonName,
-		nfd:                 importReasonDuplicate,
+		"files/../evil.txt":      importReasonUnsafe,
+		"files//etc/passwd":      importReasonUnsafe,
+		"files/a\\b.txt":         importReasonUnsafe,
+		"files/ lead.txt":        importReasonName,
+		"files/bad\u202etxt.exe": importReasonName,
+		nfd:                      importReasonDuplicate,
 		shortName("files/" + strings.Repeat("d/", 65) + "f.txt"): importReasonDeep,
 	} {
 		if reasons[name] != want {
@@ -171,14 +172,16 @@ func TestPlanImportRefused(t *testing.T) {
 		{"too large", []zipItem{manifestItem(), {name: "files/a", body: "abcdef"}}, importLimits{Entries: 10, Bytes: 5, Ratio: 1100, RatioFrom: 1 << 20, Manifest: 1 << 20}, "too_large"},
 	} {
 		_, err := planOf(t, buildZip(t, c.items), c.lim)
-		inv, ok := err.(*importInvalid)
+		var inv *importInvalid
+		ok := errors.As(err, &inv)
 		if !ok || inv.Reason != c.reason {
 			t.Errorf("%s: err = %v, want reason %q", c.name, err, c.reason)
 		}
 	}
 	// A deflated entry declaring 1 TiB for a few bytes (a zip bomb whose
 	// headers lie): refused on the central directory, nothing read.
-	if _, err := planOf(t, forgedBomb(t), defaultImportLimits); err == nil || err.(*importInvalid).Reason != "compression" {
+	var inv *importInvalid
+	if _, err := planOf(t, forgedBomb(t), defaultImportLimits); !errors.As(err, &inv) || inv.Reason != "compression" {
 		t.Errorf("forged bomb: %v", err)
 	}
 	// A stored entry that declares another size than it has is a lie too.
@@ -549,7 +552,7 @@ func TestAccountImportRefusals(t *testing.T) {
 	if _, code, _ := it.startImport(it.alexC, teamArc, importMerge); code != http.StatusNotFound {
 		t.Errorf("team archive: %d", code)
 	}
-	before := it.snapshot()
+	var before string
 	for name, c := range map[string]struct {
 		data   []byte
 		reason string

@@ -1213,6 +1213,7 @@ GET /api/v1/tasks response .tasks[].output.name string
 GET /api/v1/tasks response .tasks[].output.parentId string nullable
 GET /api/v1/tasks response .tasks[].output.spaceId number
 GET /api/v1/tasks response .tasks[].progress number
+GET /api/v1/tasks response .tasks[].result any optional
 GET /api/v1/tasks response .tasks[].startedAt number nullable
 GET /api/v1/tasks response .tasks[].state string
 GET /api/v1/trash response . object
@@ -1498,6 +1499,41 @@ PATCH /api/v1/nodes/{id} response .node.shared boolean
 PATCH /api/v1/nodes/{id} response .node.size number
 PATCH /api/v1/nodes/{id} response .node.spaceId number
 PATCH /api/v1/nodes/{id} response .node.thumbnail string
+POST /api/v1/account/import request . object
+POST /api/v1/account/import request .mode string
+POST /api/v1/account/import request .node string
+POST /api/v1/account/import request .passphrase string
+POST /api/v1/account/import response . object
+POST /api/v1/account/import response .addons array
+POST /api/v1/account/import response .addons[] object
+POST /api/v1/account/import response .addons[].added number
+POST /api/v1/account/import response .addons[].error any optional
+POST /api/v1/account/import response .addons[].id string
+POST /api/v1/account/import response .addons[].more number
+POST /api/v1/account/import response .addons[].reason string optional
+POST /api/v1/account/import response .addons[].simplified array
+POST /api/v1/account/import response .addons[].simplified[] any
+POST /api/v1/account/import response .addons[].skipped array
+POST /api/v1/account/import response .addons[].skipped[] any
+POST /api/v1/account/import response .addons[].state string
+POST /api/v1/account/import response .addons[].unchanged number
+POST /api/v1/account/import response .addons[].updated number
+POST /api/v1/account/import response .cancelled boolean
+POST /api/v1/account/import response .files object
+POST /api/v1/account/import response .files.added number
+POST /api/v1/account/import response .files.folders number
+POST /api/v1/account/import response .files.more number
+POST /api/v1/account/import response .files.reason string optional
+POST /api/v1/account/import response .files.skipped array
+POST /api/v1/account/import response .files.skipped[] object
+POST /api/v1/account/import response .files.skipped[].name string
+POST /api/v1/account/import response .files.skipped[].reason string
+POST /api/v1/account/import response .files.state string
+POST /api/v1/account/import response .files.trashed number
+POST /api/v1/account/import response .files.unchanged number
+POST /api/v1/account/import response .files.updated number
+POST /api/v1/account/import response .mode string
+POST /api/v1/account/import response .task number
 POST /api/v1/account/password request . object
 POST /api/v1/account/password request .currentPassword string
 POST /api/v1/account/password request .newPassword string
@@ -2113,6 +2149,7 @@ POST /api/v1/tasks/{id}/retry response .output.name string
 POST /api/v1/tasks/{id}/retry response .output.parentId string nullable
 POST /api/v1/tasks/{id}/retry response .output.spaceId number
 POST /api/v1/tasks/{id}/retry response .progress number
+POST /api/v1/tasks/{id}/retry response .result any optional
 POST /api/v1/tasks/{id}/retry response .startedAt number nullable
 POST /api/v1/tasks/{id}/retry response .state string
 POST /api/v1/zip request . object
@@ -2272,6 +2309,7 @@ error addon_not_configurable
 error addon_not_found
 error addon_unknown_tables
 error already_enabled
+error archive_gone
 error archive_too_large
 error archive_unsupported
 error backend_locked
@@ -2305,12 +2343,18 @@ error conflict_stale
 error directory_unavailable
 error export_disabled
 error export_running
+error failed
 error file_changed
 error file_type_blocked
 error forbidden
 error group_from_directory
+error import_interrupted
+error import_invalid
+error import_over_quota
+error import_running
 error in_trash
 error internal
+error invalid
 error invalid_code
 error invalid_credentials
 error last_admin
@@ -2328,11 +2372,15 @@ error mount_read_only_fs
 error mount_suspect_empty
 error mount_trash_taken
 error mount_unsafe_fs
+error no_room
 error no_setup
 error not_enabled
 error not_found
 error not_implemented
 error not_local
+error passphrase_needed
+error passphrase_required
+error passphrase_wrong
 error password_change_required
 error password_changed
 error quota_exceeded
@@ -2422,6 +2470,7 @@ map (*Server).twoFactorStatus available
 map (*Server).twoFactorStatus enabled
 map (*Server).twoFactorStatus enabledAt
 map (*Server).twoFactorStatus recoveryCodesLeft
+map (*Server).writeImportError error
 map (*Server).writeLinks cursor
 map (*Server).writeLinks links
 route * /api/v1/addons/{id}/*
@@ -2515,6 +2564,7 @@ route PATCH /api/v1/admin/storage/mounts/{id}
 route PATCH /api/v1/admin/users/{id}
 route PATCH /api/v1/links/{id}
 route PATCH /api/v1/nodes/{id}
+route POST /api/v1/account/import
 route POST /api/v1/account/password
 route POST /api/v1/account/sso/link
 route POST /api/v1/account/sso/unlink
