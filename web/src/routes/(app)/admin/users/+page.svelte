@@ -72,6 +72,8 @@
 		emptyPending,
 		isNameTaken,
 		linkCreationKey,
+		personalExportKey,
+		setPersonalExport,
 		passwordKey,
 		planSteps,
 		removeCreate,
@@ -104,6 +106,7 @@
 	const directoryOn = $derived(hasDirectoryAccounts(users));
 	// The server's default of "Create links", as saved (null: not read, the section waits).
 	let savedCreation = $state<LinkCreationDefault | null>(null);
+	let savedExport = $state<boolean | null>(null);
 	let createOpen = $state(false);
 	let resetFor = $state<User | null>(null);
 	let deleteFor = $state<User | null>(null);
@@ -138,7 +141,9 @@
 				await api.directory.listConflicts().catch(() => ({ conflicts: [] }))
 			).conflicts.filter((c) => !c.ignored).length;
 			// The default is not needed to list the people: without it the section stays out.
-			savedCreation = (await api.adminSettings().catch(() => null))?.linkCreation ?? null;
+			const settings = await api.adminSettings().catch(() => null);
+			savedCreation = settings?.linkCreation ?? null;
+			savedExport = settings?.personalExport ?? null;
 		} catch (error) {
 			if (error instanceof ApiError && error.status === 401) await expired();
 			else status = 'error';
@@ -220,8 +225,19 @@
 		if (cancelledRun) return { ok: false, message: m.confirm_cancelled_note() };
 		try {
 			if (step.kind === 'settings') {
-				const settings = await api.updateAdminSettings({ linkCreation: step.linkCreation });
-				savedCreation = settings.linkCreation ?? step.linkCreation;
+				if (step.personalExport !== undefined) {
+					const settings = await api.updateAdminSettings({
+						personalExport: step.personalExport
+					});
+					savedExport = settings.personalExport ?? step.personalExport;
+					// The buttons and the removal window read `canExport`: follow it now.
+					await session.refreshAddons();
+				} else if (step.linkCreation !== undefined) {
+					const settings = await api.updateAdminSettings({
+						linkCreation: step.linkCreation
+					});
+					savedCreation = settings.linkCreation ?? step.linkCreation;
+				}
 			} else if (step.kind === 'create') {
 				const { username, password, isAdmin } = step.create;
 				const { user } = await api.createUser({ username, password, isAdmin });
@@ -280,6 +296,7 @@
 		})
 	);
 
+	const wantedExport = $derived(changes.personalExport ?? savedExport ?? true);
 	const wantedCreation = $derived(changes.linkCreation ?? savedCreation ?? 'everyone');
 	const CREATION_OPTIONS: { value: LinkCreationDefault; label: () => string }[] = [
 		{ value: 'everyone', label: m.admin_links_default_everyone },
@@ -716,6 +733,41 @@
 						{/each}
 					</div>
 					{@render note(noteOf(linkCreationKey))}
+				</fieldset>
+			{/if}
+			{#if savedExport !== null}
+				<fieldset
+					class="mb-4 rounded-lg border border-border bg-card p-4"
+					aria-describedby="export-default-hint"
+				>
+					<legend class="px-1 font-semibold">{m.admin_users_export_title()}</legend>
+					<p id="export-default-hint" class="mb-2 text-sm text-muted-foreground">
+						{m.admin_users_export_hint()}
+					</p>
+					<label
+						class="flex min-h-9 cursor-pointer items-center gap-2 pointer-coarse:min-h-11"
+					>
+						<input
+							type="checkbox"
+							class="size-4.5 cursor-pointer accent-primary"
+							aria-describedby="export-default-hint"
+							checked={wantedExport}
+							onchange={(event) =>
+								edit(
+									setPersonalExport(
+										changes,
+										event.currentTarget.checked,
+										savedExport!
+									),
+									personalExportKey
+								)}
+						/>
+						<span>{m.admin_users_export_label()}</span>
+						{#if changes.personalExport !== undefined}{@render tag(
+								m.admin_badge_changed()
+							)}{/if}
+					</label>
+					{@render note(noteOf(personalExportKey))}
 				</fieldset>
 			{/if}
 			<!-- Wide screens: a table. -->

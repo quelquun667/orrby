@@ -4,6 +4,8 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import TagsIcon from '@lucide/svelte/icons/tags';
+	import ExportButton from '../shared/ExportButton.svelte';
+	import ExportHelp from '../shared/ExportHelp.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { formatRelativeTime } from '#lib/i18n/format.ts';
@@ -87,11 +89,13 @@
 		<Button variant="ghost" size="icon" aria-label={m.notes_manage()} onclick={onmanage}>
 			<TagsIcon aria-hidden="true" />
 		</Button>
+		<ExportButton addon="notes" helpId="notes-export-help" iconOnly />
 		<Button onclick={oncreate} disabled={creating}>
 			<PlusIcon aria-hidden="true" />
 			{m.notes_new()}
 		</Button>
 	</div>
+	<ExportHelp id="notes-export-help" class="px-4 pt-1" />
 
 	<div class="shrink-0 space-y-2 px-4 pt-3 pb-2">
 		<div class="relative">

@@ -1,6 +1,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Api } from '#lib/api/types.ts';
+import { session } from '#lib/auth/session.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
 import type { RemindersFiles } from './files-port.ts';
 import { openLinkReminderDialog } from './link-reminder.ts';
@@ -247,5 +248,18 @@ describe('Link a reminder, from a file', () => {
 		expect(document.activeElement).toBe(opener);
 		const { reminders } = await api.listReminders({ node: 'doc' });
 		expect(reminders.map((r) => r.id)).toEqual([row.dataset.reminder]);
+	});
+});
+
+describe('the Export button of the screen', () => {
+	afterEach(() => {
+		session.canExport = false;
+	});
+
+	it('links to the reminders export', async () => {
+		session.canExport = true;
+		await open();
+		const link = document.querySelector<HTMLAnchorElement>('a[data-export]');
+		expect(link?.getAttribute('href')).toBe('/api/v1/addons/reminders/export');
 	});
 });

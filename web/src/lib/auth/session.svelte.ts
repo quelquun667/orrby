@@ -24,6 +24,8 @@ class Session {
 	addons = $state.raw<AddedAddon[]>([]);
 	/** v0.5: the person may create share and drop links (GET /auth/me `canCreateLinks`). */
 	canCreateLinks = $state(false);
+	/** 1.3: exports are on (GET /auth/me `canExport`); the "Export" buttons hide when false. */
+	canExport = $state(false);
 	/** 1.2: a newer release is out (GET /auth/me `update`, administrators only), else null. */
 	update = $state.raw<MeUpdate | null>(null);
 	#loading: Promise<void> | null = null;
@@ -55,6 +57,7 @@ class Session {
 			this.user = null;
 			this.addons = [];
 			this.canCreateLinks = false;
+			this.canExport = false;
 			this.update = null;
 			if (done) {
 				try {
@@ -63,6 +66,7 @@ class Session {
 					this.user = me.user;
 					this.addons = me.addons ?? [];
 					this.canCreateLinks = me.canCreateLinks === true;
+					this.canExport = me.canExport === true;
 					this.update = me.update ?? null;
 				} catch (error) {
 					if (mine !== this.#generation) return void (await this.#latest);
@@ -123,6 +127,7 @@ class Session {
 			if (mine !== this.#generation) return this.#superseded();
 			this.addons = me.addons ?? [];
 			this.canCreateLinks = me.canCreateLinks === true;
+			this.canExport = me.canExport === true;
 			this.update = me.update ?? null;
 		} catch (error) {
 			if (mine !== this.#generation) return this.#superseded();
@@ -147,6 +152,7 @@ class Session {
 			this.user = null;
 			this.addons = [];
 			this.canCreateLinks = false;
+			this.canExport = false;
 			this.update = null;
 			clearBadges();
 		}
@@ -165,6 +171,7 @@ class Session {
 		this.user = null;
 		this.addons = [];
 		this.canCreateLinks = false;
+		this.canExport = false;
 		this.update = null;
 		clearBadges();
 	}

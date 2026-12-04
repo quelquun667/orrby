@@ -1,6 +1,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '#lib/api/client.ts';
+import { session } from '#lib/auth/session.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
 import { createMockNotesApi } from './mock.ts';
 import Host from './NotesHost.test-host.svelte';
@@ -321,5 +322,18 @@ describe('the rendered view', () => {
 		}
 		expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
 		expect(document.querySelector('script')).toBeNull();
+	});
+});
+
+describe('the Export button of the screen', () => {
+	afterEach(() => {
+		session.canExport = false;
+	});
+
+	it('links to the notes export', async () => {
+		session.canExport = true;
+		await open();
+		const link = document.querySelector<HTMLAnchorElement>('a[data-export]');
+		expect(link?.getAttribute('href')).toBe('/api/v1/addons/notes/export');
 	});
 });
