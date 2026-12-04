@@ -116,7 +116,7 @@ func TestReadMovedBeforeOrAfter(t *testing.T) {
 		t.Fatalf("exceptions %d and %d", len(a.xs), len(b.xs))
 	}
 	for k, xa := range a.xs {
-		if xb := b.xs[k]; xb != xa || xa.fields.place != "Lyon" || xa.fields.description != "Room 2" {
+		if xb := b.xs[k]; xb != xa || xa.place != "Lyon" || xa.description != "Room 2" {
 			t.Errorf("after %+v\nbefore %+v", xa, xb)
 		}
 	}
