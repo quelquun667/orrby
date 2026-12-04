@@ -246,6 +246,12 @@ var tokenRouteDecisions = map[string]bool{
 	"POST /api/v1/public/{token}/upload/*":         true,
 	"POST /api/v1/setup":                           false,
 	"POST /api/v1/setup/checkup":                   false,
+	// The backup of the server (#23): the /admin area, refused to tokens by its prefix.
+	"GET /api/v1/admin/backup":                 false, // the /admin area: a token never reads the state of the server's backup
+	"POST /api/v1/admin/backup":                false, // the /admin area: a token never takes the whole server out
+	"PUT /api/v1/admin/backup/schedule":        false, // the /admin area: a token never changes the automatic backup
+	"POST /api/v1/admin/backup/run":            false, // the /admin area: a token never starts a backup
+	"GET /api/v1/admin/backup/archives/{name}": false, // the /admin area: a token never downloads a backup of the folder
 	// The restore at setup (#23): no session, no token.
 	"GET /api/v1/setup/restore":              false,
 	"POST /api/v1/setup/restore":             false,
