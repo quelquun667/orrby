@@ -510,12 +510,37 @@ func (s *Server) setupRestoreManifest(w http.ResponseWriter, r *http.Request) {
 // restoreRoomNeeded is the free space a restore of m needs on the data
 // disk before it starts: the database and the key, the objects too when
 // they go to the local storage, by 5 % more, plus restoreRoomMargin. Pure.
-func restoreRoomNeeded(m serverbackup.Manifest) uint64 {
+func restoreRoomNeeded(m serverbackup.Manifest) uint64 { return restoreRoomNeededWith(m, 0) }
+
+// restoreRoomNeededWith is restoreRoomNeeded once present bytes of objects
+// are already in the local storage: an earlier restore of the same archive
+// that stopped on a full disk wrote them, and the core keeps an object that
+// is there with its size. They are not needed again, up to ObjectBytes.
+// Pure.
+func restoreRoomNeededWith(m serverbackup.Manifest, present int64) uint64 {
 	need := max(m.DatabaseBytes, 0) + 1<<10
 	if m.Storage.Kind == storage.KindLocal {
-		need += max(m.ObjectBytes, 0)
+		need += max(m.ObjectBytes-max(present, 0), 0)
 	}
 	return uint64(need) + uint64(need)/20 + restoreRoomMargin //nolint:gosec // G115: need is positive
+}
+
+// localObjectBytes is what the objects and thumbnails of the local storage
+// under dataDir hold: regular files only, never through a link.
+func localObjectBytes(dataDir string) int64 {
+	var n int64
+	for _, sub := range []string{"objects", "thumbs"} {
+		_ = filepath.WalkDir(filepath.Join(dataDir, "files", sub), func(_ string, d fs.DirEntry, err error) error {
+			if err != nil || !d.Type().IsRegular() {
+				return nil //nolint:nilerr // what cannot be read is not counted
+			}
+			if info, err := d.Info(); err == nil {
+				n += info.Size()
+			}
+			return nil
+		})
+	}
+	return n
 }
 
 func (s *Server) setupRestoreStart(w http.ResponseWriter, r *http.Request) {
@@ -583,7 +608,16 @@ func (s *Server) setupRestoreStart(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	if free < restoreRoomNeeded(m) {
+	// Objects an earlier attempt wrote are kept (same size): only what is
+	// missing is needed. After this check, the restore writes at most the
+	// database, the key and ObjectBytes less what is already there; an
+	// object replaced because its size differs is written to a temporary
+	// file then renamed, so one object at a time more, under the margin.
+	present := int64(0)
+	if m.Storage.Kind == storage.KindLocal {
+		present = localObjectBytes(s.dataDir)
+	}
+	if free < restoreRoomNeededWith(m, present) {
 		writeError(w, errRestoreNoSpace.status, errRestoreNoSpace.code, errRestoreNoSpace.message)
 		return
 	}

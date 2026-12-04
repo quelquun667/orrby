@@ -3,13 +3,19 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 
 	"github.com/quelquun667/orrby/internal/serverbackup"
+	"github.com/quelquun667/orrby/internal/storage"
 )
 
 // A setup that starts and ends while a restore request's body is still
@@ -57,6 +63,58 @@ func TestRestoreRefusedWhenSetupEndsDuringItsBody(t *testing.T) {
 	}
 	if n := re.count(`SELECT count(*) FROM users`); n != 1 {
 		t.Errorf("%d accounts", n)
+	}
+}
+
+// A restore stopped by a full disk halfway resumes with only the room the
+// objects still missing need: those it wrote are kept, so not needed again.
+func TestRestoreResumesWithTheRoomStillMissing(t *testing.T) {
+	re := newRestoreEnv(t)
+	re.archive(goodBackup, "good")
+	m, err := fakeManifest(re.srv.restore.known)(t.Context(), strings.NewReader("good"), restorePass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const written = 3000 // of the 5000 bytes of objects
+	re.restore = func(context.Context, io.Reader, string, serverbackup.Target, func(serverbackup.Progress)) (serverbackup.Manifest, serverbackup.End, error) {
+		for i, size := range []int{2000, 1000} {
+			dir := filepath.Join(re.data, "files", []string{"objects", "thumbs"}[i], "ab")
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return serverbackup.Manifest{}, serverbackup.End{}, err
+			}
+			if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("ab%d", i)), make([]byte, size), 0o600); err != nil {
+				return serverbackup.Manifest{}, serverbackup.End{}, err
+			}
+		}
+		return serverbackup.Manifest{}, serverbackup.End{}, fmt.Errorf("%w: %w", serverbackup.ErrNoSpace, syscall.ENOSPC)
+	}
+	wantStatus(t, re.do(http.MethodPost, "/api/v1/setup/restore", folderSource(goodBackup)), http.StatusAccepted)
+	if j := re.waitJob(); j.State != restoreFailed || j.Error == nil || j.Error.Code != "backup_no_space" {
+		t.Fatalf("job = %+v", j)
+	}
+	need := restoreRoomNeededWith(m, written)
+	if need >= restoreRoomNeeded(m) || need != restoreRoomNeededWith(serverbackup.Manifest{DatabaseBytes: m.DatabaseBytes,
+		ObjectBytes: m.ObjectBytes - written, Storage: m.Storage}, 0) {
+		t.Fatalf("need %d after %d bytes written, %d before", need, written, restoreRoomNeeded(m))
+	}
+	re.free.Store(need - 1)
+	wantError(t, re.do(http.MethodPost, "/api/v1/setup/restore", folderSource(goodBackup)), http.StatusInsufficientStorage, "backup_no_space")
+	re.restore = func(context.Context, io.Reader, string, serverbackup.Target, func(serverbackup.Progress)) (serverbackup.Manifest, serverbackup.End, error) {
+		return serverbackup.Manifest{}, serverbackup.End{}, nil
+	}
+	re.free.Store(need)
+	wantStatus(t, re.do(http.MethodPost, "/api/v1/setup/restore", folderSource(goodBackup)), http.StatusAccepted)
+	if j := re.waitJob(); j.State != restoreDone {
+		t.Errorf("job = %+v", j)
+	}
+	// Never below what the database needs, nor for a bucket.
+	if restoreRoomNeededWith(m, 1<<40) != restoreRoomNeeded(serverbackup.Manifest{DatabaseBytes: m.DatabaseBytes, Storage: m.Storage}) {
+		t.Error("more bytes present than the objects hold lowered the need further")
+	}
+	s3 := m
+	s3.Storage.Kind = storage.KindS3
+	if restoreRoomNeededWith(s3, written) != restoreRoomNeeded(s3) {
+		t.Error("a bucket's restore counts the local files")
 	}
 }
 
