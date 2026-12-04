@@ -247,6 +247,9 @@ func TestBootTakesANewCopyWhenTheFirstIsGone(t *testing.T) {
 				t.Fatalf("state %v, copies %v", s, updateCopies(t, backups))
 			}
 			namesCopy(t, database, "up", fresh, "after the loss")
+			if n := chainRows(t, openCopy(t, fresh)); n != 0 {
+				t.Fatalf("the new copy holds %d rows of the update left before", n)
+			}
 		})
 	}
 }
@@ -322,5 +325,58 @@ func TestApplyRetriesReuseTheFirstCopy(t *testing.T) {
 	}
 	if n := chainRows(t, database); n != 0 {
 		t.Fatalf("the update finished, %d rows left", n)
+	}
+}
+
+// The copy cannot be recorded: it is removed, and the addon that waits for
+// it is not migrated and is in error with the reason.
+func TestBootWithoutRecordingTheCopyMigratesNothing(t *testing.T) {
+	database := testDB(t)
+	backups := filepath.Join(t.TempDir(), "backups")
+	markAdded(t, database, "up")
+	bootOnce(t, database, backups, &fake{id: "up", migrations: upTo("up", 1, 0)})
+	if _, err := database.ExecContext(t.Context(), `CREATE TRIGGER no_chain BEFORE INSERT ON settings
+		WHEN NEW.key = '`+chainKey+`' BEGIN SELECT RAISE(ABORT, 'settings are read-only'); END`); err != nil {
+		t.Fatal(err)
+	}
+	s := bootOnce(t, database, backups, &fake{id: "up", migrations: upTo("up", 2, 0)})
+	if s["up"] != api.AddonInError || version(t, database, "up") != 1 {
+		t.Fatalf("state %v, version %d", s, version(t, database, "up"))
+	}
+	if c := updateCopies(t, backups); len(c) != 0 {
+		t.Fatalf("a copy no retry would find again was left: %v", c)
+	}
+	if got := lastError(t, database, "up").String; !strings.Contains(got, "record the copy taken before this update") ||
+		!strings.HasSuffix(got, "; nothing was migrated") {
+		t.Fatalf("last_error %q", got)
+	}
+}
+
+// While an add of an addon at an older schema has not finished, adds of
+// other addons take their own copies and prune the older ones, never the
+// first copy of that update.
+func TestApplyKeepsTheFirstCopyWhileOtherAddonsAreAdded(t *testing.T) {
+	database := testDB(t)
+	backups := filepath.Join(t.TempDir(), "backups")
+	markAdded(t, database, "up")
+	bootOnce(t, database, backups, &fake{id: "up", migrations: upTo("up", 1, 0)})
+	if _, err := database.ExecContext(t.Context(), `UPDATE addons SET state = 'removed' WHERE id = 'up'`); err != nil {
+		t.Fatal(err)
+	}
+	addons := []addon.Addon{&fake{id: "up", migrations: upTo("up", 3, 3)}}
+	for i := range keepBackups + 1 {
+		id := fmt.Sprintf("f%d", i+1)
+		addons = append(addons, &fake{id: id, migrations: upTo(id, 1, 0)})
+	}
+	reg := applyRegistry(t, database, backups, time.Second, addons...)
+	first := mustApply(t, reg, Change{ID: "up"}).Backup
+	for _, a := range addons[1:] {
+		id := a.Manifest().ID
+		if out := mustApply(t, reg, Change{ID: id}); out.Backup == first || stateOf(reg.byID[id]) != api.AddonRunning {
+			t.Fatalf("add %s: %+v", id, out)
+		}
+	}
+	if _, err := os.Stat(first); err != nil {
+		t.Fatalf("the first copy of the unfinished update was pruned: %v", err)
 	}
 }
