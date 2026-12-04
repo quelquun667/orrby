@@ -31,7 +31,8 @@ func main() {
 	}
 }
 
-// run reads the configuration and runs Orrby (internal/app) until a signal.
+// run reads the configuration and runs Orrby (internal/app) until a signal;
+// a restore made at setup restarts it in the same process (app.Serve).
 func run(logger *slog.Logger) error {
 	// The same file types on every machine (the image has no mime.types).
 	if err := quota.RegisterMimeTypes(); err != nil {
@@ -45,7 +46,7 @@ func run(logger *slog.Logger) error {
 	// copy taken before migrating cleanly instead of killing it half-written.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return app.Run(ctx, app.Options{Config: cfg, Logger: logger, Version: version})
+	return app.Serve(ctx, app.Options{Config: cfg, Logger: logger, Version: version})
 }
 
 // command runs `orrby <args>` against the running Orrby of the same data
