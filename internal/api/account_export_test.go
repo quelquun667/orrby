@@ -359,6 +359,57 @@ func TestAccountExportAddonFails(t *testing.T) {
 	}
 }
 
+// At most maxAccountExports exports at once on the server, whoever asks:
+// one more is answered 503 busy, as a zip without a slot.
+func TestAccountExportServerSlots(t *testing.T) {
+	f := newFilesTest(t, func(o *Options) { o.Addons = newExportAddons(t, http.StatusOK) })
+	for range maxAccountExports {
+		if !f.srv.exports.takeSlot() {
+			t.Fatal("takeSlot")
+		}
+	}
+	for _, c := range []*http.Cookie{f.alexC, f.adminC} {
+		rec := f.do(http.MethodGet, "/api/v1/account/export", nil, withCookie(c))
+		wantError(t, rec, http.StatusServiceUnavailable, "busy")
+		if rec.Header().Get("Retry-After") == "" {
+			t.Error("busy without Retry-After")
+		}
+	}
+	// The per-person lock was given back with the refusal, and each archive
+	// gives its server slot back.
+	f.srv.exports.releaseSlot()
+	wantStatus(t, f.do(http.MethodGet, "/api/v1/account/export", nil, withCookie(f.alexC)), http.StatusOK)
+	wantStatus(t, f.do(http.MethodGet, "/api/v1/account/export", nil, withCookie(f.adminC)), http.StatusOK)
+	f.srv.exports.releaseSlot()
+}
+
+// Without the uploads' margin free on the disk of the data, no addon's
+// export is spooled: each is told in the manifest, and the archive is whole.
+func TestAccountExportNoRoom(t *testing.T) {
+	f := newFilesTest(t, func(o *Options) { o.Addons = newExportAddons(t, http.StatusOK) })
+	f.addFile("top", f.alexSpace, "", "top.txt", "top")
+	f.srv.uploads.freeSpace = func(string) (uint64, error) { return uploadDiskMargin - 1, nil }
+	got, m := exportOf(t, f, f.alexC)
+	if names := zipNames(got); names != "README.txt,files/,files/top.txt,orrby-export.json" {
+		t.Errorf("archive = %s", names)
+	}
+	want := []exportAddonJSON{
+		{ID: "notes", State: "error", Error: "no_room"},
+		{ID: "calendar", State: "error", Error: "no_room"},
+		{ID: "reminders", State: "error", Error: "addon_in_error"},
+	}
+	for i := range want {
+		if i >= len(m.Addons) || m.Addons[i] != want[i] {
+			t.Fatalf("manifest addons = %+v, want %+v", m.Addons, want)
+		}
+	}
+	// With the margin free, the addons are back.
+	f.srv.uploads.freeSpace = func(string) (uint64, error) { return uploadDiskMargin + 1<<20, nil }
+	if _, m = exportOf(t, f, f.alexC); m.Addons[0].State != "exported" || m.Addons[1].State != "exported" {
+		t.Errorf("with room: %+v", m.Addons)
+	}
+}
+
 // Without a session: 401; with an API token: refused like the whole
 // /account area.
 // While exports are off, an API token gets no addon export either.

@@ -140,7 +140,7 @@ type exportFilesJSON struct {
 
 // exportAddonJSON is one addon's part. State is "exported", "not_added"
 // (absent from this server) or "error" (Error says why: addon_in_error,
-// http_<status>, too_large, invalid, failed).
+// http_<status>, no_room, too_large, invalid, failed).
 type exportAddonJSON struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
@@ -172,11 +172,35 @@ archive. Calendar and reminders files also open in other calendar apps, and
 notes in any Markdown editor.
 `
 
+// maxAccountExports is how many exports are made at once on the whole
+// server, whoever asks: each plans up to 50,000 nodes in memory and spools
+// each addon's export on the disk, on top of its slot among the zips.
+const maxAccountExports = 2
+
 // exportLocks holds the accounts whose export is being made: one at a time
-// per person.
+// per person, and maxAccountExports at a time for the server (slots).
 type exportLocks struct {
 	mu      sync.Mutex
 	running map[int64]bool
+	slots   int
+}
+
+// takeSlot takes one of the server's maxAccountExports slots, or reports
+// false when all are taken.
+func (l *exportLocks) takeSlot() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.slots >= maxAccountExports {
+		return false
+	}
+	l.slots++
+	return true
+}
+
+func (l *exportLocks) releaseSlot() {
+	l.mu.Lock()
+	l.slots--
+	l.mu.Unlock()
 }
 
 // take marks userID's export as running, or reports false when one is.
@@ -211,8 +235,8 @@ type fetchedPart struct {
 // accountExport: GET /account/export (owner's decision, 2026-12-04). Only
 // the caller's own data: their personal space, and each addon's export
 // made as them. Refused while exports are off (403 export_disabled); one
-// at a time per person (409 export_running); a slot of the zips of the
-// server (503 busy). The tree is planned, and the addons' exports read,
+// at a time per person (409 export_running); maxAccountExports at a time on
+// the server, and a slot of the zips of the server (503 busy). The tree is planned, and the addons' exports read,
 // before the first byte; past it an error cuts the connection, as a zip's.
 func (s *Server) accountExport(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -231,6 +255,12 @@ func (s *Server) accountExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.exports.release(sess.user.ID)
+	if !s.exports.takeSlot() {
+		w.Header().Set("Retry-After", "5")
+		writeError(w, http.StatusServiceUnavailable, "busy", "Too many exports are being made right now. Try again in a few seconds.")
+		return
+	}
+	defer s.exports.releaseSlot()
 	release, ok := s.zipSlot(w, r)
 	if !ok {
 		return
@@ -469,6 +499,15 @@ func (s *Server) fetchAddonExport(ctx context.Context, sess *session, p exportPa
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return fail("http_" + strconv.Itoa(resp.StatusCode))
+	}
+	// The spool file is on the disk of the data: it must keep the uploads'
+	// margin free, as an upload or an addon's write does (DiskRoom).
+	if err := s.DiskRoom(0); err != nil {
+		s.logger.WarnContext(ctx, "addon export spool", slog.String("addon", p.ID), slog.String("error", err.Error()))
+		if errors.Is(err, ErrNoRoom) {
+			return fail("no_room")
+		}
+		return fail("failed")
 	}
 	if fp.file, err = s.SpoolFile(); err != nil {
 		s.logger.WarnContext(ctx, "addon export spool", slog.String("addon", p.ID), slog.String("error", err.Error()))
