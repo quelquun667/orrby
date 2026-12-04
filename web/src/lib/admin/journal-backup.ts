@@ -37,6 +37,12 @@ export function failureReason(reason: string, locale: Locale): string {
 			return m.journal_backup_reason_folder({}, o);
 		case 'storage_unavailable':
 			return m.journal_backup_reason_storage({}, o);
+		// A download stopped on the way (internal/api: exportCancelled, exportFailed).
+		case 'cancelled':
+			return m.journal_backup_reason_cancelled({}, o);
+		case 'failed':
+		case 'backup_failed':
+			return m.journal_backup_reason_failed({}, o);
 		default:
 			return reason;
 	}
@@ -58,11 +64,21 @@ export function describeBackupEvent(
 	const missing =
 		count(d.missing) > 0 ? [m.journal_backup_part_missing({ count: count(d.missing) }, o)] : [];
 	switch (event.action) {
-		case 'backup.download':
+		case 'backup.download': {
+			// A `reason`: the download stopped on the way (the browser's
+			// connection lost, a server error) and the file is incomplete.
+			const reason = text(d.reason);
+			if (reason) {
+				return m.journal_backup_download_stopped(
+					{ actor, detail: parens([...size, failureReason(reason, locale)], locale) },
+					o
+				);
+			}
 			return m.journal_backup_download(
 				{ actor, detail: parens([...size, ...missing], locale) },
 				o
 			);
+		}
 		case 'backup.folder': {
 			const manual = event.actor !== null;
 			const reason = text(d.reason);
