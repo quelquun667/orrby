@@ -4519,6 +4519,7 @@ export type AuditAction =
 	| 'link.disable'
 	| 'token.create'
 	| 'token.revoke'
+	| 'account.export'
 	| 'setting.update'
 	| 'setting.file_type_add'
 	| 'setting.file_type_remove'
@@ -4556,6 +4557,7 @@ export type AuditArea =
 	| 'node'
 	| 'link'
 	| 'token'
+	| 'account'
 	| 'setting'
 	| 'storage'
 	| 'mount'
@@ -4640,7 +4642,10 @@ export type AuditDetailKey =
 	| 'groups_created'
 	| 'groups_updated'
 	| 'held'
-	| 'folders';
+	| 'folders'
+	| 'files'
+	| 'addons'
+	| 'items';
 
 export interface AuditResponse {
 	events: AuditEvent[];

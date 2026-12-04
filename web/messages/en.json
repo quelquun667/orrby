@@ -3253,6 +3253,7 @@
 	"journal_area_storage": "Storage",
 	"journal_area_mount": "Mounted spaces",
 	"journal_area_addon": "Components",
+	"journal_area_account": "Account data",
 	"journal_area_directory": "Directory",
 	"journal_area_upload": "Refused uploads",
 	"journal_someone": "Someone",

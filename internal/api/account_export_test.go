@@ -4,7 +4,9 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -65,6 +67,11 @@ func TestExportEntryName(t *testing.T) {
 		{"a\\b.md", "", false},
 		{"./a.md", "", false},
 		{"", "", false},
+		// Only zipPathSafe sees these: path.Clean keeps them as they are.
+		{"a\x01b.md", "", false},
+		{"Work/\x1b[31m.md", "", false},
+		{"bad\xff.md", "", false},
+		{"bad\xc3/x.md", "", false},
 	} {
 		got, ok := exportEntryName("notes/", c.name)
 		if got != c.want || ok != c.ok {
@@ -356,6 +363,124 @@ func TestAccountExportAddonFails(t *testing.T) {
 	_, m = exportOf(t, f, f.alexC)
 	if m.Addons[1] != (exportAddonJSON{ID: "calendar", State: "error", Error: "too_large"}) {
 		t.Errorf("calendar over the bound = %+v", m.Addons[1])
+	}
+}
+
+// An addon's zip entry is copied under its checked name with a header of
+// the core's own: no Extra field of the addon's (an Info-ZIP Unicode Path,
+// 0x7075, naming "../evil.md", would be read first by some unzip tools),
+// and an entry of an unknown method is left out.
+func TestAccountExportAddonHeaders(t *testing.T) {
+	addons := newExportAddons(t, http.StatusOK)
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	evil := []byte("../evil.md")
+	extra := append([]byte{0x75, 0x70, byte(len(evil) + 5), 0, 1, 0, 0, 0, 0}, evil...)
+	for _, h := range []*zip.FileHeader{
+		{Name: "Plan.md", Method: zip.Deflate, Extra: extra},
+		{Name: "Odd.md", Method: 99},
+	} {
+		var w io.Writer
+		var err error
+		if h.Method == 99 {
+			w, err = zw.CreateRaw(h)
+		} else {
+			w, err = zw.CreateHeader(h)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write([]byte("# Plan"))
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	addons.handlers["notes"] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(buf.Bytes())
+	})
+	f := newFilesTest(t, func(o *Options) { o.Addons = addons })
+	rec := f.do(http.MethodGet, "/api/v1/account/export", nil, withCookie(f.alexC))
+	wantStatus(t, rec, http.StatusOK)
+	zr, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seen bool
+	for _, e := range zr.File {
+		switch e.Name {
+		case "notes/Odd.md":
+			t.Error("an entry of an unknown method was copied")
+		case "notes/Plan.md":
+			seen = true
+			if bytes.Contains(e.Extra, []byte{0x75, 0x70}) || bytes.Contains(e.Extra, evil) {
+				t.Errorf("the addon's Extra was copied: %x", e.Extra)
+			}
+			rc, err := e.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b, _ := io.ReadAll(rc); string(b) != "# Plan" {
+				t.Errorf("notes/Plan.md = %q", b)
+			}
+		}
+	}
+	if !seen {
+		t.Error("notes/Plan.md is not in the archive")
+	}
+}
+
+// A space over the bounds of one zip: 422 zip_too_large before the first
+// byte, with a message of the export's own (nothing to choose fewer of).
+func TestAccountExportTooLarge(t *testing.T) {
+	f := newFilesTest(t, func(o *Options) { o.Addons = newExportAddons(t, http.StatusOK) })
+	for _, id := range []string{"a", "b", "c"} {
+		f.addFile(id, f.alexSpace, "", id+".txt", id)
+	}
+	old := defaultZipLimits
+	defaultZipLimits.Entries = 2
+	t.Cleanup(func() { defaultZipLimits = old })
+	d := wantError(t, f.do(http.MethodGet, "/api/v1/account/export", nil, withCookie(f.alexC)),
+		http.StatusUnprocessableEntity, "zip_too_large")
+	if !strings.HasPrefix(d.Message, "Your space has too many items to export in one archive: at most 50000 items and 100 GB.") {
+		t.Errorf("message = %q", d.Message)
+	}
+	// POST /zip keeps its own.
+	d = wantError(t, f.zipAsk(f.alexC, "a", "b", "c"), http.StatusUnprocessableEntity, "zip_too_large")
+	if !strings.HasPrefix(d.Message, "This selection") {
+		t.Errorf("POST /zip message = %q", d.Message)
+	}
+}
+
+// Each archive sent writes one line to the audit log: who, and how many
+// items; no name nor content of it. A refused export writes none.
+func TestAccountExportAudited(t *testing.T) {
+	f := newFilesTest(t, func(o *Options) { o.Addons = newExportAddons(t, http.StatusOK) })
+	f.addNode("docs", f.alexSpace, "", "Docs", true)
+	f.addFile("a", f.alexSpace, "docs", "secret-name.txt", "alpha")
+	exportOf(t, f, f.alexC)
+	const q = `SELECT count(*) FROM audit_log WHERE action = 'account.export'`
+	if n := f.count(q+` AND actor_id = ? AND target_id = ?`, f.alex.ID, strconv.FormatInt(f.alex.ID, 10)); n != 1 {
+		t.Fatalf("account.export lines of alex = %d, want 1", n)
+	}
+	var details string
+	if err := f.db.QueryRowContext(t.Context(), `SELECT details FROM audit_log WHERE action = 'account.export'`).Scan(&details); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]float64
+	if err := json.Unmarshal([]byte(details), &got); err != nil {
+		t.Fatalf("details %q: %v", details, err)
+	}
+	if got["files"] != 1 || got["folders"] != 1 || got["bytes"] != 5 || got["addons"] != 2 || got["items"] != 4 {
+		t.Errorf("details = %s", details)
+	}
+	if strings.Contains(details, "secret-name") || strings.Contains(details, "Plan") {
+		t.Errorf("a name in the log: %s", details)
+	}
+	f.srv.exports.take(f.alex.ID)
+	wantStatus(t, f.do(http.MethodGet, "/api/v1/account/export", nil, withCookie(f.alexC)), http.StatusConflict)
+	f.srv.exports.release(f.alex.ID)
+	if n := f.count(q); n != 1 {
+		t.Errorf("account.export lines after a refusal = %d, want 1", n)
 	}
 }
 

@@ -30,6 +30,7 @@ import (
 
 	"github.com/quelquun667/orrby/internal/access"
 	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/audit"
 	"github.com/quelquun667/orrby/internal/db/store"
 )
 
@@ -48,6 +49,15 @@ var errExportDisabled = &apiError{status: http.StatusForbidden, code: "export_di
 // first one is still being sent.
 var errExportRunning = &apiError{status: http.StatusConflict, code: "export_running",
 	message: "An export of your data is already being made. Wait until it ends."}
+
+// errExportTooLarge answers an export whose personal space is over the
+// bounds of one zip (defaultZipLimits): the code of a zip's, a message of
+// its own, since nothing can be chosen here.
+var errExportTooLarge = &apiError{status: http.StatusUnprocessableEntity, code: "zip_too_large",
+	message: "Your space has too many items to export in one archive: at most " +
+		strconv.Itoa(defaultZipLimits.Entries) + " items and " +
+		strconv.FormatInt(defaultZipLimits.Bytes>>30, 10) + " GB. " +
+		"Download your folders one by one instead."}
 
 // personalExportOf is whether exports are on: the stored value (has) when
 // it is "true" or "false", else the default of the setup's audience: on for
@@ -277,6 +287,9 @@ func (s *Server) accountExport(w http.ResponseWriter, r *http.Request) {
 	extend(0)
 
 	root, plan, hasSpace, err := s.exportPlan(ctx, sess.user)
+	if errors.Is(err, errZipTooLarge) {
+		err = errExportTooLarge
+	}
 	if err != nil {
 		s.writeTxError(w, r, err)
 		return
@@ -291,7 +304,7 @@ func (s *Server) accountExport(w http.ResponseWriter, r *http.Request) {
 	}()
 	for _, p := range exportParts {
 		extend(0)
-		fp := s.fetchAddonExport(ctx, sess, p)
+		fp := s.fetchAddonExport(ctx, p)
 		parts = append(parts, fp)
 		if ctx.Err() != nil {
 			return
@@ -317,6 +330,24 @@ func (s *Server) accountExport(w http.ResponseWriter, r *http.Request) {
 		}
 		panic(http.ErrAbortHandler)
 	}
+	if err := s.auditAlone(r, exportEvent(sess.user, manifest)); err != nil {
+		s.logger.WarnContext(ctx, "audit the export", slog.String("error", err.Error()))
+	}
+}
+
+// exportEvent is the line of the audit log of a whole archive sent: who,
+// and how many items it held; nothing of their names nor content. Pure.
+func exportEvent(u store.User, m exportManifestJSON) audit.Event {
+	addons, items := 0, 0
+	for _, a := range m.Addons {
+		if a.State == "exported" {
+			addons++
+			items += a.Items
+		}
+	}
+	return audit.Event{Action: audit.AccountExport, Target: userTarget(u), Details: map[string]any{
+		"files": m.Files.Files, "folders": m.Files.Folders, "bytes": m.Files.Bytes, "addons": addons, "items": items,
+	}}
 }
 
 // writeAccountExport writes the archive to w: files/, the addons' parts,
@@ -405,11 +436,14 @@ func writeExportPart(ctx context.Context, zw *zip.Writer, p fetchedPart, now tim
 			return err
 		}
 		name, ok := exportEntryName(p.part.Name, f.Name)
-		if !ok {
+		if !ok || (f.Method != zip.Store && f.Method != zip.Deflate) {
 			continue
 		}
-		fh := f.FileHeader
-		fh.Name = name
+		// Only what the copy needs, never the addon's own header: its Extra
+		// may hold another name (Info-ZIP's Unicode Path, 0x7075) that an
+		// unzip tool would read before the checked one.
+		fh := zip.FileHeader{Name: name, Method: f.Method, CRC32: f.CRC32, CompressedSize64: f.CompressedSize64,
+			UncompressedSize64: f.UncompressedSize64, Modified: f.Modified}
 		if strings.HasSuffix(name, "/") {
 			if _, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store, Modified: fh.Modified}); err != nil {
 				return err
@@ -455,7 +489,7 @@ func exportEntryName(dir, name string) (string, bool) {
 // request's context as serveAddon gives it (RequestUser). The answer waits
 // in a spool file, so that an error is told in the manifest rather than
 // cutting the archive. A part never fails the whole export.
-func (s *Server) fetchAddonExport(ctx context.Context, sess *session, p exportPart) fetchedPart {
+func (s *Server) fetchAddonExport(ctx context.Context, p exportPart) fetchedPart {
 	fp := fetchedPart{part: p, json: exportAddonJSON{ID: p.ID}}
 	fail := func(code string) fetchedPart {
 		if fp.file != nil {
@@ -484,7 +518,6 @@ func (s *Server) fetchAddonExport(ctx context.Context, sess *session, p exportPa
 	asCaller := http.HandlerFunc(func(w http.ResponseWriter, in *http.Request) {
 		// The caller's own context: its session, and the gate it entered
 		// (#329), which ends this call with the request.
-		_ = sess
 		h.ServeHTTP(w, in.WithContext(ctx))
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, prefix+"/export", nil)

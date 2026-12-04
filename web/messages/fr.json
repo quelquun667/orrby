@@ -3303,6 +3303,7 @@
 	"journal_area_storage": "Stockage",
 	"journal_area_mount": "Espaces montés",
 	"journal_area_addon": "Composants",
+	"journal_area_account": "Données du compte",
 	"journal_area_directory": "Annuaire",
 	"journal_area_upload": "Envois refusés",
 	"journal_someone": "Quelqu’un",
