@@ -71,6 +71,7 @@ func typ[T any]() reflect.Type { return reflect.TypeFor[T]() }
 var apiV1Routes = map[string]v1Route{
 	"POST /account/password":   {req: []any{typ[changePasswordRequest]()}},
 	"GET /account/export":      {},
+	"POST /account/import":     {req: []any{typ[importRequest]()}, resp: []any{typ[importStartedJSON](), typ[importReportJSON]()}},
 	"POST /account/export":     {req: []any{typ[exportPassphraseRequest]()}},
 	"GET /account/sso":         {resp: []any{typ[accountSSOJSON]()}},
 	"POST /account/sso/link":   {req: []any{typ[ssoLinkRequest]()}, resp: []any{obj{"url": typ[string]()}}},

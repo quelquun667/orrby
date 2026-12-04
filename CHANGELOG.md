@@ -10,6 +10,20 @@ published.
 
 ## [Unreleased]
 
+### Fixed
+
+- **An update that changes only a component's tables** (Notes, Calendar,
+  Reminders...) now copies the database first, to
+  `backups/orrby-before-component-update-<date>.db`, so that you can go back
+  to the version you ran before. When the copy cannot be taken (no space
+  left, for example), that component is not updated and shows the reason in
+  Administration, Components; the others start. When that update fails,
+  the next starts of the same version reuse the same copy instead of taking
+  another, and the error names it: it always takes you back to the version
+  that ran just before. An update that also changes the core's tables uses
+  the core's copy for the components instead of taking a second one. See
+  [Roll back](docs/upgrade.md#roll-back).
+
 ### New
 
 - **Notes, export and import**: export all your notes as Markdown files in a
@@ -30,6 +44,19 @@ published.
   can be encrypted with a passphrase of at least 12 characters. Orrby or the
   [age](https://age-encryption.org) tool opens it; nothing else does, and
   Orrby does not keep the passphrase.
+- **Bring your data back**: import an Orrby archive, protected by a
+  passphrase or not, into your account. Merge doubles nothing; replace puts
+  your personal files in the trash first, where you can still restore them,
+  and asks for your password again. The import runs in the background and
+  ends with a summary of what was added, updated, left as it was or skipped.
+  A file you changed since the archive is replaced as an upload replaces
+  it: a new version when your space keeps the version history; otherwise
+  the old file goes to the trash (it counts in your quota) and the summary
+  counts it as replaced. Imported files carry the date of the import, not
+  the date they had. If Orrby stops in the middle of an import, the summary
+  says it was interrupted (not cancelled), keeps what was already brought
+  back, and the import does not start again by itself: start it again from
+  My account.
 - **An Export button in Notes, Calendar and Reminders**: one click downloads
   your notes, events or reminders. Administration, Users has the switch
   "Everyone can export their data", saved with the other settings, and the

@@ -105,13 +105,16 @@ func Run(ctx context.Context, o Options) (err error) {
 			logger.Error("close database", "error", err.Error())
 		}
 	}()
-	schemaVersion, err := db.Migrate(ctx, database, backupDir, logger)
+	// coreCopy is the copy taken before the core migrated at this start
+	// (none without a migration): an update of the addons at the same start
+	// reuses it.
+	schemaVersion, coreCopy, err := db.MigrateCopy(ctx, database, backupDir, logger)
 	if err != nil {
 		return err
 	}
 	// Counted once the migrations succeeded: a copy taken before a failed
 	// migration is reused only while this counter has not moved.
-	boots, err := db.RecordBoot(ctx, database)
+	boots, err := db.RecordBootOf(ctx, database, o.Version)
 	if err != nil {
 		return err
 	}
@@ -194,6 +197,7 @@ func Run(ctx context.Context, o Options) (err error) {
 	addons = addonhost.New(addonhost.Options{
 		DB: database, Logger: logger, Addons: compiled, Scheduler: sched, Slots: slots,
 		Secrets: vault, Tasks: taskQueue, StartTimeout: o.startTimeout, BackupDir: backupDir,
+		Version: o.Version, CoreCopy: coreCopy,
 	})
 
 	// The Tools service, or the local ffmpeg, and the internal listener it

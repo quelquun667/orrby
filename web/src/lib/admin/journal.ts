@@ -562,6 +562,8 @@ export function describeEvent(event: AuditEvent, locale: Locale = getLocale()): 
 				: m.journal_addon_update({ actor, target }, o);
 		}
 
+		case 'account.import':
+			return m.journal_account_import({ actor }, o);
 		case 'account.export':
 			return d.reason
 				? m.journal_account_export_cut({ actor }, o)
