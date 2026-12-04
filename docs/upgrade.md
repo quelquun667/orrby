@@ -282,14 +282,14 @@ sudo systemctl stop orrby
 sudo cp /usr/local/bin/orrby /usr/local/bin/orrby.old
 sudo install -m 0755 orrby /usr/local/bin/orrby
 sudo systemctl start orrby
-journalctl -u orrby | grep -E 'copied before migrating|database ready'
+journalctl -u orrby | grep -E 'copied before|reusing the copy|database ready'
 ```
 
 The copies of the database taken before a migration are in `/var/lib/orrby/backups`. To go back, replace `orrby.db` by the copy as in "Roll back" below (with the service stopped, and `chown orrby:orrby` on the file), and put `orrby.old` back as `/usr/local/bin/orrby`.
 
 ## Roll back
 
-You can go back to the version you ran before, as long as the update took a copy (a line `database copied before migrating` in its logs, or `database copied before the addons migrate` when only components were updated). The older version has to get the database as it was, so the new database is replaced by the copy. **What was done in Orrby since the update is lost** (files added, folders and users created, settings changed). Files that you purged from the trash since the update are gone from the disk, and the restored database still lists them: they can be missing.
+You can go back to the version you ran before, as long as the update took a copy (a line `database copied before migrating` in its logs, or `database copied before the addons migrate` when only components were updated, or `database copied` with `"before":"addons"` when a component added from Administration or with `orrby install` was migrated). The older version has to get the database as it was, so the new database is replaced by the copy. **What was done in Orrby since the update is lost** (files added, folders and users created, settings changed). Files that you purged from the trash since the update are gone from the disk, and the restored database still lists them: they can be missing.
 
 The files added since the update are still in the storage, but the copy does not name them. Orrby does not delete them: the storage holds a marker written by the newer database, and while it does not match the database, the daily cleanup of the objects nothing names deletes nothing and logs `orphan sweep held` with `the storage was last swept by another database`. Keep the newer database aside (step 2 below copies it to `/data/before-rollback/`): if you go back to the newer version with it, those files come back. Once you are sure you will not, remove the marker; the next cleanup (an hour after a start, then every day) deletes the objects nothing names and older than 24 hours:
 
@@ -324,6 +324,8 @@ With S3 storage, the marker is the object `<prefix>00000000-0000-0000-0000-00000
    ```sh
    COPY=orrby-before-component-update-20261204T091500Z.db
    ```
+
+   An update of the components takes one copy, before any of them migrates. When a migration fails, the next starts take no other copy until the update succeeds: they reuse that one, and the error in Administration, Components names it (`the copy taken before this update is ...`). When a component removed earlier was migrated by adding it again (Administration or `orrby install`), its copy is the `orrby-before-addons-...` that add took, named the same way in the error. When the update migrated both the core and components, put back the core's copy: it was taken first.
 
    Without that, the older version starts but keeps those components in error: Administration, Components shows `migrations: schema version 4 is newer than this build's 3`.
 

@@ -17,8 +17,9 @@ published.
   `backups/orrby-before-component-update-<date>.db`, so that you can go back
   to the version you ran before. When the copy cannot be taken (no space
   left, for example), that component is not updated and shows the reason in
-  Administration, Components; the others start. See [Roll
-  back](docs/upgrade.md#roll-back).
+  Administration, Components; the others start. When that update fails,
+  the next starts reuse the same copy instead of taking another, and the
+  error names it. See [Roll back](docs/upgrade.md#roll-back).
 
 ## [1.2.0] - 2026-12-04
 
