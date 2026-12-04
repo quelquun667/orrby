@@ -218,6 +218,25 @@ func TestAdminSettingsPersonalExport(t *testing.T) {
 	}
 }
 
+// The web app reads the raw keys: a renamed Go field would pass the typed
+// tests above, so the keys and their JSON type are pinned here.
+func TestPersonalExportRawKeys(t *testing.T) {
+	f := newFilesTest(t)
+	check := func(path, key string) {
+		rec := f.do(http.MethodGet, path, nil, withCookie(f.adminC))
+		wantStatus(t, rec, http.StatusOK)
+		var raw map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if _, ok := raw[key].(bool); !ok {
+			t.Errorf("%s: %q = %v (%T), want a boolean", path, key, raw[key], raw[key])
+		}
+	}
+	check("/api/v1/auth/me", "canExport")
+	check("/api/v1/admin/settings", "personalExport")
+}
+
 // Off, the archive and the addons' exports are refused (the addon is not
 // even called), for an administrator too; the imports still reach the addon.
 func TestAccountExportOff(t *testing.T) {
