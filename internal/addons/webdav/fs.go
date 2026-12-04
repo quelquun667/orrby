@@ -19,6 +19,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/quelquun667/orrby/internal/access"
+	"github.com/quelquun667/orrby/internal/addon"
 )
 
 // davFS is the drive as one person sees it during one request: the root
@@ -800,6 +801,9 @@ func (w *writeFile) Write(b []byte) (int, error) {
 	if w.spool == nil {
 		f, err := w.fs.spool()
 		if err != nil {
+			if errors.Is(err, addon.ErrDiskFull) { // the room went between the reservation and the spool: 507, as reserve does
+				err = w.fs.refuse(http.StatusInsufficientStorage)
+			}
 			w.failed = err
 			return 0, err
 		}

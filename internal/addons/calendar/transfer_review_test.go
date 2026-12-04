@@ -93,3 +93,18 @@ func TestImportUpdateThatGrows(t *testing.T) {
 		t.Error("the refused update was written")
 	}
 }
+
+// An UNTIL past the years Orrby takes on a rule that also skips short
+// months loses the repeat once, not twice.
+func TestRepeatLostOnceWhenCumulated(t *testing.T) {
+	data := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:rent\r\nSUMMARY:Rent\r\n" +
+		"DTSTART:20270131T090000Z\r\nRRULE:FREQ=MONTHLY;BYMONTHDAY=31;UNTIL=99991231T235959Z\r\n" +
+		"END:VEVENT\r\nEND:VCALENDAR\r\n"
+	file, err := readICS(strings.NewReader(data), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in := byTitle(t, file, "Rent"); !slices.Equal(in.lost, []string{dataport.LostRepeat}) {
+		t.Errorf("lost %v, want [repeat] once", in.lost)
+	}
+}
