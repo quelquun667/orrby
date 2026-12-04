@@ -173,6 +173,22 @@ func NextAttempt(st State, now time.Time, start, recheck bool) time.Time {
 	return due
 }
 
+// errCanceled marks, in the loop's memory only, a request cut by the switch
+// or by the stop: it was sent, so the next one waits as after a failure. It
+// is never written to the settings table.
+const errCanceled = "canceled"
+
+// PlanState is the state the calendar plans from: the kept one, unless the
+// loop's own last request (last) is more recent, for its state may not have
+// been written (a full disk, a busy database). Two requests are then always
+// RetryDelay apart at least, save a Recheck.
+func PlanState(kept, last State) State {
+	if last.AttemptAt.After(kept.AttemptAt) {
+		kept.AttemptAt, kept.Error, kept.Status = last.AttemptAt, last.Error, last.Status
+	}
+	return kept
+}
+
 func later(a, b time.Time) time.Time {
 	if b.After(a) {
 		return b

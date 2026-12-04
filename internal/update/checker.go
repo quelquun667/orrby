@@ -209,6 +209,10 @@ func (c *Checker) Checking() bool { return c.checking.Load() }
 // off it makes no request and waits for Wake.
 func (c *Checker) Run(ctx context.Context) {
 	start := true
+	// last is the last request this run made, kept in memory: the pause
+	// after it never depends on reading back a state that may not have been
+	// written (a full disk, a busy database).
+	var last State
 	for ctx.Err() == nil {
 		on, st, err := Read(ctx, c.settings)
 		if err != nil {
@@ -224,13 +228,14 @@ func (c *Checker) Run(ctx context.Context) {
 			c.sleep(ctx, 0)
 			continue
 		}
+		plan := PlanState(st, last)
 		recheck := c.checking.Load()
 		now := c.now()
-		due := NextAttempt(st, now, start, recheck)
+		due := NextAttempt(plan, now, start, recheck)
 		start = false
 		if !recheck {
 			shift := jitterDaily
-			if st.AttemptAt.IsZero() || due.Sub(now) <= FirstDelay {
+			if plan.AttemptAt.IsZero() || due.Sub(now) <= FirstDelay {
 				shift = jitterFirst
 			}
 			due = due.Add(c.jitter(shift))
@@ -242,15 +247,18 @@ func (c *Checker) Run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		c.tryOnce(ctx)
+		if made, ok := c.tryOnce(ctx); ok {
+			last = made
+		}
 	}
 }
 
 // tryOnce makes the request, unless the switch is off by now. The request
 // has its own context, which Wake and Recheck cancel: a switch turned off
 // while it is in flight keeps nothing of its answer. Only the run that made
-// the request puts checking back to false.
-func (c *Checker) tryOnce(ctx context.Context) {
+// the request puts checking back to false. It returns the request made, if
+// any, whether its state was written or not.
+func (c *Checker) tryOnce(ctx context.Context) (State, bool) {
 	actx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	c.mu.Lock()
@@ -260,8 +268,9 @@ func (c *Checker) tryOnce(ctx context.Context) {
 	// the switch written, so this read sees it.
 	on, st, err := Read(ctx, c.settings)
 	made := err == nil && on && actx.Err() == nil
+	var done State
 	if made {
-		c.attempt(actx, st)
+		done = c.attempt(actx, st)
 	}
 	c.mu.Lock()
 	c.cancelAttempt = nil
@@ -269,6 +278,7 @@ func (c *Checker) tryOnce(ctx context.Context) {
 		c.checking.Store(false)
 	}
 	c.mu.Unlock()
+	return done, made
 }
 
 // sleep waits d (0: until woken) and reports whether it ran out, rather
@@ -291,12 +301,16 @@ func (c *Checker) sleep(ctx context.Context, d time.Duration) bool {
 }
 
 // attempt makes one request and keeps its result: a failure keeps the last
-// release found.
-func (c *Checker) attempt(ctx context.Context, st State) {
+// release found. It returns the state of the request made, for the loop's
+// calendar; a request cut by the switch or the stop returns it with
+// errCanceled and writes nothing.
+func (c *Checker) attempt(ctx context.Context, st State) State {
 	now := c.now()
 	latest, code, status := c.fetch(ctx)
 	if ctx.Err() != nil {
-		return // stopping: nothing learned
+		// Stopping, or the switch changed: nothing learned, nothing kept.
+		st.AttemptAt, st.Error, st.Status = now, errCanceled, 0
+		return st
 	}
 	st.AttemptAt = now
 	st.Error, st.Status = code, status
@@ -307,12 +321,23 @@ func (c *Checker) attempt(ctx context.Context, st State) {
 		c.logger.Warn("update check failed", "error", code, "status", status)
 	}
 	raw, err := json.Marshal(st)
-	if err == nil {
-		err = c.settings.SetSetting(ctx, store.SetSettingParams{Key: SettingState, Value: string(raw)})
-	}
 	if err != nil {
 		c.logger.Error("update check: keep its state", "error", err.Error())
+		return st
 	}
+	// The cancel test and the write go together, under the lock Wake and
+	// Recheck cancel under: a request cut by the switch never writes, and
+	// never logs a write that failed on its cancelled context.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if ctx.Err() != nil {
+		st.Error, st.Status = errCanceled, 0
+		return st
+	}
+	if err := c.settings.SetSetting(ctx, store.SetSettingParams{Key: SettingState, Value: string(raw)}); err != nil && ctx.Err() == nil {
+		c.logger.Error("update check: keep its state", "error", err.Error())
+	}
+	return st
 }
 
 // fetch asks for the latest release: its version "X.Y.Z", or the code of
