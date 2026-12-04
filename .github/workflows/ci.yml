@@ -55,7 +55,8 @@ jobs:
           has() { printf '%s\n' "$files" | grep -qE "$1" && echo true || echo false; }
           all='^\.github/workflows/ci\.yml$'
           echo "go=$(has "$all|\.go$|^go\.(mod|sum)$|^internal/|^cmd/|^sqlc\.ya?ml$|^\.golangci\.ya?ml$")" >> "$GITHUB_OUTPUT"
-          echo "web=$(has "$all|^web/")" >> "$GITHUB_OUTPUT"
+          # docs/ too: web tests repeat pages of it line by line (updates.test.ts).
+          echo "web=$(has "$all|^web/|^docs/")" >> "$GITHUB_OUTPUT"
           echo "s3=$(has "$all|^go\.(mod|sum)$|^internal/(storage|api)/")" >> "$GITHUB_OUTPUT"
           echo "docker=$(has "$all|^Dockerfile$|^\.dockerignore$|^deploy/|^compose|^go\.(mod|sum)$|^web/package(-lock)?\.json$")" >> "$GITHUB_OUTPUT"
           echo "tools=$(has "$all|^tools/|^internal/tools/")" >> "$GITHUB_OUTPUT"
