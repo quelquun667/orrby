@@ -58,6 +58,16 @@ func Parse(s string) (Version, bool) {
 	return Version{n[0], n[1], n[2]}, true
 }
 
+// Display is the running build's version as the pages show it: "1.1.0" for
+// "v1.1.0" (a build made by make carries the tag's v) and for "1.1.0"; a
+// build that is not a release ("dev", a commit) is shown as it is.
+func Display(running string) string {
+	if v, ok := Parse(running); ok {
+		return v.String()
+	}
+	return running
+}
+
 // ParseTag reads a release tag, which must be "vX.Y.Z".
 func ParseTag(tag string) (Version, bool) {
 	if !strings.HasPrefix(tag, "v") {

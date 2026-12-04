@@ -184,6 +184,20 @@ func TestUpdatesUnreleasedBuild(t *testing.T) {
 	}
 }
 
+// A build made by make carries the tag's v ("v1.1.0"): the pages say 1.1.0.
+func TestUpdatesCurrentHasNoLeadingV(t *testing.T) {
+	e := newEnv(t, func(o *Options) { o.Version = "v1.1.0" })
+	admin := e.setupAdmin()
+	e.exec(`INSERT INTO settings (key, value) VALUES (?, ?)`, update.SettingState, keptRelease)
+	if u := e.aboutUpdates(admin); u["current"] != "1.1.0" || u["state"] != update.StateAvailable {
+		t.Errorf("about: current %v, state %v; want 1.1.0, available", u["current"], u["state"])
+	}
+	got, ok := e.meUpdate(admin).(map[string]any)
+	if !ok || got["current"] != "1.1.0" {
+		t.Errorf("/auth/me update = %v; want current 1.1.0", e.meUpdate(admin))
+	}
+}
+
 // Once Orrby runs the latest release, the notice goes by itself.
 func TestUpdatesNoticeGoesAfterTheUpdate(t *testing.T) {
 	e := newEnv(t, func(o *Options) { o.Version = "1.2.0" })

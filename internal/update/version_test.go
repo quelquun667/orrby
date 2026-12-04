@@ -141,6 +141,16 @@ func TestNextAttempt(t *testing.T) {
 	}
 }
 
+func TestDisplay(t *testing.T) {
+	for in, want := range map[string]string{
+		"1.1.0": "1.1.0", "v1.1.0": "1.1.0", "dev": "dev", "9e8dbb0": "9e8dbb0", "v1.1.0-3-g9e8dbb0": "v1.1.0-3-g9e8dbb0",
+	} {
+		if got := Display(in); got != want {
+			t.Errorf("Display(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestInstallKind(t *testing.T) {
 	if InstallKind("docker") != InstallDocker {
 		t.Error("ORRBY_INSTALL=docker is not docker")

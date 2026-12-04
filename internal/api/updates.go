@@ -75,7 +75,7 @@ func (s *Server) adminUpdates(ctx context.Context) (adminUpdatesJSON, error) {
 	out := adminUpdatesJSON{
 		Enabled: on,
 		State:   update.Status(on, s.version, st.Latest),
-		Current: s.version,
+		Current: update.Display(s.version),
 		Install: s.install,
 		Arch:    runtime.GOARCH,
 	}
@@ -100,7 +100,7 @@ func (s *Server) meUpdate(ctx context.Context, admin bool) (*meUpdateJSON, error
 	if err != nil || !update.Available(on, s.version, st.Latest) {
 		return nil, err
 	}
-	return &meUpdateJSON{Current: s.version, Latest: st.Latest}, nil
+	return &meUpdateJSON{Current: update.Display(s.version), Latest: st.Latest}, nil
 }
 
 // updateCheckOn reads the switch (on when never written).
