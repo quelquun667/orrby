@@ -720,6 +720,9 @@ func (k importKind) Run(ctx context.Context, t addon.Task, progress func(float64
 	if err := uploaderStillAllowed(user, err); err != nil {
 		return addon.TaskResult{}, &addon.TaskError{Code: "unavailable", Err: err}
 	}
+	// A token never starts an import (403 token_not_allowed), but the run
+	// reads the account again like any other read of a person by id.
+	user = RequestPerson(ctx, user)
 	ctx = ContextWithUser(ctx, user)
 	bg := context.WithoutCancel(ctx)
 	rep := importReportJSON{Mode: p.Mode, Files: importFilesJSON{State: "not_done", Skipped: []importSkipJSON{}}, Addons: []importAddonJSON{}}
