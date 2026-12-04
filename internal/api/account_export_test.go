@@ -375,7 +375,7 @@ func TestAccountExportAddonHeaders(t *testing.T) {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	evil := []byte("../evil.md")
-	extra := append([]byte{0x75, 0x70, byte(len(evil) + 5), 0, 1, 0, 0, 0, 0}, evil...)
+	extra := append([]byte{0x75, 0x70, 15, 0, 1, 0, 0, 0, 0}, evil...) // 15: version, CRC and the 10 bytes of the name
 	for _, h := range []*zip.FileHeader{
 		{Name: "Plan.md", Method: zip.Deflate, Extra: extra},
 		{Name: "Odd.md", Method: 99},
