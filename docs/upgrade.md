@@ -1,6 +1,37 @@
 # Upgrade and roll back
 
-Last checked: 2026-12-04, with Docker Compose and the `deploy/docker-compose.yml` of `main` at 0c7f0cc: the image of the tag `v1.2.0` (schema 37) updated to an image of 1.3.0 (schema 38), refused by 1.2.0 on the database at schema 38, put back to 1.2.0 with the copy as in "Roll back", then updated again; both images were built locally and tagged, so there was no `docker compose pull`. The trial used the project name `rel130` (volume `rel130_data`, where yours is `orrby_data`), the container name `rel130-orrby` and port 18630 in place of `orrby` and 8080. "Without Docker" was not run. The sections "From X to Y" below keep the date and the trial of their own update: they were not run again.
+Last checked: 2026-12-05, with Docker Compose and the `deploy/docker-compose.yml` of `main` at 413e6c8: the image of the tag `v1.3.0` (schema 38) updated to an image of 1.4.0 (schema 38 too), put back to 1.3.0 by changing the image only, then updated again; both images were built locally and tagged, so there was no `docker compose pull`. The trial used the project name `rel140a` (volume `rel140a_data`, where yours is `orrby_data`), the container name `rel140a-orrby` and port 18630 in place of `orrby` and 8080. "Without Docker" was not run. The sections "From X to Y" below keep the date and the trial of their own update: they were not run again.
+
+## From 1.3.0 to 1.4.0
+
+Last checked: 2026-12-05, on amd64, with Docker Compose: the 1.3.0 image (built from the tag `v1.3.0`) and the 1.4.0 image (built from `main` at 413e6c8), with the Compose file of `main`, which is identical to the one of 1.3.0. The images were built locally and tagged, so there was no pull. One override file named the image and the container, and put the container on the host network (`network_mode: host`, `ORRBY_PORT=18630`, `ORRBY_BASE_URL=http://127.0.0.1:18630`, `ORRBY_TOOLS_LISTEN` empty, so no Tools container); the project name was `rel140a` (so its volume was `rel140a_data`, where yours is `orrby_data`).
+
+1. Back up first ([Back up and restore](backup-restore.md)) and note that you run 1.3.0.
+2. The Compose file has not changed since 1.3.0: keep yours and your `docker-compose.override.yml`.
+3. Set `ORRBY_IMAGE_TAG=1.4.0`, then `docker compose pull` and `docker compose up -d` (with `--profile outils` when you run the Tools container). In the trial (local images, no pull): `ORRBY_IMAGE_TAG=1.4.0 docker compose -p rel140a up -d` recreated the container in 0.56 s, and `/healthz` answered 200 at 0.72 s.
+4. Read the log. The schema stays at 38, so Orrby takes no copy of the database: `database ready` with `schema_version` 38, then `orrby listening` with `version` 1.4.0:
+
+   ```sh
+   docker logs orrby | grep -E 'database ready|listening'
+   ```
+
+5. The automatic backup of the server is off after the update. Its folder is `/data/server-backups` in the data volume unless you set `ORRBY_BACKUP_DIR`; Orrby makes that folder at the first backup it writes there, so `orrby backup --out` into it fails until then (`give the absolute path of a new file, in a folder that exists`). Nothing else changes for your data, accounts, links or tokens.
+
+Measured in the Docker trial:
+
+- 1.3.0, `up -d` in 0.41 s, set up with the code from `docker logs` as "For me and my family", with a managed storage: the administrator "alex" with two-step sign-in, and "sam"; two files uploaded by tus (a 30 MiB file of random bytes, SHA-256 `78e49b0fd8fb1f39...`, and a text file); a share link of the 30 MiB file with a password; an API token of "alex"; Notes, Calendar and Reminders added, with two notes in a notebook, two events (one repeating every week) and two reminders. The browser sessions of "alex" and "sam" were kept for after the update.
+- Updating to 1.4.0: `database ready` at schema 38 (`boot_count` 2), the three components started, `orrby listening` 106 ms after `database ready`; `/data/backups` held only the copy taken when the components were added with 1.3.0. No warning in the log.
+- Found again: both files with the same SHA-256, read with the session of "alex" kept from 1.3.0; the share link (page 200, the password accepted, a download without a session with the same SHA-256); the token (200 on `/api/v1/spaces`); the notebook and its two notes, both events (the weekly one still weekly) and both reminders; two-step sign-in of "alex" (his sign-in asked for the code); the three components running. The sessions of 1.3.0 still answered 200.
+- New in 1.4.0, the backup of the whole server, three ways, each a file of 32,302,966 bytes (the database of 835,584 bytes, the secret key and both files):
+  - `POST /api/v1/admin/backup` with a passphrase, by "alex" signed in a few minutes before (a sign-in counts as the recent confirmation for 10 minutes): 200 in 0.72 s, `orrby-backup-<date>.orrby`, a file that starts with `age-encryption.org/v1`. A passphrase of 5 characters was refused, `400 passphrase_too_short` (at least 12).
+  - `docker exec -e ORRBY_BACKUP_PASSPHRASE=... orrby orrby backup --out /data/server-backups/<name>.orrby`: done in 1.5 s, once the folder existed.
+  - The automatic backup, turned on with `PUT /api/v1/admin/backup/schedule` (every day at 03:00, keep 2), then **Back up now** (`POST /api/v1/admin/backup/run`) three times: each took 0.7 to 0.8 s; after the third, the folder held the two newest (`backup: removed an old backup` in the log). A file of another name in the folder (the one of `orrby backup --out`) was never removed.
+  - `docker exec -e ORRBY_BACKUP_PASSPHRASE=... orrby orrby backup check --in <file>` on each of the four: exit code 0 in 0.8 to 0.9 s, `Orrby 1.4.0, schema 38 ... 2 accounts, 2 spaces, storage local`, `2 objects, 31457308 bytes`, `The backup is complete and readable.` With a wrong passphrase: exit code 1, `The passphrase does not open this backup`.
+- A backup restored on new servers (new projects, new volumes, 1.4.0): one from the folder `/data/server-backups` of the new server, one uploaded from the browser. Both came back with the accounts, both files with the same SHA-256, the link, the token, the notes, events and reminders, the components, and two-step sign-in of "alex"; even the browser sessions of the backed-up server answered 200. The log said `restore finished: Orrby restarts to open the restored server`, then `restore put in place`, `database ready` and `restored server opened`, about 2 s from the start of the restore to `orrby listening`. It also said `orphan sweep held`: the storage was last swept by the database of the backed-up server; see [Roll back](#roll-back) for the marker.
+- Memory (`docker stats`, 3 samples 10 s apart, from 20 s after a start with no request), a fresh start with no component: 1.4.0 32.8 to 33.1 MiB, measured twice, before and after 1.3.0. In the same run 1.3.0 measured 56.0 to 56.3 MiB, against 33.6 to 34.8 MiB in the trial of 1.3.0 below: a single start does not explain that difference, so it is not a change of 1.4.0.
+- Image: 28.8 MB on disk (`du -skx /` in the container, as the CI: 28,800 kB, under the limit of 30,000 kB); the 1.3.0 image measured 28,348 kB the same way (+452 kB).
+
+To go back to 1.3.0: the schema is the same, so 1.3.0 opens the database of 1.4.0. In the trial, after the backups above and with the automatic backup on, `docker compose stop` then `ORRBY_IMAGE_TAG=1.3.0 docker compose up -d` gave `database ready` at schema 38 and `orrby listening` 1.3.0 with no warning, and everything listed above as it was before the update. 1.3.0 does not make the backups of the server. Updating to 1.4.0 again found the schedule as it was saved (keep 2, the passphrase kept), and everything else.
 
 ## From 1.2.0 to 1.3.0
 

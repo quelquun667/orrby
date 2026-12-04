@@ -10,6 +10,11 @@ published.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-05
+
+You can now back up the whole server in one file, and bring it back on a new
+one.
+
 ### New
 
 - **Back up the whole server**: Administration > Backup downloads one file,
@@ -764,7 +769,8 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/quelquun667/orrby/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/quelquun667/orrby/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/quelquun667/orrby/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/quelquun667/orrby/compare/v1.0.0...v1.1.0

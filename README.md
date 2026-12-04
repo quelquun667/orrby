@@ -4,7 +4,7 @@ Lightweight self-hosted cloud: what most people use in Nextcloud, for a fraction
 
 https://github.com/user-attachments/assets/65468474-8a11-4220-a125-022d77e51f47
 
-**v1.3.0**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); from 1.3, you can export everything you own in one archive, with a passphrase if you like, and bring it back. [What changed](CHANGELOG.md) · [Upgrade from 1.2.0](docs/upgrade.md#from-120-to-130)
+**v1.4.0**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); from 1.4, one file protected by a passphrase holds the whole server, and a new server comes back from it. [What changed](CHANGELOG.md) · [Upgrade from 1.3.0](docs/upgrade.md#from-130-to-140)
 
 ## What it does
 
