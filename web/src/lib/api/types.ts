@@ -4520,6 +4520,7 @@ export type AuditAction =
 	| 'token.create'
 	| 'token.revoke'
 	| 'account.export'
+	| 'account.import'
 	| 'setting.update'
 	| 'setting.file_type_add'
 	| 'setting.file_type_remove'
