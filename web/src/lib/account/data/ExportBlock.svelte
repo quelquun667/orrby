@@ -1,34 +1,42 @@
 <script lang="ts">
 	import DownloadIcon from '@lucide/svelte/icons/download';
-	import { api, ApiError } from '#lib/api/index.ts';
+	import { onDestroy } from 'svelte';
+	import { api } from '#lib/api/index.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import Field from '#lib/components/auth/Field.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as m from '#lib/paraglide/messages.js';
-	import { saveBlob } from './download.ts';
 	import {
 		canExportProtected,
 		MIN_PASSPHRASE,
 		passphraseLength,
 		passphraseProblem
 	} from './rules.ts';
-	import { exportErrorText } from './text.ts';
 
 	/*
 	 * "Export all my data": a link that downloads the archive as it is made
-	 * (GET), or, with a passphrase twice, the protected archive (POST). A
-	 * passphrase refused is said under its field; a busy server is a plain
-	 * message to try again, not a red error. With the exports off (the
-	 * administrator's switch, `session.canExport`) there is no button.
+	 * (GET), or, with a passphrase twice, the protected archive (POST). The
+	 * protected one goes by a real form submitted into a hidden frame
+	 * (owner's decision, 2026-12-04): the archive can be tens of GB, and the
+	 * browser saves a form's answer as it arrives, where a fetch would hold
+	 * all of it in memory. The page stays where it is. The refusals that can
+	 * still come after the local check (a busy server, an export already
+	 * running) are in the frame and cannot be read, so the page says what to
+	 * do when nothing starts. With the exports off (the administrator's
+	 * switch, `session.canExport`) there is no button.
 	 */
+	const FRAME = 'orrby-export-frame';
+	/** How long the button stays off: a second click would meet `export_running` (409). */
+	const LOCK_MS = 10_000;
+
 	let protect = $state(false);
 	let passphrase = $state('');
 	let confirmation = $state('');
-	let busy = $state(false);
-	let saved = $state(false);
-	/** A refusal of the passphrase (under its field) or another one (under the button). */
-	let fieldError = $state<string | null>(null);
-	let notice = $state<{ text: string; kind: 'busy' | 'error' } | null>(null);
+	/** The button is off for a while after a send. */
+	let locked = $state(false);
+	/** `started`: said under the button; `failed`: the frame loaded a page, which is never a download. */
+	let sent = $state<'started' | 'failed' | null>(null);
+	let timer: ReturnType<typeof setTimeout> | undefined;
 
 	const problem = $derived(passphraseProblem(passphrase, confirmation));
 	const localError = $derived(
@@ -40,29 +48,30 @@
 					? m.my_data_err_mismatch()
 					: null
 	);
-	const ready = $derived(!busy && canExportProtected(passphrase, confirmation));
+	const ready = $derived(!locked && canExportProtected(passphrase, confirmation));
 
-	async function submit(event: SubmitEvent) {
-		event.preventDefault();
-		if (!ready) return;
-		busy = true;
-		saved = false;
-		fieldError = null;
-		notice = null;
-		try {
-			const archive = await api.myData.exportProtected(passphrase);
-			saveBlob(archive.blob, archive.filename);
-			saved = true;
-			passphrase = confirmation = '';
-		} catch (error) {
-			const code = error instanceof ApiError ? error.code : 'network';
-			const text = exportErrorText({ code });
-			if (code === 'passphrase_too_short' || code === 'passphrase_invalid') fieldError = text;
-			else notice = { text, kind: code === 'busy' ? 'busy' : 'error' };
-		} finally {
-			busy = false;
+	function submit(event: SubmitEvent) {
+		// The form goes on by itself when the local check passes; else it stays.
+		if (!ready) {
+			event.preventDefault();
+			return;
 		}
+		locked = true;
+		sent = 'started';
+		clearTimeout(timer);
+		timer = setTimeout(() => (locked = false), LOCK_MS);
+		// The browser reads the fields once this handler is over: clear them after.
+		setTimeout(() => {
+			passphrase = confirmation = '';
+		}, 0);
 	}
+
+	/** The frame loads a page only when the server answered with something that is not a download. */
+	function frameLoaded() {
+		if (sent === 'started') sent = 'failed';
+	}
+
+	onDestroy(() => clearTimeout(timer));
 </script>
 
 <div class="mt-4" data-export-block>
@@ -76,12 +85,21 @@
 			{m.my_data_protect()}
 		</label>
 		{#if protect}
-			<form class="mt-3 flex max-w-md flex-col gap-3" onsubmit={submit} novalidate>
+			<form
+				class="mt-3 flex max-w-md flex-col gap-3"
+				method="post"
+				action={api.myData.exportUrl()}
+				target={FRAME}
+				onsubmit={submit}
+				novalidate
+				data-export-form
+			>
 				<p class="text-sm text-muted-foreground" id="my-data-protect-help">
 					{m.my_data_protect_help()}
 				</p>
 				<Field
 					id="my-data-passphrase"
+					name="passphrase"
 					label={m.my_data_passphrase()}
 					bind:value={passphrase}
 					password
@@ -91,7 +109,7 @@
 						count: passphraseLength(passphrase),
 						min: MIN_PASSPHRASE
 					})}
-					error={fieldError ?? (problem === 'mismatch' ? null : localError)}
+					error={problem === 'mismatch' ? null : localError}
 				/>
 				<Field
 					id="my-data-passphrase-confirm"
@@ -102,9 +120,9 @@
 					error={problem === 'mismatch' ? localError : null}
 				/>
 				<div>
-					<Button type="submit" variant="primary" disabled={!ready} loading={busy}>
+					<Button type="submit" variant="primary" disabled={!ready} loading={locked}>
 						<DownloadIcon aria-hidden="true" />
-						{busy ? m.my_data_exporting() : m.my_data_export_protected_button()}
+						{locked ? m.my_data_exporting() : m.my_data_export_protected_button()}
 					</Button>
 				</div>
 			</form>
@@ -122,22 +140,20 @@
 				</Button>
 			</div>
 		{/if}
-		{#if notice}
+		{#if sent}
 			<p
-				role={notice.kind === 'busy' ? 'status' : 'alert'}
+				role={sent === 'failed' ? 'alert' : 'status'}
 				class={[
 					'mt-3 text-sm',
-					notice.kind === 'busy' ? 'text-muted-foreground' : 'text-destructive'
+					sent === 'failed' ? 'text-warning' : 'text-muted-foreground'
 				]}
-				data-export-notice={notice.kind}
+				data-export-sent={sent}
 			>
-				{notice.text}
+				{m.my_data_export_starting()}
 			</p>
 		{/if}
-		{#if saved}
-			<p role="status" class="mt-3 text-sm text-success" data-export-saved>
-				{m.my_data_export_saved()}
-			</p>
+		{#if protect}
+			<iframe name={FRAME} title="" hidden aria-hidden="true" onload={frameLoaded}></iframe>
 		{/if}
 	{/if}
 </div>

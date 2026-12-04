@@ -10,11 +10,12 @@ import PickHost from './PickFileDialogHost.test-host.svelte';
 import { readReport } from './rules.ts';
 
 /*
- * "My data" in the browser: the protected export (busy, refusals, the
- * exports turned off), the summary of an import, and the keyboard and focus
+ * "My data" in the browser: the protected export (a form into a hidden frame,
+ * the exports turned off), the summary of an import, and the keyboard and focus
  * of the dialog that picks an archive in the personal space.
  */
 let mounted: object[] = [];
+let stopWatching: AbortController | undefined;
 
 afterEach(() => {
 	for (const component of mounted) void unmount(component);
@@ -22,6 +23,8 @@ afterEach(() => {
 	document.body.innerHTML = '';
 	session.canExport = false;
 	vi.restoreAllMocks();
+	vi.useRealTimers();
+	stopWatching?.abort();
 });
 
 async function settle() {
@@ -80,76 +83,114 @@ describe('the export of all my data', () => {
 		expect(document.querySelector('a, button')).toBeNull();
 	});
 
+	/**
+	 * What the form sends: the browser builds the entries once the handlers
+	 * of the page are over, so this listener (the document's, after the
+	 * form's own) reads them as the browser would. It stops the navigation
+	 * jsdom does not have.
+	 */
+	function watchSubmit() {
+		const sent: { entries: [string, string][]; prevented: boolean }[] = [];
+		stopWatching = new AbortController();
+		document.addEventListener(
+			'submit',
+			(event) => {
+				const form = event.target as HTMLFormElement;
+				sent.push({
+					entries: [...new FormData(form)].map(([k, v]) => [k, String(v)]),
+					prevented: event.defaultPrevented
+				});
+				event.preventDefault();
+			},
+			{ signal: stopWatching.signal }
+		);
+		return sent;
+	}
+	const form = () => document.querySelector<HTMLFormElement>('form[data-export-form]')!;
+	const fill = (phrase: string, again = phrase) => {
+		type('my-data-passphrase', phrase);
+		type('my-data-passphrase-confirm', again);
+	};
+
 	it('waits for 12 characters and the same phrase twice before it sends', async () => {
-		const send = vi.spyOn(api.myData, 'exportProtected');
+		const sent = watchSubmit();
 		await open();
 		await protect();
 		expect(button().disabled).toBe(true);
-		type('my-data-passphrase', 'court');
-		type('my-data-passphrase-confirm', 'court');
+		fill('court');
 		expect(button().disabled).toBe(true);
 		expect(document.body.textContent).toContain(m.my_data_err_too_short());
-		type('my-data-passphrase', PHRASE);
-		type('my-data-passphrase-confirm', `${PHRASE}!`);
+		fill(PHRASE, `${PHRASE}!`);
 		expect(button().disabled).toBe(true);
 		expect(document.body.textContent).toContain(m.my_data_err_mismatch());
-		expect(send).not.toHaveBeenCalled();
+		// A submit that gets through anyway (Enter in a field) is held back.
+		form().requestSubmit();
+		expect(sent).toEqual([{ entries: [['passphrase', PHRASE]], prevented: true }]);
+		expect(document.querySelector('[data-export-sent]')).toBeNull();
 	});
 
-	it('sends the passphrase, saves the archive, and forgets the phrase', async () => {
-		const send = vi.spyOn(api.myData, 'exportProtected').mockResolvedValue({
-			blob: new Blob(['x']),
-			filename: 'orrby-alex-2026-12-04.zip.age'
-		});
-		globalThis.URL.createObjectURL = vi.fn(() => 'blob:x');
-		globalThis.URL.revokeObjectURL = vi.fn();
-		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+	it('sends a form into a hidden frame: the phrase alone, the page stays, the fields are cleared', async () => {
+		const sent = watchSubmit();
 		await open();
 		await protect();
-		type('my-data-passphrase', PHRASE);
-		type('my-data-passphrase-confirm', PHRASE);
-		button().click();
+		fill(PHRASE);
+		expect(button().disabled).toBe(false);
+		const frame = document.querySelector('iframe')!;
+		expect(form().method).toBe('post');
+		expect(form().getAttribute('action')).toBe('/api/v1/account/export');
+		expect(frame.name).not.toBe('');
+		expect(form().target).toBe(frame.name);
+		expect(frame.hidden).toBe(true);
+		form().requestSubmit();
+		// Only the passphrase goes, under its name; the second field has none.
+		expect(sent).toEqual([{ entries: [['passphrase', PHRASE]], prevented: false }]);
 		await settle();
-		expect(send).toHaveBeenCalledExactlyOnceWith(PHRASE);
-		expect(click).toHaveBeenCalledOnce();
-		expect(document.querySelector('[data-export-saved]')).not.toBeNull();
 		expect((document.getElementById('my-data-passphrase') as HTMLInputElement).value).toBe('');
+		expect(
+			(document.getElementById('my-data-passphrase-confirm') as HTMLInputElement).value
+		).toBe('');
+		const note = document.querySelector('[data-export-sent]')!;
+		expect(note.getAttribute('data-export-sent')).toBe('started');
+		expect(note.getAttribute('role')).toBe('status');
+		expect(note.textContent?.trim()).toBe(m.my_data_export_starting());
 	});
 
-	it('says a busy server in a plain message, not as an error', async () => {
-		vi.spyOn(api.myData, 'exportProtected').mockRejectedValue(
-			new ApiError(503, 'busy', 'busy', { retryAfter: 2 })
-		);
+	it('keeps the button off for ten seconds, then gives it back', async () => {
+		watchSubmit();
 		await open();
 		await protect();
-		type('my-data-passphrase', PHRASE);
-		type('my-data-passphrase-confirm', PHRASE);
-		button().click();
-		await settle();
-		const notice = document.querySelector('[data-export-notice]')!;
-		expect(notice.getAttribute('data-export-notice')).toBe('busy');
-		expect(notice.getAttribute('role')).toBe('status');
-		expect(notice.textContent?.trim()).toBe(m.my_data_err_busy());
-		expect(document.querySelector('[role="alert"]')).toBeNull();
+		fill(PHRASE);
+		vi.useFakeTimers();
+		form().requestSubmit();
+		vi.advanceTimersByTime(1);
+		fill(PHRASE);
+		expect(button().disabled).toBe(true);
+		vi.advanceTimersByTime(9_000);
+		flushSync();
+		expect(button().disabled).toBe(true);
+		vi.advanceTimersByTime(1_500);
+		flushSync();
+		expect(button().disabled).toBe(false);
 	});
 
-	it('shows the refusals of the passphrase under its field', async () => {
-		vi.spyOn(api.myData, 'exportProtected').mockRejectedValue(
-			new ApiError(400, 'passphrase_invalid', 'invalid')
-		);
+	it('warns when the frame loads a page, which is never the download', async () => {
+		watchSubmit();
 		await open();
 		await protect();
-		type('my-data-passphrase', PHRASE);
-		type('my-data-passphrase-confirm', PHRASE);
-		button().click();
-		await settle();
-		const field = document.getElementById('my-data-passphrase')!;
-		const describedBy = field.getAttribute('aria-describedby') ?? '';
-		const errorText = [...document.querySelectorAll('[role="alert"], [id$="-error"]')]
-			.map((node) => node.textContent)
-			.join(' ');
-		expect(errorText).toContain(m.my_data_err_invalid());
-		expect(describedBy.length).toBeGreaterThan(0);
+		const frame = document.querySelector('iframe')!;
+		// The first blank page of the frame is not an answer.
+		frame.dispatchEvent(new Event('load'));
+		flushSync();
+		expect(document.querySelector('[data-export-sent]')).toBeNull();
+		fill(PHRASE);
+		form().requestSubmit();
+		flushSync();
+		frame.dispatchEvent(new Event('load'));
+		flushSync();
+		const note = document.querySelector('[data-export-sent]')!;
+		expect(note.getAttribute('data-export-sent')).toBe('failed');
+		expect(note.getAttribute('role')).toBe('alert');
+		expect(note.textContent?.trim()).toBe(m.my_data_export_starting());
 	});
 });
 

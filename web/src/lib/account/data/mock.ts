@@ -114,20 +114,6 @@ function interruptedSummary(mode: 'merge' | 'replace') {
 export function createMockMyData(ctx: MockMyDataContext): MyDataApi {
 	return {
 		exportUrl: () => '/api/v1/account/export',
-		async exportProtected(passphrase) {
-			await ctx.delay();
-			if (passphrase.startsWith('busy')) {
-				throw new ApiError(503, 'busy', 'Another archive is being protected right now.', {
-					retryAfter: 2
-				});
-			}
-			return {
-				blob: new Blob(['age-encryption.org/v1 (demo)'], {
-					type: 'application/octet-stream'
-				}),
-				filename: 'orrby-alex-2026-12-04.zip.age'
-			};
-		},
 		async importArchive({ node, mode, passphrase }) {
 			await ctx.delay();
 			const name = ctx.nodeName(node);

@@ -90,18 +90,13 @@ export interface ImportArchiveRequest {
 	passphrase?: string;
 }
 
-/** The archive of POST /account/export, once received. */
-export interface ExportedArchive {
-	blob: Blob;
-	filename: string;
-}
-
 /** The calls of the section "My data" (`api.myData`). */
 export interface MyDataApi {
-	/** The address of the unprotected archive (GET): a link the browser downloads as it comes. */
+	/**
+	 * The address of the archive: a link the browser downloads as it comes (GET), and the
+	 * action of the form of the protected one (POST, field `passphrase`).
+	 */
 	exportUrl(): string;
-	/** POST /account/export with a passphrase: the protected archive (503 `busy`, 400 `passphrase_*`). */
-	exportProtected(passphrase: string): Promise<ExportedArchive>;
 	/** POST /account/import: queues the import (202); `replace` goes through the confirmation. Returns the task. */
 	importArchive(request: ImportArchiveRequest): Promise<{ task: number }>;
 	/**

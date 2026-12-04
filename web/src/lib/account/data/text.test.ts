@@ -6,7 +6,6 @@ import {
 	archiveErrorText,
 	archiveReasonText,
 	countsText,
-	exportErrorText,
 	fileErrorText,
 	filesLine,
 	filesState,
@@ -35,28 +34,6 @@ const words = m as unknown as Record<string, (() => string) | undefined>;
 const own = (prefix: string, word: string) => words[`my_data_${prefix}_${word}`]?.();
 
 describe('the sentences of a refusal', () => {
-	it('says every code of POST /account/export, and the 503 as a plain message', () => {
-		expect(exportErrorText({ code: 'busy' })).toBe(m.my_data_err_busy());
-		for (const code of [
-			'passphrase_too_short',
-			'passphrase_invalid',
-			'export_running',
-			'export_disabled',
-			'zip_too_large'
-		]) {
-			expect(exportErrorText({ code }), code).not.toBe(generic());
-		}
-		expect(exportErrorText({ code: 'internal' })).toBe(generic());
-	});
-
-	it('says every code the server writes for POST /account/export', () => {
-		const codes = [...EXPORT.matchAll(/code: "(\w+)"/g)].map((match) => match[1]);
-		expect(codes).toContain('passphrase_too_short');
-		for (const code of codes) expect(exportErrorText({ code }), code).not.toBe(generic());
-		const written = [...EXPORT.matchAll(/StatusServiceUnavailable, "(\w+)"/g)].map((x) => x[1]);
-		expect(written).toEqual(['busy', 'busy']);
-	});
-
 	it('says every code and reason the server writes for POST /account/import', () => {
 		const codes = [...IMPORT.matchAll(/code: "(\w+)"/g)].map((match) => match[1]);
 		expect(codes.length).toBeGreaterThanOrEqual(3);

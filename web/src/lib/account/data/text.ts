@@ -26,26 +26,6 @@ export interface ErrorLike {
 
 const bytes = (n: number) => formatBytes(n, getLocale());
 
-/** The sentence under the passphrase field, or for the export, for a refusal of POST /account/export. */
-export function exportErrorText(error: ErrorLike): string {
-	switch (error.code) {
-		case 'passphrase_too_short':
-			return m.my_data_err_too_short();
-		case 'passphrase_invalid':
-			return m.my_data_err_invalid();
-		case 'busy':
-			return m.my_data_err_busy();
-		case 'export_running':
-			return m.my_data_err_export_running();
-		case 'export_disabled':
-			return m.my_data_err_export_disabled();
-		case 'zip_too_large':
-			return m.my_data_err_zip_too_large();
-		default:
-			return m.my_data_err_generic();
-	}
-}
-
 /** The reason an archive cannot be read (`import_invalid`, `reason`), in words. */
 export function archiveReasonText(reason: string | undefined): string {
 	switch (reason) {

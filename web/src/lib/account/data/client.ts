@@ -14,34 +14,10 @@ export interface MyDataDeps {
 	): Promise<Response>;
 }
 
-/** The name in a `Content-Disposition` (`attachment; filename="orrby-alex-2026-12-04.zip.age"`), or a fallback. */
-export function filenameOf(header: string | null, fallback: string): string {
-	const match = header ? /filename="([^"]+)"/.exec(header) : null;
-	return match ? match[1] : fallback;
-}
-
 /** The HTTP client of `api.myData`: the routes of internal/api/account_export.go and account_import.go, and of the components. */
 export function createHttpMyData(deps: MyDataDeps): MyDataApi {
 	return {
 		exportUrl: () => `${deps.base}/account/export`,
-		async exportProtected(passphrase) {
-			const response = await deps.raw(
-				'POST',
-				'/account/export',
-				JSON.stringify({ passphrase }),
-				{
-					'Content-Type': 'application/json',
-					Accept: 'application/octet-stream'
-				}
-			);
-			return {
-				blob: await response.blob(),
-				filename: filenameOf(
-					response.headers.get('Content-Disposition'),
-					'orrby-export.zip.age'
-				)
-			};
-		},
 		importArchive: (request) =>
 			deps.request<{ task: number }>('POST', '/account/import', request),
 		async importFile(addon, mode, file, tz) {
