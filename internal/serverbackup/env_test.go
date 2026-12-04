@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -80,7 +79,7 @@ func newServer(t *testing.T) *server {
 	second := s.put("second version of the report, longer")
 	s.exec(`UPDATE nodes SET object_key = ?, size = ? WHERE id = ?`, second, len("second version of the report, longer"), node)
 	var kept int
-	if err := conn.QueryRow(`SELECT count(*) FROM history_blobs WHERE object_key = ?`, file).Scan(&kept); err != nil || kept != 1 {
+	if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM history_blobs WHERE object_key = ?`, file).Scan(&kept); err != nil || kept != 1 {
 		t.Fatalf("the old version is not kept for the history: %d, %v", kept, err)
 	}
 	trashed := s.put("a file in the trash")
@@ -107,7 +106,7 @@ func newServer(t *testing.T) *server {
 
 func (s *server) exec(query string, args ...any) {
 	s.t.Helper()
-	if _, err := s.conn.Exec(query, args...); err != nil {
+	if _, err := s.conn.ExecContext(s.t.Context(), query, args...); err != nil {
 		s.t.Fatalf("%s: %v", query, err)
 	}
 }
@@ -229,17 +228,6 @@ func (m *memStorage) Delete(_ context.Context, key string) error {
 	defer m.mu.Unlock()
 	delete(m.objects, key)
 	return nil
-}
-
-func (m *memStorage) keys() []string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var out []string
-	for k := range m.objects {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 type memObject struct{ *bytes.Reader }

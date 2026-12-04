@@ -29,7 +29,7 @@ func TestCopyTo(t *testing.T) {
 		t.Fatal(err)
 	}
 	var want int64
-	if err := conn.QueryRow(`SELECT max(version_id) FROM goose_db_version`).Scan(&want); err != nil || schema != want {
+	if err := conn.QueryRowContext(t.Context(), `SELECT max(version_id) FROM goose_db_version`).Scan(&want); err != nil || schema != want {
 		t.Errorf("schema %d, want %d (%v)", schema, want, err)
 	}
 	if _, err := os.Lstat(path + "-wal"); !errors.Is(err, os.ErrNotExist) {
@@ -73,7 +73,7 @@ func TestCheckCopyRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Exec(`CREATE TABLE photos (id INTEGER PRIMARY KEY)`); err != nil {
+	if _, err := conn.ExecContext(t.Context(), `CREATE TABLE photos (id INTEGER PRIMARY KEY)`); err != nil {
 		t.Fatal(err)
 	}
 	_ = conn.Close()
@@ -85,7 +85,7 @@ func TestCheckCopyRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Exec(`CREATE TABLE goose_db_version (id INTEGER PRIMARY KEY, version_id INTEGER)`); err != nil {
+	if _, err := conn.ExecContext(t.Context(), `CREATE TABLE goose_db_version (id INTEGER PRIMARY KEY, version_id INTEGER)`); err != nil {
 		t.Fatal(err)
 	}
 	_ = conn.Close()

@@ -77,7 +77,7 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(rm, m) || !reflect.DeepEqual(re, e) {
 		t.Fatalf("Restore: %+v %+v, %v", rm, re, err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(dir, "secret.key")); string(b) != "new key" {
+	if read(dir, "secret.key") != "new key" {
 		t.Fatal("Restore changed the running server's key")
 	}
 	restored, err := Recover(dir, nil)

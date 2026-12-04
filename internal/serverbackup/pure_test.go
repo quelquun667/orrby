@@ -13,16 +13,16 @@ import (
 
 func TestCheckPassphrase(t *testing.T) {
 	for p, ok := range map[string]bool{
-		"":                       false,
-		"elevenchars":            false,
-		"twelve chars":           true,
-		"   elevenchars   ":      false, // spaces at both ends do not count
-		"éééééé":           false, // six letters with separate accents: 6 after NFC
-		"ééééééééééé":            false,
-		"éééééééééééé":           true,
-		strings.Repeat(" ", 20):  false,
-		strings.Repeat("​", 20):  false, // invisible only
-		"mot de passe très long": true,
+		"":                           false,
+		"elevenchars":                false,
+		"twelve chars":               true,
+		"   elevenchars   ":          false, // spaces at both ends do not count
+		"éééééé":               false, // six letters with separate accents: 6 after NFC
+		"ééééééééééé":                false,
+		"éééééééééééé":               true,
+		strings.Repeat(" ", 20):      false,
+		strings.Repeat("\u200b", 20): false, // invisible only
+		"mot de passe très long":     true,
 	} {
 		if err := CheckPassphrase(p); (err == nil) != ok {
 			t.Errorf("%q: %v", p, err)
@@ -95,7 +95,7 @@ func TestKeyColumnsCoverTheSchema(t *testing.T) {
 		listed[c] = true
 	}
 	found := map[string]bool{}
-	rows, err := s.conn.Query(`SELECT m.name, p.name FROM sqlite_master m, pragma_table_info(m.name) p
+	rows, err := s.conn.QueryContext(t.Context(), `SELECT m.name, p.name FROM sqlite_master m, pragma_table_info(m.name) p
 		WHERE m.type = 'table' ORDER BY 1, 2`)
 	if err != nil {
 		t.Fatal(err)

@@ -113,7 +113,7 @@ func TestTrappedArchives(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := conn.Exec(`CREATE TABLE photos (id INTEGER PRIMARY KEY, name TEXT)`); err != nil {
+		if _, err := conn.ExecContext(t.Context(), `CREATE TABLE photos (id INTEGER PRIMARY KEY, name TEXT)`); err != nil {
 			t.Fatal(err)
 		}
 		_ = conn.Close()

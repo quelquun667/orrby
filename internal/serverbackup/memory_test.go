@@ -46,7 +46,7 @@ func (g *genObject) Read(p []byte) (int, error) {
 	}
 	n := int(min(int64(len(p)), g.size-g.off))
 	for i := range n {
-		p[i] = byte((g.off + int64(i)) * 31)
+		p[i] = byte((g.off + int64(i)) * 31) //nolint:gosec // G115: a pattern, truncation wanted
 	}
 	g.off += int64(n)
 	return n, nil
