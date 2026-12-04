@@ -10,6 +10,10 @@ published.
 
 ## [Unreleased]
 
+### Added
+
+- Calendar and Reminders: export your own events or reminders as an `.ics` file that other calendar apps open, and import one back, merging (nothing doubled) or replacing what you have. Replacing asks you to confirm your password first.
+
 ## [1.1.0] - 2026-12-03
 
 Orrby can now be installed as an app, asks you to confirm it is you before
