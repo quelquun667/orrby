@@ -64,8 +64,10 @@
 	});
 
 	async function save() {
+		let saved: boolean;
 		try {
-			await api.updateAdminSettings({ updateCheck: draft });
+			const settings = await api.updateAdminSettings({ updateCheck: draft });
+			saved = settings.updateCheck ?? draft;
 			toast.success(m.updates_saved());
 		} catch (error) {
 			if (error instanceof ApiError && error.status === 401) await onexpired();
@@ -73,17 +75,25 @@
 			return;
 		}
 		slow = false;
-		await reread();
+		if (!(await reread())) {
+			// Saved, but not read again (network): the switch keeps the saved
+			// value rather than going back to the one read before.
+			const state = saved ? (updates.state === 'off' ? 'pending' : updates.state) : 'off';
+			updates = { ...updates, enabled: saved, state };
+		}
 		draft = updates.enabled;
 		if (updates.checking) poll(0);
 	}
 
-	async function reread() {
+	/** Reads the state again; false when the read failed. */
+	async function reread(): Promise<boolean> {
 		try {
 			const about = await api.adminAbout();
 			if (about.updates) updates = about.updates;
+			return true;
 		} catch (error) {
 			if (error instanceof ApiError && error.status === 401) await onexpired();
+			return false;
 		}
 	}
 

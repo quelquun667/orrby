@@ -279,6 +279,25 @@ describe('About, Updates', () => {
 		expect(read).toHaveBeenCalledTimes(1 + RECHECK_MAX_READS);
 		expect(document.body.textContent).toContain(m.updates_check_slow());
 	});
+
+	it('keeps the saved switch when reading again fails', async () => {
+		vi.spyOn(api, 'updateAdminSettings').mockResolvedValue({
+			homeDiskForQuotaUsers: false,
+			updateCheck: true
+		});
+		const read = vi.spyOn(api, 'adminAbout').mockRejectedValue(new TypeError('Failed to fetch'));
+		section(off);
+		const toggle = () => document.querySelector('[role="switch"]') as HTMLButtonElement;
+		toggle().click();
+		flushSync();
+		expect(pending.count).toBe(1);
+		await pending.save();
+		flushSync();
+		expect(read).toHaveBeenCalledTimes(1);
+		expect(toggle().getAttribute('aria-checked')).toBe('true');
+		expect(pending.count).toBe(0);
+		expect(stateBox().getAttribute('data-updates-state')).not.toBe('off');
+	});
 });
 
 describe('the administration layout', () => {
