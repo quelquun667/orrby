@@ -219,14 +219,15 @@ func zipFold(name string) string { return strings.ToLower(norm.NFC.String(name))
 // character (files.IsHiddenFormat: a bidi control would make "a<U+202E>txt.exe"
 // read "aexe.txt"); never "", "." or ".."; no space or dot at the end
 // (Windows drops them, so "a." and "a" would be one file); no drive letter
-// ("C:x"); no name Windows reserves for a device ("CON", "nul.txt", "COM1").
+// ("C:x"); no name Windows reserves for a device ("CON", "nul.txt", "COM1");
+// no full-width "／", "＼", "．" or "：" (zipFullWidth).
 // Each character changed becomes "_"; a reserved name gets "_" before it. The
 // names Orrby keeps pass unchanged but for these; a mounted space's names
 // come from the disk and may hold anything.
 func zipSegment(name string) string {
 	name = strings.ToValidUTF8(name, "_")
 	name = strings.Map(func(r rune) rune {
-		if r == '/' || r == '\\' || unicode.IsControl(r) || files.IsHiddenFormat(r) {
+		if r == '/' || r == '\\' || unicode.IsControl(r) || files.IsHiddenFormat(r) || zipFullWidth(r) {
 			return '_'
 		}
 		return r
@@ -244,6 +245,14 @@ func zipSegment(name string) string {
 		name = "_" + name
 	}
 	return name
+}
+
+// zipFullWidth reports the full-width forms of "/", "\", "." and ":"
+// (U+FF0F, U+FF3C, U+FF0E, U+FF1A): an unzip tool that writes names
+// through an ANSI code page maps each to its ASCII form (Windows'
+// best-fit), so "a／b" would make a folder and "．．" climb out. Pure.
+func zipFullWidth(r rune) bool {
+	return r == '／' || r == '＼' || r == '．' || r == '：'
 }
 
 // windowsReserved reports a name Windows keeps for a device, whatever its
