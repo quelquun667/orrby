@@ -227,11 +227,13 @@
 					>
 						<!-- A phone shows each command whole (it wraps) with "Copy" under it; a
 						     desktop keeps one line, scrolling sideways, with "Copy" beside it. -->
+						<!-- A scrolling region must be reachable by keyboard to be scrolled. -->
+						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 						<pre
 							tabindex="0"
 							role="region"
 							aria-label={m.updates_command_label({ n: String(i + 1) })}
-							class="rounded min-w-0 basis-full overflow-x-auto bg-secondary px-3 py-2 font-mono text-[0.8125rem] leading-relaxed break-all whitespace-pre-wrap focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:outline-none sm:flex-1 sm:basis-0 sm:break-normal sm:whitespace-pre"><code
+							class="rounded min-w-0 basis-full overflow-x-auto bg-secondary px-3 py-2 font-mono text-[0.8125rem] leading-relaxed break-words whitespace-pre-wrap focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:outline-none sm:flex-1 sm:basis-0 sm:break-normal sm:whitespace-pre"><code
 								>{step.command}</code
 							></pre>
 						<button
