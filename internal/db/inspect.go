@@ -149,6 +149,13 @@ func RecordBoot(ctx context.Context, db *sql.DB) (int64, error) {
 	return strconv.ParseInt(n, 10, 64)
 }
 
+// BootCount reads the boot counter RecordBoot increments; 0 when the row is
+// missing. The addons compare it with the one their unfinished update
+// recorded, to tell a start that followed theirs from one of another Orrby.
+func BootCount(ctx context.Context, db *sql.DB) (int64, error) {
+	return bootCount(ctx, db)
+}
+
 // bootCount reads the boot counter; 0 when the row is missing. It fails when
 // the database has no settings table.
 //

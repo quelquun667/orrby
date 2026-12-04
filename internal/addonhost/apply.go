@@ -277,7 +277,7 @@ func (r *Registry) applyCopy(ctx context.Context, steps []step) (backup, prior s
 		return backup, prior, err
 	}
 	if awaiting {
-		backup, err = r.newChain(ctx, vs, backupWhat)
+		backup, err = r.newChain(ctx, vs, backupWhat, "")
 		return backup, backup, err
 	}
 	backup, err = db.BackupBefore(ctx, r.db, r.backups, backupWhat, r.now(), r.logger)

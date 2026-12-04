@@ -97,6 +97,13 @@ type Options struct {
 	BackupDir string
 	// DrainTimeout replaces DefaultDrainTimeout (tests).
 	DrainTimeout time.Duration
+	// Version is Orrby's version: an update of the addons left unfinished
+	// is only taken up by the same version (updateChain).
+	Version string
+	// CoreCopy is the copy the core took before it migrated at this start
+	// ("" when it did not): an update of the addons that begins at the same
+	// start reuses it instead of copying the same database again.
+	CoreCopy string
 }
 
 // Registry knows the compiled addons and runs the added ones.
@@ -115,6 +122,9 @@ type Registry struct {
 	// backups and drain are Options.BackupDir and the drain timeout.
 	backups string
 	drain   time.Duration
+	// version and coreCopy are Options.Version and Options.CoreCopy.
+	version  string
+	coreCopy string
 	// impact bounds an addon's own count of its data (Manifest.Impact) in
 	// the removal dialog: past it the dialog shows the uncounted warning.
 	impact time.Duration
@@ -191,6 +201,7 @@ func New(o Options) *Registry {
 		db: o.DB, q: store.New(o.DB), logger: o.Logger, sched: o.Scheduler,
 		slots: o.Slots, tasks: o.Tasks, vault: o.Secrets, now: o.Now, start: o.StartTimeout,
 		backups: o.BackupDir, drain: o.DrainTimeout, impact: impactTimeout,
+		version: o.Version, coreCopy: o.CoreCopy,
 		byID: map[string]*entry{},
 	}
 	if r.drain <= 0 {

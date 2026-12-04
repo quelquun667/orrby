@@ -291,9 +291,11 @@ func TestReadVersionCreatesNoVersionTable(t *testing.T) {
 	}
 }
 
-// Six adds that fail on the way (1 to 3, the 3 failing), then one that
-// succeeds: Apply keeps one copy, at version 1, named by every failure,
-// and prunes nothing while the add fails.
+// Six adds that fail on the way (1 to 3, the 3 failing): Apply keeps one
+// copy, at version 1, named by every failure, and prunes nothing while the
+// add fails. Removed then (its data kept), the addon no longer holds that
+// update open: the next start closes it, and the add that succeeds takes a
+// copy of the database as it is then; the first copy stays.
 func TestApplyRetriesReuseTheFirstCopy(t *testing.T) {
 	database := testDB(t)
 	backups := filepath.Join(t.TempDir(), "backups")
@@ -337,9 +339,15 @@ func TestApplyRetriesReuseTheFirstCopy(t *testing.T) {
 	reg.Stop()
 	removed()
 	reg = applyRegistry(t, database, backups, time.Second, &fake{id: "up", migrations: upTo("up", 3, 0)})
+	if n := chainRows(t, database); n != 0 {
+		t.Fatalf("the update stayed open with up removed: %d rows", n)
+	}
 	out := mustApply(t, reg, Change{ID: "up"})
-	if out.Backup != first || stateOf(reg.byID["up"]) != api.AddonRunning || version(t, database, "up") != 3 {
-		t.Fatalf("outcome %+v, version %d", out, version(t, database, "up"))
+	if out.Backup == "" || out.Backup == first || stateOf(reg.byID["up"]) != api.AddonRunning || version(t, database, "up") != 3 {
+		t.Fatalf("outcome %+v, first %s, version %d", out, first, version(t, database, "up"))
+	}
+	if got := version(t, openCopy(t, out.Backup), "up"); got != 2 {
+		t.Fatalf("the copy of the add is at version %d, want 2", got)
 	}
 	if got := version(t, openCopy(t, first), "up"); got != 1 {
 		t.Fatalf("the copy is at version %d, want 1", got)

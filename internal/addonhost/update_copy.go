@@ -127,7 +127,7 @@ func (r *Registry) copyForUpdates(ctx context.Context, starting []*entry) priorC
 		r.logger.Info("reusing the copy taken before this update began: it has not finished", "backup", reuse, "addons", ids)
 		return priorCopy{Path: reuse}
 	}
-	path, err := r.newChain(ctx, vs, updateCopyWhat)
+	path, err := r.newChain(ctx, vs, updateCopyWhat, coreCopyFor(r.backups, r.coreCopy))
 	if err != nil {
 		r.logger.Error("database not copied: the addons that wait for it are not migrated",
 			"addons", ids, "error", err.Error())
@@ -140,12 +140,20 @@ func (r *Registry) copyForUpdates(ctx context.Context, starting []*entry) priorC
 // chainKey is the settings row that names the copy taken before an update of
 // the addons began, while that update has not finished.
 //
-// It lives in the live database, written just after the copy: the copy
-// itself never holds it (newChain drops a row left before copying), so it
-// stays the database as it was. Putting that copy back removes the row with
-// the rest, and the next update takes a copy of the database as it is then;
-// a file beside the copies would outlive the restore and point at a copy
-// older than the data written since.
+// It lives in the live database, written just after the copy: a copy Boot or
+// Apply takes never holds it (newChain drops a row left before copying), so
+// it stays the database as it was. Putting that copy back removes the row
+// with the rest, and the next update takes a copy of the database as it is
+// then; a file beside the copies would outlive the restore and point at a
+// copy older than the data written since. The core's copy reused at the
+// same start (coreCopyFor) was taken before Boot, and may hold the row an
+// earlier update left: it is the database exactly as that Orrby left it, so
+// putting it back under that Orrby takes up that update where it was.
+//
+// Only the same version of Orrby takes the row up, from one start to the
+// next (chainFresh): another version, or a start of an Orrby that does not
+// know the row (an older release run in between, which may have written
+// data the copy lacks), closes it, and a new copy is taken.
 const chainKey = "addons_update_copy"
 
 // updateChain is the value of chainKey: the copy (a file name in the backup
@@ -155,19 +163,56 @@ const chainKey = "addons_update_copy"
 // it to (To). An update has finished once each addon of it reached its To,
 // or was erased (chainDone); a row whose update finished but could not be
 // dropped is stale, and never reused for a later update.
+//
+// Version is the version of Orrby that took or took up the row, and Boot the
+// boot counter (db.RecordBoot) of the last start that did: each start of the
+// same version that takes it up writes its own.
 type updateChain struct {
-	Copy string           `json:"copy"`
-	From map[string]int64 `json:"from"`
-	To   map[string]int64 `json:"to,omitempty"`
+	Copy    string           `json:"copy"`
+	From    map[string]int64 `json:"from"`
+	To      map[string]int64 `json:"to,omitempty"`
+	Version string           `json:"version"`
+	Boot    int64            `json:"boot"`
+}
+
+// chainFresh says whether chain may be taken up by this start (version, boot
+// counter): only by the same version of Orrby, at the start that last took
+// it up (Apply, after Boot) or at the next one. A row of another version, or
+// whose counter moved by more than one (another Orrby started in between,
+// one that does not know the row: the copy lacks what it wrote), is closed,
+// and the update copies again.
+func chainFresh(chain updateChain, ver string, boot int64) bool {
+	return chain.Version == ver && (chain.Boot == boot || chain.Boot+1 == boot)
+}
+
+// coreCopyFor is the core's copy of this start (core: Options.CoreCopy) when
+// an update of the addons beginning now can stand on it, "" otherwise: it
+// was taken in backups before any migration of this start, core's or the
+// addons', so it holds every addon as the version that ran before left it.
+func coreCopyFor(backups, core string) string {
+	if core == "" || backups == "" || filepath.Dir(core) != filepath.Clean(backups) ||
+		!coreCopyName.MatchString(filepath.Base(core)) {
+		return ""
+	}
+	return core
 }
 
 // unreadVersion is the Current of an addon of the chain whose schema
 // version could not be read: its update is taken as not finished.
 const unreadVersion = -1
 
-// chainCopyName matches the copies a chain may name: Boot's and Apply's.
+// removedVersion is the Current of an addon of the chain that is no longer
+// added (removed with its data kept, or erased): it no longer holds the
+// update open (chainDone).
+const removedVersion = -2
+
+// coreCopyName matches the copies the core takes before it migrates.
+var coreCopyName = regexp.MustCompile(`^orrby-\d+-to-\d+-\d{8}T\d{6}Z\.db$`)
+
+// chainCopyName matches the copies a chain may name: Boot's and Apply's,
+// and the core's (coreCopyFor).
 var chainCopyName = regexp.MustCompile(
-	`^orrby-before-(?:` + updateCopyWhat + `|` + backupWhat + `)-\d{8}T\d{6}Z(?:-\d+)?\.db$`)
+	`^orrby-before-(?:` + updateCopyWhat + `|` + backupWhat + `)-\d{8}T\d{6}Z(?:-\d+)?\.db$|` + coreCopyName.String())
 
 // planCopy says, from the addons' schema versions (those about to migrate,
 // and those of chain: chainVersions) and the update left unfinished (nil
@@ -201,7 +246,8 @@ func planCopy(vs []schemaVersion, chain *updateChain) string {
 // version or older), and the version each aims at (To) is raised to the
 // build's last one. changed says whether the row must be written again.
 func joinChain(chain updateChain, vs []schemaVersion) (next updateChain, changed bool) {
-	next = updateChain{Copy: chain.Copy, From: maps.Clone(chain.From), To: maps.Clone(chain.To)}
+	next = chain
+	next.From, next.To = maps.Clone(chain.From), maps.Clone(chain.To)
 	if next.From == nil {
 		next.From = map[string]int64{}
 	}
@@ -224,12 +270,14 @@ func joinChain(chain updateChain, vs []schemaVersion) (next updateChain, changed
 
 // chainDone says whether the update chain was taken for has finished: each
 // addon of it, among vs, reached the version the update brings it to (To;
-// the build's last one when the row does not say), or was erased. An addon
-// of chain whose version could not be read (unreadVersion) has not
+// the build's last one when the row does not say), was erased, or is no
+// longer added (removedVersion: removed with its data kept; added again, it is in
+// vs at its version, and begins an update of its own if none is left). An
+// addon of chain whose version could not be read (unreadVersion) has not
 // finished; one that this build does not have is not in vs.
 func chainDone(chain updateChain, vs []schemaVersion) bool {
 	for _, v := range vs {
-		if _, ok := chain.From[v.ID]; !ok {
+		if _, ok := chain.From[v.ID]; !ok || v.Current == removedVersion {
 			continue
 		}
 		if v.Current < 0 {
@@ -248,7 +296,9 @@ func chainDone(chain updateChain, vs []schemaVersion) bool {
 
 // loadChain reads the update left unfinished: nil when there is none, when
 // its row cannot be read as one, or when its copy is gone (removed by hand):
-// a new copy is taken then.
+// a new copy is taken then. A row this start may not take up (chainFresh)
+// is dropped, and nil returned; one it takes up records this start's boot
+// counter. An error leaves the row as it was.
 func (r *Registry) loadChain(ctx context.Context) (*updateChain, error) {
 	var raw string
 	err := r.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, chainKey).Scan(&raw)
@@ -263,10 +313,29 @@ func (r *Registry) loadChain(ctx context.Context) (*updateChain, error) {
 		r.logger.Warn("the copy of the unfinished update is not readable: a new copy is taken", "value", raw)
 		return nil, nil
 	}
+	boot, err := db.BootCount(ctx, r.db)
+	if err != nil {
+		return nil, fmt.Errorf("read the boot counter: %w", err)
+	}
+	if !chainFresh(c, r.version, boot) {
+		if err := r.dropChain(ctx); err != nil {
+			return nil, err
+		}
+		r.logger.Warn("an update of the addons left unfinished by another version, or before another Orrby started, is closed: "+
+			"its copy stays among the copies, and the update copies again",
+			"backup", c.Copy, "version", c.Version, "boot", c.Boot, "now_version", r.version, "now_boot", boot)
+		return nil, nil
+	}
 	path := filepath.Join(r.backups, c.Copy)
 	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
 		r.logger.Warn("the copy taken before the unfinished update is gone: a new copy is taken", "backup", path)
 		return nil, nil
+	}
+	if c.Boot != boot {
+		c.Boot = boot
+		if err := r.writeChain(ctx, c); err != nil {
+			return nil, err
+		}
 	}
 	return &c, nil
 }
@@ -274,16 +343,31 @@ func (r *Registry) loadChain(ctx context.Context) (*updateChain, error) {
 // chainVersions returns vs and the schema versions of chain's addons that vs
 // does not hold (Boot does not start a removed addon, Apply holds only the
 // addons it adds), read as readVersion does; unreadVersion for one that
-// cannot be read. An addon this build does not have is left out.
+// cannot be read, removedVersion for one no longer added. An addon this build does
+// not have is left out. When the added addons cannot be listed, each counts
+// as added: the update stays open.
 func (r *Registry) chainVersions(ctx context.Context, chain updateChain, vs []schemaVersion) []schemaVersion {
 	all := slices.Clone(vs)
 	have := make(map[string]bool, len(vs))
 	for _, v := range vs {
 		have[v.ID] = true
 	}
+	var added map[string]bool
+	if rows, err := r.q.ListAddedAddons(ctx); err != nil {
+		r.logger.Warn("list the added addons for the unfinished update", "error", err.Error())
+	} else {
+		added = make(map[string]bool, len(rows))
+		for _, row := range rows {
+			added[row.ID] = true
+		}
+	}
 	for _, id := range slices.Sorted(maps.Keys(chain.From)) {
 		e := r.byID[id]
 		if e == nil || have[id] {
+			continue
+		}
+		if added != nil && !added[id] {
+			all = append(all, schemaVersion{ID: id, Current: removedVersion})
 			continue
 		}
 		v, err := r.readVersion(ctx, e)
@@ -320,24 +404,36 @@ func (r *Registry) reuseChain(ctx context.Context, vs []schemaVersion) (string, 
 }
 
 // newChain copies the database (BackupBefore, named after what) before an
-// update of the addons begins, and records the copy in chainKey. The row an
-// earlier update left (stale: planCopy reuses it otherwise) is dropped
-// first, so the copy never holds one. When the row cannot be written, the
-// copy is removed and there is none: a copy that a retry would not find
-// again is never left to be pruned instead of the next.
-func (r *Registry) newChain(ctx context.Context, vs []schemaVersion, what string) (string, error) {
+// update of the addons begins, and records the copy in chainKey, with this
+// version and start (chainFresh). The row an earlier update left (stale or
+// closed: planCopy reuses it otherwise) is dropped first, so the copy never
+// holds one. core, when set (coreCopyFor), is the core's copy of this start:
+// it is recorded instead of taking a second copy. When the row cannot be
+// written, a copy taken here is removed and there is none: a copy that a
+// retry would not find again is never left to be pruned instead of the next.
+func (r *Registry) newChain(ctx context.Context, vs []schemaVersion, what, core string) (string, error) {
 	if err := r.dropChain(ctx); err != nil {
 		return "", err
 	}
-	path, err := db.BackupBefore(ctx, r.db, r.backups, what, r.now(), r.logger)
+	boot, err := db.BootCount(ctx, r.db)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("read the boot counter: %w", err)
 	}
-	c := updateChain{Copy: filepath.Base(path), From: make(map[string]int64, len(vs)), To: make(map[string]int64, len(vs))}
+	path := core
+	if path == "" {
+		if path, err = db.BackupBefore(ctx, r.db, r.backups, what, r.now(), r.logger); err != nil {
+			return "", err
+		}
+	}
+	c := updateChain{Copy: filepath.Base(path), From: make(map[string]int64, len(vs)), To: make(map[string]int64, len(vs)),
+		Version: r.version, Boot: boot}
 	for _, v := range vs {
 		c.From[v.ID], c.To[v.ID] = v.Current, v.Known
 	}
 	if err := r.writeChain(ctx, c); err != nil {
+		if core != "" {
+			return "", err
+		}
 		if rmErr := os.Remove(path); rmErr != nil {
 			r.logger.Error("remove a copy that could not be recorded", "backup", path, "error", rmErr.Error())
 		}
