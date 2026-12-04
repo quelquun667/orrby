@@ -5,6 +5,7 @@ package api
 // start, the catch-up at start, the free space, the names of the folder.
 
 import (
+	"fmt"
 	"math"
 	"net/http"
 	"path/filepath"
@@ -126,6 +127,27 @@ func backupCatchUp(s backupSchedule, lastOK, now time.Time) bool {
 		return false
 	}
 	return lastOK.IsZero() || now.Sub(lastOK) > backupPeriod(s)
+}
+
+// backupZoneName is the server's time zone as GET /admin/backup shows it,
+// from the zone's name (time.Local.String()) and the time now in that
+// zone: the IANA name when TZ names one ("Europe/Paris", "UTC"), else, for
+// the system's own zone that Go only calls "Local", its abbreviation now
+// and its offset ("CET (UTC+01:00)"). Pure.
+func backupZoneName(name string, now time.Time) string {
+	// TZ=/usr/share/zoneinfo/Europe/Paris names the file.
+	if _, rest, ok := strings.Cut(name, "zoneinfo/"); ok && rest != "" {
+		return rest
+	}
+	if name != "Local" && name != "" {
+		return name
+	}
+	abbr, offset := now.Zone()
+	sign := '+'
+	if offset < 0 {
+		sign, offset = '-', -offset
+	}
+	return fmt.Sprintf("%s (UTC%c%02d:%02d)", abbr, sign, offset/3600, offset%3600/60)
 }
 
 // backupSpaceNeeded is the free space a backup of est needs in the folder:

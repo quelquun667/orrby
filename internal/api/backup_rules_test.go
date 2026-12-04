@@ -108,6 +108,41 @@ func TestBackupCatchUp(t *testing.T) {
 	}
 }
 
+func TestBackupZoneName(t *testing.T) {
+	load := func(name string) *time.Location {
+		loc, err := time.LoadLocation(name)
+		if err != nil {
+			t.Skipf("no zone %s: %v", name, err)
+		}
+		return loc
+	}
+	paris, newYork, kolkata := load("Europe/Paris"), load("America/New_York"), load("Asia/Kolkata")
+	winter := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
+	summer := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name string
+		now  time.Time
+		want string
+	}{
+		{"Europe/Paris", winter.In(paris), "Europe/Paris"},
+		{"UTC", winter, "UTC"},
+		{"/usr/share/zoneinfo/Europe/Paris", winter.In(paris), "Europe/Paris"},
+		// No TZ: the system's zone, that Go calls "Local".
+		{"Local", winter.In(paris), "CET (UTC+01:00)"},
+		{"Local", summer.In(paris), "CEST (UTC+02:00)"},
+		{"Local", winter.In(newYork), "EST (UTC-05:00)"},
+		{"Local", winter.In(kolkata), "IST (UTC+05:30)"},
+		{"Local", winter, "UTC (UTC+00:00)"},
+	} {
+		if got := backupZoneName(c.name, c.now); got != c.want {
+			t.Errorf("backupZoneName(%q, %v) = %q, want %q", c.name, c.now, got, c.want)
+		}
+	}
+	if got := backupZoneName(time.Local.String(), time.Now().In(time.Local)); got == "Local" || got == "" {
+		t.Errorf("this machine's zone = %q", got)
+	}
+}
+
 func TestBackupSpace(t *testing.T) {
 	est := serverbackup.Estimate{DatabaseBytes: 1000, ObjectBytes: 1_000_000}
 	need := uint64(float64(1_001_000)*1.05) + 64<<20
