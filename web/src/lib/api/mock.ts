@@ -115,6 +115,8 @@ interface State {
 	homeDiskForQuotaUsers?: boolean;
 	/** Admin setting `linkCreation`; absent in older stored states: everyone. */
 	linkCreation?: LinkCreationDefault;
+	/** Admin setting `personalExport`; absent in older stored states: on (a personal server). */
+	personalExport?: boolean;
 	/** 1.2: the check for a new version (mock-updates.ts); absent: the demo's default. */
 	updates?: upd.MockUpdates;
 	/** Addons, favorites (mock-v02.ts); absent in older stored states: the demo. */
@@ -849,7 +851,8 @@ export function createMockApi(options: MockOptions = {}): Api {
 			return {
 				homeDiskForQuotaUsers: state.homeDiskForQuotaUsers === true,
 				linkCreation: state.linkCreation ?? 'everyone',
-				updateCheck: upd.updateCheckOn(state.updates, options.demoUpdate)
+				updateCheck: upd.updateCheckOn(state.updates, options.demoUpdate),
+				personalExport: state.personalExport !== false
 			};
 		},
 
@@ -862,7 +865,7 @@ export function createMockApi(options: MockOptions = {}): Api {
 				if (key === 'linkCreation') {
 					if (value !== 'everyone' && value !== 'allowed_only') fields[key] = 'invalid';
 				} else if (
-					(key !== 'homeDiskForQuotaUsers' && key !== 'updateCheck') ||
+					(key !== 'homeDiskForQuotaUsers' && key !== 'updateCheck' && key !== 'personalExport') ||
 					typeof value !== 'boolean'
 				) {
 					fields[key] = 'invalid';
@@ -873,6 +876,7 @@ export function createMockApi(options: MockOptions = {}): Api {
 				state.homeDiskForQuotaUsers = request.homeDiskForQuotaUsers;
 			}
 			if (request.linkCreation !== undefined) state.linkCreation = request.linkCreation;
+			if (request.personalExport !== undefined) state.personalExport = request.personalExport;
 			if (request.updateCheck !== undefined) {
 				state.updates ??= {};
 				upd.setUpdateCheck(state.updates, options.demoUpdate, request.updateCheck);
@@ -881,7 +885,8 @@ export function createMockApi(options: MockOptions = {}): Api {
 			return {
 				homeDiskForQuotaUsers: state.homeDiskForQuotaUsers === true,
 				linkCreation: state.linkCreation ?? 'everyone',
-				updateCheck: upd.updateCheckOn(state.updates, options.demoUpdate)
+				updateCheck: upd.updateCheckOn(state.updates, options.demoUpdate),
+				personalExport: state.personalExport !== false
 			};
 		},
 
@@ -1205,6 +1210,7 @@ export function createMockApi(options: MockOptions = {}): Api {
 				user,
 				addons: v02.meAddons(v02State(state)),
 				canCreateLinks: user.linkPermission?.effective === true,
+				canExport: state.personalExport !== false,
 				// #329: only the demo (`demoConfirm`) asks a confirmation (mock-confirm.ts).
 				confirm: { method: 'password', needsCode: false, until: null },
 				// 1.2: only administrators are told (mock-updates.ts).

@@ -39,6 +39,8 @@ export interface PendingUsers {
 	linkPermission?: Record<number, LinkPermissionSetting>;
 	/** The wanted server default of "Create links" (v0.5), when it differs from the saved one. */
 	linkCreation?: LinkCreationDefault;
+	/** The wanted "Everyone can export their data" (1.3), when it differs from the saved one. */
+	personalExport?: boolean;
 }
 
 export function emptyPending(): PendingUsers {
@@ -55,7 +57,8 @@ export function countChanges(p: PendingUsers): number {
 		p.deletes.length +
 		(p.twoFactorOff?.length ?? 0) +
 		Object.keys(p.linkPermission ?? {}).length +
-		(p.linkCreation ? 1 : 0)
+		(p.linkCreation ? 1 : 0) +
+		(p.personalExport === undefined ? 0 : 1)
 	);
 }
 
@@ -146,6 +149,10 @@ export function toggleDelete(p: PendingUsers, id: number): PendingUsers {
 
 /** Marks an account's two-step sign-in to remove, or takes the mark off. */
 export function toggleTwoFactorOff(p: PendingUsers, id: number): PendingUsers {
+	if (p.personalExport !== undefined) {
+		steps.push({ key: personalExportKey, kind: 'settings', personalExport: p.personalExport });
+	}
+
 	const off = p.twoFactorOff ?? [];
 	return {
 		...p,
@@ -173,6 +180,14 @@ export function setLinkCreation(
 	const next = { ...p };
 	if (wanted === saved) delete next.linkCreation;
 	else next.linkCreation = wanted;
+	return next;
+}
+
+/** Sets the server's "Everyone can export their data". Back to the saved value, the change disappears. */
+export function setPersonalExport(p: PendingUsers, wanted: boolean, saved: boolean): PendingUsers {
+	const next = { ...p };
+	if (wanted === saved) delete next.personalExport;
+	else next.personalExport = wanted;
 	return next;
 }
 
@@ -233,7 +248,7 @@ export type Step =
 	| { key: string; kind: 'update'; userId: number; body: UpdateUserRequest }
 	| { key: string; kind: 'password'; userId: number; password: string }
 	| { key: string; kind: 'delete'; userId: number }
-	| { key: string; kind: 'settings'; linkCreation: LinkCreationDefault };
+	| { key: string; kind: 'settings'; linkCreation?: LinkCreationDefault; personalExport?: boolean };
 
 export const createKey = (key: string) => `create:${key}`;
 export const updateKey = (id: number) => `update:${id}`;
@@ -241,6 +256,8 @@ export const passwordKey = (id: number) => `password:${id}`;
 export const deleteKey = (id: number) => `delete:${id}`;
 /** The step of the server's default of "Create links". */
 export const linkCreationKey = 'settings:link-creation';
+/** The step of the server's "Everyone can export their data". */
+export const personalExportKey = 'settings:personal-export';
 
 /** The step keys that concern one stored account, to show a message on its row. */
 export const stepKeysOf = (id: number): string[] => [updateKey(id), passwordKey(id), deleteKey(id)];
@@ -473,7 +490,8 @@ export function settle(
 			};
 		} else if (step.kind === 'settings') {
 			next = { ...next };
-			delete next.linkCreation;
+			if (step.linkCreation !== undefined) delete next.linkCreation;
+			if (step.personalExport !== undefined) delete next.personalExport;
 		} else if (step.kind === 'password') next = clearPassword(next, step.userId);
 		else next = { ...next, deletes: next.deletes.filter((id) => id !== step.userId) };
 	}
