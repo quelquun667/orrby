@@ -39,7 +39,7 @@ describe('the About route', () => {
 		const names = [...body.slice(0, body.indexOf('\n}')).matchAll(/json:"([^",]+)/g)].map(
 			(match) => match[1]
 		);
-		expect(names.sort()).toEqual(['dataDir', 'schemaVersion', 'version']);
+		expect(names.sort()).toEqual(['dataDir', 'schemaVersion', 'updates', 'version']);
 
 		const store = new Map<string, string>();
 		const mock = createMockApi({

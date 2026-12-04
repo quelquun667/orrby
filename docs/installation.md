@@ -33,7 +33,7 @@ You need Docker with the Compose plugin (`docker compose version` answers).
    Without `ORRBY_IMAGE_TAG`, this runs the `latest` image. To pin a version (recommended, so that you know what to go back to, see [Upgrade and roll back](upgrade.md)), write it in a `.env` file next to the Compose file, or export it first:
 
    ```sh
-   export ORRBY_IMAGE_TAG=1.1.0
+   export ORRBY_IMAGE_TAG=1.2.0
    docker compose up -d
    ```
 
@@ -143,7 +143,7 @@ Last checked: 2026-11-29, in a Debian 13 container with systemd (`jrei/systemd-d
 Orrby is one static binary (no library, no CGO). Download the archive for your processor (`amd64` for most servers, `arm64` for a Raspberry Pi 4 or 5 or an ARM server) from the [releases page](https://github.com/quelquun667/orrby/releases), with `checksums.txt`:
 
 ```sh
-VERSION=1.1.0
+VERSION=1.2.0
 ARCH=amd64   # or arm64
 curl -fsSLO "https://github.com/quelquun667/orrby/releases/download/v${VERSION}/orrby_${VERSION}_linux_${ARCH}.tar.gz"
 curl -fsSLO "https://github.com/quelquun667/orrby/releases/download/v${VERSION}/checksums.txt"
@@ -248,6 +248,10 @@ The wizard runs a checkup before it creates anything, and Administration, Storag
 
 - **Disk size**, `Plan for at least 32 GB, or enlarge the disk`: with the files on the server's disk, a data disk under 32 GB is too small for a file cloud, whatever is free today (it is not checked with S3, where the files live elsewhere). Orrby works anyway. A disk of 32 GB or more shows `The disk is big enough.`
 - **HTTPS certificate**, status `Not checked`: with an `http` address in `ORRBY_BASE_URL` it says `Orrby's address is plain HTTP: passwords travel unencrypted.`; without `ORRBY_BASE_URL`, `Orrby does not know its public address: it did not check the certificate.` Orrby looks at the certificate of `ORRBY_BASE_URL` only, so with a plain http address there is nothing to check.
+
+## What Orrby sends out
+
+Orrby reports nothing about you or your files to anyone. The only request it makes to the Internet on its own is the check for a new version: once a day, `GET https://api.github.com/repos/quelquun667/orrby/releases/latest`, with the headers `Accept: application/vnd.github+json` and `User-Agent: Orrby`, plus `Accept-Encoding: gzip`, which Go's HTTP client adds by itself: no version number, no identifier. GitHub sees the address of your server, as for any request. Orrby keeps only the version number of the answer. It is on by default; untick **Check every day for a new version** in Administration, About, then **Save**, and Orrby makes no request at all. The other connections Orrby makes go only to what you set up yourself: an S3 storage, a directory (LDAP), a single sign-on provider, the Tools container (which Orrby contacts on its own to know whether it is running), and the address of `ORRBY_BASE_URL` for the certificate check.
 
 ## Install as an app
 

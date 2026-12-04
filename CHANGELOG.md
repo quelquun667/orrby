@@ -18,6 +18,32 @@ published.
   does not stop anyone from downloading, one by one, or syncing the files
   they can open.
 
+## [1.2.0] - 2026-12-04
+
+Orrby now tells administrators when a new version is out, and shows them how
+to update.
+
+### New
+
+- **A new version is out**: once a day, Orrby asks GitHub for the number of
+  the latest version. When it is newer than the one running, administrators
+  see a banner at the top of Administration and a dot on its menu entry, and
+  Administration, About gives the new version, a link to what changed and the
+  steps to update, for Docker Compose or for the binary, each command with a
+  button that copies it. Orrby sends nothing else and never updates itself. To
+  turn the check off, untick **Check every day for a new version** in
+  Administration, About, then **Save**. See [What Orrby sends
+  out](docs/installation.md#what-orrby-sends-out).
+
+### Upgrade
+
+- The database stays at schema 37: the update takes no copy of it, and the
+  Compose file has not changed.
+- This is the last update to find on your own: from 1.2.0, Administration
+  says when the next one is out.
+- Going back to 1.1.0 by its tag works: 1.1.0 ignores the setting of the
+  check, and 1.2.0 finds it again as it was left.
+
 ## [1.1.0] - 2026-12-03
 
 Orrby can now be installed as an app, asks you to confirm it is you before
@@ -686,6 +712,7 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/quelquun667/orrby/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/quelquun667/orrby/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/quelquun667/orrby/releases/tag/v1.0.0

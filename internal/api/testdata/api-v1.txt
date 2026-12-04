@@ -28,6 +28,19 @@ GET /api/v1/account/tokens response .tokens[].state string
 GET /api/v1/admin/about response . object
 GET /api/v1/admin/about response .dataDir string
 GET /api/v1/admin/about response .schemaVersion number
+GET /api/v1/admin/about response .updates object
+GET /api/v1/admin/about response .updates.arch string
+GET /api/v1/admin/about response .updates.attemptAt string nullable
+GET /api/v1/admin/about response .updates.checkedAt string nullable
+GET /api/v1/admin/about response .updates.checking boolean
+GET /api/v1/admin/about response .updates.current string
+GET /api/v1/admin/about response .updates.enabled boolean
+GET /api/v1/admin/about response .updates.error string
+GET /api/v1/admin/about response .updates.errorStatus number
+GET /api/v1/admin/about response .updates.install string
+GET /api/v1/admin/about response .updates.latest string
+GET /api/v1/admin/about response .updates.releaseUrl string
+GET /api/v1/admin/about response .updates.state string
 GET /api/v1/admin/about response .version string
 GET /api/v1/admin/addons response . object
 GET /api/v1/admin/addons response .addons array
@@ -281,6 +294,7 @@ GET /api/v1/admin/settings response . object
 GET /api/v1/admin/settings response .homeDiskForQuotaUsers boolean
 GET /api/v1/admin/settings response .linkCreation string
 GET /api/v1/admin/settings response .personalExport boolean
+GET /api/v1/admin/settings response .updateCheck boolean
 GET /api/v1/admin/spaces response . object
 GET /api/v1/admin/spaces response .spaces array
 GET /api/v1/admin/spaces response .spaces[] object
@@ -441,6 +455,9 @@ GET /api/v1/auth/me response .confirm object
 GET /api/v1/auth/me response .confirm.method string
 GET /api/v1/auth/me response .confirm.needsCode boolean
 GET /api/v1/auth/me response .confirm.until string nullable
+GET /api/v1/auth/me response .update object nullable optional
+GET /api/v1/auth/me response .update.current string
+GET /api/v1/auth/me response .update.latest string
 GET /api/v1/auth/me response .user object
 GET /api/v1/auth/me response .user.createdAt string
 GET /api/v1/auth/me response .user.directoryMissingSince string optional
@@ -1313,6 +1330,7 @@ PATCH /api/v1/admin/settings response . object
 PATCH /api/v1/admin/settings response .homeDiskForQuotaUsers boolean
 PATCH /api/v1/admin/settings response .linkCreation string
 PATCH /api/v1/admin/settings response .personalExport boolean
+PATCH /api/v1/admin/settings response .updateCheck boolean
 PATCH /api/v1/admin/spaces/{id} request . object
 PATCH /api/v1/admin/spaces/{id} request .access array nullable
 PATCH /api/v1/admin/spaces/{id} request .access[] object

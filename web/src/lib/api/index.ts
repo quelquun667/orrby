@@ -14,7 +14,8 @@ export const api: Api = MOCK_API
 			demoAddons: demoAddonsFromUrl(),
 			demoConfirm: demoConfirmFromUrl(),
 			// Old files and duplicates for the Storage page; `&cleanup=none` leaves them out.
-			demoCleanup: new URLSearchParams(globalThis.location?.search).get('cleanup') !== 'none'
+			demoCleanup: new URLSearchParams(globalThis.location?.search).get('cleanup') !== 'none',
+			demoUpdate: demoUpdateFromUrl()
 		})
 	: createHttpApi();
 
@@ -22,6 +23,18 @@ export const api: Api = MOCK_API
 function presetFromUrl(): 'ready' | 'login' | undefined {
 	const value = new URLSearchParams(globalThis.location?.search).get('mock');
 	return value === 'ready' || value === 'login' ? value : undefined;
+}
+
+/** `&update=docker`, `binary`, `off`, `error` or `current`: the check for a new version (dev:mock only). */
+function demoUpdateFromUrl(): 'docker' | 'binary' | 'off' | 'error' | 'current' | undefined {
+	const value = new URLSearchParams(globalThis.location?.search).get('update');
+	return value === 'docker' ||
+		value === 'binary' ||
+		value === 'off' ||
+		value === 'error' ||
+		value === 'current'
+		? value
+		: undefined;
 }
 
 /** `&demo-confirm=password`, `code` or `sso`: sensitive actions ask a confirmation first (dev:mock only). */

@@ -1,6 +1,7 @@
 package api
 
-// Instance settings an admin changes in Administration > Storage
+// Instance settings an admin changes in Administration > Storage (and the
+// check for a new version, in Administration > About)
 // (AdminSettings in web/src/lib/api/types.ts): GET and PATCH
 // /admin/settings, kept in the settings table.
 
@@ -34,6 +35,9 @@ const (
 type adminSettingsJSON struct {
 	HomeDiskForQuotaUsers bool   `json:"homeDiskForQuotaUsers"`
 	LinkCreation          string `json:"linkCreation"`
+	// UpdateCheck is the check for a new version (updates.go), on by
+	// default.
+	UpdateCheck bool `json:"updateCheck"`
 	// PersonalExport: each person may export their own data, the archive
 	// of GET /account/export and the exports of the addons (account_export.go).
 	PersonalExport bool `json:"personalExport"`
@@ -62,8 +66,13 @@ func (s *Server) adminSettingsOf(ctx context.Context) (adminSettingsJSON, error)
 	if err != nil {
 		return adminSettingsJSON{}, err
 	}
+	check, err := s.updateCheckOn(ctx)
+	if err != nil {
+		return adminSettingsJSON{}, err
+	}
 	export, err := s.personalExportOn(ctx)
-	return adminSettingsJSON{HomeDiskForQuotaUsers: on, LinkCreation: link, PersonalExport: export}, err
+	return adminSettingsJSON{HomeDiskForQuotaUsers: on, LinkCreation: link, UpdateCheck: check,
+		PersonalExport: export}, err
 }
 
 func (s *Server) getAdminSettings(w http.ResponseWriter, r *http.Request) {
@@ -90,9 +99,16 @@ func (s *Server) patchAdminSettings(w http.ResponseWriter, r *http.Request) {
 	fields := map[string]string{}
 	var homeDisk *bool
 	var linkCreation *string
-	var personalExport *bool
+	var updateCheck, personalExport *bool
 	for name, v := range raw {
 		switch name {
+		case "updateCheck":
+			var b bool
+			if bytes.Equal(bytes.TrimSpace(v), []byte("null")) || json.Unmarshal(v, &b) != nil {
+				fields[name] = auth.FieldInvalid
+				continue
+			}
+			updateCheck = &b
 		case "homeDiskForQuotaUsers":
 			var b bool
 			if bytes.Equal(bytes.TrimSpace(v), []byte("null")) || json.Unmarshal(v, &b) != nil {
@@ -137,6 +153,12 @@ func (s *Server) patchAdminSettings(w http.ResponseWriter, r *http.Request) {
 	if linkCreation != nil {
 		err := s.setSettingAudited(r, settingLinkCreation, *linkCreation) // #277
 		if err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+	}
+	if updateCheck != nil {
+		if err := s.saveUpdateCheck(r, *updateCheck); err != nil {
 			s.internalError(w, r, err)
 			return
 		}
