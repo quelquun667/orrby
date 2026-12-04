@@ -265,6 +265,37 @@ func TestRestoreRoutesRefusedOnceSetupIsDone(t *testing.T) {
 
 // ---- GET /setup/restore ----
 
+// An archive named by hand (orrby backup --out /data/server-backups/
+// manuelle.orrby) is offered, dated by its modification time, and can be
+// read; a link or a folder under such a name is not.
+func TestRestoreStatusListsAnArchiveNamedByHand(t *testing.T) {
+	re := newRestoreEnv(t)
+	re.archive(goodBackup, "good")
+	re.archive("manuelle.orrby", "good")
+	mod := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(filepath.Join(re.backups, "manuelle.orrby"), mod, mod); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(re.backups, goodBackup), filepath.Join(re.backups, "lien.orrby")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(re.backups, "dossier.orrby"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, a := range re.status().Folder.Archives {
+		names = append(names, a.Name+"@"+a.CreatedAt.Format(time.RFC3339))
+	}
+	if want := []string{"manuelle.orrby@2026-12-06T10:00:00Z", goodBackup + "@2026-12-05T03:00:00Z"}; strings.Join(names, ",") != strings.Join(want, ",") {
+		t.Errorf("archives = %v, want %v", names, want)
+	}
+	wantStatus(t, re.do(http.MethodPost, "/api/v1/setup/restore/manifest", folderSource("manuelle.orrby")), http.StatusOK)
+	for _, bad := range []string{"lien.orrby", "dossier.orrby", "absente.orrby", ".orrby", "../manuelle.orrby"} {
+		wantError(t, re.do(http.MethodPost, "/api/v1/setup/restore/manifest", folderSource(bad)),
+			http.StatusNotFound, "backup_not_found")
+	}
+}
+
 func TestRestoreStatusListsTheBackupsOfTheFolder(t *testing.T) {
 	re := newRestoreEnv(t)
 	re.archive("orrby-backup-20261201T030000Z.orrby", "good")

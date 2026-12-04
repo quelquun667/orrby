@@ -134,7 +134,9 @@ func (s *Server) backupState(ctx context.Context) (backupStateJSON, error) {
 	return out, nil
 }
 
-// backupArchives lists the folder's backups, newest first.
+// backupArchives lists the folder's archives (folderArchiveTime: the
+// backups the automatic backup made, and any other name in .orrby),
+// newest first.
 func (s *Server) backupArchives(core backupCore) []backupArchiveJSON {
 	out := []backupArchiveJSON{}
 	entries, err := s.backupNames()
@@ -142,12 +144,12 @@ func (s *Server) backupArchives(core backupCore) []backupArchiveJSON {
 		return out
 	}
 	for _, e := range entries {
-		at, ok := core.parseName(e.Name())
-		if !ok || !backupArchiveName(e.Name(), core.parseName) {
-			continue
-		}
 		info, err := e.Info()
 		if err != nil {
+			continue
+		}
+		at, ok := folderArchiveTime(e.Name(), info.ModTime(), core.parseName)
+		if !ok {
 			continue
 		}
 		out = append(out, backupArchiveJSON{Name: e.Name(), Size: info.Size(), CreatedAt: at.UTC()})
@@ -440,12 +442,12 @@ func (s *Server) adminBackupArchive(w http.ResponseWriter, r *http.Request) {
 	}
 	core := s.backupCoreOf()
 	name := chi.URLParam(r, "name")
-	if !backupArchiveName(name, core.parseName) || s.backupDir == "" {
+	if !folderArchiveName(name, core.parseName) || s.backupDir == "" {
 		writeError(w, http.StatusNotFound, "not_found", "No such backup.")
 		return
 	}
 	path := filepath.Join(s.backupDir, name)
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0) //nolint:gosec // G304: a name ParseName recognized, in the backup folder
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0) //nolint:gosec // G304: a name folderArchiveName took, in the backup folder
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "No such backup.")
 		return

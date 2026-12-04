@@ -19,8 +19,8 @@ published.
   An automatic backup, off by default, writes one every day or every week to
   a folder (`ORRBY_BACKUP_DIR`) and keeps the number you choose. On a new
   server, the setup assistant offers "Restore a backup": send the file, or
-  pick one from that folder, and Orrby comes back with its accounts, files,
-  history and settings.
+  pick any `.orrby` file from that folder (whatever its name), and Orrby
+  comes back with its accounts, files, history and settings.
 
 ## [1.3.0] - 2026-12-04
 

@@ -320,9 +320,10 @@ func (s *Server) setupRestoreStatus(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// listRestoreArchives lists the backups of dir: regular files whose name
-// parseName takes, newest first, maxRestoreArchives at most. A folder that
-// cannot be read lists none.
+// listRestoreArchives lists the archives of dir: regular files whose name
+// folderArchiveTime takes (a backup parseName takes, or any other name in
+// .orrby), newest first, maxRestoreArchives at most. A folder that cannot be
+// read lists none.
 func listRestoreArchives(dir string, parseName func(string) (time.Time, bool)) []restoreArchive {
 	out := []restoreArchive{}
 	if dir == "" {
@@ -333,12 +334,15 @@ func listRestoreArchives(dir string, parseName func(string) (time.Time, bool)) [
 		return out
 	}
 	for _, e := range entries {
-		at, ok := parseName(e.Name())
-		if !ok || !e.Type().IsRegular() {
+		if !e.Type().IsRegular() {
 			continue
 		}
 		info, err := e.Info()
 		if err != nil {
+			continue
+		}
+		at, ok := folderArchiveTime(e.Name(), info.ModTime(), parseName)
+		if !ok {
 			continue
 		}
 		out = append(out, restoreArchive{Name: e.Name(), Size: info.Size(), CreatedAt: at.UTC()})
@@ -368,14 +372,14 @@ type restoreRequest struct {
 var errBackupNotFound = &apiError{status: http.StatusNotFound, code: "backup_not_found", message: "No such backup."}
 
 // restoreSourcePath is the file a request names: a backup of the folder
-// (a name parseName takes, never a path) or a finished upload. 404
+// (a name folderArchiveName takes, never a path) or a finished upload. 404
 // backup_not_found for anything else.
 func (s *Server) restoreSourcePath(ctx context.Context, req restoreRequest) (path, upload string, ae *apiError) {
 	src := req.Source
 	switch {
 	case src.Folder != nil && src.Upload == nil:
 		name, dir := *src.Folder, s.restoreBackupDir()
-		if _, ok := s.restore.parseName(name); !ok || dir == "" || name != filepath.Base(name) {
+		if !folderArchiveName(name, s.restore.parseName) || dir == "" || name != filepath.Base(name) {
 			return "", "", errBackupNotFound
 		}
 		path = filepath.Join(dir, name)
