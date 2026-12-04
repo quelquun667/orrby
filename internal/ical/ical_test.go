@@ -14,7 +14,7 @@ import (
 func decodeAll(t *testing.T, data string) (*Component, []*Component) {
 	t.Helper()
 	var out []*Component
-	cal, err := Decode(strings.NewReader(data), func(c *Component) error {
+	cal, err := Decode(strings.NewReader(data), func(_, c *Component) error {
 		out = append(out, c)
 		return nil
 	})
@@ -132,14 +132,14 @@ func TestDecodeRefuses(t *testing.T) {
 		"too deep":        strings.Repeat("BEGIN:VCALENDAR\r\n", 1) + strings.Repeat("BEGIN:X\r\n", MaxDepth) + "",
 		"prop outside":    "SUMMARY:x\r\nBEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
 	} {
-		_, err := Decode(strings.NewReader(data), func(*Component) error { return nil })
+		_, err := Decode(strings.NewReader(data), func(_, _ *Component) error { return nil })
 		if !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: err = %v, want ErrInvalid", name, err)
 		}
 	}
 	stop := errors.New("stop")
 	_, err := Decode(strings.NewReader("BEGIN:VCALENDAR\nBEGIN:VEVENT\nEND:VEVENT\nEND:VCALENDAR\n"),
-		func(*Component) error { return stop })
+		func(_, _ *Component) error { return stop })
 	if !errors.Is(err, stop) {
 		t.Errorf("err = %v, want the callback's", err)
 	}

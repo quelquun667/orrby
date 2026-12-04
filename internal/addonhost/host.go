@@ -168,12 +168,11 @@ type spoolCore interface {
 // ValidName is files.ValidateName: "" means the core accepts the name.
 func (h *host) ValidName(name string) bool { return files.ValidateName(name) == "" }
 
-// Spool is the core's spool file (api.Server.SpoolFile), granted with the
-// loopback only: any other addon gets addon.ErrNoLoopback.
+// Spool is the core's spool file (api.Server.SpoolFile), for every addon:
+// WebDAV keeps a PUT sent in chunks there, and an import (Calendar,
+// Reminders, Notes) the file it reads, never in memory nor in os.TempDir.
+// The addon bounds what it writes there itself.
 func (h *host) Spool() (*os.File, error) {
-	if !h.loopback {
-		return nil, addon.ErrNoLoopback
-	}
 	if err := h.live(); err != nil {
 		return nil, err
 	}

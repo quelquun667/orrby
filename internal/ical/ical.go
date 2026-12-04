@@ -105,11 +105,13 @@ func (c *Component) HasChild(name string) bool {
 
 // Decode reads the VCALENDAR objects of r. Each component directly under a
 // VCALENDAR (VEVENT, VTODO, VTIMEZONE...) is handed to fn once complete,
-// with its own children, and not kept; an error from fn stops the reading
+// with its own children and the calendar read so far (its properties
+// before the component: X-WR-TIMEZONE), and not kept; an error from fn
+// stops the reading
 // and is returned as is. The VCALENDAR's own properties (X-WR-TIMEZONE,
 // PRODID...) are returned, those of several VCALENDARs one after the
 // other. Anything that is not iCalendar is ErrInvalid.
-func Decode(r io.Reader, fn func(*Component) error) (*Component, error) {
+func Decode(r io.Reader, fn func(cal, c *Component) error) (*Component, error) {
 	lr := &lineReader{r: bufio.NewReaderSize(r, 64<<10)}
 	cal := &Component{Name: "VCALENDAR"}
 	var stack []*Component
@@ -150,7 +152,7 @@ func Decode(r io.Reader, fn func(*Component) error) (*Component, error) {
 			switch len(stack) {
 			case 0: // the end of a VCALENDAR
 			case 1:
-				if err := fn(done); err != nil {
+				if err := fn(cal, done); err != nil {
 					return nil, err
 				}
 			default:

@@ -82,10 +82,24 @@ const addonRoute = "/addons/{id}/*"
 // confirmedAddonWrites are the writes of the addons' own APIs that ask a
 // recent confirmation ("METHOD id path", path as the addon sees it): the
 // credentials Orrby uses with the directory and the provider, set as the
-// settings that name them are (PUT /admin/addons/{id}/settings).
+// settings that name them are (PUT /admin/addons/{id}/settings); and an
+// import that replaces all of a person's own data of an addon, which every
+// person is asked to confirm (confirmAdminOnly).
 var confirmedAddonWrites = map[string]bool{
-	"PUT ldap /password": true,
-	"PUT sso /secret":    true,
+	"PUT ldap /password":             true,
+	"PUT sso /secret":                true,
+	"POST calendar /import/replace":  true,
+	"POST reminders /import/replace": true,
+}
+
+// confirmAdminOnly reports whether the confirmation that route (and the
+// addon id of an addon's own route) asks is asked of an administrator
+// only: the /admin routes, and the writes of the addons whose settings
+// decide who signs in (ldap, sso), which refuse anyone else themselves.
+// Any other confirmed write is asked of everyone: an import that replaces
+// a person's own events or reminders. Pure.
+func confirmAdminOnly(route, id string) bool {
+	return strings.HasPrefix(route, "/admin/") || route == addonRoute && confirmedAddonSettings[id]
 }
 
 // addonNeedsConfirm reports whether the request method on path (as the
@@ -243,9 +257,7 @@ func (s *Server) requireRecentConfirm(next http.Handler) http.Handler {
 			rest, ok := strings.CutPrefix(r.URL.Path, "/api/v1/addons/"+id)
 			need = ok && addonNeedsConfirm(r.Method, id, rest)
 		}
-		// The confirmed addon writes are an administrator's too (the
-		// addon refuses anyone else).
-		adminOnly := strings.HasPrefix(route, "/admin/") || route == addonRoute
+		adminOnly := confirmAdminOnly(route, id)
 		if !need || (adminOnly && !sess.user.IsAdmin) {
 			next.ServeHTTP(w, r)
 			return
