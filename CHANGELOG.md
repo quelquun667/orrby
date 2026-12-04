@@ -17,6 +17,10 @@ published.
   your personal files in the trash first, where you can still restore them,
   and asks for your password again. The import runs in the background and
   ends with a summary of what was added, updated, left as it was or skipped.
+  A file you changed since the archive is replaced as an upload replaces
+  it: a new version when your space keeps the version history; otherwise
+  the old file goes to the trash (it counts in your quota) and the summary
+  counts it as replaced.
 - **Export all your data**: one archive with the files of your personal
   space, your notes, your calendar and your reminders. An administrator can
   turn exports off (on by default for a home server, off for a team); this
