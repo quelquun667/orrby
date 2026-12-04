@@ -110,9 +110,13 @@ func overLimitOf(t *testing.T, rec *httptest.ResponseRecorder) (code string, ol 
 // seedLabels gives owner n notebooks or tags.
 func (e *env) seedLabels(owner addon.UserID, kind string, n int) {
 	e.t.Helper()
-	if _, err := e.db.ExecContext(e.t.Context(), `WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM seq WHERE i < ?)
-		INSERT INTO `+labelTables[kind].table+` (owner_id, name, name_key, created_at)
-		SELECT ?, 'old ' || i, 'old ' || i, 0 FROM seq`, n, int64(owner)); err != nil {
+	q := map[string]string{
+		"notebooks": `WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM seq WHERE i < ?)
+			INSERT INTO a_notes_notebooks (owner_id, name, name_key, created_at) SELECT ?, 'old ' || i, 'old ' || i, 0 FROM seq`,
+		"tags": `WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM seq WHERE i < ?)
+			INSERT INTO a_notes_tags (owner_id, name, name_key, created_at) SELECT ?, 'old ' || i, 'old ' || i, 0 FROM seq`,
+	}[kind]
+	if _, err := e.db.ExecContext(e.t.Context(), q, n, int64(owner)); err != nil {
 		e.t.Fatal(err)
 	}
 }

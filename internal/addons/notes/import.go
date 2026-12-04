@@ -633,11 +633,16 @@ func (im *importer) closeStatements() {
 	}
 }
 
+// labelQueries read owner's notebooks or tags.
+var labelQueries = map[string]string{
+	"notebooks": `SELECT id, name_key, name FROM a_notes_notebooks WHERE owner_id = ? ORDER BY name_key, id`,
+	"tags":      `SELECT id, name_key, name FROM a_notes_tags WHERE owner_id = ? ORDER BY name_key, id`,
+}
+
 // loadLabels reads owner's notebooks and tags by name key.
 func (im *importer) loadLabels() error {
 	for _, kind := range []string{"notebooks", "tags"} {
-		rows, err := im.tx.QueryContext(im.ctx, `SELECT id, name_key, name FROM `+labelTables[kind].table+
-			` WHERE owner_id = ? ORDER BY name_key, id`, int64(im.owner))
+		rows, err := im.tx.QueryContext(im.ctx, labelQueries[kind], int64(im.owner))
 		if err != nil {
 			return err
 		}
