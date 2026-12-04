@@ -477,15 +477,7 @@ func inImportTx(ctx context.Context, h addon.Host, fn func(tx *sql.Tx) error) er
 	defer func() {
 		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `PRAGMA cache_size = `+strconv.FormatInt(cache, 10))
 	}()
-	tx, err := conn.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	if err := fn(tx); err != nil {
-		_ = tx.Rollback()
-		return err
-	}
-	return tx.Commit()
+	return inTx(ctx, conn, fn)
 }
 
 // totals reads the number of owner's notes and the bytes of their text.
