@@ -63,7 +63,7 @@ func TestDateOnlyDueInBrowserZone(t *testing.T) {
 		t.Errorf("not 9:00 in Paris:\n%s", out)
 	}
 	for _, q := range []string{"", "?tz=Mars/Base", "?tz=Local", "?tz=../../etc/passwd"} {
-		if got := dataport.Zone(httptest.NewRequest(http.MethodPost, "/import/merge"+q, nil)); got != time.UTC {
+		if got := dataport.Zone(httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/import/merge"+q, nil)); got != time.UTC {
 			t.Errorf("zone of %q = %v, want UTC", q, got)
 		}
 	}
