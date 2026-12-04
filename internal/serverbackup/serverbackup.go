@@ -18,10 +18,7 @@ package serverbackup
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"io"
-	"log/slog"
 	"time"
 
 	"github.com/quelquun667/orrby/internal/storage"
@@ -62,8 +59,6 @@ var (
 	ErrTooNew = errors.New("serverbackup: the backup comes from a newer version of Orrby")
 	// ErrNoSpace: not enough free space for what must be written.
 	ErrNoSpace = errors.New("serverbackup: not enough free space")
-
-	errNotImplemented = errors.New("serverbackup: not implemented yet")
 )
 
 // StorageInfo says where the objects of the backed-up server were: never a key.
@@ -121,23 +116,6 @@ type Progress struct {
 	BytesTotal   int64  `json:"bytes_total"`
 }
 
-// CheckPassphrase returns ErrPassphraseTooShort for a passphrase shorter
-// than MinPassphrase characters, nil otherwise. Pure.
-func CheckPassphrase(passphrase string) error { return errNotImplemented }
-
-// EstimateOf measures the database and the objects it names.
-func EstimateOf(ctx context.Context, db *sql.DB) (Estimate, error) {
-	return Estimate{}, errNotImplemented
-}
-
-// Snapshot copies db into a new file of dir (VACUUM INTO), after checking
-// the free space, and returns its path: a consistent copy, which the caller
-// removes once Write returns. Storage deletions must be held from before
-// Snapshot until Write returns (the caller's job).
-func Snapshot(ctx context.Context, db *sql.DB, dir string) (string, error) {
-	return "", errNotImplemented
-}
-
 // Source is what Write puts in the archive.
 type Source struct {
 	DatabaseCopy string          // a path Snapshot returned
@@ -145,26 +123,6 @@ type Source struct {
 	Storage      storage.Storage // where the objects are read
 	OrrbyVersion string
 	Now          func() time.Time // Manifest.CreatedAt; nil: time.Now
-}
-
-// Write writes the backup of src into dst, encrypted with passphrase, and
-// returns its manifest and closing record. An object the copy names that the
-// storage does not have is listed in End.Missing, not an error. progress may
-// be nil. On an error, what was written to dst is not a usable backup.
-func Write(ctx context.Context, dst io.Writer, passphrase string, src Source, progress func(Progress)) (Manifest, End, error) {
-	return Manifest{}, End{}, errNotImplemented
-}
-
-// ReadManifest opens the archive with passphrase and returns its manifest,
-// reading nothing past it.
-func ReadManifest(ctx context.Context, r io.Reader, passphrase string) (Manifest, error) {
-	return Manifest{}, errNotImplemented
-}
-
-// Check reads the whole archive and verifies it (every entry, its order and
-// size, the closing record), writing nothing anywhere.
-func Check(ctx context.Context, r io.Reader, passphrase string, progress func(Progress)) (Manifest, End, error) {
-	return Manifest{}, End{}, errNotImplemented
 }
 
 // Target is where Restore puts a backup.
@@ -180,33 +138,3 @@ type Target struct {
 	// and key in the staging folder. The objects are written there.
 	Storage func(ctx context.Context, dbPath string, key []byte) (storage.Storage, error)
 }
-
-// Restore reads the archive and writes it to t: the database and the key to
-// the staging folder, the objects to the storage. An object already there
-// with the same size is kept. It ends by marking the staging folder ready;
-// nothing replaces the running server's files until Recover runs.
-func Restore(ctx context.Context, r io.Reader, passphrase string, t Target, progress func(Progress)) (Manifest, End, error) {
-	return Manifest{}, End{}, errNotImplemented
-}
-
-// Recover runs at every start, before the database is opened: it puts a
-// ready restore in place (the current database and key moved aside first),
-// or removes an unfinished one. A stop at any moment leaves either the
-// server as it was or the restored one, never a mix. restored reports that a
-// restore was put in place.
-func Recover(dataDir string, logger *slog.Logger) (restored bool, err error) {
-	return false, errNotImplemented
-}
-
-// FileName is the name of a backup taken at t:
-// orrby-backup-YYYYMMDDTHHMMSSZ.orrby (UTC). Pure.
-func FileName(t time.Time) string { return "" }
-
-// ParseName returns the time in a name FileName made, and false for any other
-// name. Pure.
-func ParseName(name string) (time.Time, bool) { return time.Time{}, false }
-
-// ToRemove returns, among names, the backups (ParseName) to remove so that
-// the keep newest remain, never protect and never a name ParseName refuses.
-// Pure.
-func ToRemove(names []string, keep int, protect string) []string { return nil }
