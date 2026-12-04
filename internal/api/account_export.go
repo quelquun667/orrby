@@ -452,7 +452,10 @@ func (s *Server) fetchAddonExport(ctx context.Context, sess *session, p exportPa
 	}
 	prefix := "/api/v1/addons/" + p.ID
 	asCaller := http.HandlerFunc(func(w http.ResponseWriter, in *http.Request) {
-		h.ServeHTTP(w, in.WithContext(context.WithValue(in.Context(), sessionKey{}, sess)))
+		// The caller's own context: its session, and the gate it entered
+		// (#329), which ends this call with the request.
+		_ = sess
+		h.ServeHTTP(w, in.WithContext(ctx))
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, prefix+"/export", nil)
 	if err != nil {

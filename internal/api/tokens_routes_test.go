@@ -52,6 +52,7 @@ func TestTokenDevicesSocketRefused(t *testing.T) {
 // nobody opens a route to tokens without deciding it (owner's decision,
 // 2026-11-25). A `read` token is still limited to its methods (check 5).
 var tokenRouteDecisions = map[string]bool{
+	"GET /api/v1/account/export":                    false, // the /account area: a token never takes all of a person's data out
 	"CONNECT /api/v1/addons/{id}/*":                 true,
 	"COPY /api/v1/public/{token}/upload":            true, // #279: WebDAV's methods reach every route of all methods; tus answers 405
 	"COPY /api/v1/public/{token}/upload/*":          true, // #279: WebDAV's methods reach every route of all methods; tus answers 405
