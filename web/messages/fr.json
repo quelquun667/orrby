@@ -3912,6 +3912,8 @@
 	"my_data_addon_text": "Notes : un fichier .zip. Calendrier et Rappels : un fichier .ics, comme en produisent les autres applications de calendrier.",
 	"my_data_addon_choose": "Composant",
 	"my_data_addon_file": "Fichier à importer",
+	"my_data_addon_pick": "Choisir un fichier",
+	"my_data_addon_picked": "Fichier choisi : {name}",
 	"my_data_addon_none": "Aucun composant d’import n’est ajouté sur ce serveur.",
 	"my_data_addon_notes": "Notes",
 	"my_data_addon_calendar": "Calendrier",

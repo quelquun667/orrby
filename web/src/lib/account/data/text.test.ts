@@ -85,7 +85,7 @@ describe('the sentences of a refusal', () => {
 		});
 		expect(text).toContain(m.my_data_unit_events());
 		for (const n of ['9990', '20', '10000'])
-			expect(text.replace(/\u00a0|\u202f/g, '')).toContain(n);
+			expect(text.replace(/[\u00a0\u202f,]/g, '')).toContain(n);
 		expect(fileErrorText('notes', { code: 'whatever' })).toBe(generic());
 	});
 

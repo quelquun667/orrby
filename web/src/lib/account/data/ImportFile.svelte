@@ -110,19 +110,35 @@
 					</label>
 				{/each}
 			</fieldset>
-			<div class="flex flex-col gap-1">
+			<div class="flex flex-col items-start gap-2">
 				<span class="text-sm font-semibold" id="my-data-file-label">
 					{m.my_data_addon_file()}
 				</span>
+				<!-- The native field says its words in the browser's language: it stays hidden. -->
 				<input
 					bind:this={fileInput}
 					type="file"
 					accept={ADDON_FILES[addon].accept}
-					aria-labelledby="my-data-file-label"
-					class="text-sm file:me-3 file:rounded-md file:border file:border-border-strong file:bg-secondary file:px-3 file:py-2"
+					class="sr-only"
+					tabindex="-1"
+					aria-hidden="true"
 					onchange={chooseFile}
 					data-addon-input
 				/>
+				<Button
+					type="button"
+					variant="secondary"
+					aria-describedby="my-data-file-label"
+					onclick={() => fileInput?.click()}
+					data-addon-pick
+				>
+					{m.my_data_addon_pick()}
+				</Button>
+				{#if file}
+					<p class="text-sm font-medium" data-addon-picked>
+						{m.my_data_addon_picked({ name: file.name })}
+					</p>
+				{/if}
 				{#if wrongFile}
 					<p role="alert" class="text-sm text-destructive">
 						{m.my_data_addon_wrong_file({ extension: ADDON_FILES[addon].extension })}

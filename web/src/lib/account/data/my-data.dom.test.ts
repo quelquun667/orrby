@@ -4,10 +4,13 @@ import { api, ApiError } from '#lib/api/index.ts';
 import type { ChildrenResponse, FileNode, Space } from '#lib/api/types.ts';
 import { session } from '#lib/auth/session.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
+import { getLocale, setLocale } from '#lib/paraglide/runtime.js';
 import ExportBlock from './ExportBlock.svelte';
+import ImportArchive from './ImportArchive.svelte';
 import ImportReportView from './ImportReportView.svelte';
 import PickHost from './PickFileDialogHost.test-host.svelte';
 import { readReport } from './rules.ts';
+import { fileErrorText } from './text.ts';
 
 /*
  * "My data" in the browser: the protected export (a form into a hidden frame,
@@ -223,7 +226,10 @@ describe('the summary of an import', () => {
 		expect(root.querySelector('[data-interrupted]')?.textContent?.trim()).toBe(
 			m.my_data_report_interrupted()
 		);
-		expect(root.querySelector('[data-unknown]')).not.toBeNull();
+		expect(root.querySelector('[data-unknown]')?.textContent?.trim()).toBe(
+			m.my_data_report_unknown()
+		);
+		expect(m.my_data_report_unknown()).not.toBe(m.my_data_report_interrupted());
 		expect(root.querySelector('[data-cancelled]')).toBeNull();
 		expect(root.querySelector('[data-addon="notes"]')?.textContent).toContain(
 			m.my_data_n_added({ n: 42 })
@@ -335,5 +341,108 @@ describe('the dialog that picks an archive in the personal space', () => {
 		await settle();
 		expect(onpick).toHaveBeenCalledExactlyOnceWith({ id: 'f3', name: 'ancienne.zip.age' });
 		expect(dialog()).toBeNull();
+	});
+});
+
+describe('the import of an archive', () => {
+	const space = {
+		id: 1,
+		kind: 'personal',
+		name: 'alex',
+		readOnly: false,
+		access: 'manage'
+	} as unknown as Space;
+	const file = (id: string, name: string) =>
+		({ id, name, isDir: false, spaceId: 1, parentId: null, size: 0 }) as unknown as FileNode;
+
+	async function pick(name: string) {
+		vi.spyOn(api, 'listSpaces').mockResolvedValue({ spaces: [space] } as never);
+		vi.spyOn(api, 'listRoot').mockResolvedValue({
+			space,
+			folder: null,
+			path: [],
+			access: 'manage',
+			children: [file('f1', name)]
+		} as unknown as ChildrenResponse);
+		const opener = [...document.querySelectorAll('button')].find(
+			(b) => b.textContent?.trim() === m.my_data_pick_space()
+		)!;
+		opener.click();
+		await settle();
+		document
+			.querySelector<HTMLButtonElement>(
+				'[aria-label="' + m.my_data_pick_choose({ name }) + '"]'
+			)!
+			.click();
+		await settle();
+	}
+	const field = () =>
+		document.getElementById('my-data-import-passphrase') as HTMLInputElement | null;
+	const submit = async () => {
+		document.querySelector<HTMLFormElement>('form')!.requestSubmit();
+		await settle();
+	};
+
+	it('forgets the passphrase once the import is queued', async () => {
+		const send = vi.spyOn(api.myData, 'importArchive').mockResolvedValue({ task: 4 });
+		mounted.push(mount(ImportArchive, { target: document.body }));
+		await settle();
+		await pick('sauvegarde.zip.age');
+		expect(field()).not.toBeNull();
+		type('my-data-import-passphrase', PHRASE);
+		await submit();
+		expect(send).toHaveBeenCalledExactlyOnceWith({
+			node: 'f1',
+			mode: 'merge',
+			passphrase: PHRASE
+		});
+		expect(document.querySelector('[data-import-started]')).not.toBeNull();
+		// The same archive again: its field is empty, not filled with the old phrase.
+		await pick('sauvegarde.zip.age');
+		expect(field()!.value).toBe('');
+	});
+
+	it('opens the passphrase field when the server asks for it, and says why under it', async () => {
+		vi.spyOn(api.myData, 'importArchive').mockRejectedValue(
+			new ApiError(422, 'passphrase_required', 'protected')
+		);
+		mounted.push(mount(ImportArchive, { target: document.body }));
+		await settle();
+		await pick('sauvegarde.zip');
+		expect(field()).toBeNull();
+		await submit();
+		expect(field()).not.toBeNull();
+		expect(document.getElementById('my-data-import-passphrase-error')?.textContent).toContain(
+			m.my_data_err_passphrase_required()
+		);
+		expect(document.querySelector('[data-import-started]')).toBeNull();
+	});
+});
+
+describe('the numbers of a refusal', () => {
+	it('writes the numbers of import_over_limit as the language does', () => {
+		const before = getLocale();
+		try {
+			for (const locale of ['fr', 'en'] as const) {
+				setLocale(locale, { reload: false });
+				const text = fileErrorText('calendar', {
+					code: 'import_over_limit',
+					details: { unit: 'events', existing: 19990, adding: 20, limit: 20000 }
+				});
+				const grouped = new Intl.NumberFormat(locale);
+				expect(text, locale).toContain(grouped.format(20000));
+				expect(text, locale).toContain(grouped.format(19990));
+				expect(text, locale).not.toContain('20000');
+			}
+			setLocale('fr', { reload: false });
+			expect(
+				fileErrorText('calendar', {
+					code: 'import_over_limit',
+					details: { unit: 'events', existing: 1, adding: 1, limit: 20000 }
+				})
+			).toMatch(/20\s000/);
+		} finally {
+			setLocale(before, { reload: false });
+		}
 	});
 });

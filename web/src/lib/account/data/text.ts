@@ -108,7 +108,8 @@ export function fileErrorText(addon: DataAddonId, error: ErrorLike): string {
 			return m.my_data_err_file_too_large({ limit: bytes(ADDON_FILES[addon].maxBytes) });
 		case 'import_over_limit': {
 			const isBytes = d?.unit === 'bytes';
-			const n = (v: number | undefined) => (isBytes ? bytes(v ?? 0) : String(v ?? 0));
+			const count = new Intl.NumberFormat(getLocale());
+			const n = (v: number | undefined) => (isBytes ? bytes(v ?? 0) : count.format(v ?? 0));
 			return m.my_data_err_over_limit({
 				unit: unitText(d?.unit),
 				existing: n(d?.existing),
