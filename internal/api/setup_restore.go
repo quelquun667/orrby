@@ -727,15 +727,66 @@ func (s *Server) openRestoredStorage(ctx context.Context, dbPath string, key []b
 	if status.State != storage.StateReady {
 		return nil, fmt.Errorf("%w: %s", errStorageUnreachable, status.State)
 	}
-	if status.Kind != storage.KindS3 {
-		return st, nil
+	if status.Kind == storage.KindS3 {
+		probeCtx, cancel := context.WithTimeout(ctx, restoreProbeTimeout)
+		defer cancel()
+		if _, err := st.Stat(probeCtx, restoreProbeKey); err != nil && !errors.Is(err, storage.ErrNotFound) {
+			return nil, fmt.Errorf("%w: %w", errStorageUnreachable, err)
+		}
 	}
-	probeCtx, cancel := context.WithTimeout(ctx, restoreProbeTimeout)
-	defer cancel()
-	if _, err := st.Stat(probeCtx, restoreProbeKey); err != nil && !errors.Is(err, storage.ErrNotFound) {
-		return nil, fmt.Errorf("%w: %w", errStorageUnreachable, err)
+	if err := s.handOverSweepMarker(ctx, conn, st); err != nil {
+		if status.Kind == storage.KindS3 {
+			return nil, fmt.Errorf("%w: %w", errStorageUnreachable, err)
+		}
+		return nil, err
 	}
-	return unreachableOnError{st}, nil
+	if status.Kind == storage.KindS3 {
+		return unreachableOnError{st}, nil
+	}
+	return st, nil
+}
+
+// handOverSweepMarker gives the restored database (conn) the sweep marker
+// that this new installation left in st, so that the restored server sweeps
+// a storage only the restore filled. The new installation marks its storage
+// at its first start, before its setup, when it names no object yet: a
+// marker with its token says that st held nothing of another server when it
+// was marked. That marker gets the restored database's token, as if the
+// restored database had marked st itself; without it, every restore on a
+// new local storage held the restored server's sweep until an administrator
+// removed the marker. A marker of any other database (the backed-up server,
+// still on its bucket) stays as it is and holds the restored server's
+// sweep; no marker is left for the first start of the restored server.
+func (s *Server) handOverSweepMarker(ctx context.Context, conn *sql.DB, st storage.Storage) error {
+	mark, err := readSweepMarker(ctx, st)
+	if err != nil {
+		return fmt.Errorf("restore: %w", err)
+	}
+	cur, err := s.sweepSetting(ctx, sweepTokenSetting)
+	if err != nil {
+		return err
+	}
+	next, err := s.sweepSetting(ctx, sweepNextTokenSetting)
+	if err != nil {
+		return err
+	}
+	if !ownSweepMarker(mark, cur, next) {
+		return nil
+	}
+	var tok string
+	if err := conn.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, sweepTokenSetting).Scan(&tok); err != nil {
+		return fmt.Errorf("restore: read the restored sweep token: %w", err)
+	}
+	if _, err := st.Put(ctx, sweepMarkerKey, strings.NewReader(tok)); err != nil {
+		return fmt.Errorf("restore: hand over the sweep marker: %w", err)
+	}
+	return nil
+}
+
+// ownSweepMarker says whether the marker mark was left by the database whose
+// sweep tokens are cur and next: no marker is nobody's.
+func ownSweepMarker(mark, cur, next string) bool {
+	return mark != "" && (mark == cur || mark == next)
 }
 
 // renewSweepTokens gives the restored database new tokens of the orphan
@@ -744,8 +795,9 @@ func (s *Server) openRestoredStorage(ctx context.Context, dbPath string, key []b
 // does not name: with the tokens it had, the restored server would match
 // the marker it left and delete them as orphans. With new ones, a marker
 // already there holds the sweep of the restored server until an
-// administrator removes it; a storage without a marker (a new local one)
-// gets one at the first start. The tokens are created here, before the
+// administrator removes it, except the marker this new installation left
+// itself (handOverSweepMarker); a storage without a marker gets one at the
+// first start. The tokens are created here, before the
 // objects are restored, replaced at each start (markStorageAtStart), and
 // never removed.
 func renewSweepTokens(ctx context.Context, conn *sql.DB) error {

@@ -6,7 +6,7 @@
 //	manifest.json   what the backup holds (Manifest)
 //	secret.key      the key of the secret store
 //	orrby.db        a consistent copy of the database (VACUUM INTO)
-//	objects/<key>   every object of the storage that the copy names, thumbnails excepted
+//	objects/<key>   every object of the storage that the copy names, thumbnails included
 //	end.json        the closing record (End): an archive without it is incomplete
 //
 // Nothing is ever held whole in memory: objects are streamed one at a time.

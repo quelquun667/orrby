@@ -182,6 +182,75 @@ func TestRestoredDatabaseDoesNotMatchTheOldSweepMarker(t *testing.T) {
 	}
 }
 
+// The marker this new installation left on its own storage, before its
+// setup, goes to the restored database: the restored server sweeps the
+// storage the restore filled. A marker of another database, there before
+// the restore, stays and holds the restored server's sweep.
+func TestRestoreHandsOverOnlyItsOwnSweepMarker(t *testing.T) {
+	const old = "token-of-the-backed-up-server"
+	for _, tc := range []struct {
+		name string
+		// mark leaves the marker found before the restore in the local
+		// storage of the new installation.
+		mark     func(t *testing.T, re *restoreEnv, files storage.Storage)
+		wantHeld bool
+	}{
+		{"own marker", func(t *testing.T, re *restoreEnv, files storage.Storage) {
+			if held, err := re.srv.rollSweepMarker(t.Context(), files); err != nil || held != "" {
+				t.Fatalf("the new installation's marker: %q, %v", held, err)
+			}
+		}, false},
+		{"another database's marker", func(t *testing.T, _ *restoreEnv, files storage.Storage) {
+			if _, err := files.Put(t.Context(), sweepMarkerKey, strings.NewReader(old)); err != nil {
+				t.Fatal(err)
+			}
+		}, true},
+		{"no marker", func(*testing.T, *restoreEnv, storage.Storage) {}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			re := newRestoreEnv(t)
+			files, err := storage.NewLocal(filepath.Join(re.data, "files"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.mark(t, re, files)
+			before, err := readSweepMarker(t.Context(), files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dbPath := restoredDB(t, map[string]string{storage.SettingKind: storage.KindLocal,
+				sweepTokenSetting: old, sweepNextTokenSetting: old})
+			st, err := re.srv.openRestoredStorage(t.Context(), dbPath, make([]byte, 32))
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn, err := db.Open(dbPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = conn.Close() })
+			b := newEnv(t, func(o *Options) { o.DB = conn; o.Storage = st })
+			held, err := b.srv.rollSweepMarker(t.Context(), st)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (held != "") != tc.wantHeld {
+				t.Errorf("the restored server's sweep held = %q, want held %v", held, tc.wantHeld)
+			}
+			after, err := readSweepMarker(t.Context(), st)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.wantHeld && after != before {
+				t.Errorf("marker = %q, want %q as it was before the restore", after, before)
+			}
+			if !tc.wantHeld && (after == "" || after == before) {
+				t.Errorf("marker = %q (before %q): the restored server did not mark the storage", after, before)
+			}
+		})
+	}
+}
+
 // A new upload is refused while a PATCH of the one before still writes: the
 // creation would remove its files, the PATCH would go on writing to a removed
 // file, and the bytes it adds were counted as free.
