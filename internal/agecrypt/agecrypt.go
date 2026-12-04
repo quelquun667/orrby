@@ -84,6 +84,13 @@ func ctxLock(ctx context.Context) lockFunc {
 	}
 }
 
+// HoldKeyLockForTests takes the lock as a derivation would, until release
+// is called: the busy path of a caller. Tests only.
+func HoldKeyLockForTests() (release func()) {
+	keyLock <- struct{}{}
+	return unlockKey
+}
+
 // testHookDerive, when a test sets it, is called with true once keyLock is
 // held and a key is about to be derived, and with false when it is done.
 var testHookDerive func(start bool)
