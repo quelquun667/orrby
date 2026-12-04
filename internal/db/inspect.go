@@ -108,6 +108,12 @@ func openReadOnly(path string) (*sql.DB, error) {
 	return conn, nil
 }
 
+// KnownSchema is the newest schema this binary knows: the version of its
+// last migration. A server backup of a newer schema is refused
+// (internal/serverbackup, ErrTooNew); an older one is migrated at the next
+// start, as an update.
+func KnownSchema() (int64, error) { return lastVersion(embedded()) }
+
 // lastVersion is the version of the last migration in fsys.
 func lastVersion(fsys fs.FS) (int64, error) {
 	names, err := fs.Glob(fsys, "*.sql")

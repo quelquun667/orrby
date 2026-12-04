@@ -242,6 +242,12 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	if s.refuseSetup(w, r) {
 		return
 	}
+	// Not while a backup is restored (setup_restore.go): 409 restore_running.
+	release, ok := s.beginSetup(w)
+	if !ok {
+		return
+	}
+	defer release()
 	var req setupRequest
 	if !decodeJSON(w, r, &req) {
 		return

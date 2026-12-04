@@ -118,6 +118,8 @@ type Options struct {
 	// Tasks is the task queue (internal/tasks, #228), shared with the kinds
 	// that register on it; nil: a queue of one task at a time (tests).
 	Tasks *tasks.Queue
+	// Restore is the restore of a server backup at setup (setup_restore.go).
+	Restore RestoreOptions
 }
 
 // HeavySlots hands out the heavy-job slots (*scheduler.Slots).
@@ -367,6 +369,9 @@ type Server struct {
 
 	// apiTokenFailByIP counts the wrong API tokens per address (#276).
 	apiTokenFailByIP *auth.Limiter
+
+	// restore is the restore of a server backup at setup (setup_restore.go).
+	restore restoreState
 }
 
 // NewServer returns the API server.
@@ -474,6 +479,7 @@ func NewServer(o Options) (*Server, error) {
 		srv.logger.Error("register the import of an archive", "error", err.Error())
 	}
 	srv.life = newLifetime()
+	srv.initRestore(o.Restore, done)
 	srv.history = srv.newHistoryKeeper()
 	srv.homeMemo.life, srv.storageMemo.life = srv.life, srv.life
 	if l, ok := o.Addons.(AddonLinks); ok {
@@ -520,6 +526,7 @@ func (s *Server) routes(r chi.Router) {
 	r.Post("/setup/test-storage", s.setupTestStorage)
 	r.Post("/setup/checkup", s.setupCheckup)
 	r.Post("/setup", s.setup)
+	s.setupRestoreRoutes(r)
 
 	r.Post("/auth/login", s.login)
 	r.Post("/auth/logout", s.logout)
