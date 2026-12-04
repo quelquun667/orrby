@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -162,14 +163,22 @@ func slicesContains(s []string, v string) bool {
 }
 
 // newServerB is a new installation with a data folder: no account, setup
-// not done.
-func newServerB(t *testing.T, dataDir string, restarts *int) *testEnv {
+// not done. Each restart a restore asks for is counted in restarts and sent
+// on restarted (Done runs in the restore's goroutine, after it left the
+// server's wait group: settle does not wait for it).
+func newServerB(t *testing.T, dataDir string, restarts *atomic.Int32, restarted chan<- struct{}) *testEnv {
 	t.Helper()
 	return newEnv(t, func(o *Options) {
 		o.DataDir = dataDir
 		o.UploadDir = filepath.Join(dataDir, "uploads")
 		o.BackupDir = filepath.Join(dataDir, "server-backups")
-		o.Restore = RestoreOptions{BackupDir: o.BackupDir, Done: func() { *restarts++ }}
+		o.Restore = RestoreOptions{BackupDir: o.BackupDir, Done: func() {
+			restarts.Add(1)
+			select {
+			case restarted <- struct{}{}:
+			default:
+			}
+		}}
 	})
 }
 
@@ -200,8 +209,9 @@ func TestServerBackupEndToEndRestore(t *testing.T) {
 	for _, source := range []string{"upload", "folder"} {
 		t.Run(source, func(t *testing.T) {
 			dataDir := t.TempDir()
-			restarts := 0
-			b := newServerB(t, dataDir, &restarts)
+			var restarts atomic.Int32
+			restarted := make(chan struct{}, 1)
+			b := newServerB(t, dataDir, &restarts, restarted)
 			var src map[string]any
 			if source == "upload" {
 				src = map[string]any{"upload": sendByTus(t, b, archive)}
@@ -224,12 +234,17 @@ func TestServerBackupEndToEndRestore(t *testing.T) {
 				t.Errorf("manifest = %+v", got.Manifest)
 			}
 			wantStatus(t, b.do(http.MethodPost, "/api/v1/setup/restore", body), http.StatusAccepted)
+			select {
+			case <-restarted:
+			case <-time.After(30 * time.Second):
+				t.Fatal("the restore did not ask for a restart")
+			}
 			settle(b.srv)
 			st := decodeJSONBody[struct {
 				Job *restoreJobView `json:"job"`
 			}](t, b.do(http.MethodGet, "/api/v1/setup/restore", nil))
-			if st.Job == nil || st.Job.State != restoreDone || restarts != 1 {
-				t.Fatalf("job = %+v, restarts = %d", st.Job, restarts)
+			if st.Job == nil || st.Job.State != restoreDone || restarts.Load() != 1 {
+				t.Fatalf("job = %+v, restarts = %d", st.Job, restarts.Load())
 			}
 
 			// The restart: the restore put in place, then the database opened.
