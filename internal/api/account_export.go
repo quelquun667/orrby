@@ -1,0 +1,607 @@
+package api
+
+// GET /account/export: everything a person owns, in one zip written while
+// it is sent (owner's decision, 2026-12-04). The files of their personal
+// space under files/, the exports of the addons that have one (notes/,
+// calendar.ics, reminders.ics, each the answer of the addon's own
+// GET /export), a manifest (orrby-export.json) and a README.txt. And the
+// administrator's switch that turns exports off: this archive and the
+// addons' exports, never the imports.
+
+import (
+	"archive/zip"
+	"bufio"
+	"bytes"
+	"cmp"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"path"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/quelquun667/orrby/internal/access"
+	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/db/store"
+)
+
+// settingPersonalExport is the key of personalExport: "true" or "false".
+// While it is never written, the setup's audience decides (personalExportOf).
+const settingPersonalExport = "personal_export"
+
+// errExportDisabled answers an export while the administrator turned them
+// off. It says what the switch does not stop: the files a person can open
+// can still be downloaded one by one, or synced.
+var errExportDisabled = &apiError{status: http.StatusForbidden, code: "export_disabled",
+	message: "An administrator turned exports off on this server. This does not stop you from downloading, " +
+		"one by one, or syncing the files you can open."}
+
+// errExportRunning answers a second export of the same person while the
+// first one is still being sent.
+var errExportRunning = &apiError{status: http.StatusConflict, code: "export_running",
+	message: "An export of your data is already being made. Wait until it ends."}
+
+// personalExportOf is whether exports are on: the stored value (has) when
+// it is "true" or "false", else the default of the setup's audience: on for
+// a home server ("personal"), off for a team ("team"): in a company, nobody
+// should take all the data out in one click. Pure.
+func personalExportOf(audience, stored string, has bool) bool {
+	if has {
+		switch stored {
+		case "true":
+			return true
+		case "false":
+			return false
+		}
+	}
+	return audience != "team"
+}
+
+// personalExportOn reads the switch (personalExportOf).
+func (s *Server) personalExportOn(ctx context.Context) (bool, error) {
+	audience, err := s.setting(ctx, "audience", "personal")
+	if err != nil {
+		return false, err
+	}
+	v, err := s.q.GetSetting(ctx, settingPersonalExport)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	return personalExportOf(audience, v, err == nil), nil
+}
+
+// addonExportPath reports whether rest, the path an addon's handler gets
+// (under /api/v1/addons/{id}, already a clean path: serveAddon refuses the
+// others), is the addon's export, GET /export, whatever the method and
+// with or without a final slash. Pure.
+func addonExportPath(rest string) bool {
+	return strings.TrimSuffix(rest, "/") == "/export"
+}
+
+// addonExportRefused reports whether a request of an addon's API on rest is
+// refused because exports are off (on false): its export only. Pure.
+func addonExportRefused(rest string, on bool) bool {
+	return !on && addonExportPath(rest)
+}
+
+// exportPart is one addon's part of the archive.
+type exportPart struct {
+	ID string
+	// Name is the entry of the archive: a folder (ending with "/") for an
+	// addon whose export is a zip, unpacked there; a file otherwise.
+	Name string
+	// Item is the iCalendar component counted as one item ("" for a zip,
+	// whose items are its .md files).
+	Item string
+}
+
+// exportParts are the addons whose export goes in the archive, in order.
+var exportParts = []exportPart{
+	{ID: "notes", Name: "notes/"},
+	{ID: "calendar", Name: "calendar.ics", Item: "BEGIN:VEVENT"},
+	{ID: "reminders", Name: "reminders.ics", Item: "BEGIN:VTODO"},
+}
+
+// maxAddonExport bounds what one addon's export may weigh in the archive;
+// the spool file it waits in is on the server's disk.
+var maxAddonExport int64 = 1 << 30
+
+// maxAddonExportEntries bounds the entries of an addon's zip unpacked in
+// the archive.
+const maxAddonExportEntries = 50_000
+
+// exportManifestJSON is orrby-export.json.
+type exportManifestJSON struct {
+	Format       int               `json:"format"`
+	OrrbyVersion string            `json:"orrbyVersion"`
+	CreatedAt    string            `json:"createdAt"`
+	Username     string            `json:"username"`
+	Files        exportFilesJSON   `json:"files"`
+	Addons       []exportAddonJSON `json:"addons"`
+}
+
+// exportFilesJSON counts the files part: the personal space's files and
+// folders written, and the files' bytes.
+type exportFilesJSON struct {
+	Path          string `json:"path"`
+	PersonalSpace bool   `json:"personalSpace"`
+	Files         int    `json:"files"`
+	Folders       int    `json:"folders"`
+	Bytes         int64  `json:"bytes"`
+}
+
+// exportAddonJSON is one addon's part. State is "exported", "not_added"
+// (absent from this server) or "error" (Error says why: addon_in_error,
+// http_<status>, too_large, invalid, failed).
+type exportAddonJSON struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+	Path  string `json:"path,omitempty"`
+	Items int    `json:"items"`
+	Error string `json:"error,omitempty"`
+}
+
+// exportReadme is README.txt.
+const exportReadme = `Orrby export
+============
+
+This archive holds everything you own on an Orrby server:
+
+- files/            the files and folders of your personal space, as they are
+                    now (no older versions, nothing from the trash). Team
+                    spaces are not in it: they belong to the team.
+- notes/            your notes, one Markdown file per note, a folder per
+                    notebook.
+- calendar.ics      your calendar events (iCalendar).
+- reminders.ics     your reminders (iCalendar).
+- orrby-export.json what this archive holds, and the components that were
+                    not added or did not answer.
+
+A component that is not added on the server has no part here.
+
+To bring it back, open My account on an Orrby server and import this
+archive. Calendar and reminders files also open in other calendar apps, and
+notes in any Markdown editor.
+`
+
+// exportLocks holds the accounts whose export is being made: one at a time
+// per person.
+type exportLocks struct {
+	mu      sync.Mutex
+	running map[int64]bool
+}
+
+// take marks userID's export as running, or reports false when one is.
+func (l *exportLocks) take(userID int64) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.running[userID] {
+		return false
+	}
+	if l.running == nil {
+		l.running = map[int64]bool{}
+	}
+	l.running[userID] = true
+	return true
+}
+
+func (l *exportLocks) release(userID int64) {
+	l.mu.Lock()
+	delete(l.running, userID)
+	l.mu.Unlock()
+}
+
+// fetchedPart is one addon's export, read before the first byte is sent.
+type fetchedPart struct {
+	part exportPart
+	json exportAddonJSON
+	file *os.File
+	size int64
+	zip  *zip.Reader
+}
+
+// accountExport: GET /account/export (owner's decision, 2026-12-04). Only
+// the caller's own data: their personal space, and each addon's export
+// made as them. Refused while exports are off (403 export_disabled); one
+// at a time per person (409 export_running); a slot of the zips of the
+// server (503 busy). The tree is planned, and the addons' exports read,
+// before the first byte; past it an error cuts the connection, as a zip's.
+func (s *Server) accountExport(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	sess := currentSession(r)
+	on, err := s.personalExportOn(ctx)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	if !on {
+		s.writeTxError(w, r, errExportDisabled)
+		return
+	}
+	if !s.exports.take(sess.user.ID) {
+		s.writeTxError(w, r, errExportRunning)
+		return
+	}
+	defer s.exports.release(sess.user.ID)
+	release, ok := s.zipSlot(w, r)
+	if !ok {
+		return
+	}
+	defer release()
+
+	rc := http.NewResponseController(w)
+	start := time.Now()
+	extend := func(size int64) {
+		if err := rc.SetWriteDeadline(zipEntryDeadline(start, time.Now(), size)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			s.logger.WarnContext(ctx, "extend the export deadline", slog.String("error", err.Error()))
+		}
+	}
+	extend(0)
+
+	root, plan, hasSpace, err := s.exportPlan(ctx, sess.user)
+	if err != nil {
+		s.writeTxError(w, r, err)
+		return
+	}
+	parts := make([]fetchedPart, 0, len(exportParts))
+	defer func() {
+		for _, p := range parts {
+			if p.file != nil {
+				_ = p.file.Close()
+			}
+		}
+	}()
+	for _, p := range exportParts {
+		extend(0)
+		fp := s.fetchAddonExport(ctx, sess, p)
+		parts = append(parts, fp)
+		if ctx.Err() != nil {
+			return
+		}
+	}
+
+	now := s.now().UTC()
+	h := w.Header()
+	h.Set("Content-Type", "application/zip")
+	h.Set("Content-Disposition", contentDisposition("orrby-"+sess.user.Username+"-"+now.Format(time.DateOnly)+".zip"))
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "sandbox")
+	h.Set("Cache-Control", "no-store")
+
+	manifest := exportManifestJSON{Format: 1, OrrbyVersion: s.version, CreatedAt: now.Format(time.RFC3339),
+		Username: sess.user.Username, Files: exportFilesJSON{Path: "files/", PersonalSpace: hasSpace}}
+	err = s.writeAccountExport(ctx, w, sess.user, root, plan, parts, &manifest, extend)
+	if err != nil {
+		if ctx.Err() != nil {
+			s.logger.InfoContext(ctx, "export stopped: the connection is gone")
+		} else {
+			s.logger.WarnContext(ctx, "export stopped", slog.String("error", err.Error()))
+		}
+		panic(http.ErrAbortHandler)
+	}
+}
+
+// writeAccountExport writes the archive to w: files/, the addons' parts,
+// then the manifest (with what was really written) and the README.
+func (s *Server) writeAccountExport(ctx context.Context, w io.Writer, user store.User, root zipRoot, plan zipPlan,
+	parts []fetchedPart, manifest *exportManifestJSON, extend func(int64)) error {
+	zw := newZipWriter(w)
+	now := s.now()
+	if err := exportDir(zw, "files/", now); err != nil {
+		return err
+	}
+	rights := zipRights{s: s, user: user}
+	files := &manifest.Files
+	err := writeZipEntries(ctx, zw, plan.Entries, nil, func(e zipEntry) (io.ReadCloser, error) {
+		if ok, err := rights.canList(ctx, e.Node); err != nil || !ok {
+			return nil, cmp.Or(err, errZipSkip)
+		}
+		rc, err := s.openZipEntry(ctx, root, e.Node)
+		if err == nil {
+			files.Files++
+			files.Bytes += max(e.Node.Size, 0)
+		}
+		return rc, err
+	}, func(e zipEntry) {
+		if e.Node.IsDir {
+			files.Folders++
+		}
+		extend(e.Node.Size)
+	})
+	if err != nil {
+		return err
+	}
+	for _, p := range parts {
+		if p.file != nil {
+			extend(p.size)
+			if err := writeExportPart(ctx, zw, p, now); err != nil {
+				return err
+			}
+		}
+		manifest.Addons = append(manifest.Addons, p.json)
+	}
+	body, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return err
+	}
+	for _, f := range []struct {
+		name string
+		body []byte
+	}{{"orrby-export.json", append(body, '\n')}, {"README.txt", []byte(exportReadme)}} {
+		dst, err := zw.CreateHeader(&zip.FileHeader{Name: f.name, Method: zip.Deflate, Modified: now.UTC()})
+		if err != nil {
+			return err
+		}
+		if _, err := dst.Write(f.body); err != nil {
+			return err
+		}
+	}
+	return zw.Close()
+}
+
+// exportDir writes the folder entry name.
+func exportDir(zw *zip.Writer, name string, now time.Time) error {
+	_, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store, Modified: now.UTC()})
+	return err
+}
+
+// writeExportPart writes one addon's export: its zip unpacked under the
+// part's folder (each entry copied as it is compressed), or its file.
+func writeExportPart(ctx context.Context, zw *zip.Writer, p fetchedPart, now time.Time) error {
+	if p.zip == nil {
+		if _, err := p.file.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		dst, err := zw.CreateHeader(&zip.FileHeader{Name: p.part.Name, Method: zip.Deflate, Modified: now.UTC()})
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(dst, ctxReader{ctx: ctx, r: p.file})
+		return err
+	}
+	if err := exportDir(zw, p.part.Name, now); err != nil {
+		return err
+	}
+	for _, f := range p.zip.File {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		name, ok := exportEntryName(p.part.Name, f.Name)
+		if !ok {
+			continue
+		}
+		fh := f.FileHeader
+		fh.Name = name
+		if strings.HasSuffix(name, "/") {
+			if _, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store, Modified: fh.Modified}); err != nil {
+				return err
+			}
+			continue
+		}
+		src, err := f.OpenRaw()
+		if err != nil {
+			return err
+		}
+		dst, err := zw.CreateRaw(&fh)
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(dst, ctxReader{ctx: ctx, r: src}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// exportEntryName is the name in the archive of the entry name of an
+// addon's zip unpacked under dir, or false when the name is not a safe,
+// relative one (it is left out). Pure.
+func exportEntryName(dir, name string) (string, bool) {
+	if name == "" || name == "/" || strings.HasPrefix(name, "/") || strings.Contains(name, "\\") {
+		return "", false
+	}
+	full := dir + name
+	clean := path.Clean(full)
+	if strings.HasSuffix(full, "/") {
+		clean += "/"
+	}
+	if clean != full || !strings.HasPrefix(clean, dir) || !zipPathSafe(full) {
+		return "", false
+	}
+	return full, true
+}
+
+// fetchAddonExport makes the addon's export as the caller, through the
+// core's in-process transport to a handler (addon.HandlerTransport: the
+// answer streamed, a panic answered 500), with the caller's session in the
+// request's context as serveAddon gives it (RequestUser). The answer waits
+// in a spool file, so that an error is told in the manifest rather than
+// cutting the archive. A part never fails the whole export.
+func (s *Server) fetchAddonExport(ctx context.Context, sess *session, p exportPart) fetchedPart {
+	fp := fetchedPart{part: p, json: exportAddonJSON{ID: p.ID}}
+	fail := func(code string) fetchedPart {
+		if fp.file != nil {
+			_ = fp.file.Close()
+			fp.file = nil
+		}
+		fp.zip = nil
+		fp.json.State, fp.json.Error, fp.json.Path, fp.json.Items = "error", code, "", 0
+		return fp
+	}
+	var (
+		h     http.Handler
+		state = AddonAbsent
+	)
+	if s.addons != nil {
+		h, state = s.addons.Route(p.ID)
+	}
+	switch {
+	case state == AddonInError:
+		return fail("addon_in_error")
+	case state != AddonRunning || h == nil:
+		fp.json.State = "not_added"
+		return fp
+	}
+	prefix := "/api/v1/addons/" + p.ID
+	asCaller := http.HandlerFunc(func(w http.ResponseWriter, in *http.Request) {
+		h.ServeHTTP(w, in.WithContext(context.WithValue(in.Context(), sessionKey{}, sess)))
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, prefix+"/export", nil)
+	if err != nil {
+		return fail("failed")
+	}
+	resp, err := addon.HandlerTransport(http.StripPrefix(prefix, asCaller)).RoundTrip(req)
+	if err != nil {
+		s.logger.WarnContext(ctx, "addon export", slog.String("addon", p.ID), slog.String("error", err.Error()))
+		return fail("failed")
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return fail("http_" + strconv.Itoa(resp.StatusCode))
+	}
+	if fp.file, err = s.SpoolFile(); err != nil {
+		s.logger.WarnContext(ctx, "addon export spool", slog.String("addon", p.ID), slog.String("error", err.Error()))
+		return fail("failed")
+	}
+	fp.size, err = io.Copy(fp.file, io.LimitReader(resp.Body, maxAddonExport+1))
+	switch {
+	case err != nil:
+		s.logger.WarnContext(ctx, "addon export", slog.String("addon", p.ID), slog.String("error", err.Error()))
+		return fail("failed")
+	case fp.size > maxAddonExport:
+		return fail("too_large")
+	}
+	fp.json.State, fp.json.Path = "exported", p.Name
+	if p.Item != "" {
+		n, err := countICalItems(io.NewSectionReader(fp.file, 0, fp.size), p.Item)
+		if err != nil {
+			return fail("failed")
+		}
+		fp.json.Items = n
+		return fp
+	}
+	zr, err := zip.NewReader(fp.file, fp.size)
+	if err != nil || len(zr.File) > maxAddonExportEntries {
+		return fail("invalid")
+	}
+	fp.zip = zr
+	for _, f := range zr.File {
+		if _, ok := exportEntryName(p.Name, f.Name); ok && strings.HasSuffix(strings.ToLower(f.Name), ".md") {
+			fp.json.Items++
+		}
+	}
+	return fp
+}
+
+// countICalItems counts the lines that are item (BEGIN:VEVENT, BEGIN:VTODO)
+// in an iCalendar file.
+func countICalItems(r io.Reader, item string) (int, error) {
+	br := bufio.NewReader(r)
+	n, start := 0, true
+	for {
+		line, prefix, err := br.ReadLine()
+		if start && string(bytes.TrimSpace(line)) == item {
+			n++
+		}
+		start = !prefix
+		if errors.Is(err, io.EOF) {
+			return n, nil
+		}
+		if err != nil {
+			return n, err
+		}
+	}
+}
+
+// exportPlan plans files/ for user: the live tree of their personal space,
+// empty folders included, nothing from the trash, with the rules of a zip
+// (planZip: the owner sees it all). hasSpace is false when the server gives
+// no personal spaces (storage mode "mounted"): files/ is then empty.
+func (s *Server) exportPlan(ctx context.Context, user store.User) (zipRoot, zipPlan, bool, error) {
+	sp, err := s.q.GetPersonalSpace(ctx, sql.NullInt64{Int64: user.ID, Valid: true})
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && sp.DeletedAt.Valid) {
+		return zipRoot{}, zipPlan{}, false, nil
+	}
+	if err != nil {
+		return zipRoot{}, zipPlan{}, false, fmt.Errorf("personal space of %d: %w", user.ID, err)
+	}
+	fa, err := accessFolder(ctx, s.q, user, sp.ID, "")
+	if errors.Is(err, errNodeNotFound) {
+		return zipRoot{}, zipPlan{}, false, nil
+	}
+	if err != nil {
+		return zipRoot{}, zipPlan{}, false, err
+	}
+	j, err := s.zipJudge(ctx, fa.Person, sp)
+	if err != nil {
+		return zipRoot{}, zipPlan{}, false, err
+	}
+	root := zipRoot{Judge: j, Node: store.Node{IsDir: true, SpaceID: sp.ID}, Chain: fa.Chain, ACL: fa.ACL}
+	if err := s.exportTree(ctx, sp, &root); err != nil {
+		return zipRoot{}, zipPlan{}, false, err
+	}
+	var plan zipPlan
+	if err := plan.walk(root, 0, "files/", defaultZipLimits); err != nil {
+		return zipRoot{}, zipPlan{}, false, err
+	}
+	return root, plan, true, nil
+}
+
+// exportTree fills root.Below with the live nodes of the space sp, from its
+// root down, as zipTree does under a folder: within one budget of rows
+// (errZipTooLarge past it), going down only into the folders the caller may
+// list.
+func (s *Server) exportTree(ctx context.Context, sp store.Space, root *zipRoot) error {
+	budget := defaultZipLimits.Entries + 1
+	top, err := s.q.ListChildren(ctx, store.ListChildrenParams{SpaceID: sp.ID})
+	if err != nil {
+		return fmt.Errorf("top of space %d: %w", sp.ID, err)
+	}
+	type folder struct {
+		id    string
+		chain access.Chain
+	}
+	var queue []folder
+	take := func(kids []store.Node, chain access.Chain) error {
+		if budget -= len(kids); budget <= 0 {
+			return errZipTooLarge
+		}
+		for _, k := range kids {
+			root.Below = append(root.Below, k)
+			if !k.IsDir {
+				continue
+			}
+			own := append(access.Chain{root.ACL.node(k)}, chain...)
+			if zipNodeOK(root.Judge, k, own) {
+				queue = append(queue, folder{k.ID, own})
+			}
+		}
+		return nil
+	}
+	if err := take(top, root.Chain); err != nil {
+		return err
+	}
+	for len(queue) > 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		f := queue[0]
+		queue = queue[1:]
+		kids, err := s.q.ZipChildren(ctx, store.ZipChildrenParams{SpaceID: sp.ID, ParentID: nullID(f.id), Most: int64(budget)})
+		if err != nil {
+			return fmt.Errorf("children of %s: %w", f.id, err)
+		}
+		if err := take(kids, f.chain); err != nil {
+			return err
+		}
+	}
+	return nil
+}

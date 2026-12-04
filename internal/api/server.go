@@ -176,6 +176,9 @@ type Server struct {
 	zipSlots      chan struct{}
 	zipUsers      archiveUsers
 	zipTickets    zipTickets // zip_ticket.go
+	// exports are the accounts whose GET /account/export is being sent
+	// (account_export.go).
+	exports exportLocks
 	secretKeyPath string
 	uploadDir     string
 	uploads       uploadState // upload.go
@@ -525,6 +528,8 @@ func (s *Server) routes(r chi.Router) {
 	// sign-in) and one's own password.
 	r.Get("/auth/password-rules", s.getPasswordRules)
 	r.With(s.requireUser).Post("/account/password", s.changeOwnPassword)
+	// Everything one owns in one archive (account_export.go).
+	r.With(s.requireUser, s.requireStorage).Get("/account/export", s.accountExport)
 	// v0.7: one's SSO identity, linked from the account page (sso_link.go).
 	s.accountSSORoutes(r)
 
