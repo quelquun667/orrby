@@ -41,11 +41,11 @@ func TestMeasureImportLock(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			path := filepath.Join(dir, "measure.db")
 			for _, p := range []string{path, path + "-wal", path + "-shm"} {
-				_ = os.Remove(p)
+				_ = os.Remove(p) //nolint:gosec // G703: the folder the person running the measure named
 			}
 			defer func() {
 				for _, p := range []string{path, path + "-wal", path + "-shm"} {
-					_ = os.Remove(p)
+					_ = os.Remove(p) //nolint:gosec // G703: the folder the person running the measure named
 				}
 			}()
 			dsn := "file:" + path + "?_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)" +
@@ -108,7 +108,7 @@ func measureZip(t *testing.T, n, size int, header bool, prefix string) []byte {
 	for i := range words {
 		var b strings.Builder
 		for range 3 + r.IntN(7) {
-			b.WriteByte(byte('a' + r.IntN(26)))
+			b.WriteByte("abcdefghijklmnopqrstuvwxyz"[r.IntN(26)])
 		}
 		words[i] = b.String()
 	}
