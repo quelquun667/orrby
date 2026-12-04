@@ -215,7 +215,7 @@ func (r *Registry) applyHeld(ctx context.Context, plan Plan) (Outcome, error) {
 			if err := inflight.Cause(ctx); err != nil {
 				return out, err
 			}
-			if err := r.run(ctx, s); err != nil {
+			if err := r.run(ctx, s, priorCopy{Path: out.Backup}); err != nil {
 				res.State = stateOf(s.e)
 				out.Results = append(out.Results, res)
 				return out, fmt.Errorf("addons: %s %s: %w", verb(s.c), s.e.id, err)
@@ -374,12 +374,13 @@ func (r *Registry) prepare(ctx context.Context, p Plan) (steps []step, needCopy 
 	return steps, needCopy, nil
 }
 
-// run does one change; r.mu is held.
-func (r *Registry) run(ctx context.Context, s step) error {
+// run does one change; r.mu is held. prior is the plan's copy, which an add
+// of an addon already installed with a migration pending needs.
+func (r *Registry) run(ctx context.Context, s step, prior priorCopy) error {
 	s.e.changing.Store(true)
 	defer s.e.changing.Store(false)
 	if !s.c.Remove {
-		return r.addLocked(ctx, s.e)
+		return r.addLocked(ctx, s.e, prior)
 	}
 	if err := r.removeLocked(ctx, s.e); err != nil {
 		return err
@@ -417,7 +418,7 @@ func (r *Registry) settled(e *entry) bool {
 // is in error (an addon in error holds nothing to stop: it was stopped when
 // it was put in error, and settled says its last Start returned); r.mu is
 // held.
-func (r *Registry) addLocked(ctx context.Context, e *entry) error {
+func (r *Registry) addLocked(ctx context.Context, e *entry, prior priorCopy) error {
 	if !r.settled(e) {
 		return errSettling
 	}
@@ -428,7 +429,7 @@ func (r *Registry) addLocked(ctx context.Context, e *entry) error {
 	if cur := e.cur.Load(); cur != nil && cur.state == api.AddonRunning {
 		return nil // it runs already
 	}
-	r.startLocked(ctx, e, settings)
+	r.startLocked(ctx, e, settings, prior)
 	return nil
 }
 

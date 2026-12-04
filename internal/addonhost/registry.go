@@ -12,7 +12,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -24,8 +23,6 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
-
-	"github.com/pressly/goose/v3"
 
 	"github.com/quelquun667/orrby/internal/access"
 	"github.com/quelquun667/orrby/internal/addon"
@@ -171,6 +168,9 @@ type running struct {
 	// reason says why, in error (cut as addons.last_error is); the page
 	// reads it here rather than in the table, written just after.
 	reason string
+	// migrationFailed: in error at its migrations (Boot then keeps the
+	// older copies taken before the addons migrated).
+	migrationFailed bool
 	// requires is its manifest's Requires (set once started).
 	requires []string
 	handler  http.Handler // nil without Router, or in error
@@ -261,23 +261,31 @@ func (r *Registry) Boot(ctx context.Context, core Core) error {
 		}
 		settings[row.ID] = row.Settings
 	}
+	var starting []*entry
 	for _, e := range r.order {
-		s, ok := settings[e.id]
-		if !ok {
-			continue
+		if _, ok := settings[e.id]; ok {
+			starting = append(starting, e)
 		}
-		r.startLocked(ctx, e, s)
 	}
+	// One copy before the addons already installed migrate, taken before
+	// any of them starts and outside their start timeout (#28).
+	prior := r.copyForUpdates(ctx, starting)
+	for _, e := range starting {
+		r.startLocked(ctx, e, settings[e.id], prior)
+	}
+	r.pruneUpdateCopies(prior, starting)
 	return nil
 }
 
-// startLocked migrates and starts one addon; r.mu is held.
-func (r *Registry) startLocked(ctx context.Context, e *entry, settings string) {
+// startLocked migrates and starts one addon; r.mu is held. prior is the copy
+// of the database taken before (Boot's, or Apply's): an addon already
+// installed with a migration pending is not migrated without one.
+func (r *Registry) startLocked(ctx context.Context, e *entry, settings string, prior priorCopy) {
 	log := r.logger.With("addon", e.id)
 	fail := func(step string, err error) {
 		msg := step + ": " + err.Error()
 		log.Error("addon in error: Orrby goes on without it", "step", step, "error", err.Error())
-		e.cur.Store(&running{state: api.AddonInError, reason: cutError(msg)})
+		e.cur.Store(&running{state: api.AddonInError, reason: cutError(msg), migrationFailed: step == "migrations"})
 		r.recordError(e.id, msg)
 	}
 	var m addon.Manifest
@@ -291,7 +299,7 @@ func (r *Registry) startLocked(ctx context.Context, e *entry, settings string) {
 			return
 		}
 	}
-	if err := safe(log, "migrations", func() error { return r.migrate(ctx, e.addon, m) }); err != nil {
+	if err := safe(log, "migrations", func() error { return r.migrate(ctx, e.addon, m, prior) }); err != nil {
 		fail("migrations", err)
 		return
 	}
@@ -358,25 +366,14 @@ func (r *Registry) startLocked(ctx context.Context, e *entry, settings string) {
 
 // migrate runs the addon's goose migrations in its own version table, once
 // addon.Validate accepted them. A schema newer than the build's migrations
-// (an older Orrby on a newer database) is refused.
-func (r *Registry) migrate(ctx context.Context, a addon.Addon, m addon.Manifest) error {
-	fsys := a.Migrations()
-	if err := addon.Validate(m, fsys); err != nil {
+// (an older Orrby on a newer database) is refused, and so is the update of
+// an installed addon without the copy prior (priorCopy.guard). The error of
+// a migration that fails names that copy.
+func (r *Registry) migrate(ctx context.Context, a addon.Addon, m addon.Manifest, prior priorCopy) error {
+	p, known, err := provider(r.db, a, m)
+	if err != nil || p == nil {
 		return err
 	}
-	if fsys == nil {
-		return nil
-	}
-	p, err := goose.NewProvider(goose.DialectSQLite3, r.db, fsys,
-		goose.WithTableName(addon.VersionTable(m.ID)), goose.WithDisableGlobalRegistry(true))
-	if errors.Is(err, goose.ErrNoMigrations) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("load migrations: %w", err)
-	}
-	sources := p.ListSources()
-	known := sources[len(sources)-1].Version
 	current, err := p.GetDBVersion(ctx)
 	if err != nil {
 		return fmt.Errorf("read schema version: %w", err)
@@ -384,8 +381,11 @@ func (r *Registry) migrate(ctx context.Context, a addon.Addon, m addon.Manifest)
 	if current > known {
 		return fmt.Errorf("schema version %d is newer than this build's %d", current, known)
 	}
+	if err := prior.guard(current, known); err != nil {
+		return err
+	}
 	if _, err := p.Up(ctx); err != nil {
-		return fmt.Errorf("migrate from version %d: %w", current, err)
+		return prior.named(fmt.Errorf("migrate from version %d: %w", current, err))
 	}
 	return nil
 }
