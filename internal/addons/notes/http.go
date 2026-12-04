@@ -63,6 +63,9 @@ func (a *Addon) Handler() http.Handler {
 	route("PUT /notes/{id}/links/{node}", a.linkNote)
 	route("DELETE /notes/{id}/links/{link}", a.unlinkNote)
 	route("GET /search", a.searchNotes)
+	route("GET /export", a.exportNotes)
+	route("POST /import/merge", a.importNotes(false))
+	route("POST /import/replace", a.importNotes(true))
 	for _, kind := range []string{"notebooks", "tags"} {
 		route("GET /"+kind, a.listLabels(kind))
 		route("POST /"+kind, a.createLabel(kind))
