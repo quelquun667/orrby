@@ -204,9 +204,16 @@ export type ServerErrorCode =
 	/**
 	 * 400, POST /account/export (the archive of all one's data encrypted with
 	 * a passphrase, sent as a form field `passphrase` or JSON
-	 * `{ passphrase }`, never in the address): under 12 characters.
+	 * `{ passphrase }`, never in the address): under 12 characters, counted
+	 * once spaces at both ends are trimmed, or only spaces and invisible
+	 * characters.
 	 */
 	| 'passphrase_too_short'
+	/**
+	 * 400, POST /account/export: the passphrase is not text (invalid UTF-8,
+	 * or a control character). A form's text field never sends one.
+	 */
+	| 'passphrase_invalid'
 	// Two-step sign-in (POST /auth/login/2fa, /auth/2fa/*).
 	| 'invalid_code'
 	| 'challenge_expired'
