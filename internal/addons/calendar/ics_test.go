@@ -150,7 +150,7 @@ func TestSameEventSeesEachChange(t *testing.T) {
 
 func readFixture(t *testing.T, name string) *icsFile {
 	t.Helper()
-	f, err := os.DirFS("../../ical/testdata").Open(name)
+	f, err := os.DirFS("../../addon/ical/testdata").Open(name)
 	if err != nil {
 		t.Fatal(err)
 	}

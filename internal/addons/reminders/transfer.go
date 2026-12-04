@@ -15,8 +15,8 @@ import (
 
 	"github.com/quelquun667/orrby/internal/addon"
 	"github.com/quelquun667/orrby/internal/addon/dataport"
+	"github.com/quelquun667/orrby/internal/addon/ical"
 	"github.com/quelquun667/orrby/internal/addon/recur"
-	"github.com/quelquun667/orrby/internal/ical"
 )
 
 // The export and import of reminders as iCalendar to-dos (VTODO): the

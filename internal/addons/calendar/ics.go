@@ -10,8 +10,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/quelquun667/orrby/internal/addon/dataport"
+	"github.com/quelquun667/orrby/internal/addon/ical"
 	"github.com/quelquun667/orrby/internal/addon/recur"
-	"github.com/quelquun667/orrby/internal/ical"
 )
 
 // The iCalendar mapping of events, both ways, without database nor HTTP:

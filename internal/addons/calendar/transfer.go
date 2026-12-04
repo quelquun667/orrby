@@ -10,8 +10,8 @@ import (
 
 	"github.com/quelquun667/orrby/internal/addon"
 	"github.com/quelquun667/orrby/internal/addon/dataport"
+	"github.com/quelquun667/orrby/internal/addon/ical"
 	"github.com/quelquun667/orrby/internal/addon/recur"
-	"github.com/quelquun667/orrby/internal/ical"
 )
 
 // maxImport bounds the body of an import: far over the 32 MiB of text an
