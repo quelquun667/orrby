@@ -3,6 +3,7 @@ package reminders
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"os"
 	"slices"
@@ -155,7 +156,7 @@ func TestRemindersImportReplaceAndRefusals(t *testing.T) {
 func TestRemindersFromOtherApps(t *testing.T) {
 	now := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
 	read := func(name string) *icsFile {
-		b, err := os.ReadFile("../../ical/testdata/" + name)
+		b, err := fs.ReadFile(os.DirFS("../../ical/testdata"), name)
 		if err != nil {
 			t.Fatal(err)
 		}

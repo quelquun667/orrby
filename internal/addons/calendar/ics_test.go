@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -149,7 +150,7 @@ func TestSameEventSeesEachChange(t *testing.T) {
 
 func readFixture(t *testing.T, name string) *icsFile {
 	t.Helper()
-	f, err := os.Open("../../ical/testdata/" + name)
+	f, err := os.DirFS("../../ical/testdata").Open(name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +237,7 @@ func TestICSSkips(t *testing.T) {
 	n := 0
 	ev := func(body string) string {
 		n++
-		return "BEGIN:VEVENT\r\nUID:u" + string(rune('a'+n)) + "\r\n" + body + "END:VEVENT\r\n"
+		return "BEGIN:VEVENT\r\nUID:u" + strconv.Itoa(n) + "\r\n" + body + "END:VEVENT\r\n"
 	}
 	data := "BEGIN:VCALENDAR\r\n" +
 		ev("SUMMARY:\r\nDTSTART:20261204T090000Z\r\n") +
