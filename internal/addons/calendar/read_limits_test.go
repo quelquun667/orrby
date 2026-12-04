@@ -159,6 +159,27 @@ func TestReadStopsWithContext(t *testing.T) {
 	}
 }
 
+// TestReadPendingBounded: past maxPending changed occurrences waiting for
+// their series, the next one is skipped too_large.
+func TestReadPendingBounded(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("BEGIN:VCALENDAR\r\n")
+	for i := range maxPending {
+		b.WriteString("BEGIN:VEVENT\r\nUID:o" + strconv.Itoa(i) + "\r\nRECURRENCE-ID:20270102T090000Z\r\nEND:VEVENT\r\n")
+	}
+	b.WriteString(movedAt(3) + dailyA + "END:VCALENDAR\r\n")
+	file, err := readICS(strings.NewReader(b.String()), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(file.items) != 1 || len(file.items[0].xs) != 0 || file.skipped[0].Reason != dataport.TooLarge {
+		t.Errorf("exceptions %d, first skipped %+v", len(file.items[0].xs), file.skipped[0])
+	}
+	if got := len(file.skipped) + file.more; got != maxPending+1 {
+		t.Errorf("%d skipped", got)
+	}
+}
+
 // TestReadMovedAfterSeriesBounded: changed occurrences after their series
 // stop being kept one past MaxExceptionsPerEvent too.
 func TestReadMovedAfterSeriesBounded(t *testing.T) {

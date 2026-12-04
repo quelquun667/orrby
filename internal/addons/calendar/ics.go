@@ -638,6 +638,12 @@ func slimMoved(c *ical.Component) *ical.Component {
 	return out
 }
 
+// maxPending bounds the changed occurrences an import keeps while their
+// series is not read yet: the applications write a series before its
+// changed occurrences, and a file of only orphans would otherwise keep
+// some 450 bytes for each of its 80. Past it, one is skipped too_large.
+const maxPending = 20000
+
 // readICSIn is readICS with the zone of the times without one when the
 // file has no X-WR-TIMEZONE. It stops with ctx's error once ctx is done:
 // a client gone stops the reading, and the import lock with it.
@@ -646,9 +652,10 @@ func readICSIn(ctx context.Context, r io.Reader, keep int, fallback *time.Locati
 	z := zoneCtx{zones: &ical.Zones{}, fallback: fallback}
 	byUID := map[string]int{}
 	// pending are the changed occurrences read before their series, by
-	// UID, at most MaxExceptionsPerEvent+1 each: past it the series is
-	// skipped (too_large) anyway.
+	// UID, at most MaxExceptionsPerEvent+1 each (past it the series is
+	// skipped too_large anyway) and maxPending in all.
 	pending := map[string][]*ical.Component{}
+	waiting := 0
 	move := func(c *ical.Component, in *incoming) {
 		if len(in.xs) > MaxExceptionsPerEvent {
 			return
@@ -682,6 +689,11 @@ func readICSIn(ctx context.Context, r io.Reader, keep int, fallback *time.Locati
 				file.skip(c.Text("SUMMARY"), dataport.Invalid)
 				return nil
 			}
+			if waiting >= maxPending {
+				file.skip(c.Text("SUMMARY"), dataport.TooLarge)
+				return nil
+			}
+			waiting++
 			uid = strings.Clone(uid)
 			pending[uid] = append(pending[uid], slimMoved(c))
 		default:
@@ -703,6 +715,7 @@ func readICSIn(ctx context.Context, r io.Reader, keep int, fallback *time.Locati
 				for _, m := range pending[in.uid] {
 					move(m, in)
 				}
+				waiting -= len(pending[in.uid])
 				delete(pending, in.uid)
 			}
 			file.items = append(file.items, in)
