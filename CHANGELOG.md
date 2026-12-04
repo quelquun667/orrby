@@ -10,6 +10,8 @@ published.
 
 ## [Unreleased]
 
+### New
+
 - **Export all your data**: one archive with the files of your personal
   space, your notes, your calendar and your reminders. An administrator can
   turn exports off (on by default for a home server, off for a team); this
