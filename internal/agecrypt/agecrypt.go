@@ -8,6 +8,7 @@ package agecrypt
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -39,7 +40,68 @@ var (
 	ErrWorkFactor = errors.New("agecrypt: the file's scrypt work factor is too large")
 	// ErrWrongPassphrase: the passphrase does not open the file.
 	ErrWrongPassphrase = errors.New("agecrypt: wrong passphrase")
+	// ErrBusy: TryEncrypt found another key being derived; nothing was
+	// written. Try again in a moment (one derivation takes about a second).
+	ErrBusy = errors.New("agecrypt: another passphrase is being worked on")
 )
+
+// keyLock lets one scrypt run at a time in the whole process, for Encrypt
+// and Decrypt alike: one takes about 256 MiB of memory at WorkFactor, and
+// a small server must not run several. It is held only while a key is
+// derived, never while a stream is read or written.
+var keyLock = make(chan struct{}, 1)
+
+// lockFunc takes keyLock, or says why not; release gives it back.
+type lockFunc func() (release func(), err error)
+
+func unlockKey() { <-keyLock }
+
+// waitLock waits for keyLock, without limit (Encrypt, Decrypt).
+func waitLock() (func(), error) {
+	keyLock <- struct{}{}
+	return unlockKey, nil
+}
+
+// tryLock takes keyLock only if it is free, else ErrBusy (TryEncrypt).
+func tryLock() (func(), error) {
+	select {
+	case keyLock <- struct{}{}:
+		return unlockKey, nil
+	default:
+		return nil, ErrBusy
+	}
+}
+
+// ctxLock waits for keyLock until ctx is done (DecryptContext).
+func ctxLock(ctx context.Context) lockFunc {
+	return func() (func(), error) {
+		select {
+		case keyLock <- struct{}{}:
+			return unlockKey, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// testHookDerive, when a test sets it, is called with true once keyLock is
+// held and a key is about to be derived, and with false when it is done.
+var testHookDerive func(start bool)
+
+// derive runs f, a key derivation, holding keyLock taken by lock.
+func derive[T any](lock lockFunc, f func() (T, error)) (T, error) {
+	release, err := lock()
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	defer release()
+	if testHookDerive != nil {
+		testHookDerive(true)
+		defer testHookDerive(false)
+	}
+	return f()
+}
 
 // IsAge reports whether prefix, the first bytes of a file, are those of an
 // age file (at least len(Magic) bytes are needed).
@@ -49,14 +111,55 @@ func IsAge(prefix []byte) bool {
 
 // Encrypt returns a writer that encrypts what is written to it into dst,
 // with passphrase; Close writes the last chunk and must be called. The
-// key is derived (scrypt) and the header written before it returns.
+// key is derived (scrypt), after waiting for any other derivation of the
+// process to end, and the header written before it returns.
 func Encrypt(dst io.Writer, passphrase string) (io.WriteCloser, error) {
+	return encryptWith(dst, passphrase, waitLock)
+}
+
+// TryEncrypt is Encrypt, but if another key is being derived it returns
+// ErrBusy at once, before writing anything to dst: for a request, which
+// can still answer "try again".
+func TryEncrypt(dst io.Writer, passphrase string) (io.WriteCloser, error) {
+	return encryptWith(dst, passphrase, tryLock)
+}
+
+func encryptWith(dst io.Writer, passphrase string, lock lockFunc) (io.WriteCloser, error) {
 	r, err := age.NewScryptRecipient(passphrase)
 	if err != nil {
 		return nil, err
 	}
 	r.SetWorkFactor(workFactor)
-	return age.Encrypt(dst, r)
+	w, err := age.Encrypt(dst, recipient{inner: r, lock: lock})
+	if errors.Is(err, ErrBusy) {
+		return nil, ErrBusy
+	}
+	return w, err
+}
+
+// recipient is a scrypt recipient that derives its key under keyLock.
+type recipient struct {
+	inner *age.ScryptRecipient
+	lock  lockFunc
+}
+
+func (r recipient) Wrap(fileKey []byte) ([]*age.Stanza, error) {
+	s, _, err := r.WrapWithLabels(fileKey)
+	return s, err
+}
+
+// WrapWithLabels keeps the scrypt recipient's label, which forbids mixing
+// it with any other recipient.
+func (r recipient) WrapWithLabels(fileKey []byte) ([]*age.Stanza, []string, error) {
+	type wrapped struct {
+		stanzas []*age.Stanza
+		labels  []string
+	}
+	got, err := derive(r.lock, func() (wrapped, error) {
+		s, labels, err := r.inner.WrapWithLabels(fileKey)
+		return wrapped{s, labels}, err
+	})
+	return got.stanzas, got.labels, err
 }
 
 // workFactor is the work factor Encrypt uses: WorkFactor, lowered by tests.
@@ -75,8 +178,20 @@ func SetWorkFactorForTests(logN int) (restore func()) {
 // with passphrase. The header is checked (ErrNotAge, ErrNotPassphrase,
 // ErrWorkFactor) and the key derived before it returns (ErrWrongPassphrase).
 // Reading the result fails on a damaged or cut stream: what it gave before
-// must then be thrown away.
+// must then be thrown away. It waits, without limit, for any other key
+// derivation of the process to end: work in the background passes its
+// context to DecryptContext instead.
 func Decrypt(src io.Reader, passphrase string) (io.Reader, error) {
+	return decryptWith(src, passphrase, waitLock)
+}
+
+// DecryptContext is Decrypt, but it stops waiting for another derivation
+// when ctx is done, and then returns ctx.Err().
+func DecryptContext(ctx context.Context, src io.Reader, passphrase string) (io.Reader, error) {
+	return decryptWith(src, passphrase, ctxLock(ctx))
+}
+
+func decryptWith(src io.Reader, passphrase string, lock lockFunc) (io.Reader, error) {
 	br := bufio.NewReader(src)
 	head, err := br.Peek(len(Magic))
 	if err != nil && !errors.Is(err, io.EOF) {
@@ -90,18 +205,22 @@ func Decrypt(src io.Reader, passphrase string) (io.Reader, error) {
 		return nil, err
 	}
 	inner.SetMaxWorkFactor(MaxWorkFactor)
-	return age.Decrypt(br, identity{inner})
+	return age.Decrypt(br, identity{inner: inner, lock: lock})
 }
 
 // identity is a scrypt identity that only takes a header with one scrypt
-// stanza within MaxWorkFactor, and tells a wrong passphrase apart.
-type identity struct{ inner *age.ScryptIdentity }
+// stanza within MaxWorkFactor, derives its key under keyLock, and tells a
+// wrong passphrase apart.
+type identity struct {
+	inner *age.ScryptIdentity
+	lock  lockFunc
+}
 
 func (i identity) Unwrap(stanzas []*age.Stanza) ([]byte, error) {
 	if err := checkStanzas(stanzas, MaxWorkFactor); err != nil {
 		return nil, err
 	}
-	key, err := i.inner.Unwrap(stanzas)
+	key, err := derive(i.lock, func() ([]byte, error) { return i.inner.Unwrap(stanzas) })
 	if errors.Is(err, age.ErrIncorrectIdentity) {
 		return nil, ErrWrongPassphrase
 	}
