@@ -18,6 +18,7 @@ import (
 // The decision alone: which copy to reuse while an update has not finished.
 func TestPlanCopy(t *testing.T) {
 	chain := &updateChain{Copy: "c.db", From: map[string]int64{"a": 1, "b": 2, "c": 0}}
+	stale := &updateChain{Copy: "c.db", From: map[string]int64{"a": 1}, To: map[string]int64{"a": 3}}
 	for _, c := range []struct {
 		name  string
 		in    []schemaVersion
@@ -29,8 +30,12 @@ func TestPlanCopy(t *testing.T) {
 		{"retry at an intermediate version", []schemaVersion{{"a", 2, 3}, {"b", 2, 3}}, chain, "c.db"},
 		{"retry before any migration", []schemaVersion{{"a", 1, 3}}, chain, "c.db"},
 		{"a later update before the first finished", []schemaVersion{{"a", 2, 4}}, chain, "c.db"},
-		{"an addon the copy does not hold", []schemaVersion{{"a", 2, 3}, {"d", 1, 2}}, chain, ""},
-		{"an addon not installed in the copy", []schemaVersion{{"c", 1, 2}}, chain, ""},
+		{"an addon that joins the unfinished update", []schemaVersion{{"a", 2, 3}, {"d", 1, 2}}, chain, "c.db"},
+		{"an addon not installed in the copy", []schemaVersion{{"c", 1, 2}}, chain, "c.db"},
+		{"an addon of the update not read", []schemaVersion{{"d", 1, 2}, {"a", unreadVersion, 0}}, chain, "c.db"},
+		{"the update finished (a stale row)", []schemaVersion{{"a", 3, 4}}, stale, ""},
+		{"the update finished, another addon awaits", []schemaVersion{{"a", 3, 3}, {"d", 1, 2}}, stale, ""},
+		{"the update not finished, a later build", []schemaVersion{{"a", 2, 4}}, stale, "c.db"},
 		{"a schema older than the copy's (put back since)", []schemaVersion{{"b", 1, 3}}, chain, ""},
 		{"no copy named", []schemaVersion{{"a", 2, 3}}, &updateChain{From: map[string]int64{"a": 1}}, ""},
 	} {
@@ -54,8 +59,24 @@ func TestChainDone(t *testing.T) {
 		{"erased since", []schemaVersion{{"a", 0, 3}, {"b", 2, 2}}, true},
 		{"an addon outside the update still pending", []schemaVersion{{"a", 3, 3}, {"z", 1, 2}}, true},
 		{"the build no longer has them", nil, true},
+		{"one not read", []schemaVersion{{"a", 3, 3}, {"b", unreadVersion, 0}}, false},
 	} {
 		if got := chainDone(chain, c.in); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+	// With the versions the update brings each addon to.
+	to := updateChain{Copy: "c.db", From: map[string]int64{"a": 1, "b": 0}, To: map[string]int64{"a": 3, "b": 2}}
+	for _, c := range []struct {
+		name string
+		in   []schemaVersion
+		want bool
+	}{
+		{"reached, a later build has more", []schemaVersion{{"a", 3, 4}, {"b", 2, 3}}, true},
+		{"not reached", []schemaVersion{{"a", 2, 4}, {"b", 2, 3}}, false},
+		{"first installed during the update, not reached", []schemaVersion{{"a", 3, 3}, {"b", 1, 2}}, false},
+	} {
+		if got := chainDone(to, c.in); got != c.want {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
 	}

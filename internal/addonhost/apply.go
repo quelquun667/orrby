@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -264,14 +263,12 @@ func (r *Registry) applyCopy(ctx context.Context, steps []step) (backup, prior s
 		}
 	}
 	awaiting := len(awaitingCopy(vs)) > 0
-	var chain *updateChain
 	if awaiting {
-		if chain, err = r.loadChain(ctx); err != nil {
+		if prior, err = r.reuseChain(ctx, vs); err != nil {
 			return "", "", err
 		}
 	}
-	if reuse := planCopy(vs, chain); reuse != "" {
-		prior = filepath.Join(r.backups, reuse)
+	if prior != "" {
 		if !erase {
 			r.logger.Info("reusing the copy taken before this update began: it has not finished", "backup", prior)
 			return prior, prior, nil

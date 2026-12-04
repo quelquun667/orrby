@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 
 	"github.com/pressly/goose/v3"
 
@@ -115,16 +117,15 @@ func (r *Registry) copyForUpdates(ctx context.Context, starting []*entry) priorC
 	if r.backups == "" {
 		return priorCopy{Err: errors.New("no backup directory")}
 	}
-	chain, err := r.loadChain(ctx)
+	reuse, err := r.reuseChain(ctx, vs)
 	if err != nil {
 		r.logger.Error("database not copied: the addons that wait for it are not migrated",
 			"addons", ids, "error", err.Error())
 		return priorCopy{Err: err}
 	}
-	if reuse := planCopy(vs, chain); reuse != "" {
-		path := filepath.Join(r.backups, reuse)
-		r.logger.Info("reusing the copy taken before this update began: it has not finished", "backup", path, "addons", ids)
-		return priorCopy{Path: path}
+	if reuse != "" {
+		r.logger.Info("reusing the copy taken before this update began: it has not finished", "backup", reuse, "addons", ids)
+		return priorCopy{Path: reuse}
 	}
 	path, err := r.newChain(ctx, vs, updateCopyWhat)
 	if err != nil {
@@ -148,24 +149,39 @@ func (r *Registry) copyForUpdates(ctx context.Context, starting []*entry) priorC
 const chainKey = "addons_update_copy"
 
 // updateChain is the value of chainKey: the copy (a file name in the backup
-// directory) and the addons' schema versions it holds.
+// directory), and for each addon of the update the schema version it had
+// when it joined the update (From: the copy holds it at that version or an
+// older one, 0 when it was not installed) and the version the update brings
+// it to (To). An update has finished once each addon of it reached its To,
+// or was erased (chainDone); a row whose update finished but could not be
+// dropped is stale, and never reused for a later update.
 type updateChain struct {
 	Copy string           `json:"copy"`
 	From map[string]int64 `json:"from"`
+	To   map[string]int64 `json:"to,omitempty"`
 }
+
+// unreadVersion is the Current of an addon of the chain whose schema
+// version could not be read: its update is taken as not finished.
+const unreadVersion = -1
 
 // chainCopyName matches the copies a chain may name: Boot's and Apply's.
 var chainCopyName = regexp.MustCompile(
 	`^orrby-before-(?:` + updateCopyWhat + `|` + backupWhat + `)-\d{8}T\d{6}Z(?:-\d+)?\.db$`)
 
-// planCopy says, from the addons' schema versions and the update left
-// unfinished (nil when none), which copy to reuse: chain's, when it holds
-// every addon that awaits a copy installed at a version no newer than now
-// (the update it was taken for, or a later one, has not finished). It
-// returns "" when a new copy is needed, or none (awaitingCopy is empty).
+// planCopy says, from the addons' schema versions (those about to migrate,
+// and those of chain: chainVersions) and the update left unfinished (nil
+// when none), which copy to reuse: chain's, while the update it was taken
+// for has not finished (chainDone). The copy was taken before any migration
+// of that update, so it stands for every addon: one that joins the update
+// since (joinChain), or was first installed during it (From 0), is held at
+// an older version, or not installed, which the build of before the update
+// accepts. It returns "" when a new copy is needed: chain is nil, its update
+// finished (a stale row), or an addon has a schema older than chain's From
+// (the row does not describe this database), or when nothing awaits a copy.
 func planCopy(vs []schemaVersion, chain *updateChain) string {
 	ids := awaitingCopy(vs)
-	if len(ids) == 0 || chain == nil || chain.Copy == "" {
+	if len(ids) == 0 || chain == nil || chain.Copy == "" || chainDone(*chain, vs) {
 		return ""
 	}
 	current := make(map[string]int64, len(vs))
@@ -173,20 +189,57 @@ func planCopy(vs []schemaVersion, chain *updateChain) string {
 		current[v.ID] = v.Current
 	}
 	for _, id := range ids {
-		from, ok := chain.From[id]
-		if !ok || from <= 0 || from > current[id] {
+		if from, ok := chain.From[id]; ok && from > current[id] {
 			return ""
 		}
 	}
 	return chain.Copy
 }
 
-// chainDone says whether the update chain was taken for has finished: no
-// addon it holds, among vs, is still installed with a migration pending.
-// An addon of chain that this build does not have is not in vs.
+// joinChain is chain once the addons of vs that await a copy belong to its
+// update: one not in it joins at its version now (the copy holds it at that
+// version or older), and the version each aims at (To) is raised to the
+// build's last one. changed says whether the row must be written again.
+func joinChain(chain updateChain, vs []schemaVersion) (next updateChain, changed bool) {
+	next = updateChain{Copy: chain.Copy, From: maps.Clone(chain.From), To: maps.Clone(chain.To)}
+	if next.From == nil {
+		next.From = map[string]int64{}
+	}
+	if next.To == nil {
+		next.To = map[string]int64{}
+	}
+	for _, v := range vs {
+		if v.Current <= 0 || v.Current >= v.Known {
+			continue
+		}
+		if _, ok := next.From[v.ID]; !ok {
+			next.From[v.ID], changed = v.Current, true
+		}
+		if to, ok := next.To[v.ID]; !ok || to < v.Known {
+			next.To[v.ID], changed = v.Known, true
+		}
+	}
+	return next, changed
+}
+
+// chainDone says whether the update chain was taken for has finished: each
+// addon of it, among vs, reached the version the update brings it to (To;
+// the build's last one when the row does not say), or was erased. An addon
+// of chain whose version could not be read (unreadVersion) has not
+// finished; one that this build does not have is not in vs.
 func chainDone(chain updateChain, vs []schemaVersion) bool {
 	for _, v := range vs {
-		if _, ok := chain.From[v.ID]; ok && v.Current > 0 && v.Current < v.Known {
+		if _, ok := chain.From[v.ID]; !ok {
+			continue
+		}
+		if v.Current < 0 {
+			return false
+		}
+		target := v.Known
+		if to, ok := chain.To[v.ID]; ok {
+			target = to
+		}
+		if v.Current > 0 && v.Current < target {
 			return false
 		}
 	}
@@ -218,12 +271,60 @@ func (r *Registry) loadChain(ctx context.Context) (*updateChain, error) {
 	return &c, nil
 }
 
+// chainVersions returns vs and the schema versions of chain's addons that vs
+// does not hold (Boot does not start a removed addon, Apply holds only the
+// addons it adds), read as readVersion does; unreadVersion for one that
+// cannot be read. An addon this build does not have is left out.
+func (r *Registry) chainVersions(ctx context.Context, chain updateChain, vs []schemaVersion) []schemaVersion {
+	all := slices.Clone(vs)
+	have := make(map[string]bool, len(vs))
+	for _, v := range vs {
+		have[v.ID] = true
+	}
+	for _, id := range slices.Sorted(maps.Keys(chain.From)) {
+		e := r.byID[id]
+		if e == nil || have[id] {
+			continue
+		}
+		v, err := r.readVersion(ctx, e)
+		if err != nil {
+			r.logger.Warn("read the addon's schema version for the unfinished update", "addon", id, "error", err.Error())
+			v = schemaVersion{ID: id, Current: unreadVersion}
+		}
+		all = append(all, v)
+	}
+	return all
+}
+
+// reuseChain returns the copy taken before the update left unfinished, when
+// that update has not finished (planCopy), once the addons of vs that await
+// a copy are recorded in its row (joinChain); "" when a new copy is needed.
+// The row is never replaced while its update has not finished: an error
+// writing it is returned, and the caller migrates nothing.
+func (r *Registry) reuseChain(ctx context.Context, vs []schemaVersion) (string, error) {
+	chain, err := r.loadChain(ctx)
+	if err != nil || chain == nil {
+		return "", err
+	}
+	all := r.chainVersions(ctx, *chain, vs)
+	reuse := planCopy(all, chain)
+	if reuse == "" {
+		return "", nil
+	}
+	if next, changed := joinChain(*chain, all); changed {
+		if err := r.writeChain(ctx, next); err != nil {
+			return "", err
+		}
+	}
+	return filepath.Join(r.backups, reuse), nil
+}
+
 // newChain copies the database (BackupBefore, named after what) before an
 // update of the addons begins, and records the copy in chainKey. The row an
-// earlier update left is dropped first, so the copy never holds one. When
-// the row cannot be written, the copy is removed and there is none: a copy
-// that a retry would not find again is never left to be pruned instead of
-// the next.
+// earlier update left (stale: planCopy reuses it otherwise) is dropped
+// first, so the copy never holds one. When the row cannot be written, the
+// copy is removed and there is none: a copy that a retry would not find
+// again is never left to be pruned instead of the next.
 func (r *Registry) newChain(ctx context.Context, vs []schemaVersion, what string) (string, error) {
 	if err := r.dropChain(ctx); err != nil {
 		return "", err
@@ -232,22 +333,29 @@ func (r *Registry) newChain(ctx context.Context, vs []schemaVersion, what string
 	if err != nil {
 		return "", err
 	}
-	from := make(map[string]int64, len(vs))
+	c := updateChain{Copy: filepath.Base(path), From: make(map[string]int64, len(vs)), To: make(map[string]int64, len(vs))}
 	for _, v := range vs {
-		from[v.ID] = v.Current
+		c.From[v.ID], c.To[v.ID] = v.Current, v.Known
 	}
-	raw, err := json.Marshal(updateChain{Copy: filepath.Base(path), From: from})
+	if err := r.writeChain(ctx, c); err != nil {
+		if rmErr := os.Remove(path); rmErr != nil {
+			r.logger.Error("remove a copy that could not be recorded", "backup", path, "error", rmErr.Error())
+		}
+		return "", err
+	}
+	return path, nil
+}
+
+func (r *Registry) writeChain(ctx context.Context, c updateChain) error {
+	raw, err := json.Marshal(c)
 	if err == nil {
 		_, err = r.db.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
 			ON CONFLICT (key) DO UPDATE SET value = excluded.value`, chainKey, string(raw))
 	}
 	if err != nil {
-		if rmErr := os.Remove(path); rmErr != nil {
-			r.logger.Error("remove a copy that could not be recorded", "backup", path, "error", rmErr.Error())
-		}
-		return "", fmt.Errorf("record the copy taken before this update: %w", err)
+		return fmt.Errorf("record the copy taken before this update: %w", err)
 	}
-	return path, nil
+	return nil
 }
 
 func (r *Registry) dropChain(ctx context.Context) error {
@@ -272,20 +380,7 @@ func (r *Registry) settleChain(ctx context.Context) (string, bool) {
 		return "", false
 	}
 	path := filepath.Join(r.backups, chain.Copy)
-	vs := make([]schemaVersion, 0, len(chain.From))
-	for id := range chain.From {
-		e := r.byID[id]
-		if e == nil {
-			continue
-		}
-		v, err := r.readVersion(ctx, e)
-		if err != nil {
-			r.logger.Warn("read the addon's schema version after the update", "addon", id, "error", err.Error())
-			return path, true
-		}
-		vs = append(vs, v)
-	}
-	if !chainDone(*chain, vs) {
+	if !chainDone(*chain, r.chainVersions(ctx, *chain, nil)) {
 		return path, true
 	}
 	if err := r.dropChain(ctx); err != nil {
