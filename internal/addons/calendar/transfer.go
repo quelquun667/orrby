@@ -206,7 +206,7 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 		return nil, err
 	}
 	if file.total > MaxEventsPerAccount {
-		return nil, &dataport.OverLimit{Kind: "events", Current: countBefore, Adding: int64(file.total),
+		return nil, &dataport.OverLimit{Unit: dataport.UnitEvents, Existing: countBefore, Adding: int64(file.total),
 			Limit: MaxEventsPerAccount}
 	}
 	if replace {
@@ -231,8 +231,10 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 	var room int64
 	for _, in := range file.items {
 		if len(in.xs) > MaxExceptionsPerEvent {
-			return nil, &dataport.OverLimit{Kind: "changed_occurrences", Adding: int64(len(in.xs)),
-				Limit: MaxExceptionsPerEvent}
+			// A ceiling of one event, not of the account: the event is
+			// skipped, the rest imported.
+			res.Skip(in.name, dataport.TooLarge)
+			continue
 		}
 		i, found := -1, false
 		if id, ok := orrbyID(in.uid); ok {
@@ -289,10 +291,10 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 	}
 	switch {
 	case count > MaxEventsPerAccount:
-		return nil, &dataport.OverLimit{Kind: "events", Current: countBefore, Adding: int64(res.Added),
+		return nil, &dataport.OverLimit{Unit: dataport.UnitEvents, Existing: countBefore, Adding: int64(res.Added),
 			Limit: MaxEventsPerAccount}
 	case bytes > MaxBytesPerAccount:
-		return nil, &dataport.OverLimit{Kind: "text_bytes", Current: bytesBefore, Adding: bytes - bytesBefore,
+		return nil, &dataport.OverLimit{Unit: dataport.UnitBytes, Existing: bytesBefore, Adding: bytes - bytesBefore,
 			Limit: MaxBytesPerAccount}
 	}
 	if err := h.RequireRoom(ctx, room); err != nil {

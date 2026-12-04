@@ -138,13 +138,17 @@ func TestRemindersImportReplaceAndRefusals(t *testing.T) {
 	rec = e.do(alex, http.MethodPost, "/import/merge", two)
 	var out struct {
 		Error struct {
-			Code  string             `json:"code"`
-			Limit dataport.OverLimit `json:"limit"`
+			Code     string `json:"code"`
+			Unit     string `json:"unit"`
+			Existing int64  `json:"existing"`
+			Adding   int64  `json:"adding"`
+			Limit    int64  `json:"limit"`
 		} `json:"error"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
 	if rec.Code != http.StatusUnprocessableEntity || out.Error.Code != "import_over_limit" ||
-		out.Error.Limit != (dataport.OverLimit{Kind: "reminders", Current: MaxRemindersPerAccount, Adding: 2, Limit: MaxRemindersPerAccount}) {
+		out.Error.Unit != dataport.UnitReminders || out.Error.Existing != int64(MaxRemindersPerAccount) || out.Error.Adding != 2 ||
+		out.Error.Limit != MaxRemindersPerAccount {
 		t.Errorf("over the ceiling = %d %s", rec.Code, rec.Body)
 	}
 	if n := e.owned(alex); n != MaxRemindersPerAccount {

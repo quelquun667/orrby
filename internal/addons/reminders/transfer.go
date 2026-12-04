@@ -452,7 +452,7 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 		return nil, err
 	}
 	if file.total > MaxRemindersPerAccount {
-		return nil, &dataport.OverLimit{Kind: "reminders", Current: countBefore, Adding: int64(file.total),
+		return nil, &dataport.OverLimit{Unit: dataport.UnitReminders, Existing: countBefore, Adding: int64(file.total),
 			Limit: MaxRemindersPerAccount}
 	}
 	if replace {
@@ -521,10 +521,10 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 	}
 	switch {
 	case count > MaxRemindersPerAccount:
-		return nil, &dataport.OverLimit{Kind: "reminders", Current: countBefore, Adding: int64(res.Added),
+		return nil, &dataport.OverLimit{Unit: dataport.UnitReminders, Existing: countBefore, Adding: int64(res.Added),
 			Limit: MaxRemindersPerAccount}
 	case bytes > MaxBytesPerAccount:
-		return nil, &dataport.OverLimit{Kind: "text_bytes", Current: bytesBefore, Adding: bytes - bytesBefore,
+		return nil, &dataport.OverLimit{Unit: dataport.UnitBytes, Existing: bytesBefore, Adding: bytes - bytesBefore,
 			Limit: MaxBytesPerAccount}
 	}
 	if err := h.RequireRoom(ctx, room); err != nil {

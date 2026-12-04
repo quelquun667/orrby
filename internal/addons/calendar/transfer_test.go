@@ -191,13 +191,17 @@ func TestImportCeilings(t *testing.T) {
 	rec := e.do(alex, http.MethodPost, "/import/merge", two)
 	var out struct {
 		Error struct {
-			Code  string             `json:"code"`
-			Limit dataport.OverLimit `json:"limit"`
+			Code     string `json:"code"`
+			Unit     string `json:"unit"`
+			Existing int64  `json:"existing"`
+			Adding   int64  `json:"adding"`
+			Limit    int64  `json:"limit"`
 		} `json:"error"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
 	if rec.Code != http.StatusUnprocessableEntity || out.Error.Code != "import_over_limit" ||
-		out.Error.Limit != (dataport.OverLimit{Kind: "events", Current: MaxEventsPerAccount - 1, Adding: 2, Limit: MaxEventsPerAccount}) {
+		out.Error.Unit != dataport.UnitEvents || out.Error.Existing != int64(MaxEventsPerAccount-1) || out.Error.Adding != 2 ||
+		out.Error.Limit != MaxEventsPerAccount {
 		t.Fatalf("over the count = %d %s", rec.Code, rec.Body)
 	}
 	if n := e.events(alex); n != MaxEventsPerAccount-1 {
@@ -215,7 +219,7 @@ func TestImportCeilings(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec = e.do(alex, http.MethodPost, "/import/merge", one)
-	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"kind":"text_bytes"`) {
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"unit":"bytes"`) {
 		t.Errorf("over the text = %d %s", rec.Code, rec.Body)
 	}
 	if n := e.events(alex); n != 1 {

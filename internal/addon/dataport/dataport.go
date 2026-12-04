@@ -128,24 +128,35 @@ func (g *Running) Begin(id addon.UserID) (end func(), ok bool) {
 	}, true
 }
 
-// OverLimit is an import that would take the person over a ceiling of the
-// addon: Kind names the ceiling ("events", "reminders", "text_bytes",
-// "changed_occurrences"), Current is what they have before the import,
-// Adding what the import adds, Limit the ceiling.
+// The units of a ceiling an import may go over (the unit of a 422).
+const (
+	UnitEvents    = "events"
+	UnitReminders = "reminders"
+	UnitBytes     = "bytes"
+)
+
+// OverLimit is an import that would take the person over a ceiling of
+// their account: Unit names it (UnitEvents, UnitReminders, UnitBytes),
+// Existing is what they have before the import, Adding what the import
+// adds, Limit the ceiling.
 type OverLimit struct {
-	Kind    string `json:"kind"`
-	Current int64  `json:"current"`
-	Adding  int64  `json:"adding"`
-	Limit   int64  `json:"limit"`
+	Unit     string
+	Existing int64
+	Adding   int64
+	Limit    int64
 }
 
-func (e *OverLimit) Error() string { return "dataport: over the " + e.Kind + " ceiling" }
+func (e *OverLimit) Error() string { return "dataport: over the " + e.Unit + " ceiling" }
 
-// errorBody is the error answer of the addons, with the figures of a 422.
+// errorBody is the error answer of the addons; a 422 carries the figures
+// of the ceiling next to the code and the message.
 type errorBody struct {
-	Code    string     `json:"code"`
-	Message string     `json:"message"`
-	Limit   *OverLimit `json:"limit,omitempty"`
+	Code     string `json:"code"`
+	Message  string `json:"message"`
+	Unit     string `json:"unit,omitempty"`
+	Existing *int64 `json:"existing,omitempty"`
+	Adding   *int64 `json:"adding,omitempty"`
+	Limit    *int64 `json:"limit,omitempty"`
 }
 
 // WriteError answers status with the error code and message, as the
@@ -156,11 +167,13 @@ func WriteError(w http.ResponseWriter, status int, code, message string) {
 	}{errorBody{Code: code, Message: message}})
 }
 
-// WriteOverLimit answers 422 import_over_limit with the figures of e.
+// WriteOverLimit answers 422 import_over_limit with the figures of e, flat
+// in the error object.
 func WriteOverLimit(w http.ResponseWriter, e *OverLimit) {
 	writeJSON(w, http.StatusUnprocessableEntity, struct {
 		Error errorBody `json:"error"`
-	}{errorBody{Code: "import_over_limit", Message: "the import would go over a limit of your account", Limit: e}})
+	}{errorBody{Code: "import_over_limit", Message: "the import would go over a limit of your account",
+		Unit: e.Unit, Existing: &e.Existing, Adding: &e.Adding, Limit: &e.Limit}})
 }
 
 // WriteResult answers 200 with r.
