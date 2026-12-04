@@ -1,0 +1,186 @@
+package api
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/quelquun667/orrby/internal/serverbackup"
+)
+
+func TestValidateBackupSchedule(t *testing.T) {
+	ok := backupSchedule{Frequency: backupWeekly, Weekday: 6, Time: "23:59", Keep: 90}
+	if err := validateBackupSchedule(ok); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		s    backupSchedule
+		want error
+	}{
+		{backupSchedule{Frequency: backupDaily, Time: "00:00", Keep: 0}, errBackupInvalidKeep},
+		{backupSchedule{Frequency: backupDaily, Time: "00:00", Keep: 91}, errBackupInvalidKeep},
+		{backupSchedule{Frequency: "monthly", Time: "00:00", Keep: 1}, errBackupInvalidSchedule},
+		{backupSchedule{Frequency: backupDaily, Weekday: -1, Time: "00:00", Keep: 1}, errBackupInvalidSchedule},
+		{backupSchedule{Frequency: backupDaily, Time: "12:60", Keep: 1}, errBackupInvalidSchedule},
+		{backupSchedule{Frequency: backupDaily, Time: "1:00", Keep: 1}, errBackupInvalidSchedule},
+		{backupSchedule{Frequency: backupDaily, Time: "+1:00", Keep: 1}, errBackupInvalidSchedule},
+	} {
+		if got := validateBackupSchedule(c.s); got != c.want {
+			t.Errorf("%+v: %v, want %v", c.s, got, c.want)
+		}
+	}
+}
+
+func TestNextBackupAt(t *testing.T) {
+	paris, err := time.LoadLocation("Europe/Paris")
+	if err != nil {
+		t.Skip("no time zone data:", err)
+	}
+	daily := backupSchedule{Enabled: true, Frequency: backupDaily, Time: "03:00", Keep: 7}
+	weekly := backupSchedule{Enabled: true, Frequency: backupWeekly, Weekday: 0, Time: "03:00", Keep: 7}
+	at := func(s string) time.Time {
+		v, err := time.ParseInLocation("2006-01-02 15:04", s, paris)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	cases := []struct {
+		s           backupSchedule
+		after, want string
+	}{
+		{daily, "2026-12-04 02:59", "2026-12-04 03:00"},
+		{daily, "2026-12-04 03:00", "2026-12-05 03:00"}, // strictly after
+		{daily, "2026-12-31 23:00", "2027-01-01 03:00"},
+		// Friday 4 December 2026: the next Sunday.
+		{weekly, "2026-12-04 10:00", "2026-12-06 03:00"},
+		{weekly, "2026-12-06 03:00", "2026-12-13 03:00"},
+		{weekly, "2026-12-06 02:00", "2026-12-06 03:00"},
+	}
+	for _, c := range cases {
+		if got := nextBackupAt(c.s, at(c.after), paris); !got.Equal(at(c.want)) {
+			t.Errorf("%s after %s = %s, want %s", c.s.Frequency, c.after, got, c.want)
+		}
+	}
+	// In the server's time zone: 03:00 in Paris is 02:00 UTC in winter.
+	if got := nextBackupAt(daily, time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC), paris); !got.Equal(time.Date(2026, 12, 4, 2, 0, 0, 0, time.UTC)) {
+		t.Errorf("Paris = %s", got.UTC())
+	}
+	if got := nextBackupAt(daily, time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC), time.UTC); !got.Equal(time.Date(2026, 12, 4, 3, 0, 0, 0, time.UTC)) {
+		t.Errorf("UTC = %s", got)
+	}
+	// The spring change skips 02:30 in Paris: it runs that day all the same.
+	spring := backupSchedule{Frequency: backupDaily, Time: "02:30", Keep: 1}
+	if got := nextBackupAt(spring, at("2027-03-28 00:00"), paris); got.Day() != 28 {
+		t.Errorf("spring = %s", got)
+	}
+	if !nextBackupAt(backupSchedule{Frequency: "x", Time: "03:00", Keep: 1}, at("2026-12-04 00:00"), paris).IsZero() {
+		t.Error("an invalid schedule has a next start")
+	}
+}
+
+func TestBackupCatchUp(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	daily := backupSchedule{Enabled: true, Frequency: backupDaily, Time: "03:00", Keep: 7}
+	weekly := daily
+	weekly.Frequency = backupWeekly
+	cases := []struct {
+		name   string
+		s      backupSchedule
+		lastOK time.Time
+		want   bool
+	}{
+		{"never", daily, time.Time{}, true},
+		{"daily, 25 h", daily, now.Add(-25 * time.Hour), true},
+		{"daily, 23 h", daily, now.Add(-23 * time.Hour), false},
+		{"weekly, 6 days", weekly, now.Add(-6 * 24 * time.Hour), false},
+		{"weekly, 8 days", weekly, now.Add(-8 * 24 * time.Hour), true},
+		{"off", backupSchedule{Frequency: backupDaily, Time: "03:00", Keep: 1}, time.Time{}, false},
+	}
+	for _, c := range cases {
+		if got := backupCatchUp(c.s, c.lastOK, now); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+	if backupCatchUpDelay > 10*time.Minute {
+		t.Error("the catch-up runs more than 10 minutes after the start")
+	}
+}
+
+func TestBackupSpace(t *testing.T) {
+	est := serverbackup.Estimate{DatabaseBytes: 1000, ObjectBytes: 1_000_000}
+	need := uint64(float64(1_001_000)*1.05) + 64<<20
+	if got := backupSpaceNeeded(est); got != need {
+		t.Errorf("need = %d, want %d", got, need)
+	}
+	if !backupSpaceOK(need, est) || backupSpaceOK(need-1, est) {
+		t.Error("the bound is wrong")
+	}
+	if backupSpaceNeeded(serverbackup.Estimate{ObjectBytes: 1 << 62, DatabaseBytes: 1 << 62}) < 1<<63 {
+		t.Error("a huge estimate overflowed")
+	}
+}
+
+func TestBackupArchiveName(t *testing.T) {
+	parse := (&fakeBackup{}).core().parseName
+	good := "orrby-backup-20261205T030000Z.orrby"
+	if !backupArchiveName(good, parse) {
+		t.Fatal("refused")
+	}
+	for _, bad := range []string{"", ".", "..", "../" + good, "a/" + good, good + "/", `a\` + good, "." + good,
+		good + ".tmp", "orrby-backup-x.orrby", "secret.key", good + "\x00"} {
+		if backupArchiveName(bad, parse) {
+			t.Errorf("%q passed", bad)
+		}
+	}
+	if !backupLeftover(good+".tmp", parse) || backupLeftover(good, parse) || backupLeftover("x.tmp", parse) {
+		t.Error("backupLeftover")
+	}
+}
+
+func TestDeleteHold(t *testing.T) {
+	var h deleteHold
+	end, ok := h.begin()
+	if !ok {
+		t.Fatal("refused without a hold")
+	}
+	got := make(chan func(), 1)
+	go func() {
+		release, err := h.hold(context.Background())
+		if err != nil {
+			t.Error(err)
+		}
+		got <- release
+	}()
+	select {
+	case <-got:
+		t.Fatal("the hold did not wait for the running delete")
+	case <-time.After(50 * time.Millisecond):
+	}
+	if _, ok := h.begin(); ok {
+		t.Error("a new delete began while a hold waits")
+	}
+	end()
+	end() // once
+	release := <-got
+	if _, ok := h.begin(); ok {
+		t.Error("a delete began during the hold")
+	}
+	release()
+	release()
+	if h.holding() {
+		t.Error("still held")
+	}
+	if _, ok := h.begin(); !ok {
+		t.Error("refused after the hold")
+	}
+	// A hold given up while waiting releases itself.
+	var h2 deleteHold
+	end2, _ := h2.begin()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := h2.hold(ctx); err == nil || h2.holding() {
+		t.Errorf("hold on a cancelled context: %v, holding %v", err, h2.holding())
+	}
+	end2()
+}

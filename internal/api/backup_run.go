@@ -42,7 +42,7 @@ const (
 	backupLastOKKey   = "backup.last_ok_at"
 	backupAlertKey    = "backup.alert"
 	//nolint:gosec // G101: the name of a secret in the vault, not a credential
-	backupPassphraseName = "backup/passphrase"
+	backupPassphraseName = "backup.passphrase" // the contract said backup/passphrase: the vault refuses a slash
 )
 
 var (

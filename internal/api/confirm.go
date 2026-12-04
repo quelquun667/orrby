@@ -70,9 +70,9 @@ var confirmedRoutes = map[string]bool{
 	// The backup of the server (issue #23): the whole server in one file,
 	// its schedule and passphrase, a backup to the folder now. Its files'
 	// download (GET /admin/backup/archives/{name}) asks it in the route.
-	"POST /admin/backup":          true,
+	"POST /admin/backup":         true,
 	"PUT /admin/backup/schedule": true,
-	"POST /admin/backup/run":      true,
+	"POST /admin/backup/run":     true,
 }
 
 // confirmedAddonSettings are the addons whose settings decide who signs

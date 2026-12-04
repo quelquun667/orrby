@@ -436,11 +436,11 @@ func (s *Server) ServerBackupLoop(ctx context.Context) {
 	}
 	start := s.now()
 	sched, err := s.backupScheduleOf(ctx)
-	if err != nil {
+	if err != nil && ctx.Err() == nil {
 		s.logger.ErrorContext(ctx, "automatic backup: read its settings", slog.String("error", err.Error()))
 	}
 	lastOK, err := s.backupLastOK(ctx)
-	if err != nil {
+	if err != nil && ctx.Err() == nil {
 		s.logger.ErrorContext(ctx, "automatic backup: read the last one", slog.String("error", err.Error()))
 	}
 	next := nextBackupAt(sched, start, time.Local)

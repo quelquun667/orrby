@@ -68,8 +68,8 @@ type Options struct {
 	// BackupDir is the folder of the automatic server backups (issue #23);
 	// "": <DataDir>/server-backups.
 	BackupDir string
-	Logger *slog.Logger
-	DB     *sql.DB // migrated database
+	Logger    *slog.Logger
+	DB        *sql.DB // migrated database
 	// BaseURL is the instance's public URL ("" if unknown): an accepted Origin,
 	// and https makes cookies Secure.
 	BaseURL   string
