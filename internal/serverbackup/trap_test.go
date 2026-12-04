@@ -141,7 +141,21 @@ func TestTrappedArchives(t *testing.T) {
 		}, false},
 		{"an object twice", ErrNotBackup, func(t *testing.T, e []entry) []entry {
 			roomy(t, e)
-			return append(e[:firstObject+1], e[firstObject:]...)
+			e = append(e[:firstObject+1], e[firstObject:]...)
+			// The closing record counts the copy too: only the order
+			// tells the duplicate.
+			var end End
+			if err := json.Unmarshal(e[len(e)-1].body, &end); err != nil {
+				t.Fatal(err)
+			}
+			end.Objects++
+			end.ObjectBytes += int64(len(e[firstObject].body))
+			b, err := json.Marshal(end)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e[len(e)-1].body = b
+			return e
 		}, false},
 		{"a symbolic link", ErrNotBackup, func(t *testing.T, e []entry) []entry {
 			roomy(t, e)
