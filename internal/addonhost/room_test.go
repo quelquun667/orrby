@@ -2,6 +2,7 @@ package addonhost
 
 import (
 	"errors"
+	"os"
 	"testing"
 
 	"github.com/quelquun667/orrby/internal/addon"
@@ -47,5 +48,59 @@ func TestHostRequireRoom(t *testing.T) {
 	_, bare := startedHost(t, testDB(t), fakeCore{})
 	if err := bare.RequireRoom(ctx, 1); err == nil {
 		t.Error("a core without the disk check let a write through")
+	}
+}
+
+// spoolFakeCore is a core with a spool and the disk check of roomFakeCore.
+type spoolFakeCore struct {
+	roomFakeCore
+	dir    string
+	opened int
+}
+
+func (c *spoolFakeCore) SpoolFile() (*os.File, error) {
+	c.opened++
+	return os.CreateTemp(c.dir, "put-*")
+}
+
+// spoolOnlyCore has a spool but no disk check.
+type spoolOnlyCore struct {
+	fakeCore
+	opened int
+}
+
+func (c *spoolOnlyCore) SpoolFile() (*os.File, error) {
+	c.opened++
+	return nil, errors.New("opened without a disk check")
+}
+
+// Host.Spool is open to an addon without the loopback (the probe declares
+// no capability), but only while the disk keeps the uploads' margin free:
+// it asks the core's check for 0 more bytes, and on "no room" answers
+// addon.ErrDiskFull without opening a file. A core without the check
+// refuses, as RequireRoom does.
+func TestHostSpoolRoom(t *testing.T) {
+	core := &spoolFakeCore{dir: t.TempDir()}
+	_, h := startedHost(t, testDB(t), core)
+	f, err := h.Spool()
+	if err != nil {
+		t.Fatalf("spool for an addon without the loopback: %v", err)
+	}
+	_ = f.Close()
+	if len(core.asked) != 1 || core.asked[0] != 0 {
+		t.Errorf("the disk check was asked %v, want [0]", core.asked)
+	}
+	core.err = api.ErrNoRoom
+	if f, err := h.Spool(); !errors.Is(err, addon.ErrDiskFull) || f != nil {
+		t.Errorf("no room: %v %v, want addon.ErrDiskFull", f, err)
+	}
+	if core.opened != 1 {
+		t.Errorf("%d spool files opened, want 1: one was opened without room", core.opened)
+	}
+
+	bare := &spoolOnlyCore{}
+	_, h2 := startedHost(t, testDB(t), bare)
+	if f, err := h2.Spool(); err == nil || f != nil || bare.opened != 0 {
+		t.Errorf("a core without the disk check: %v %v, %d opened", f, err, bare.opened)
 	}
 }
