@@ -33,6 +33,18 @@ describe('the Export button', () => {
 		}
 	);
 
+	it('keeps its name for screen readers when it shows only the icon', () => {
+		session.canExport = true;
+		instance = mount(ExportButton, {
+			target: document.body,
+			props: { addon: 'notes', iconOnly: true }
+		});
+		flushSync();
+		const link = document.querySelector('a[data-export]');
+		expect(link?.getAttribute('aria-label')).toBe(m.addon_export_button());
+		expect(link?.textContent?.trim()).toBe('');
+	});
+
 	it('is hidden when the exports are off', () => {
 		session.canExport = false;
 		instance = mount(ExportButton, { target: document.body, props: { addon: 'notes' } });

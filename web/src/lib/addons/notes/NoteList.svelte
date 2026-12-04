@@ -89,7 +89,7 @@
 		<Button variant="ghost" size="icon" aria-label={m.notes_manage()} onclick={onmanage}>
 			<TagsIcon aria-hidden="true" />
 		</Button>
-		<ExportButton addon="notes" helpId="notes-export-help" />
+		<ExportButton addon="notes" helpId="notes-export-help" iconOnly />
 		<Button onclick={oncreate} disabled={creating}>
 			<PlusIcon aria-hidden="true" />
 			{m.notes_new()}

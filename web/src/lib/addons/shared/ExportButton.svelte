@@ -12,14 +12,23 @@
 	 * the exports off (`session.canExport`, from GET /auth/me). The short help
 	 * is `ExportHelp`, which the screen puts under its toolbar.
 	 */
-	let { addon, helpId }: { addon: 'notes' | 'calendar' | 'reminders'; helpId?: string } =
-		$props();
+	let {
+		addon,
+		helpId,
+		iconOnly = false
+	}: {
+		addon: 'notes' | 'calendar' | 'reminders';
+		helpId?: string;
+		iconOnly?: boolean;
+	} = $props();
 </script>
 
 {#if session.canExport}
 	<Button
 		variant="ghost"
-		size="sm"
+		size={iconOnly ? 'icon' : 'sm'}
+		aria-label={iconOnly ? m.addon_export_button() : undefined}
+		title={iconOnly ? m.addon_export_button() : undefined}
 		href={`${API_BASE}/addons/${addon}/export`}
 		download
 		data-sveltekit-reload
@@ -27,6 +36,6 @@
 		data-export={addon}
 	>
 		<DownloadIcon aria-hidden="true" />
-		<span class="max-sm:sr-only">{m.addon_export_button()}</span>
+		{#if !iconOnly}<span class="max-sm:sr-only">{m.addon_export_button()}</span>{/if}
 	</Button>
 {/if}
