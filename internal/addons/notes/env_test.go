@@ -98,6 +98,14 @@ func open(t *testing.T) *sql.DB {
 	}
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
+	migrate(t, db)
+	return db
+}
+
+// migrate gives db a users table (Alex, Camille, Léo) and applies the Notes
+// migrations, up to version to when it is above 0.
+func migrate(t *testing.T, db *sql.DB, to ...int64) {
+	t.Helper()
 	if _, err := db.ExecContext(t.Context(), `CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL);
 		INSERT INTO users (username) VALUES ('alex'), ('camille'), ('leo')`); err != nil {
 		t.Fatal(err)
@@ -107,10 +115,14 @@ func open(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.Up(t.Context()); err != nil {
+	if len(to) > 0 {
+		_, err = p.UpTo(t.Context(), to[0])
+	} else {
+		_, err = p.Up(t.Context())
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
-	return db
 }
 
 // env is a started Notes addon on a fake Host.
@@ -127,7 +139,12 @@ type env struct {
 // Alex may read.
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	db := open(t)
+	return envOn(t, open(t))
+}
+
+// envOn is newEnv on the database db, with the Notes migrations applied.
+func envOn(t *testing.T, db *sql.DB) *env {
+	t.Helper()
 	h := &addontest.Host{
 		AddonID:  ID,
 		Database: db,
