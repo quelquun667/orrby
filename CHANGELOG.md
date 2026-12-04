@@ -10,6 +10,15 @@ published.
 
 ## [Unreleased]
 
+### New
+
+- **Back up the whole server**: Administration > Backup downloads one file,
+  protected with a passphrase, that holds the database, the secret key and
+  every stored file. `orrby backup --out <file>` writes the same file from a
+  terminal, and `orrby backup check --in <file>` reads it back to check it.
+  An automatic backup, off by default, writes one every day or every week to
+  a folder (`ORRBY_BACKUP_DIR`) and keeps the number you choose.
+
 ## [1.3.0] - 2026-12-04
 
 You can now take your data out of Orrby and bring it back: your notes, your

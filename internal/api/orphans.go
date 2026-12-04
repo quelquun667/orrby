@@ -293,6 +293,13 @@ func (s *Server) deleteOrphan(ctx context.Context, st storage.Storage, o orphan,
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// A backup of the server holds the deletes (backup_hold.go): the tour
+	// stops, the next one takes the rest.
+	end, ok := s.deleteHold.begin()
+	if !ok {
+		return errDeletesHeld
+	}
+	defer end()
 	why, err := s.orphanKept(ctx, o.dbKey)
 	if err != nil {
 		return fmt.Errorf("read the database: %w", err)

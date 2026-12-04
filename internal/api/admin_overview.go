@@ -62,6 +62,9 @@ type overviewJSON struct {
 		FileType int `json:"fileType"`
 	} `json:"refused30d"`
 	Findings []checkup.Finding `json:"findings"`
+	// BackupAlert: the last automatic backup of the server failed
+	// (issue #23); null otherwise.
+	BackupAlert *backupAlertJSON `json:"backup_alert"`
 }
 
 func overviewEntries(list []quota.Entry) []overviewEntryJSON {
@@ -121,6 +124,12 @@ func (s *Server) adminOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Refused30d.Quota, out.Refused30d.FileType = int(quotaN), int(fileTypeN)
+	alert, err := s.backupAlert(ctx)
+	if err != nil {
+		s.internalError(w, r, fmt.Errorf("overview: backup alert: %w", err))
+		return
+	}
+	out.BackupAlert = alert
 	writeJSON(w, http.StatusOK, out)
 }
 

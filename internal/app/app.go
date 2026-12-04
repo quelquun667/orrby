@@ -281,6 +281,7 @@ func Run(ctx context.Context, o Options) (err error) {
 		Version:        o.Version,
 		SchemaVersion:  schemaVersion,
 		SecretKeyPath:  cfg.SecretKeyPath(),
+		BackupDir:      cfg.BackupDir,
 		UploadDir:      filepath.Join(cfg.DataDir, "uploads"),
 		Secrets:        vault,
 		Mounts:         mounts,

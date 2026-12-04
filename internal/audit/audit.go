@@ -157,6 +157,20 @@ const (
 	// (details.reason "quota" or "file_type"), counted by the Quotas page
 	// (#277).
 	UploadRefused Action = "upload.refused"
+
+	// The backup of the whole server (issue #23), never with its
+	// passphrase. BackupDownload: an archive sent to a browser or written by
+	// `orrby backup` (details.mode "browser" or "command"); BackupFolder: one
+	// written to the backup folder (details.mode "auto" or "now"); both with
+	// their counts, and a reason when not whole. BackupSchedule: the
+	// automatic backup's settings changed (passphrase_changed, never the
+	// passphrase). BackupArchiveDownload: a file of the folder downloaded.
+	// BackupRestore: the first start of a server restored from a backup.
+	BackupDownload        Action = "backup.download"
+	BackupFolder          Action = "backup.folder"
+	BackupSchedule        Action = "backup.schedule"
+	BackupArchiveDownload Action = "backup.archive_download"
+	BackupRestore         Action = "backup.restore"
 )
 
 // Actions is every known action, in the order above. The web contract's
@@ -180,6 +194,7 @@ var Actions = []Action{
 	DirectoryLDAPTested, DirectoryLDAPSecretSet, DirectoryLDAPSecretCleared,
 	DirectoryPasswordRule,
 	UploadRefused,
+	BackupDownload, BackupFolder, BackupSchedule, BackupArchiveDownload, BackupRestore,
 }
 
 // Area is the part of the action before the dot: the Journal's "Kind of
@@ -315,6 +330,8 @@ var DetailKeys = []string{
 	"files", "addons", "items", "encrypted",
 	// Such an archive brought back (account.import): its summary's counts.
 	"added", "unchanged", "skipped", "trashed", "cancelled", "replaced",
+	// The backup of the server (backup.*): its counts and its schedule.
+	"objects", "frequency", "weekday", "time", "keep", "passphrase_changed",
 }
 
 // ReasonUnknownName is the reason of a failed sign-in under a name no

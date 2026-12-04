@@ -59,6 +59,9 @@ func (s *Server) deleteQueuedBlobs(ctx context.Context, keys []string) {
 		defer close(done)
 		for _, key := range keys {
 			if err := s.deleteQueuedBlob(ctx, key); err != nil {
+				if errors.Is(err, errDeletesHeld) {
+					return // a backup holds them: the queue keeps them
+				}
 				s.logBlobDelete(ctx, key, err)
 				if errors.Is(err, storage.ErrUnavailable) {
 					return
@@ -76,8 +79,15 @@ func (s *Server) deleteQueuedBlobs(ctx context.Context, keys []string) {
 
 // deleteQueuedBlob deletes one queued object, then its row. An object a node
 // or a thumbnail still points to is kept (and its row dropped): it is not an
-// orphan, whatever queued it.
+// orphan, whatever queued it. While a backup of the server holds the
+// deletes (backup_hold.go), it does nothing and returns errDeletesHeld:
+// the row stays in the queue.
 func (s *Server) deleteQueuedBlob(ctx context.Context, key string) error {
+	end, ok := s.deleteHold.begin()
+	if !ok {
+		return errDeletesHeld
+	}
+	defer end()
 	// A thumbnail the preview worker is writing: its commit drops the row.
 	if s.previews.isStoring(key) {
 		return nil
@@ -175,6 +185,9 @@ func (s *Server) drainBlobDeletes(ctx context.Context) {
 		failed := false
 		for _, row := range rows {
 			if err := s.deleteQueuedBlob(ctx, row.ObjectKey); err != nil {
+				if errors.Is(err, errDeletesHeld) {
+					return // a backup holds them: its end drains the queue
+				}
 				s.logBlobDelete(ctx, row.ObjectKey, err)
 				if errors.Is(err, storage.ErrUnavailable) || ctx.Err() != nil {
 					return
