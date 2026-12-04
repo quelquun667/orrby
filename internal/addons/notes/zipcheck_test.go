@@ -14,7 +14,7 @@ import (
 func extraOf(n int) []byte {
 	b := make([]byte, n)
 	binary.LittleEndian.PutUint16(b, 0x6666)
-	binary.LittleEndian.PutUint16(b[2:], uint16(n-4))
+	binary.LittleEndian.PutUint16(b[2:], uint16(n-4)) //nolint:gosec // G115: n is at most a few KiB in these tests
 	return b
 }
 
