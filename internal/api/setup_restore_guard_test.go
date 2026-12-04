@@ -59,3 +59,48 @@ func TestRestoreRefusedWhenSetupEndsDuringItsBody(t *testing.T) {
 		t.Errorf("%d accounts", n)
 	}
 }
+
+// A new upload is refused while a PATCH of the one before still writes: the
+// creation would remove its files, the PATCH would go on writing to a removed
+// file, and the bytes it adds were counted as free.
+func TestRestoreUploadNotReplacedWhileItIsWritten(t *testing.T) {
+	re := newRestoreEnv(t)
+	first := re.createUpload(4)
+	pr, pw := io.Pipe()
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPatch, restoreUploadBase+first, pr)
+	r.Header.Set("Origin", testOrigin)
+	r.Header.Set(setupCodeHeader, re.srv.SetupCode())
+	r.Header.Set("Tus-Resumable", "1.0.0")
+	r.Header.Set("Upload-Offset", "0")
+	r.Header.Set("Content-Type", "application/offset+octet-stream")
+	rec := httptest.NewRecorder()
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		re.h.ServeHTTP(rec, r)
+	}()
+	// tusd reads the first bytes: the PATCH is under way.
+	if _, err := pw.Write([]byte("go")); err != nil {
+		t.Fatal(err)
+	}
+	wantError(t, re.tus(http.MethodPost, "/api/v1/setup/restore/upload/", "", "Upload-Length", "4"),
+		http.StatusConflict, "upload_busy")
+	if ids := re.srv.restoreUploadIDs(); len(ids) != 1 || ids[0] != first {
+		t.Fatalf("uploads while the PATCH runs = %v", ids)
+	}
+	if _, err := pw.Write([]byte("od")); err != nil {
+		t.Fatal(err)
+	}
+	_ = pw.Close()
+	<-served
+	wantStatus(t, rec, http.StatusNoContent)
+	if up := re.status().Upload; up == nil || up.ID != first || up.Received != 4 {
+		t.Fatalf("upload = %+v", up)
+	}
+	// Once the PATCH ended, a new upload replaces it, and the old id is gone.
+	second := re.createUpload(4)
+	if ids := re.srv.restoreUploadIDs(); len(ids) != 1 || ids[0] != second {
+		t.Errorf("uploads = %v", ids)
+	}
+	wantError(t, re.patch(first, 4, ""), http.StatusNotFound, "not_found")
+}

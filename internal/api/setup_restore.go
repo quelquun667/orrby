@@ -101,6 +101,11 @@ type restoreState struct {
 
 	// createMu makes one upload creation at a time.
 	createMu sync.Mutex
+	// patchMu is read-held by each PATCH of an upload for as long as tusd
+	// writes its bytes, and held by a creation, which removes the uploads
+	// before: a creation is refused while a PATCH runs (409 upload_busy),
+	// so no upload it removes is still being written.
+	patchMu sync.RWMutex
 
 	mu sync.Mutex
 	// job is the last restore of this process (nil: none).
@@ -790,7 +795,9 @@ func restoreUploadFits(free uint64, size int64) bool {
 
 // beforeRestoreUpload checks a new upload's size against the free space,
 // drops the client's metadata, and removes the upload made before: one at a
-// time. serveRestoreUpload holds createMu.
+// time. serveRestoreUpload holds createMu and patchMu: no PATCH writes to the
+// uploads removed here, so their bytes are free once they are removed, and
+// after this check only the new upload's declared size can be written.
 func (s *Server) beforeRestoreUpload(ev tusd.HookEvent) (tusd.HTTPResponse, tusd.FileInfoChanges, error) {
 	none := tusd.HTTPResponse{}
 	if ev.Upload.SizeIsDeferred {
@@ -840,7 +847,20 @@ func (s *Server) serveRestoreUpload(next http.Handler) http.Handler {
 				writeRestoreRunning(w)
 				return
 			}
+			if !s.restore.patchMu.TryLock() {
+				writeError(w, http.StatusConflict, "upload_busy",
+					"Another upload is being received: wait for it to end, then try again.")
+				return
+			}
+			defer s.restore.patchMu.Unlock()
 		case id != "" && (r.Method == http.MethodHead || r.Method == http.MethodPatch):
+			if r.Method == http.MethodPatch {
+				// Held until tusd has written the bytes; the id is looked up
+				// under it, so a PATCH never writes to an upload a creation
+				// removed.
+				s.restore.patchMu.RLock()
+				defer s.restore.patchMu.RUnlock()
+			}
 			if !uploadIDPattern.MatchString(id) || !slices.Contains(s.restoreUploadIDs(), id) {
 				writeError(w, http.StatusNotFound, "not_found", "No such upload.")
 				return
