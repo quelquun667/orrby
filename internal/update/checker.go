@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -115,8 +116,16 @@ type Checker struct {
 	// wake tells Run the switch changed.
 	wake chan struct{}
 	// checking: the switch was turned back on (Recheck) and the request
-	// this asks for has not finished yet.
+	// this asks for has not finished yet. It is set to false only by the
+	// run that made that request (tryOnce), never by a loop that found the
+	// switch off.
 	checking atomic.Bool
+	// mu guards cancelAttempt and orders Recheck against the end of a
+	// request.
+	mu sync.Mutex
+	// cancelAttempt ends the request in flight, if any: the switch changed,
+	// so its answer must not be kept.
+	cancelAttempt context.CancelFunc
 }
 
 // New is the checker of LatestURL, on the real clock.
@@ -160,8 +169,18 @@ func newChecker(settings Settings, logger *slog.Logger, latestURL string, rt htt
 
 var errRedirect = errors.New("redirect to another host refused")
 
-// Wake tells Run the switch changed (turned off: no request at all).
+// Wake tells Run the switch changed (turned off: no request at all). A
+// request in flight is cancelled and its answer is not kept.
 func (c *Checker) Wake() {
+	c.mu.Lock()
+	if c.cancelAttempt != nil {
+		c.cancelAttempt()
+	}
+	c.mu.Unlock()
+	c.signal()
+}
+
+func (c *Checker) signal() {
 	select {
 	case c.wake <- struct{}{}:
 	default:
@@ -172,8 +191,15 @@ func (c *Checker) Wake() {
 // (RecheckGap after the previous one at the soonest), and Checking is true
 // until it is done.
 func (c *Checker) Recheck() {
+	// Set and cancel under the lock: a request ending now either sees the
+	// cancel and leaves checking alone, or ends before and is overwritten.
+	c.mu.Lock()
 	c.checking.Store(true)
-	c.Wake()
+	if c.cancelAttempt != nil {
+		c.cancelAttempt()
+	}
+	c.mu.Unlock()
+	c.signal()
 }
 
 // Checking reports a request asked by Recheck that has not finished.
@@ -193,7 +219,8 @@ func (c *Checker) Run(ctx context.Context) {
 			continue
 		}
 		if !on {
-			c.checking.Store(false)
+			// checking is left as it is: a Recheck may have come since the
+			// read, and its request must still go.
 			c.sleep(ctx, 0)
 			continue
 		}
@@ -215,14 +242,33 @@ func (c *Checker) Run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		// The switch is read again right before the request.
-		if on, st, err = Read(ctx, c.settings); err != nil || !on {
-			c.checking.Store(false)
-			continue
-		}
-		c.attempt(ctx, st)
+		c.tryOnce(ctx)
+	}
+}
+
+// tryOnce makes the request, unless the switch is off by now. The request
+// has its own context, which Wake and Recheck cancel: a switch turned off
+// while it is in flight keeps nothing of its answer. Only the run that made
+// the request puts checking back to false.
+func (c *Checker) tryOnce(ctx context.Context) {
+	actx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	c.mu.Lock()
+	c.cancelAttempt = cancel
+	c.mu.Unlock()
+	// The switch is read after the cancel is set: a Wake before that left
+	// the switch written, so this read sees it.
+	on, st, err := Read(ctx, c.settings)
+	made := err == nil && on && actx.Err() == nil
+	if made {
+		c.attempt(actx, st)
+	}
+	c.mu.Lock()
+	c.cancelAttempt = nil
+	if made && actx.Err() == nil {
 		c.checking.Store(false)
 	}
+	c.mu.Unlock()
 }
 
 // sleep waits d (0: until woken) and reports whether it ran out, rather

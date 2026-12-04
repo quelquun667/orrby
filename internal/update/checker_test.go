@@ -120,7 +120,7 @@ func (r *release) handler(w http.ResponseWriter, req *http.Request) {
 	_, _ = io.WriteString(w, `{"tag_name":"`+tag+`","html_url":"https://evil.example/","body":"x"}`)
 }
 
-func testChecker(t *testing.T, settings *fakeSettings, url string) (*Checker, *fakeClock) {
+func testChecker(t *testing.T, settings Settings, url string) (*Checker, *fakeClock) {
 	t.Helper()
 	clock := &fakeClock{now: time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC), waits: make(chan fakeWait, 4)}
 	c := newChecker(settings, slog.New(slog.DiscardHandler), url, http.DefaultTransport)
@@ -335,6 +335,100 @@ func TestRunStateDatedInTheFuture(t *testing.T) {
 	t.Cleanup(func() { cancel(); <-done })
 	if w := clock.nextWait(t); w.d > Interval {
 		t.Fatalf("first wait with a state dated a year later %v, want %v at most", w.d, Interval)
+	}
+}
+
+// The switch turned off while a request is in flight: its answer is not
+// kept, and nothing more is planned.
+func TestSwitchOffDuringARequestKeepsNothing(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if requests.Add(1) == 1 {
+			close(started)
+		}
+		<-release
+		_, _ = io.WriteString(w, `{"tag_name":"v1.9.0"}`)
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+	settings := newSettings()
+	c, clock := testChecker(t, settings, srv.URL)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { c.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	w := clock.nextWait(t)
+	clock.advance(w.d)
+	w.fire <- clock.Now()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no request")
+	}
+	// Off, while the request is waiting for its answer; then the answer comes.
+	settings.set(SettingEnabled, "false")
+	c.Wake()
+	close(release)
+	clock.noWait(t)
+	if _, err := settings.GetSetting(context.Background(), SettingState); err == nil {
+		t.Fatalf("state kept after the switch was turned off: %+v", settings.state(t))
+	}
+}
+
+// hookSettings runs after, once, when the switch is read (and says what it
+// said before after ran).
+type hookSettings struct {
+	*fakeSettings
+	after func()
+	once  sync.Once
+}
+
+func (h *hookSettings) GetSetting(ctx context.Context, key string) (string, error) {
+	v, err := h.fakeSettings.GetSetting(ctx, key)
+	if key == SettingEnabled {
+		h.once.Do(func() {
+			if h.after != nil {
+				h.after()
+			}
+		})
+	}
+	return v, err
+}
+
+// The switch is turned back on just after the loop read it off: the request
+// still goes at once, not after the first minute.
+func TestRecheckDuringTheOffBranchIsKept(t *testing.T) {
+	rel := &release{tag: "v1.2.0"}
+	srv := httptest.NewServer(http.HandlerFunc(rel.handler))
+	t.Cleanup(srv.Close)
+	base := newSettings()
+	base.set(SettingEnabled, "false")
+	settings := &hookSettings{fakeSettings: base}
+	c, clock := testChecker(t, settings, srv.URL)
+	settings.after = func() {
+		base.set(SettingEnabled, "true")
+		c.Recheck()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { c.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	w := clock.nextWait(t)
+	if w.d != Interval || rel.requests.Load() != 1 {
+		t.Fatalf("after the Recheck: wait %v, %d requests; want %v, 1 (the request goes at once)", w.d, rel.requests.Load(), Interval)
+	}
+	if c.Checking() {
+		t.Error("still checking after the request")
 	}
 }
 
