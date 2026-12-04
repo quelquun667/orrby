@@ -12,7 +12,8 @@
 	 * the exports off (`session.canExport`, from GET /auth/me). The short help
 	 * is `ExportHelp`, which the screen puts under its toolbar.
 	 */
-	let { addon, helpId }: { addon: 'notes' | 'calendar' | 'reminders'; helpId?: string } = $props();
+	let { addon, helpId }: { addon: 'notes' | 'calendar' | 'reminders'; helpId?: string } =
+		$props();
 </script>
 
 {#if session.canExport}

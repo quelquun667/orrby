@@ -11,7 +11,9 @@
 	<p {id} class="text-xs text-muted-foreground {className}">
 		{m.addon_export_help_before()}<a
 			class="underline underline-offset-2 hover:text-foreground"
-			href={resolve('/(app)/account')}>{m.addon_export_help_link()}</a
-		>{m.addon_export_help_after()}
+			href={resolve('/(app)/account')}
+		>
+			{m.addon_export_help_link()}
+		</a>{m.addon_export_help_after()}
 	</p>
 {/if}

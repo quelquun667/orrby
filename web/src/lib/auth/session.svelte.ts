@@ -66,7 +66,7 @@ class Session {
 					this.user = me.user;
 					this.addons = me.addons ?? [];
 					this.canCreateLinks = me.canCreateLinks === true;
-			this.canExport = me.canExport === true;
+					this.canExport = me.canExport === true;
 					this.update = me.update ?? null;
 				} catch (error) {
 					if (mine !== this.#generation) return void (await this.#latest);
@@ -171,7 +171,7 @@ class Session {
 		this.user = null;
 		this.addons = [];
 		this.canCreateLinks = false;
-			this.canExport = false;
+		this.canExport = false;
 		this.update = null;
 		clearBadges();
 	}

@@ -226,10 +226,14 @@
 		try {
 			if (step.kind === 'settings') {
 				if (step.personalExport !== undefined) {
-					const settings = await api.updateAdminSettings({ personalExport: step.personalExport });
+					const settings = await api.updateAdminSettings({
+						personalExport: step.personalExport
+					});
 					savedExport = settings.personalExport ?? step.personalExport;
 				} else if (step.linkCreation !== undefined) {
-					const settings = await api.updateAdminSettings({ linkCreation: step.linkCreation });
+					const settings = await api.updateAdminSettings({
+						linkCreation: step.linkCreation
+					});
 					savedCreation = settings.linkCreation ?? step.linkCreation;
 				}
 			} else if (step.kind === 'create') {
@@ -738,14 +742,20 @@
 					<p id="export-default-hint" class="mb-2 text-sm text-muted-foreground">
 						{m.admin_users_export_hint()}
 					</p>
-					<label class="flex min-h-9 cursor-pointer items-center gap-2 pointer-coarse:min-h-11">
+					<label
+						class="flex min-h-9 cursor-pointer items-center gap-2 pointer-coarse:min-h-11"
+					>
 						<input
 							type="checkbox"
 							class="size-4.5 cursor-pointer accent-primary"
 							checked={wantedExport}
 							onchange={(event) =>
 								edit(
-									setPersonalExport(changes, event.currentTarget.checked, savedExport!),
+									setPersonalExport(
+										changes,
+										event.currentTarget.checked,
+										savedExport!
+									),
 									personalExportKey
 								)}
 						/>

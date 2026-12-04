@@ -33,7 +33,7 @@
 	"addon_export_button": "Exporter",
 	"addon_export_help_after": ". Les liens vers des fichiers ne sont pas exportés.",
 	"addon_export_help_before": "Pour importer, ouvrez ",
-	"addon_export_help_link": "Mon compte, « Mes données »",
+	"addon_export_help_link": "Mon compte, « Mes données »",
 	"addon_history_delete_versions": [
 		{
 			"declarations": ["input items", "local itemsPlural = items: plural"],
@@ -243,7 +243,7 @@
 	"addons_remove_confirm_keep": "Retirer, garder les données",
 	"addons_remove_erase": "Effacer les données",
 	"addons_remove_erase_text": "Supprime pour de bon tout ce que ce composant a enregistré. Orrby copie la base juste avant, mais l’application ne permet pas d’annuler.",
-	"addons_remove_export_off": "Les exports sont coupés sur ce serveur : personne ne pourra exporter ses données depuis l’écran du composant avant l’effacement.",
+	"addons_remove_export_off": "Les exports sont coupés sur ce serveur : personne ne pourra exporter ses données depuis l’écran du composant avant l’effacement.",
 	"addons_remove_export_on": "Avant l’effacement, chacun peut exporter ses données depuis l’écran du composant.",
 	"addons_remove_keep": "Garder les données",
 	"addons_remove_keep_text": "Les données restent dans la base. Ajouter de nouveau le composant les retrouve.",

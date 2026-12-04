@@ -865,7 +865,9 @@ export function createMockApi(options: MockOptions = {}): Api {
 				if (key === 'linkCreation') {
 					if (value !== 'everyone' && value !== 'allowed_only') fields[key] = 'invalid';
 				} else if (
-					(key !== 'homeDiskForQuotaUsers' && key !== 'updateCheck' && key !== 'personalExport') ||
+					(key !== 'homeDiskForQuotaUsers' &&
+						key !== 'updateCheck' &&
+						key !== 'personalExport') ||
 					typeof value !== 'boolean'
 				) {
 					fields[key] = 'invalid';

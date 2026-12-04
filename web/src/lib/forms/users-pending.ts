@@ -248,7 +248,12 @@ export type Step =
 	| { key: string; kind: 'update'; userId: number; body: UpdateUserRequest }
 	| { key: string; kind: 'password'; userId: number; password: string }
 	| { key: string; kind: 'delete'; userId: number }
-	| { key: string; kind: 'settings'; linkCreation?: LinkCreationDefault; personalExport?: boolean };
+	| {
+			key: string;
+			kind: 'settings';
+			linkCreation?: LinkCreationDefault;
+			personalExport?: boolean;
+	  };
 
 export const createKey = (key: string) => `create:${key}`;
 export const updateKey = (id: number) => `update:${id}`;
@@ -280,6 +285,10 @@ export function planSteps(users: readonly User[], p: PendingUsers): Step[] {
 
 	if (p.linkCreation) {
 		steps.push({ key: linkCreationKey, kind: 'settings', linkCreation: p.linkCreation });
+	}
+
+	if (p.personalExport !== undefined) {
+		steps.push({ key: personalExportKey, kind: 'settings', personalExport: p.personalExport });
 	}
 
 	const off = p.twoFactorOff ?? [];
