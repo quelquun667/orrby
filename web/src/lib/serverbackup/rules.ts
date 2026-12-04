@@ -54,6 +54,8 @@ export function restoreErrorText(code: string): string {
 			return m.restore_err_storage();
 		case 'network':
 			return m.err_network();
+		case 'internal':
+			return m.restore_err_internal();
 		default:
 			return m.restore_err_generic();
 	}

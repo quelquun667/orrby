@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createHttpServerBackup } from './client.ts';
 import { mockServerBackup } from './mock.ts';
 import {
+	restoreErrorText,
 	frameErrorCode,
 	percentOf,
 	scheduleChanges,
@@ -267,5 +268,13 @@ describe('the rules of the server backup screens', () => {
 		expect(
 			await waitForServer(deps(Array(50).fill(false), []), { pollMs: 10, limitMs: 100 })
 		).toBe('timeout');
+	});
+
+	it('says an unexpected failure of the restore in its own words', () => {
+		expect(restoreErrorText('internal')).toBe(
+			'The restore failed unexpectedly. Try again; if it keeps happening, look at the server’s log.'
+		);
+		expect(restoreErrorText('backup_too_new')).not.toBe(restoreErrorText('internal'));
+		expect(restoreErrorText('whatever')).not.toBe(restoreErrorText('internal'));
 	});
 });
