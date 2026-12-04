@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"context"
 	"database/sql"
-	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -49,11 +48,20 @@ type exportRow struct {
 // nothing of anyone else's (the owner filter of each query, which is May
 // for the caller's own notes). One folder per notebook, the notes without
 // one at the root. It is written as it is read: the notes are listed
-// without their text, then each text is read and written alone. Reading
-// writes nothing, so a note without a uid is named "<id>@orrby".
+// without their text, then each text is read and written alone, all in one
+// read transaction, so that the zip is one image of the notes (a note
+// changed or deleted meanwhile is exported as it was at the start).
+// Reading writes nothing, so a note without a uid is named "<id>@orrby".
 func (a *Addon) exportNotes(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
 	ctx := r.Context()
-	db := h.DB()
+	// ReadOnly: a deferred BEGIN, which takes no write lock even with the
+	// database's _txlock=immediate.
+	db, err := h.DB().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		fail(w, h, err)
+		return
+	}
+	defer func() { _ = db.Rollback() }()
 	folders, err := exportFolders(ctx, db, caller.ID)
 	if err != nil {
 		fail(w, h, err)
@@ -77,9 +85,11 @@ func (a *Addon) exportNotes(w http.ResponseWriter, r *http.Request, h addon.Host
 	hd.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
 	if err := writeExport(ctx, w, db, caller.ID, folders, tags, rows); err != nil {
-		// The answer has begun: the zip stays cut short, which its reader
-		// sees (no central directory).
+		// The answer has begun with a 200: it is cut, not ended, so that
+		// the browser sees the download fail instead of keeping a zip
+		// without its central directory as if it were whole.
 		h.Logger().Error("notes export failed", "err", err)
+		panic(http.ErrAbortHandler)
 	}
 }
 
@@ -162,11 +172,10 @@ func writeExport(ctx context.Context, w http.ResponseWriter, q querier, owner ad
 	root := nameSet{}
 	for _, x := range rows {
 		var body string
-		err := q.QueryRowContext(ctx, `SELECT body FROM a_notes_notes WHERE id = ? AND owner_id = ?`, x.id, int64(owner)).Scan(&body)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue // deleted since the listing
-		}
-		if err != nil {
+		// The listing and this read are in one transaction: the note is
+		// still there.
+		if err := q.QueryRowContext(ctx, `SELECT body FROM a_notes_notes WHERE id = ? AND owner_id = ?`,
+			x.id, int64(owner)).Scan(&body); err != nil {
 			return err
 		}
 		names, dir := root, ""
