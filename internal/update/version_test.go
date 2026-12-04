@@ -128,6 +128,11 @@ func TestNextAttempt(t *testing.T) {
 		{"turned back on: at once", ok, false, true, now},
 		{"turned back on just after a request", State{AttemptAt: now.Add(-5 * time.Second)}, false, true, now.Add(10 * time.Second)},
 		{"turned back on, never asked", State{}, true, true, now},
+		// The clock was ahead, then set right: the kept date is a year away.
+		{"restart, a request dated a year later", State{Latest: "1.1.0", AttemptAt: now.AddDate(1, 0, 0)}, true, false, now.Add(Interval)},
+		{"restart, a failed request dated a year later", State{AttemptAt: now.AddDate(1, 0, 0), Error: ErrStatus}, true, false, now.Add(RetryDelay)},
+		{"later, a request dated a year later", State{AttemptAt: now.AddDate(1, 0, 0)}, false, false, now.Add(Interval)},
+		{"turned back on, a request dated a year later", State{AttemptAt: now.AddDate(1, 0, 0)}, false, true, now.Add(RecheckGap)},
 	}
 	for _, c := range cases {
 		if got := NextAttempt(c.st, now, c.start, c.recheck); !got.Equal(c.want) {

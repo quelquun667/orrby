@@ -136,17 +136,25 @@ const (
 // start is the first planning of this process: never sooner than FirstDelay
 // from now, and never before the kept calendar (a restart does not ask
 // again before its time). recheck is the switch just turned back on.
+//
+// A kept request dated later than now (the clock was ahead, then set right)
+// counts as made now at the latest: the calendar never waits for a date
+// that has not been reached.
 func NextAttempt(st State, now time.Time, start, recheck bool) time.Time {
+	attemptAt := st.AttemptAt
+	if attemptAt.After(now) {
+		attemptAt = now
+	}
 	if recheck {
-		return later(now, st.AttemptAt.Add(RecheckGap))
+		return later(now, attemptAt.Add(RecheckGap))
 	}
 	due := now.Add(FirstDelay)
-	if !st.AttemptAt.IsZero() {
+	if !attemptAt.IsZero() {
 		wait := Interval
 		if st.Error != "" {
 			wait = RetryDelay
 		}
-		kept := st.AttemptAt.Add(wait)
+		kept := attemptAt.Add(wait)
 		if !start {
 			return kept
 		}

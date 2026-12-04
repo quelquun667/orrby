@@ -318,6 +318,26 @@ func TestRunAfterARestartKeepsTheCalendar(t *testing.T) {
 	}
 }
 
+// A state dated a year later (the clock was ahead, then set right) does not
+// stop the check: the first wait is at most the day, not a year.
+func TestRunStateDatedInTheFuture(t *testing.T) {
+	rel := &release{tag: "v1.2.0"}
+	srv := httptest.NewServer(http.HandlerFunc(rel.handler))
+	t.Cleanup(srv.Close)
+	settings := newSettings()
+	c, clock := testChecker(t, settings, srv.URL)
+	future := clock.Now().AddDate(1, 0, 0)
+	kept, _ := json.Marshal(State{Latest: "1.2.0", AttemptAt: future, CheckedAt: future})
+	settings.set(SettingState, string(kept))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { c.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	if w := clock.nextWait(t); w.d > Interval {
+		t.Fatalf("first wait with a state dated a year later %v, want %v at most", w.d, Interval)
+	}
+}
+
 // Off from the start: no request ever, nothing planned.
 func TestRunOffFromTheStart(t *testing.T) {
 	rel := &release{tag: "v1.2.0"}
