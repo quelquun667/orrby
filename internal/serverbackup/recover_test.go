@@ -1,0 +1,147 @@
+package serverbackup
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+var errCut = errors.New("cut")
+
+// stage makes a data folder with an old database and key, and a ready
+// staging folder holding new ones.
+func stage(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	files := map[string]string{
+		"orrby.db": "old db", "orrby.db-wal": "old wal", "orrby.db-shm": "old shm", "secret.key": "old key",
+		filepath.Join(StagingDir, "orrby.db"):   "new db",
+		filepath.Join(StagingDir, "secret.key"): "new key",
+		filepath.Join(StagingDir, readyFile):    "ready",
+	}
+	if err := os.Mkdir(filepath.Join(dir, StagingDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func read(dir, name string) string {
+	b, err := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // G304: a test file
+	if err != nil {
+		return "<none>"
+	}
+	return string(b)
+}
+
+// checkRestored fails unless dir holds the new database and key, and the
+// old files are all in one before-restore folder.
+func checkRestored(t *testing.T, dir string) {
+	t.Helper()
+	if db, key := read(dir, "orrby.db"), read(dir, "secret.key"); db != "new db" || key != "new key" {
+		t.Fatalf("database %q with key %q", db, key)
+	}
+	for _, gone := range []string{"orrby.db-wal", "orrby.db-shm", StagingDir} {
+		if _, err := os.Lstat(filepath.Join(dir, gone)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s is left", gone)
+		}
+	}
+	asides, _ := filepath.Glob(filepath.Join(dir, "backups", "before-restore-*"))
+	if len(asides) != 1 {
+		t.Fatalf("before-restore folders: %v", asides)
+	}
+	for name, want := range map[string]string{"orrby.db": "old db", "orrby.db-wal": "old wal", "orrby.db-shm": "old shm", "secret.key": "old key"} {
+		if got := read(asides[0], name); got != want {
+			t.Errorf("aside %s: %q", name, got)
+		}
+	}
+}
+
+// Recover stopped after each of its steps, then run again, ends with the
+// restored server whole; before the aside record, a stop leaves the old one
+// whole. The database of one never meets the key of the other.
+func TestRecoverStoppedAtEachStep(t *testing.T) {
+	var steps []string
+	recoverStep = func(s string) error { steps = append(steps, s); return nil }
+	t.Cleanup(func() { recoverStep = nil })
+	if restored, err := Recover(stage(t), nil); err != nil || !restored {
+		t.Fatal(restored, err)
+	}
+	if len(steps) != 8 {
+		t.Fatalf("steps: %v", steps)
+	}
+	for i, at := range steps {
+		t.Run(at, func(t *testing.T) {
+			dir := stage(t)
+			n := 0
+			recoverStep = func(string) error {
+				n++
+				if n == i+1 {
+					return errCut
+				}
+				return nil
+			}
+			if _, err := Recover(dir, nil); !errors.Is(err, errCut) {
+				t.Fatalf("not cut: %v", err)
+			}
+			// The pair in the data folder is never mixed: the old one, or
+			// nothing yet, or the new database with the old key aside.
+			db, key := read(dir, "orrby.db"), read(dir, "secret.key")
+			if (db == "old db" && key == "new key") || (db == "new db" && key == "old key") {
+				t.Fatalf("mixed: %q with %q", db, key)
+			}
+			recoverStep = nil
+			restored, err := Recover(dir, nil)
+			if err != nil || !restored {
+				t.Fatalf("again: %v, %v", restored, err)
+			}
+			checkRestored(t, dir)
+		})
+	}
+}
+
+// A staging folder that is not ready is removed, and the server stays as
+// it was.
+func TestRecoverRemovesAnUnfinishedRestore(t *testing.T) {
+	dir := stage(t)
+	if err := os.Remove(filepath.Join(dir, StagingDir, readyFile)); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := Recover(dir, nil)
+	if err != nil || restored {
+		t.Fatal(restored, err)
+	}
+	if read(dir, "orrby.db") != "old db" || read(dir, "secret.key") != "old key" {
+		t.Error("the server changed")
+	}
+	noStaging(t, dir)
+	if restored, err := Recover(t.TempDir(), nil); err != nil || restored {
+		t.Errorf("nothing to do: %v, %v", restored, err)
+	}
+}
+
+// Two restores in the same second keep both sets of old files.
+func TestRecoverNeverOverwritesAnAsideFolder(t *testing.T) {
+	now = func() time.Time { return time.Date(2026, 12, 5, 3, 0, 0, 0, time.UTC) }
+	t.Cleanup(func() { now = time.Now })
+	dir := stage(t)
+	taken := filepath.Join(dir, "backups", "before-restore-20261205T030000Z")
+	if err := os.MkdirAll(taken, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(taken, "orrby.db"), []byte("older"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Recover(dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	if read(taken, "orrby.db") != "older" || read(taken+"-2", "orrby.db") != "old db" {
+		t.Error("an aside folder was overwritten")
+	}
+}

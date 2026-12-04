@@ -244,8 +244,8 @@ func (m *memStorage) keys() []string {
 
 type memObject struct{ *bytes.Reader }
 
-func (memObject) Close() error            { return nil }
-func (o memObject) Info() storage.Info    { return storage.Info{Size: o.Size()} }
+func (memObject) Close() error         { return nil }
+func (o memObject) Info() storage.Info { return storage.Info{Size: o.Size()} }
 
 // noStaging fails when dir holds a staging folder.
 func noStaging(t *testing.T, dir string) {
