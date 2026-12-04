@@ -259,6 +259,44 @@ func TestAccountImportPassphraseForgotten(t *testing.T) {
 	}
 }
 
+// The hourly purge of the tasks forgets the passphrases of the imports that
+// ended without going through a route: a task finished or erased in the
+// database.
+func TestAccountImportPassphraseForgottenByPurge(t *testing.T) {
+	defer agecrypt.SetWorkFactorForTests(10)()
+	f := newFilesTest(t, func(o *Options) { o.Addons = newImportAddons(t) })
+	plain := buildZip(t, []zipItem{manifestItem(), {name: "files/s.txt", body: "s", method: zip.Deflate}})
+	var enc bytes.Buffer
+	w, err := agecrypt.Encrypt(&enc, "correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = w.Write(plain)
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.addFile("arc", f.alexSpace, "", "a.zip.age", enc.String())
+	start := func() int64 {
+		t.Helper()
+		rec := f.do(http.MethodPost, "/api/v1/account/import", map[string]any{"node": "arc", "mode": "merge", "passphrase": "correct horse battery"}, withCookie(f.alexC))
+		wantStatus(t, rec, http.StatusAccepted)
+		return decodeAs[importStartedJSON](t, rec).Task
+	}
+	if _, err := f.db.ExecContext(t.Context(), `UPDATE tasks SET state = 'done' WHERE id = ?`, start()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.ExecContext(t.Context(), `DELETE FROM tasks WHERE id = ?`, start()); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.srv.imports.held(); n != 2 {
+		t.Fatalf("held before the purge: %d", n)
+	}
+	f.srv.PurgeTasks(t.Context())
+	if n := f.srv.imports.held(); n != 0 {
+		t.Errorf("after the hourly purge: %d passphrases still held", n)
+	}
+}
+
 // An API token never reaches /account: 403 token_not_allowed, before any
 // confirmation is asked.
 func TestAccountImportTokenRefused(t *testing.T) {
