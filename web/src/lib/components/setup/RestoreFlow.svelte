@@ -175,7 +175,9 @@
 					uploadProblem =
 						failure.code === 'backup_no_space'
 							? m.restore_err_no_space()
-							: failure.code === 'setup_code_invalid' || failure.code === 'setup_done'
+							: failure.code === 'setup_code_invalid' ||
+								  failure.code === 'setup_done' ||
+								  failure.code === 'upload_busy'
 								? restoreErrorText(failure.code)
 								: m.restore_source_upload_failed();
 					void load();

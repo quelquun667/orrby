@@ -317,4 +317,10 @@ describe('the rules of the server backup screens', () => {
 		expect(restoreErrorText('backup_too_new')).not.toBe(restoreErrorText('internal'));
 		expect(restoreErrorText('whatever')).not.toBe(restoreErrorText('internal'));
 	});
+
+	it('says an upload still being written in its own words', () => {
+		expect(restoreErrorText('upload_busy')).toBe(
+			'Another upload is still being written. Wait for it to finish, or try again in a minute.'
+		);
+	});
 });

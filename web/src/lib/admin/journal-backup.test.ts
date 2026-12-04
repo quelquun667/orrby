@@ -58,7 +58,11 @@ describe('the Journal and the server backup', () => {
 			'Le téléchargement d’une sauvegarde du serveur par alex a été interrompu (0 o, erreur du serveur)'
 		);
 		// The command's failure gives the code.
-		const full = event('backup.download', { mode: 'command', bytes: 10, reason: 'backup_no_space' });
+		const full = event('backup.download', {
+			mode: 'command',
+			bytes: 10,
+			reason: 'backup_no_space'
+		});
 		expect(describeEvent(full, 'en')).toBe(
 			'A download of a server backup by alex was interrupted (10 B, no room left)'
 		);

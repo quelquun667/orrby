@@ -308,6 +308,8 @@ export type ServerErrorCode =
 	// GET /admin/backup/archives/{name} started from another site.
 	| 'cross_site'
 	| 'restore_running'
+	// A restore upload created while another one is still being written.
+	| 'upload_busy'
 	| 'restore_storage_unreachable'
 	| 'backup_passphrase_wrong'
 	| 'backup_invalid'

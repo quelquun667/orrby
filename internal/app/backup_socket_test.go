@@ -61,7 +61,10 @@ func TestBackupCommandThroughTheSocket(t *testing.T) {
 	t.Cleanup(func() {
 		stop()
 		select {
-		case <-done:
+		case err := <-done:
+			if err != nil {
+				t.Logf("orrby stopped: %v", err)
+			}
 		case <-time.After(shutdownGrace):
 		}
 	})

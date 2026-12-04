@@ -4290,6 +4290,7 @@
 	"restore_err_not_found": "Cette sauvegarde n’est plus dans le dossier.",
 	"restore_err_no_space": "Il n’y a pas assez de place sur cette machine pour la restaurer.",
 	"restore_err_running": "Une restauration est déjà en cours.",
+	"restore_err_upload_busy": "Un autre envoi est encore en cours d’écriture. Attendez qu’il finisse, ou réessayez dans une minute.",
 	"restore_err_storage": "Le compartiment S3 de la sauvegarde ne répond pas. Vérifiez le réseau et les droits, puis réessayez.",
 	"restore_err_generic": "La restauration a échoué. Le journal du serveur en donne la raison.",
 	"restore_err_internal": "La restauration a échoué de façon inattendue. Réessayez ; si cela continue, regardez le journal du serveur."

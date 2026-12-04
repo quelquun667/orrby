@@ -50,6 +50,8 @@ export function restoreErrorText(code: string): string {
 			return m.restore_err_no_space();
 		case 'restore_running':
 			return m.restore_err_running();
+		case 'upload_busy':
+			return m.restore_err_upload_busy();
 		case 'restore_storage_unreachable':
 			return m.restore_err_storage();
 		case 'network':

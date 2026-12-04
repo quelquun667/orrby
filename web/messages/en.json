@@ -4232,6 +4232,7 @@
 	"restore_err_not_found": "This backup is no longer in the folder.",
 	"restore_err_no_space": "There is not enough room on this machine to restore it.",
 	"restore_err_running": "A restore is already running.",
+	"restore_err_upload_busy": "Another upload is still being written. Wait for it to finish, or try again in a minute.",
 	"restore_err_storage": "The backup’s S3 bucket does not answer. Check the network and the rights, then try again.",
 	"restore_err_generic": "The restore failed. The server’s log gives the reason.",
 	"restore_err_internal": "The restore failed unexpectedly. Try again; if it keeps happening, look at the server’s log."
