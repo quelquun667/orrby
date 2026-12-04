@@ -35,7 +35,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/quelquun667/orrby/internal/access"
 	"github.com/quelquun667/orrby/internal/addon"
@@ -79,10 +82,81 @@ var errPassphraseTooShort = &apiError{status: http.StatusBadRequest, code: "pass
 	message: "The passphrase must have at least " + strconv.Itoa(minExportPassphrase) +
 		" characters. A short sentence works well."}
 
-// exportPassphraseOK reports whether p may protect an archive: at least
-// minExportPassphrase characters (not bytes). Pure.
+// errPassphraseInvalid answers a passphrase that is not text: invalid
+// UTF-8, or a control character such as a NUL byte. A browser's form never
+// sends one.
+var errPassphraseInvalid = &apiError{status: http.StatusBadRequest, code: "passphrase_invalid",
+	message: "The passphrase must be plain text, without control characters."}
+
+// exportPassphraseError reports why p may not protect an archive, or nil.
+// Its characters are counted once spaces at both ends are trimmed and it is
+// normalized (NFC), so that a letter and its separate accent count once;
+// one made only of spaces or invisible characters (Unicode space
+// separators and format characters) is too short whatever its length. The
+// key is still derived from p as sent: `age -d` gets what the person types.
+// Pure.
+func exportPassphraseError(p string) error {
+	if !utf8.ValidString(p) {
+		return errPassphraseInvalid
+	}
+	visible := false
+	for _, c := range p {
+		if unicode.IsControl(c) {
+			return errPassphraseInvalid
+		}
+		if !unicode.IsSpace(c) && !unicode.In(c, unicode.Zs, unicode.Cf) {
+			visible = true
+		}
+	}
+	if !visible || utf8.RuneCountInString(norm.NFC.String(strings.TrimSpace(p))) < minExportPassphrase {
+		return errPassphraseTooShort
+	}
+	return nil
+}
+
+// exportPassphraseOK reports whether p may protect an archive. Pure.
 func exportPassphraseOK(p string) bool {
-	return utf8.RuneCountInString(p) >= minExportPassphrase
+	return exportPassphraseError(p) == nil
+}
+
+// readExportPassphrase reads the passphrase of POST /account/export's
+// body, a form or JSON (exportPassphraseRequest); false once it answered.
+// The request's form maps are emptied: the passphrase must not stay in
+// them for the whole export. JSON's decoder would turn invalid UTF-8 into
+// U+FFFD, and so the same bytes into another key than a form's: such a
+// value is passed on as sent, to be refused (exportPassphraseError).
+func readExportPassphrase(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "application/x-www-form-urlencoded" {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		if err := r.ParseForm(); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", "The request body is not a valid form.")
+			return "", false
+		}
+		p := r.PostForm.Get("passphrase")
+		r.PostForm, r.Form = nil, nil
+		return p, true
+	}
+	var req struct {
+		Passphrase json.RawMessage `json:"passphrase"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return "", false
+	}
+	if len(req.Passphrase) == 0 {
+		return "", true
+	}
+	if !utf8.Valid(req.Passphrase) {
+		return string(req.Passphrase), true
+	}
+	var p *string
+	if err := json.Unmarshal(req.Passphrase, &p); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "The request body is not valid JSON for this endpoint.")
+		return "", false
+	}
+	if p == nil {
+		return "", true
+	}
+	return *p, true
 }
 
 // exportPassphraseRequest is the body of POST /account/export, as JSON or
@@ -300,22 +374,21 @@ func (s *Server) accountExportEncrypted(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "bad_request", "Send the passphrase in the body, never in the address.")
 		return
 	}
-	var req exportPassphraseRequest
-	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "application/x-www-form-urlencoded" {
-		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
-		if err := r.ParseForm(); err != nil {
-			writeError(w, http.StatusBadRequest, "bad_request", "The request body is not a valid form.")
-			return
-		}
-		req.Passphrase = r.PostForm.Get("passphrase")
-	} else if !decodeJSON(w, r, &req) {
+	passphrase, ok := readExportPassphrase(w, r)
+	if !ok {
 		return
 	}
-	s.serveAccountExport(w, r, req.Passphrase, true)
+	s.serveAccountExport(w, r, passphrase, true)
 }
 
-// accountExport: GET /account/export, the archive as a plain zip.
+// accountExport: GET /account/export, the archive as a plain zip. A
+// passphrase in the address is refused, never answered with an archive in
+// the clear: whoever put it there wanted it encrypted.
 func (s *Server) accountExport(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Has("passphrase") {
+		writeError(w, http.StatusBadRequest, "bad_request", "Send the passphrase in the body of a POST, never in the address.")
+		return
+	}
 	s.serveAccountExport(w, r, "", false)
 }
 
@@ -337,9 +410,11 @@ func (s *Server) serveAccountExport(w http.ResponseWriter, r *http.Request, pass
 		s.writeTxError(w, r, errExportDisabled)
 		return
 	}
-	if encrypted && !exportPassphraseOK(passphrase) {
-		s.writeTxError(w, r, errPassphraseTooShort)
-		return
+	if encrypted {
+		if err := exportPassphraseError(passphrase); err != nil {
+			s.writeTxError(w, r, err)
+			return
+		}
 	}
 	if !s.exports.take(sess.user.ID) {
 		s.writeTxError(w, r, errExportRunning)
