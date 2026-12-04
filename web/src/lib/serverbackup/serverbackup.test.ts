@@ -117,9 +117,11 @@ describe('the routes of the server backup', () => {
 				calls.push(
 					`${method} ${path} ${JSON.stringify(body ?? null)} ${JSON.stringify(headers ?? {})}`
 				);
-				return (path === '/auth/me'
-					? { confirm: { method: 'password', needsCode: false, until: null } }
-					: undefined) as never;
+				return (
+					path === '/auth/me'
+						? { confirm: { method: 'password', needsCode: false, until: null } }
+						: undefined
+				) as never;
 			},
 			confirmNow: async () => {
 				calls.push('confirm window');
@@ -167,7 +169,8 @@ describe('the routes of the server backup', () => {
 		let windows = 0;
 		const api = createHttpServerBackup({
 			base: '/api/v1',
-			request: async () => ({ confirm: { method: 'password', needsCode: false, until } }) as never,
+			request: async () =>
+				({ confirm: { method: 'password', needsCode: false, until } }) as never,
 			confirmNow: async () => {
 				windows++;
 			}

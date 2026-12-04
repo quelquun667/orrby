@@ -84,7 +84,6 @@ type Options struct {
 // (serverbackup.Recover). Serve starts it again.
 var ErrRestart = errors.New("app: restart to open the restored server")
 
-
 // Serve runs Orrby until ctx ends (a signal), and starts it again in the
 // same process each time a run asks it (ErrRestart): a signal always stops
 // it for good.
