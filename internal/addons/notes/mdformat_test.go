@@ -97,17 +97,17 @@ func TestMarkdownNotAHeader(t *testing.T) {
 // and two equal titles give "Title (2)", case aside.
 func TestSafeFileNames(t *testing.T) {
 	cases := map[string]string{
-		"Courses":            "Courses",
+		"Courses":             "Courses",
 		"a/b\\c:d*e?f\"g<h>|": "a_b_c_d_e_f_g_h__",
-		"..":                 "Untitled",
-		"../../etc/passwd":   "_._.._etc_passwd",
-		".env":               "_env",
-		"  ":                 "Untitled",
-		"fin.":               "fin",
-		"CON":                "_CON",
-		"nul.txt":            "_nul.txt",
-		"Console":            "Console",
-		"a‮b\x00c":      "a_b_c",
+		"..":                  "Untitled",
+		"../../etc/passwd":    "_._.._etc_passwd",
+		".env":                "_env",
+		"  ":                  "Untitled",
+		"fin.":                "fin",
+		"CON":                 "_CON",
+		"nul.txt":             "_nul.txt",
+		"Console":             "Console",
+		"a‮b\x00c":            "a_b_c",
 	}
 	for in, want := range cases {
 		if got := safeFileName(in); got != want {
@@ -132,17 +132,17 @@ func TestSafeFileNames(t *testing.T) {
 // deeper one flagged, ".." refused, hidden files and __MACOSX ignored.
 func TestSplitZipPath(t *testing.T) {
 	cases := map[string]zipPath{
-		"a.md":                 {File: "a.md"},
-		"Travail/a.md":         {Folder: "Travail", File: "a.md"},
-		`Travail\Sous\a.md`:    {Folder: "Travail", Nested: true, File: "a.md"},
-		"./x/./a.md":           {Folder: "x", File: "a.md"},
-		"../a.md":              {Bad: true, File: "../a.md"},
-		"x/../../a.md":         {Bad: true, File: "x/../../a.md"},
-		".obsidian/app.json":   {Ignore: true},
-		"__MACOSX/._a.md":      {Ignore: true},
-		"Travail/.DS_Store":    {Ignore: true},
-		"Travail/":             {Ignore: true},
-		"/abs/a.md":            {Folder: "abs", File: "a.md"},
+		"a.md":               {File: "a.md"},
+		"Travail/a.md":       {Folder: "Travail", File: "a.md"},
+		`Travail\Sous\a.md`:  {Folder: "Travail", Nested: true, File: "a.md"},
+		"./x/./a.md":         {Folder: "x", File: "a.md"},
+		"../a.md":            {Bad: true, File: "../a.md"},
+		"x/../../a.md":       {Bad: true, File: "x/../../a.md"},
+		".obsidian/app.json": {Ignore: true},
+		"__MACOSX/._a.md":    {Ignore: true},
+		"Travail/.DS_Store":  {Ignore: true},
+		"Travail/":           {Ignore: true},
+		"/abs/a.md":          {Folder: "abs", File: "a.md"},
 	}
 	for in, want := range cases {
 		if got := splitZipPath(in); got != want {
@@ -261,5 +261,3 @@ func TestOpenZipRefusesBombs(t *testing.T) {
 		t.Errorf("an extreme ratio: %v after %d bytes", err, read)
 	}
 }
-
-

@@ -195,15 +195,15 @@ func TestImportOtherApp(t *testing.T) {
 	work := e.label(alex, "notebooks", "travail")
 	e.note(alex, `{"title":"Courses","body":"pain\n"}`)
 	res := e.imported(alex, "merge", zipOf(t, map[string]string{
-		"Courses.md":                "pain\n",
-		"Travail/Nouvelle.md":       "---\ntags: [Maison, maison, \"#Été\"]\n---\ntexte",
-		"Travail/Sous/Profonde.md":  "profond",
-		"Travail/photo.png":         "\x89PNG",
-		"Vide.md":                   "  \n",
-		".obsidian/workspace.json":  "{}",
-		"__MACOSX/Travail/._a.md":   "x",
-		"Journal/":                  "",
-		"Joplin.md":                 readFixture(t, "joplin.md"),
+		"Courses.md":               "pain\n",
+		"Travail/Nouvelle.md":      "---\ntags: [Maison, maison, \"#Été\"]\n---\ntexte",
+		"Travail/Sous/Profonde.md": "profond",
+		"Travail/photo.png":        "\x89PNG",
+		"Vide.md":                  "  \n",
+		".obsidian/workspace.json": "{}",
+		"__MACOSX/Travail/._a.md":  "x",
+		"Journal/":                 "",
+		"Joplin.md":                readFixture(t, "joplin.md"),
 	}))
 	if res.Added != 3 || res.Updated != 0 || res.Unchanged != 1 {
 		t.Errorf("counts = %+v", res)

@@ -181,8 +181,8 @@ type importer struct {
 	// renamed are the notebooks whose name an export cannot write as it
 	// is ("a/b" is written "a_b"), by name.
 	renamed []renamedNotebook
-	tags      map[string]int64 // name key → id
-	res       importResult
+	tags    map[string]int64 // name key → id
+	res     importResult
 }
 
 // runImport imports the notes of zr into owner's, in one transaction:

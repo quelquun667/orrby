@@ -205,7 +205,7 @@ func isHeaderKey(s string) bool {
 }
 
 // yamlScalar reads one value: double-quoted (with escapes), single-quoted
-// ('' for a quote) or plain (a " #" starts a comment).
+// (” for a quote) or plain (a " #" starts a comment).
 func yamlScalar(v string) string {
 	v = strings.TrimSpace(v)
 	if v == "" {
