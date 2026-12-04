@@ -10,6 +10,7 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -703,6 +704,9 @@ func (s *Server) openRestoredStorage(ctx context.Context, dbPath string, key []b
 	}
 	conn.SetMaxOpenConns(1)
 	defer func() { _ = conn.Close() }()
+	if err := renewSweepTokens(ctx, conn); err != nil {
+		return nil, err
+	}
 	keyDir, err := os.MkdirTemp(s.dataDir, "restore-key-")
 	if err != nil {
 		return nil, err
@@ -732,6 +736,26 @@ func (s *Server) openRestoredStorage(ctx context.Context, dbPath string, key []b
 		return nil, fmt.Errorf("%w: %w", errStorageUnreachable, err)
 	}
 	return unreachableOnError{st}, nil
+}
+
+// renewSweepTokens gives the restored database new tokens of the orphan
+// sweep (orphans.go), the current and the next one. The backed-up server
+// may still run on the same bucket and add objects the restored database
+// does not name: with the tokens it had, the restored server would match
+// the marker it left and delete them as orphans. With new ones, a marker
+// already there holds the sweep of the restored server until an
+// administrator removes it; a storage without a marker (a new local one)
+// gets one at the first start. The tokens are created here, before the
+// objects are restored, replaced at each start (markStorageAtStart), and
+// never removed.
+func renewSweepTokens(ctx context.Context, conn *sql.DB) error {
+	for _, k := range []string{sweepTokenSetting, sweepNextTokenSetting} {
+		if _, err := conn.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
+			ON CONFLICT (key) DO UPDATE SET value = excluded.value`, k, rand.Text()); err != nil {
+			return fmt.Errorf("restore: renew the sweep tokens: %w", err)
+		}
+	}
+	return nil
 }
 
 // unreachableOnError marks the errors of a bucket as errStorageUnreachable,

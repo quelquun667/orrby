@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/quelquun667/orrby/internal/db"
 	"github.com/quelquun667/orrby/internal/serverbackup"
 	"github.com/quelquun667/orrby/internal/storage"
 )
@@ -133,6 +134,51 @@ func TestSetupRemovesTheArchiveSentToRestore(t *testing.T) {
 	wantStatus(t, re.do(http.MethodPost, "/api/v1/setup", setupBody("admin")), http.StatusCreated)
 	if _, err := os.Lstat(re.srv.restoreUploadDir()); !os.IsNotExist(err) {
 		t.Errorf("the upload folder stays after setup: %v", err)
+	}
+}
+
+// The restored database gets new sweep tokens: on a storage the backed-up
+// server still marks, the restored server's sweep holds instead of deleting
+// what that server added after the backup.
+func TestRestoredDatabaseDoesNotMatchTheOldSweepMarker(t *testing.T) {
+	re := newRestoreEnv(t)
+	const old = "token-of-the-backed-up-server"
+	dbPath := restoredDB(t, map[string]string{storage.SettingKind: storage.KindLocal,
+		sweepTokenSetting: old, sweepNextTokenSetting: old})
+	st, err := re.srv.openRestoredStorage(t.Context(), dbPath, make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The backed-up server's marker, as it left it in the shared storage.
+	if _, err := st.Put(t.Context(), sweepMarkerKey, strings.NewReader(old)); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := db.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	tokens := map[string]bool{}
+	for _, k := range []string{sweepTokenSetting, sweepNextTokenSetting} {
+		var v string
+		if err := conn.QueryRowContext(t.Context(), `SELECT value FROM settings WHERE key = ?`, k).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		if v == "" || v == old {
+			t.Errorf("%s = %q after the restore", k, v)
+		}
+		tokens[v] = true
+	}
+	if len(tokens) != 2 {
+		t.Errorf("tokens = %v", tokens)
+	}
+	b := newEnv(t, func(o *Options) { o.DB = conn; o.Storage = st })
+	held, err := b.srv.rollSweepMarker(t.Context(), st)
+	if err != nil || held == "" {
+		t.Errorf("rollSweepMarker = %q, %v: the restored server's sweep must hold", held, err)
+	}
+	if got, err := readSweepMarker(t.Context(), st); err != nil || got != old {
+		t.Errorf("marker = %q, %v: it must stay as the backed-up server left it", got, err)
 	}
 }
 
