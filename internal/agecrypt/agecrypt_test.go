@@ -87,7 +87,7 @@ func TestNotAge(t *testing.T) {
 // A file encrypted for a key, not a passphrase, is told apart from a wrong
 // passphrase.
 func TestKeyFileRefused(t *testing.T) {
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,30 +118,28 @@ func TestWorkFactorOverBound(t *testing.T) {
 	}
 }
 
-var errBad = errors.New("any error")
-
 func TestCheckStanzas(t *testing.T) {
 	s := func(typ string, args ...string) *age.Stanza { return &age.Stanza{Type: typ, Args: args} }
 	for _, c := range []struct {
 		name    string
 		stanzas []*age.Stanza
-		want    error // nil, a sentinel, or errBad for any other error
+		want    error // nil or a sentinel
+		bad     bool  // any other error
 	}{
-		{"at the bound", []*age.Stanza{s("scrypt", "salt", "18")}, nil},
-		{"low", []*age.Stanza{s("scrypt", "salt", "1")}, nil},
-		{"one over", []*age.Stanza{s("scrypt", "salt", "19")}, ErrWorkFactor},
-		{"leading zero", []*age.Stanza{s("scrypt", "salt", "018")}, errBad},
-		{"zero", []*age.Stanza{s("scrypt", "salt", "0")}, errBad},
-		{"sign", []*age.Stanza{s("scrypt", "salt", "+9")}, errBad},
-		{"args", []*age.Stanza{s("scrypt", "salt")}, errBad},
-		{"key", []*age.Stanza{s("X25519", "share")}, ErrNotPassphrase},
-		{"two", []*age.Stanza{s("scrypt", "salt", "10"), s("X25519", "share")}, ErrNotPassphrase},
-		{"none", nil, ErrNotPassphrase},
+		{"at the bound", []*age.Stanza{s("scrypt", "salt", "18")}, nil, false},
+		{"low", []*age.Stanza{s("scrypt", "salt", "1")}, nil, false},
+		{"one over", []*age.Stanza{s("scrypt", "salt", "19")}, ErrWorkFactor, false},
+		{"leading zero", []*age.Stanza{s("scrypt", "salt", "018")}, nil, true},
+		{"zero", []*age.Stanza{s("scrypt", "salt", "0")}, nil, true},
+		{"sign", []*age.Stanza{s("scrypt", "salt", "+9")}, nil, true},
+		{"args", []*age.Stanza{s("scrypt", "salt")}, nil, true},
+		{"key", []*age.Stanza{s("X25519", "share")}, ErrNotPassphrase, false},
+		{"two", []*age.Stanza{s("scrypt", "salt", "10"), s("X25519", "share")}, ErrNotPassphrase, false},
+		{"none", nil, ErrNotPassphrase, false},
 	} {
 		err := checkStanzas(c.stanzas, MaxWorkFactor)
 		switch {
-		case c.want == nil && err != nil, c.want == errBad && err == nil,
-			c.want != nil && c.want != errBad && !errors.Is(err, c.want):
+		case c.bad && err == nil, !c.bad && c.want == nil && err != nil, c.want != nil && !errors.Is(err, c.want):
 			t.Errorf("%s: checkStanzas = %v, want %v", c.name, err, c.want)
 		}
 	}
