@@ -10,6 +10,14 @@ published.
 
 ## [Unreleased]
 
+### Added
+
+- Orrby tells administrators when a new version is out: a banner in
+  Administration, a dot on its menu entry, and in Administration, About, the
+  steps to update Docker Compose or the binary, with the commands to copy.
+  Once a day it asks GitHub for the latest version number and sends nothing
+  else; a switch in About turns it off. Orrby never updates itself.
+
 ## [1.1.0] - 2026-12-03
 
 Orrby can now be installed as an app, asks you to confirm it is you before

@@ -26,7 +26,8 @@ func TestAdminAbout(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]any{"version": "v1.2.3", "dataDir": "/data", "schemaVersion": float64(14)}
-	if len(got) != len(want) {
+	// 1.2: updates, the check for a new version (updates_test.go).
+	if _, ok := got["updates"].(map[string]any); !ok || len(got) != len(want)+1 {
 		t.Errorf("answer = %v, want exactly %v", got, want)
 	}
 	for k, v := range want {

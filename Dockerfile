@@ -85,6 +85,8 @@ COPY --from=build /out/orrby /usr/local/bin/orrby
 USER orrby:orrby
 WORKDIR /data
 ENV ORRBY_PORT=8080
+# Tells Administration > About to show the Docker Compose steps to update.
+ENV ORRBY_INSTALL=docker
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --start-interval=1s --retries=3 \
   CMD wget -qO /dev/null "http://127.0.0.1:${ORRBY_PORT}/healthz" || exit 1

@@ -30,7 +30,7 @@ async function demo() {
 describe('the admin settings and the home page disk (mock)', () => {
 	it('starts off, and PATCH answers the full settings', async () => {
 		const { api } = await demo();
-		const everyone = { linkCreation: 'everyone' } as const;
+		const everyone = { linkCreation: 'everyone', updateCheck: true } as const;
 		expect(await api.adminSettings()).toEqual({ homeDiskForQuotaUsers: false, ...everyone });
 		expect(await api.updateAdminSettings({})).toEqual({
 			homeDiskForQuotaUsers: false,
