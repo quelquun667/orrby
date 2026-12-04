@@ -411,7 +411,7 @@ func (q *Queries) ResetRunningTasks(ctx context.Context, now int64) (int64, erro
 
 const retryTask = `-- name: RetryTask :execrows
 UPDATE tasks
-SET state = 'queued', progress = 0, output_node_id = NULL, error_code = NULL,
+SET state = 'queued', progress = 0, output_node_id = NULL, error_code = NULL, result = NULL,
     started_at = NULL, finished_at = NULL, updated_at = ?1,
     by_token = max(by_token, CAST(?2 AS INTEGER))
 WHERE tasks.id = ?3 AND tasks.owner_id = ?4 AND tasks.state = 'failed'
@@ -430,7 +430,8 @@ type RetryTaskParams struct {
 // Nothing when the task did not fail, or when its account already has
 // max_active tasks queued or running (one statement, as InsertTask).
 // A retry with an API token marks the task by_token; one with a session
-// keeps the mark it had (migration 00033).
+// keeps the mark it had (migration 00033). The summary of the last run
+// (result) goes: a run that starts again reports its own.
 func (q *Queries) RetryTask(ctx context.Context, arg RetryTaskParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, retryTask,
 		arg.Now,

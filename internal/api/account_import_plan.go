@@ -83,6 +83,11 @@ const (
 	importReasonTaken     = "name_taken"   // a folder where a file is, or the other way round
 	importReasonType      = "type_refused" // a file type rule of the space refuses it
 	importReasonFailed    = "failed"       // the storage or the database failed for it
+
+	// Reasons of a part that stopped or was not done (importFilesJSON).
+	importReasonCancelled   = "cancelled"   // a person cancelled the import
+	importReasonInterrupted = "interrupted" // Orrby stopped
+	importReasonAccessLost  = "access_lost" // the account, or its folder, is gone or may no longer write there
 )
 
 // importFile is one file of files/: its path in the personal space

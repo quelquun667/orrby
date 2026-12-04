@@ -59,26 +59,16 @@ func importNeedsConfirm(mode string) bool { return mode != importMerge }
 // ageHeader starts every file age encrypts (age-encryption.org/v1).
 const ageHeader = agecrypt.Magic
 
-// maxImportDecrypts bounds the archives whose key is being derived at once,
-// on the whole server: scrypt at agecrypt.MaxWorkFactor takes about 256 MiB
-// for about a second. The rest of a decryption streams in little memory.
-const maxImportDecrypts = 2
-
-var importDecrypts = make(chan struct{}, maxImportDecrypts)
-
-// openAge opens the age file r with passphrase (agecrypt.Decrypt), in one
-// of the maxImportDecrypts slots while the key is derived:
+// openAge opens the age file r with passphrase (agecrypt.DecryptContext):
 // errPassphraseWrong when the passphrase does not open it, import_invalid
 // (encryption) when it is not encrypted with a passphrase or asks too much
-// work.
+// work. The key is derived under agecrypt's lock, one derivation at a time
+// in the whole process (scrypt takes about 256 MiB for about a second), and
+// the wait for that lock ends with ctx (a cancelled task, a request that
+// went away). The rest of a decryption streams in little memory, so no
+// other bound is needed here.
 func openAge(ctx context.Context, r io.Reader, passphrase string) (io.Reader, error) {
-	select {
-	case importDecrypts <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	plain, err := agecrypt.Decrypt(r, passphrase)
-	<-importDecrypts
+	plain, err := agecrypt.DecryptContext(ctx, r, passphrase)
 	switch {
 	case errors.Is(err, agecrypt.ErrWrongPassphrase):
 		return nil, errPassphraseWrong
@@ -625,16 +615,22 @@ func importTrashed(idx map[string]store.Node, keep map[string]bool) (all []strin
 // importReportJSON is an import's summary, the result of its task.
 type importReportJSON struct {
 	Mode string `json:"mode"`
-	// Cancelled: the import was cancelled on the way; what was imported
-	// before stays.
-	Cancelled bool              `json:"cancelled"`
-	Files     importFilesJSON   `json:"files"`
-	Addons    []importAddonJSON `json:"addons"`
+	// Cancelled: a person cancelled the import on the way; what was
+	// imported before stays. Interrupted: Orrby stopped (or was cut) on the
+	// way, which is not a cancel; what was imported before stays, and the
+	// task fails with import_interrupted when Orrby starts again. Unknown:
+	// what was imported before the stop was not recorded (Orrby was cut, or
+	// the task was retried), so the part done is not known.
+	Cancelled   bool              `json:"cancelled"`
+	Interrupted bool              `json:"interrupted"`
+	Unknown     bool              `json:"unknown"`
+	Files       importFilesJSON   `json:"files"`
+	Addons      []importAddonJSON `json:"addons"`
 }
 
 // importFilesJSON is the files part of the summary. State: done, partial
-// (stopped on the way: Reason over_quota, no_room, cancelled, failed),
-// not_done (Reason cancelled, failed). A file changed since the archive
+// (stopped on the way: Reason over_quota, no_room, cancelled, interrupted,
+// access_lost, failed), not_done (Reason cancelled, interrupted, failed). A file changed since the archive
 // follows the rule of an upload that replaces it (importOutcome): Updated
 // counts the ones that got a new version (the same file, the old content
 // in the history), Replaced the ones whose old file went to the trash (the
@@ -657,7 +653,8 @@ type importFilesJSON struct {
 // not_added, error (Reason: addon_in_error, too_large, http_<status>,
 // import_over_limit, import_invalid, import_too_large, import_running,
 // failed; Error is the addon's error object as it answered), not_done
-// (Reason cancelled). The counts and lists are the addon's answer.
+// (Reason cancelled, interrupted, access_lost or failed: why the import
+// ended before it). The counts and lists are the addon's answer.
 type importAddonJSON struct {
 	ID         string            `json:"id"`
 	State      string            `json:"state"`
@@ -706,6 +703,9 @@ func (k importKind) Run(ctx context.Context, t addon.Task, progress func(float64
 	if err := json.Unmarshal(t.Params, &p); err != nil || (p.Mode != importMerge && p.Mode != importReplace) {
 		return addon.TaskResult{}, &addon.TaskError{Code: "invalid", Err: err}
 	}
+	if t.Attempt > 1 {
+		s.recordSecondStart(ctx, t, p.Mode)
+	}
 	pass, held := "", false
 	if p.Key != "" {
 		pass, held = s.imports.take(p.Key)
@@ -722,7 +722,7 @@ func (k importKind) Run(ctx context.Context, t addon.Task, progress func(float64
 	}
 	ctx = ContextWithUser(ctx, user)
 	bg := context.WithoutCancel(ctx)
-	rep := importReportJSON{Mode: p.Mode, Files: importFilesJSON{State: "not_done", Skipped: []importSkipJSON{}}}
+	rep := importReportJSON{Mode: p.Mode, Files: importFilesJSON{State: "not_done", Skipped: []importSkipJSON{}}, Addons: []importAddonJSON{}}
 	defer func() {
 		body, _ := json.Marshal(rep) //nolint:errchkjson // plain struct
 		if err := s.q.SetTaskResult(bg, store.SetTaskResultParams{Result: sql.NullString{String: string(body), Valid: true}, ID: t.ID}); err != nil {
@@ -754,16 +754,22 @@ func (k importKind) Run(ctx context.Context, t addon.Task, progress func(float64
 	s.wakePreviews()
 	s.wakeHashes()
 	s.storageMemo.forget(user.ID)
-	if err == nil {
-		s.importAddons(ctx, plan, p.Mode, &rep)
+	// Every addon is in the summary, run or "not done" with the reason the
+	// files part ended the import (the trash failed, a cancel, a stop, the
+	// account lost its rights).
+	halt := ""
+	if err != nil {
+		halt = importReasonFailed
+	} else if rep.Files.Reason == importReasonAccessLost {
+		halt = importReasonAccessLost
 	}
-	if ctx.Err() != nil {
+	s.importAddons(ctx, plan, p.Mode, &rep, halt)
+	switch {
+	case ctx.Err() == nil:
+	case tasks.CancelledByPerson(ctx):
 		rep.Cancelled = true
-		for i := range rep.Addons {
-			if rep.Addons[i].State == "" {
-				rep.Addons[i].State, rep.Addons[i].Reason = "not_done", "cancelled"
-			}
-		}
+	default:
+		rep.Interrupted = true
 	}
 	if aerr := s.withTx(bg, func(q *store.Queries) error { return s.audit(bg, q, nil, importEvent(user, rep)) }); aerr != nil {
 		s.logger.WarnContext(bg, "audit the import", slog.String("error", aerr.Error()))
@@ -775,6 +781,44 @@ func (k importKind) Run(ctx context.Context, t addon.Task, progress func(float64
 		return addon.TaskResult{}, &addon.TaskError{Code: "failed", Err: err}
 	}
 	return addon.TaskResult{}, nil
+}
+
+// recordSecondStart gives the task, started again after a cut or a retry
+// (and so never run again), the summary it needs: the one an earlier start
+// recorded stays (a clean stop wrote an accurate one); without any (Orrby
+// was cut, or a retry cleared it), it says that the part already done is
+// not known. Before the passphrase is looked for, so that both ways fail
+// with a summary.
+func (s *Server) recordSecondStart(ctx context.Context, t addon.Task, mode string) {
+	bg := context.WithoutCancel(ctx)
+	cur, err := s.q.GetTask(bg, t.ID)
+	if err != nil || cur.Result.Valid {
+		return
+	}
+	body, _ := json.Marshal(importReportJSON{Mode: mode, Interrupted: true, Unknown: true, //nolint:errchkjson // plain struct
+		Files:  importFilesJSON{State: "not_done", Reason: importReasonInterrupted, Skipped: []importSkipJSON{}},
+		Addons: []importAddonJSON{}})
+	if err := s.q.SetTaskResult(bg, store.SetTaskResultParams{Result: sql.NullString{String: string(body), Valid: true}, ID: t.ID}); err != nil {
+		s.logger.ErrorContext(bg, "import: record the summary of a second start", slog.Int64("task", t.ID), slog.String("error", err.Error()))
+	}
+}
+
+// haltReason is why an import whose context ended stops: "cancelled" when a
+// person cancelled it, "interrupted" when Orrby stopped.
+func haltReason(ctx context.Context) string {
+	if tasks.CancelledByPerson(ctx) {
+		return importReasonCancelled
+	}
+	return importReasonInterrupted
+}
+
+// importAccessLost reports whether err is the refusal of finishAllowed
+// (404: the account, or the folder, is gone; 403: the account is disabled or
+// may no longer write there): every file after it would be copied for
+// nothing. Pure.
+func importAccessLost(err error) bool {
+	var ae *apiError
+	return errors.As(err, &ae) && (ae.status == http.StatusNotFound || ae.status == http.StatusForbidden)
 }
 
 // importTaskError is the task's error of a check that failed before
@@ -840,7 +884,7 @@ func (s *Server) importFiles(ctx context.Context, user store.User, sp store.Spac
 	if err != nil {
 		rep.Reason = importReasonFailed
 		if ctx.Err() != nil {
-			rep.Reason = "cancelled"
+			rep.Reason = haltReason(ctx)
 		}
 		return nil
 	}
@@ -851,7 +895,7 @@ func (s *Server) importFiles(ctx context.Context, user store.User, sp store.Spac
 	folderID := map[string]string{".": ""}
 	for _, dir := range plan.Folders {
 		if ctx.Err() != nil {
-			return stop("cancelled")
+			return stop(haltReason(ctx))
 		}
 		parent, ok := folderID[path.Dir(dir)]
 		if !ok {
@@ -877,7 +921,10 @@ func (s *Server) importFiles(ctx context.Context, user store.User, sp store.Spac
 		})
 		if err != nil {
 			if ctx.Err() != nil {
-				return stop("cancelled")
+				return stop(haltReason(ctx))
+			}
+			if importAccessLost(err) {
+				return stop(importReasonAccessLost)
 			}
 			rep.skip("files/"+dir+"/", importReasonTaken)
 			continue
@@ -888,7 +935,7 @@ func (s *Server) importFiles(ctx context.Context, user store.User, sp store.Spac
 	for i, f := range plan.Files {
 		progress(float64(i) / float64(len(plan.Files)))
 		if ctx.Err() != nil {
-			return stop("cancelled")
+			return stop(haltReason(ctx))
 		}
 		parent, ok := folderID[path.Dir(f.Path)]
 		if !ok {
@@ -903,9 +950,11 @@ func (s *Server) importFiles(ctx context.Context, user store.User, sp store.Spac
 		var st errImportStop
 		switch {
 		case ctx.Err() != nil:
-			return stop("cancelled")
+			return stop(haltReason(ctx))
 		case errors.As(err, &st):
 			return stop(st.reason)
+		case importAccessLost(err):
+			return stop(importReasonAccessLost)
 		case err != nil:
 			s.logger.WarnContext(ctx, "import: a file", slog.String("error", err.Error()))
 			rep.skip(f.File.Name, res)
@@ -929,8 +978,18 @@ func (s *Server) importFiles(ctx context.Context, user store.User, sp store.Spac
 func (s *Server) importTrash(ctx context.Context, user store.User, sp store.Space, archive store.Node) (int, error) {
 	var count int
 	err := s.withTxRetry(ctx, func(q *store.Queries) error {
+		// The archive and its folders are read again here, in the
+		// transaction that trashes: it may have been moved since the
+		// task started (archive is the node as it was then).
 		keep := map[string]bool{archive.ID: true}
-		for id := archive.ParentID; id.Valid; {
+		cur, err := q.GetNode(ctx, archive.ID)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			cur = store.Node{} // gone: nothing to keep
+		case err != nil:
+			return fmt.Errorf("read the archive: %w", err)
+		}
+		for id := cur.ParentID; id.Valid; {
 			keep[id.String] = true
 			n, err := q.GetNode(ctx, id.String)
 			if err != nil {
@@ -1165,13 +1224,16 @@ func (s *Server) importStore(ctx context.Context, user store.User, target upload
 // never goes through serveAddon, and nothing else can make it: the task
 // runs only once (Run refuses a second start), with the mode of its params.
 // An addon absent, stopped or in error, or a part past the addon's
-// ceiling, is told in the summary; the others still run.
-func (s *Server) importAddons(ctx context.Context, plan importPlan, mode string, rep *importReportJSON) {
+// ceiling, is told in the summary; the others still run. With halt, none runs
+// and each is "not done" with that reason.
+func (s *Server) importAddons(ctx context.Context, plan importPlan, mode string, rep *importReportJSON, halt string) {
 	for _, p := range exportParts {
 		a := importAddonJSON{ID: p.ID, Skipped: []json.RawMessage{}, Simplified: []json.RawMessage{}}
 		switch {
+		case halt != "":
+			a.State, a.Reason = "not_done", halt
 		case ctx.Err() != nil:
-			a.State, a.Reason = "not_done", "cancelled"
+			a.State, a.Reason = "not_done", haltReason(ctx)
 		default:
 			s.importAddon(ctx, plan, p, mode, &a)
 		}

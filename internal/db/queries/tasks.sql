@@ -61,9 +61,10 @@ WHERE id = @id AND state = 'queued';
 -- Nothing when the task did not fail, or when its account already has
 -- max_active tasks queued or running (one statement, as InsertTask).
 -- A retry with an API token marks the task by_token; one with a session
--- keeps the mark it had (migration 00033).
+-- keeps the mark it had (migration 00033). The summary of the last run
+-- (result) goes: a run that starts again reports its own.
 UPDATE tasks
-SET state = 'queued', progress = 0, output_node_id = NULL, error_code = NULL,
+SET state = 'queued', progress = 0, output_node_id = NULL, error_code = NULL, result = NULL,
     started_at = NULL, finished_at = NULL, updated_at = @now,
     by_token = max(by_token, CAST(@by_token AS INTEGER))
 WHERE tasks.id = @id AND tasks.owner_id = @owner_id AND tasks.state = 'failed'
