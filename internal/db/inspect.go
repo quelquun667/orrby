@@ -86,13 +86,17 @@ func checkBeforeOpen(ctx context.Context, path, backupDir string, known int64) e
 // openReadOnly opens a database file without the write pragmas of Open.
 // Without a -wal file next to it, nothing it holds is outside the main file:
 // immutable=1 then also skips the locks and never creates a -shm file.
-func openReadOnly(path string) (*sql.DB, error) {
+func openReadOnly(path string) (*sql.DB, error) { return openReadOnlyDSN(path, "") }
+
+// openReadOnlyDSN is openReadOnly with more DSN parameters (each starting
+// with "&").
+func openReadOnlyDSN(path, extra string) (*sql.DB, error) {
 	if err := checkPath(path); err != nil {
 		return nil, err
 	}
 	// busy_timeout as in Open: a checkpoint or another instance holding a
 	// lock for a moment must not stop the server from starting.
-	dsn := "file:" + path + "?mode=ro&_pragma=busy_timeout(5000)"
+	dsn := "file:" + path + "?mode=ro&_pragma=busy_timeout(5000)" + extra
 	if _, err := os.Lstat(path + "-wal"); errors.Is(err, fs.ErrNotExist) {
 		dsn += "&immutable=1"
 	}

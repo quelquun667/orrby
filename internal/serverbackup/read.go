@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/addons/all"
 	"github.com/quelquun667/orrby/internal/agecrypt"
 	"github.com/quelquun667/orrby/internal/db"
 	"github.com/quelquun667/orrby/internal/storage"
@@ -415,7 +417,7 @@ func Restore(ctx context.Context, r io.Reader, passphrase string, t Target, prog
 	if err := a.restoreDatabase(ctx, dbPath, &p, progress); err != nil {
 		return Manifest{}, End{}, err
 	}
-	schema, err := db.CheckCopy(ctx, dbPath)
+	schema, err := db.CheckCopy(ctx, dbPath, addonMigrations()...)
 	if err != nil {
 		return Manifest{}, End{}, fmt.Errorf("%w: %w", ErrNotBackup, err)
 	}
@@ -534,4 +536,16 @@ func syncPath(path string) error {
 		return err
 	}
 	return errors.Join(f.Sync(), f.Close())
+}
+
+// addonMigrations are the migrations of the addons of this build, for
+// db.CheckCopy: the tables of an addon not in this build are refused.
+func addonMigrations() []db.MigrationSet {
+	var out []db.MigrationSet
+	for _, a := range all.Addons() {
+		if fsys := a.Migrations(); fsys != nil {
+			out = append(out, db.MigrationSet{Table: addon.VersionTable(a.Manifest().ID), FS: fsys})
+		}
+	}
+	return out
 }
