@@ -653,7 +653,7 @@ func TestAccountExportAuditedWhenCut(t *testing.T) {
 		r.AddCookie(f.alexC)
 		func() {
 			defer func() {
-				if v := recover(); v != http.ErrAbortHandler {
+				if v := recover(); !isAbort(v) {
 					t.Errorf("%s: panic = %v, want http.ErrAbortHandler", c.name, v)
 				}
 			}()
@@ -698,4 +698,10 @@ func TestAccountExportNeedsASession(t *testing.T) {
 		t.Errorf("the addons were called: %v", addons.callers)
 	}
 	wantStatus(t, f.do(http.MethodGet, "/api/v1/addons/notes/other", nil, bearer(tok.Secret)), http.StatusTeapot)
+}
+
+// isAbort reports whether v, a recovered panic, is http.ErrAbortHandler.
+func isAbort(v any) bool {
+	err, _ := v.(error)
+	return errors.Is(err, http.ErrAbortHandler)
 }
