@@ -1,4 +1,5 @@
 import type { MyDataApi } from '#lib/account/data/types.ts';
+import type { BackupAlert, ServerBackupApi } from '#lib/serverbackup/types.ts';
 /*
  * The Orrby HTTP API contract, version 1. The backend implements exactly
  * this; the mock (mock.ts) and the real client (client.ts) both satisfy the
@@ -297,6 +298,19 @@ export type ServerErrorCode =
 	| 'file_changed'
 	| 'mount_suspect_empty'
 	| 'vault_locked'
+	// 1.4, the server backup (serverbackup/types.ts).
+	| 'backup_running'
+	| 'backup_no_space'
+	| 'passphrase_not_set'
+	| 'invalid_keep'
+	| 'invalid_schedule'
+	| 'backup_folder_unusable'
+	| 'restore_running'
+	| 'restore_storage_unreachable'
+	| 'backup_passphrase_wrong'
+	| 'backup_invalid'
+	| 'backup_too_new'
+	| 'backup_not_found'
 	| 'vault_changed'
 	| 'vault_not_locked'
 	| 'storage_changed'
@@ -4592,7 +4606,12 @@ export type AuditAction =
 	| 'directory.ldap_secret_set'
 	| 'directory.ldap_secret_cleared'
 	| 'directory.password_rule'
-	| 'upload.refused';
+	| 'upload.refused'
+	| 'backup.download'
+	| 'backup.folder'
+	| 'backup.schedule'
+	| 'backup.archive_download'
+	| 'backup.restore';
 
 /** The "Kind of action" filter: the part of the action before the dot. */
 export type AuditArea =
@@ -4609,7 +4628,8 @@ export type AuditArea =
 	| 'mount'
 	| 'addon'
 	| 'directory'
-	| 'upload';
+	| 'upload'
+	| 'backup';
 
 /** What an action was done to (internal/audit.TargetKind). */
 export type AuditTargetKind =
@@ -4698,7 +4718,13 @@ export type AuditDetailKey =
 	| 'skipped'
 	| 'trashed'
 	| 'cancelled'
-	| 'replaced';
+	| 'replaced'
+	| 'objects'
+	| 'frequency'
+	| 'weekday'
+	| 'time'
+	| 'keep'
+	| 'passphrase_changed';
 
 export interface AuditResponse {
 	events: AuditEvent[];
@@ -4761,6 +4787,8 @@ export interface AdminOverview {
 	/** Uploads refused these 30 days: by a quota, by a file type rule. */
 	refused30d: { quota: number; fileType: number };
 	findings: CheckFinding[];
+	/** 1.4: the last automatic backup failed; null when it did not. Absent in older answers. */
+	backup_alert?: BackupAlert | null;
 }
 
 /* ---- Teams: the pages of Administration ----
@@ -5077,4 +5105,6 @@ export interface Api {
 	directory: DirectoryApi;
 	/** 1.3 (#8, #22): the section "My data" of My account, see account/data/types.ts. */
 	myData: MyDataApi;
+	/** 1.4 (#23): the backup of the whole server and its restore at setup, see serverbackup/types.ts. */
+	serverBackup: ServerBackupApi;
 }

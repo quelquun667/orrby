@@ -1,4 +1,5 @@
 <script lang="ts">
+	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api, ApiError, type AdminOverview } from '#lib/api/index.ts';
@@ -9,7 +10,10 @@
 	import WatchCard from '#lib/components/admin/overview/WatchCard.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+	import { formatExactDate } from '#lib/i18n/format.ts';
+	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
+	import { backupErrorText } from '#lib/serverbackup/rules.ts';
 
 	/*
 	 * Administration > Overview (#278): the disk, who takes the most room,
@@ -56,6 +60,32 @@
 			<Button variant="secondary" size="sm" onclick={load}>{m.action_retry()}</Button>
 		</div>
 	{:else}
+		{#if overview.backup_alert}
+			<div
+				role="alert"
+				class="mb-4 flex flex-wrap items-start gap-3 rounded-lg border border-destructive/40 bg-destructive-soft px-4 py-3 text-sm"
+				data-backup-alert
+			>
+				<CircleAlertIcon
+					class="mt-0.5 size-4 shrink-0 text-destructive"
+					aria-hidden="true"
+				/>
+				<p class="min-w-0 flex-1">
+					<span class="font-semibold">
+						{m.admin_overview_backup_alert({
+							date: formatExactDate(new Date(overview.backup_alert.at), getLocale())
+						})}
+					</span>
+					{backupErrorText(overview.backup_alert.error.code)}
+				</p>
+				<a
+					href={resolve('/(app)/admin/backup')}
+					class="font-semibold text-primary-ink hover:underline focus-visible:underline focus-visible:outline-none"
+				>
+					{m.admin_overview_backup_link()}
+				</a>
+			</div>
+		{/if}
 		<div class="grid items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
 			<div class="flex min-w-0 flex-col gap-4">
 				<DiskCard {overview} />

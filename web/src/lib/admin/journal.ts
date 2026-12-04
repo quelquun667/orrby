@@ -1,5 +1,6 @@
 import type { AuditArea, AuditEvent } from '#lib/api/types.ts';
 import { formatBytes } from '#lib/i18n/format.ts';
+import { describeBackupEvent } from './journal-backup.ts';
 import * as m from '#lib/paraglide/messages.js';
 import { getLocale, type Locale } from '#lib/paraglide/runtime.js';
 
@@ -30,7 +31,8 @@ export const AUDIT_AREAS: readonly AuditArea[] = [
 	'mount',
 	'addon',
 	'directory',
-	'upload'
+	'upload',
+	'backup'
 ];
 
 /** The name of an area in the "Kind of action" menu. */
@@ -65,6 +67,8 @@ export function areaLabel(area: AuditArea, locale: Locale = getLocale()): string
 			return m.journal_area_account({}, o);
 		case 'upload':
 			return m.journal_area_upload({}, o);
+		case 'backup':
+			return m.journal_area_backup({}, o);
 	}
 }
 
@@ -661,6 +665,13 @@ export function describeEvent(event: AuditEvent, locale: Locale = getLocale()): 
 					return m.journal_upload_refused({ actor, name }, o);
 			}
 		}
+
+		case 'backup.download':
+		case 'backup.folder':
+		case 'backup.schedule':
+		case 'backup.archive_download':
+		case 'backup.restore':
+			return describeBackupEvent(event, actor, locale) ?? generic();
 
 		default:
 			return generic();

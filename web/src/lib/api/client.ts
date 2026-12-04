@@ -8,6 +8,7 @@ import type {
 	ServerErrorCode
 } from '#lib/api/types.ts';
 import { createHttpMyData } from '#lib/account/data/client.ts';
+import { createHttpServerBackup } from '#lib/serverbackup/client.ts';
 import { createHttpDirectory } from './directory/index.ts';
 import { createHttpTeams } from './teams/index.ts';
 
@@ -390,6 +391,12 @@ export function createHttpApi(
 		myData: createHttpMyData({
 			base,
 			request: (method, path, body) => request(method, path, body),
+			raw
+		}),
+		// 1.4 (#23): the backup of the whole server (serverbackup/client.ts).
+		serverBackup: createHttpServerBackup({
+			base,
+			request: (method, path, body, headers) => request(method, path, body, headers),
 			raw
 		})
 	};
