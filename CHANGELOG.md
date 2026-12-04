@@ -12,11 +12,40 @@ published.
 
 ### New
 
+<<<<<<< HEAD
+- **Bring your data back**: import an Orrby archive, protected by a
+  passphrase or not, into your account. Merge doubles nothing; replace puts
+  your personal files in the trash first, where you can still restore them,
+  and asks for your password again. The import runs in the background and
+  ends with a summary of what was added, updated, left as it was or skipped.
+  A file you changed since the archive is replaced as an upload replaces
+  it: a new version when your space keeps the version history; otherwise
+  the old file goes to the trash (it counts in your quota) and the summary
+  counts it as replaced. Imported files carry the date of the import, not
+  the date they had. If Orrby stops in the middle of an import, the summary
+  says it was interrupted (not cancelled), keeps what was already brought
+  back, and the import does not start again by itself: start it again from
+  My account.
+=======
+- **Notes, export and import**: export all your notes as Markdown files in a
+  zip (a folder per notebook, tags and pins kept), and import such a zip, or
+  the Markdown files of another app, by merging (nothing doubled) or
+  replacing. An account holds at most 1,000 notebooks and 10,000 tags.
+- **Calendar and Reminders, export and import**: export your own events or
+  reminders as an `.ics` file that other calendar apps open, and import one
+  back, merging (nothing doubled) or replacing what you have. For notes,
+  events and reminders alike, replacing asks you to confirm your password
+  first.
+>>>>>>> public/main
 - **Export all your data**: one archive with the files of your personal
   space, your notes, your calendar and your reminders. An administrator can
   turn exports off (on by default for a home server, off for a team); this
   does not stop anyone from downloading, one by one, or syncing the files
   they can open.
+- **Protect the archive with a passphrase**: the archive of all your data
+  can be encrypted with a passphrase of at least 12 characters. Orrby or the
+  [age](https://age-encryption.org) tool opens it; nothing else does, and
+  Orrby does not keep the passphrase.
 
 ### Fixed
 

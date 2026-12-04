@@ -186,7 +186,10 @@ type Server struct {
 	zipTickets zipTickets // zip_ticket.go
 	// exports are the accounts whose GET /account/export is being sent
 	// (account_export.go).
-	exports       exportLocks
+	exports exportLocks
+	// imports holds the passphrases of the imports of POST /account/import
+	// (account_import.go), in memory only.
+	imports       importState
 	secretKeyPath string
 	uploadDir     string
 	uploads       uploadState // upload.go
@@ -466,6 +469,10 @@ func NewServer(o Options) (*Server, error) {
 	if srv.tasks == nil {
 		srv.tasks = tasks.New(tasks.Options{DB: o.DB, Logger: srv.logger, Limit: 1, Slots: o.HeavySlots})
 	}
+	// The core's own kind: the import of a whole archive (account_import.go).
+	if err := srv.tasks.Register(importKind{s: srv}); err != nil {
+		srv.logger.Error("register the import of an archive", "error", err.Error())
+	}
 	srv.life = newLifetime()
 	srv.history = srv.newHistoryKeeper()
 	srv.homeMemo.life, srv.storageMemo.life = srv.life, srv.life
@@ -540,6 +547,8 @@ func (s *Server) routes(r chi.Router) {
 	r.With(s.requireUser).Post("/account/password", s.changeOwnPassword)
 	// Everything one owns in one archive (account_export.go).
 	r.With(s.requireUser, s.requireStorage).Get("/account/export", s.accountExport)
+	r.With(s.requireUser, s.requireStorage).Post("/account/import", s.accountImport)
+	r.With(s.requireUser, s.requireStorage).Post("/account/export", s.accountExportEncrypted)
 	// v0.7: one's SSO identity, linked from the account page (sso_link.go).
 	s.accountSSORoutes(r)
 

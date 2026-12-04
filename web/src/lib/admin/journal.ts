@@ -562,8 +562,12 @@ export function describeEvent(event: AuditEvent, locale: Locale = getLocale()): 
 				: m.journal_addon_update({ actor, target }, o);
 		}
 
+		case 'account.import':
+			return m.journal_account_import({ actor }, o);
 		case 'account.export':
-			return m.journal_account_export({ actor }, o);
+			return d.reason
+				? m.journal_account_export_cut({ actor }, o)
+				: m.journal_account_export({ actor }, o);
 
 		case 'directory.admin_granted':
 			return m.journal_directory_admin_granted({ target }, o);

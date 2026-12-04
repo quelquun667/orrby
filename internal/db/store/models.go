@@ -376,6 +376,7 @@ type Task struct {
 	FinishedAt   sql.NullInt64
 	UpdatedAt    int64
 	ByToken      int64
+	Result       sql.NullString
 }
 
 type Thumbnail struct {

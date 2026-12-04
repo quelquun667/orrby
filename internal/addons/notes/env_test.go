@@ -40,8 +40,17 @@ var registerCounting sync.Once
 // countingConn counts the queries that return rows.
 type countingConn struct{ driver.Conn }
 
+// failQuery, when set, may fail a query before it runs (an error in the
+// middle of an export).
+var failQuery atomic.Pointer[func(q string) error]
+
 func (c countingConn) QueryContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
 	queryCount.Add(1)
+	if f := failQuery.Load(); f != nil {
+		if err := (*f)(q); err != nil {
+			return nil, err
+		}
+	}
 	return c.Conn.(driver.QueryerContext).QueryContext(ctx, q, args)
 }
 

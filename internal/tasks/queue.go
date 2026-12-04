@@ -128,7 +128,7 @@ type Queue struct {
 // run is a task a worker runs now.
 type run struct {
 	kind   string
-	cancel context.CancelFunc
+	cancel context.CancelCauseFunc
 	// done is closed once the run is recorded.
 	done chan struct{}
 	// cancelled: a person cancelled it; finished: its Run returned;
@@ -136,6 +136,17 @@ type run struct {
 	// (Orrby stops). All under Queue.mu.
 	cancelled, finished, retired, suspended bool
 	progress                                atomic.Uint64 // math.Float64bits
+}
+
+// ErrCancelledByPerson is the cause (context.Cause) of the context of a run
+// that a person cancelled; a run cut by Orrby's stop, or by the retirement
+// of its kind, has none of it.
+var ErrCancelledByPerson = errors.New("tasks: cancelled by its owner")
+
+// CancelledByPerson reports whether the context of a run ended because a
+// person cancelled the task, rather than Orrby stopping.
+func CancelledByPerson(ctx context.Context) bool {
+	return errors.Is(context.Cause(ctx), ErrCancelledByPerson)
 }
 
 // Limit is how many tasks may run at once.
@@ -206,7 +217,7 @@ func (q *Queue) unregister(ctx context.Context, name string, retire bool) error 
 		} else {
 			r.suspended = true
 		}
-		r.cancel()
+		r.cancel(nil)
 		waits = append(waits, r.done)
 	}
 	var err error
@@ -381,7 +392,7 @@ func (q *Queue) Cancel(ctx context.Context, v Viewer, id int64) error {
 	}
 	if r, ok := q.running[id]; ok && !r.finished {
 		r.cancelled = true
-		r.cancel()
+		r.cancel(ErrCancelledByPerson)
 		return nil
 	}
 	return ErrConflict
@@ -582,7 +593,7 @@ func (q *Queue) claim(ctx context.Context) (store.Task, addon.TaskKind, *run, co
 		return t, nil, nil, nil, false
 	}
 	t.State, t.Attempts, t.Progress = StateRunning, t.Attempts+1, 0
-	rctx, cancel := context.WithCancel(ctx)
+	rctx, cancel := context.WithCancelCause(ctx)
 	r := &run{kind: t.Kind, cancel: cancel, done: make(chan struct{})}
 	q.running[t.ID] = r
 	return t, q.kinds[t.Kind], r, rctx, true
@@ -618,7 +629,7 @@ func (q *Queue) execute(parent, rctx context.Context, kind addon.TaskKind, t sto
 	r.finished = true
 	byPerson, retired, suspended := r.cancelled, r.retired, r.suspended
 	q.mu.Unlock()
-	r.cancel()
+	r.cancel(nil)
 
 	finish := store.FinishTaskParams{ID: t.ID, Now: sql.NullInt64{Int64: q.nowMS(), Valid: true}}
 	switch {

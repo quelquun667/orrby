@@ -61,9 +61,10 @@ WHERE id = @id AND state = 'queued';
 -- Nothing when the task did not fail, or when its account already has
 -- max_active tasks queued or running (one statement, as InsertTask).
 -- A retry with an API token marks the task by_token; one with a session
--- keeps the mark it had (migration 00033).
+-- keeps the mark it had (migration 00033). The summary of the last run
+-- (result) goes: a run that starts again reports its own.
 UPDATE tasks
-SET state = 'queued', progress = 0, output_node_id = NULL, error_code = NULL,
+SET state = 'queued', progress = 0, output_node_id = NULL, error_code = NULL, result = NULL,
     started_at = NULL, finished_at = NULL, updated_at = @now,
     by_token = max(by_token, CAST(@by_token AS INTEGER))
 WHERE tasks.id = @id AND tasks.owner_id = @owner_id AND tasks.state = 'failed'
@@ -94,3 +95,12 @@ WHERE state IN ('done', 'failed', 'cancelled') AND finished_at < @before;
 UPDATE tasks
 SET state = 'failed', error_code = @error_code, finished_at = @now, updated_at = @now
 WHERE kind = @kind AND state = 'queued';
+
+-- name: SetTaskResult :exec
+-- The report of a task (an import's summary), written by its run before it
+-- ends, whatever the end: done, failed or cancelled.
+UPDATE tasks SET result = @result WHERE id = @id;
+
+-- name: ActiveTasksOfKind :many
+-- The tasks of an account of one kind still queued or running.
+SELECT id FROM tasks WHERE owner_id = @owner_id AND kind = @kind AND state IN ('queued', 'running');

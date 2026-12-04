@@ -434,3 +434,21 @@ func TestDAVPutSlots(t *testing.T) {
 	}
 	wantStatus(t, d.dav(http.MethodPut, sp+"/p5.txt", "x", davAuth("alex", d.rw)), http.StatusCreated)
 }
+
+// The room can go between the reservation and the spool file: a spool that
+// answers addon.ErrDiskFull is a 507 and nothing is written, as a refused
+// reservation is.
+func TestDAVPutSpoolFullIs507(t *testing.T) {
+	d := newDAVEnv(t)
+	rw := davAuth("alex", d.rw)
+	sp := "/" + d.space
+	d.host.Spooler = func() (*os.File, error) { return nil, fmt.Errorf("spool: %w", addon.ErrDiskFull) }
+	w := d.dav(http.MethodPut, sp+"/full.txt", "", rw, chunked(&zeros{limit: 100}))
+	if w.Code != http.StatusInsufficientStorage {
+		t.Fatalf("PUT = %d %q, want 507", w.Code, w.Body.String())
+	}
+	d.host.Spooler = nil
+	if code, _ := d.davGet(sp + "/full.txt"); code != http.StatusNotFound {
+		t.Errorf("full.txt = %d after the refusal, want 404", code)
+	}
+}
