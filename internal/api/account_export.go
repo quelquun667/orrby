@@ -7,6 +7,13 @@ package api
 // GET /export), a manifest (orrby-export.json) and a README.txt. And the
 // administrator's switch that turns exports off: this archive and the
 // addons' exports, never the imports.
+//
+// POST /account/export: the same archive encrypted with a passphrase (age,
+// scrypt), sent as orrby-<name>-<date>.zip.age. The passphrase comes in the
+// body, from a form the page submits (or JSON): never in the address, which
+// logs and the browser's history keep. A form's answer is saved by the
+// browser as it arrives, where a fetch would hold all of it in memory; the
+// cross-site forms are refused by checkOrigin, as every unsafe request.
 
 import (
 	"archive/zip"
@@ -20,6 +27,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"os"
 	"path"
@@ -27,9 +35,14 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/quelquun667/orrby/internal/access"
 	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/agecrypt"
 	"github.com/quelquun667/orrby/internal/audit"
 	"github.com/quelquun667/orrby/internal/db/store"
 )
@@ -58,6 +71,99 @@ var errExportTooLarge = &apiError{status: http.StatusUnprocessableEntity, code: 
 		strconv.Itoa(defaultZipLimits.Entries) + " items and " +
 		strconv.FormatInt(defaultZipLimits.Bytes>>30, 10) + " GB. " +
 		"Download your folders one by one instead."}
+
+// minExportPassphrase is the fewest characters of the passphrase of an
+// encrypted archive, with no rule on their kinds: a short sentence does.
+const minExportPassphrase = 12
+
+// errPassphraseTooShort answers an encrypted export whose passphrase is
+// under minExportPassphrase characters.
+var errPassphraseTooShort = &apiError{status: http.StatusBadRequest, code: "passphrase_too_short",
+	message: "The passphrase must have at least " + strconv.Itoa(minExportPassphrase) +
+		" characters. A short sentence works well."}
+
+// errPassphraseInvalid answers a passphrase that is not text: invalid
+// UTF-8, or a control character such as a NUL byte. A browser's form never
+// sends one.
+var errPassphraseInvalid = &apiError{status: http.StatusBadRequest, code: "passphrase_invalid",
+	message: "The passphrase must be plain text, without control characters."}
+
+// exportPassphraseError reports why p may not protect an archive, or nil.
+// Its characters are counted once spaces at both ends are trimmed and it is
+// normalized (NFC), so that a letter and its separate accent count once;
+// one made only of spaces or invisible characters (Unicode space
+// separators and format characters) is too short whatever its length. The
+// key is still derived from p as sent: `age -d` gets what the person types.
+// Pure.
+func exportPassphraseError(p string) error {
+	if !utf8.ValidString(p) {
+		return errPassphraseInvalid
+	}
+	visible := false
+	for _, c := range p {
+		if unicode.IsControl(c) {
+			return errPassphraseInvalid
+		}
+		if !unicode.IsSpace(c) && !unicode.In(c, unicode.Zs, unicode.Cf) {
+			visible = true
+		}
+	}
+	if !visible || utf8.RuneCountInString(norm.NFC.String(strings.TrimSpace(p))) < minExportPassphrase {
+		return errPassphraseTooShort
+	}
+	return nil
+}
+
+// exportPassphraseOK reports whether p may protect an archive. Pure.
+func exportPassphraseOK(p string) bool {
+	return exportPassphraseError(p) == nil
+}
+
+// readExportPassphrase reads the passphrase of POST /account/export's
+// body, a form or JSON (exportPassphraseRequest); false once it answered.
+// The request's form maps are emptied: the passphrase must not stay in
+// them for the whole export. JSON's decoder would turn invalid UTF-8 into
+// U+FFFD, and so the same bytes into another key than a form's: such a
+// value is passed on as sent, to be refused (exportPassphraseError).
+func readExportPassphrase(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "application/x-www-form-urlencoded" {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		if err := r.ParseForm(); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", "The request body is not a valid form.")
+			return "", false
+		}
+		p := r.PostForm.Get("passphrase")
+		r.PostForm, r.Form = nil, nil
+		return p, true
+	}
+	var req struct {
+		Passphrase json.RawMessage `json:"passphrase"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return "", false
+	}
+	if len(req.Passphrase) == 0 {
+		return "", true
+	}
+	if !utf8.Valid(req.Passphrase) {
+		return string(req.Passphrase), true
+	}
+	var p *string
+	if err := json.Unmarshal(req.Passphrase, &p); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "The request body is not valid JSON for this endpoint.")
+		return "", false
+	}
+	if p == nil {
+		return "", true
+	}
+	return *p, true
+}
+
+// exportPassphraseRequest is the body of POST /account/export, as JSON or
+// as a form (application/x-www-form-urlencoded, field passphrase).
+type exportPassphraseRequest struct {
+	Passphrase string `json:"passphrase"`
+}
 
 // personalExportOf is whether exports are on: the stored value (has) when
 // it is "true" or "false", else the default of the setup's audience: on for
@@ -182,6 +288,24 @@ archive. Calendar and reminders files also open in other calendar apps, and
 notes in any Markdown editor.
 `
 
+// exportReadmeEncrypted is the part of README.txt of an archive sent
+// encrypted, name being the zip's name (the file is name + ".age").
+func exportReadmeEncrypted(name string) string {
+	return `
+This archive was downloaded protected with a passphrase, as the file
+
+    ` + name + `.age
+
+Orrby opens it again: import it with its passphrase. To open it without
+Orrby, use the age tool (https://age-encryption.org), which asks for the
+passphrase:
+
+    age -d -o ` + name + ` ` + name + `.age
+
+Orrby does not keep the passphrase: without it, nobody can open the file.
+`
+}
+
 // maxAccountExports is how many exports are made at once on the whole
 // server, whoever asks: each plans up to 50,000 nodes in memory and spools
 // each addon's export on the disk, on top of its slot among the zips.
@@ -242,13 +366,39 @@ type fetchedPart struct {
 	zip  *zip.Reader
 }
 
-// accountExport: GET /account/export (owner's decision, 2026-12-04). Only
+// accountExportEncrypted: POST /account/export, the archive encrypted with
+// the passphrase of the body (exportPassphraseRequest). A passphrase in the
+// address is refused, so that a client that put it there learns it at once.
+func (s *Server) accountExportEncrypted(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Has("passphrase") {
+		writeError(w, http.StatusBadRequest, "bad_request", "Send the passphrase in the body, never in the address.")
+		return
+	}
+	passphrase, ok := readExportPassphrase(w, r)
+	if !ok {
+		return
+	}
+	s.serveAccountExport(w, r, passphrase, true)
+}
+
+// accountExport: GET /account/export, the archive as a plain zip. A
+// passphrase in the address is refused, never answered with an archive in
+// the clear: whoever put it there wanted it encrypted.
+func (s *Server) accountExport(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Has("passphrase") {
+		writeError(w, http.StatusBadRequest, "bad_request", "Send the passphrase in the body of a POST, never in the address.")
+		return
+	}
+	s.serveAccountExport(w, r, "", false)
+}
+
+// serveAccountExport (owner's decision, 2026-12-04). Only
 // the caller's own data: their personal space, and each addon's export
 // made as them. Refused while exports are off (403 export_disabled); one
 // at a time per person (409 export_running); maxAccountExports at a time on
 // the server, and a slot of the zips of the server (503 busy). The tree is planned, and the addons' exports read,
 // before the first byte; past it an error cuts the connection, as a zip's.
-func (s *Server) accountExport(w http.ResponseWriter, r *http.Request) {
+func (s *Server) serveAccountExport(w http.ResponseWriter, r *http.Request, passphrase string, encrypted bool) {
 	ctx := r.Context()
 	sess := currentSession(r)
 	on, err := s.personalExportOn(ctx)
@@ -259,6 +409,12 @@ func (s *Server) accountExport(w http.ResponseWriter, r *http.Request) {
 	if !on {
 		s.writeTxError(w, r, errExportDisabled)
 		return
+	}
+	if encrypted {
+		if err := exportPassphraseError(passphrase); err != nil {
+			s.writeTxError(w, r, err)
+			return
+		}
 	}
 	if !s.exports.take(sess.user.ID) {
 		s.writeTxError(w, r, errExportRunning)
@@ -312,32 +468,77 @@ func (s *Server) accountExport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := s.now().UTC()
+	name := "orrby-" + sess.user.Username + "-" + now.Format(time.DateOnly) + ".zip"
+	readme, ctype := exportReadme, "application/zip"
+	if encrypted {
+		readme += exportReadmeEncrypted(name)
+		name, ctype = name+".age", "application/octet-stream"
+	}
 	h := w.Header()
-	h.Set("Content-Type", "application/zip")
-	h.Set("Content-Disposition", contentDisposition("orrby-"+sess.user.Username+"-"+now.Format(time.DateOnly)+".zip"))
+	h.Set("Content-Type", ctype)
+	h.Set("Content-Disposition", contentDisposition(name))
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "sandbox")
 	h.Set("Cache-Control", "no-store")
 
 	manifest := exportManifestJSON{Format: 1, OrrbyVersion: s.version, CreatedAt: now.Format(time.RFC3339),
 		Username: sess.user.Username, Files: exportFilesJSON{Path: "files/", PersonalSpace: hasSpace}}
-	err = s.writeAccountExport(ctx, w, sess.user, root, plan, parts, &manifest, extend)
+	var out io.Writer = w
+	var sealed io.WriteCloser
+	if encrypted {
+		// The key is derived (scrypt, about a second) and age's header
+		// written: the answer starts here. One derivation at a time on the
+		// server (agecrypt): if another is running, nothing is sent yet.
+		if sealed, err = agecrypt.TryEncrypt(w, passphrase); errors.Is(err, agecrypt.ErrBusy) {
+			h.Del("Content-Disposition")
+			h.Set("Retry-After", "2")
+			writeError(w, http.StatusServiceUnavailable, "busy", "Another archive is being protected right now. Try again in a few seconds.")
+			return
+		} else if err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+		out = sealed
+	}
+	// From the first byte on, the line is written whatever ends the answer:
+	// the whole archive (done), a client that left (cancelled), an error
+	// (failed). The panic that cuts the connection runs this too.
+	state := exportFailed
+	defer func() { s.auditExport(r, sess.user, manifest, encrypted, state) }()
+	err = s.writeAccountExport(ctx, out, sess.user, root, plan, parts, &manifest, readme, extend)
+	if err == nil && sealed != nil {
+		err = sealed.Close()
+	}
 	if err != nil {
 		if ctx.Err() != nil {
+			state = exportCancelled
 			s.logger.InfoContext(ctx, "export stopped: the connection is gone")
 		} else {
 			s.logger.WarnContext(ctx, "export stopped", slog.String("error", err.Error()))
 		}
 		panic(http.ErrAbortHandler)
 	}
-	if err := s.auditAlone(r, exportEvent(sess.user, manifest)); err != nil {
-		s.logger.WarnContext(ctx, "audit the export", slog.String("error", err.Error()))
-	}
+	state = exportDone
 }
 
-// exportEvent is the line of the audit log of a whole archive sent: who,
-// and how many items it held; nothing of their names nor content. Pure.
-func exportEvent(u store.User, m exportManifestJSON) audit.Event {
+// How an archive's answer ended, as the audit line says it.
+const (
+	exportDone      = "done"
+	exportCancelled = "cancelled"
+	exportFailed    = "failed"
+)
+
+// auditExport writes the line of the archive, even when the request's
+// session ended meanwhile (a client that cuts at 99 % leaves its trace).
+func (s *Server) auditExport(r *http.Request, u store.User, m exportManifestJSON, encrypted bool, state string) {
+	s.auditAloneAll(r, []audit.Event{exportEvent(u, m, encrypted, state)})
+}
+
+// exportEvent is the line of the audit log of an archive sent: who, how it
+// ended (no reason when whole; else cancelled or failed), and how many items it held; nothing of
+// their names nor content, and of an encrypted one only that it was (never
+// the passphrase). Pure.
+func exportEvent(u store.User, m exportManifestJSON, encrypted bool, state string) audit.Event {
 	addons, items := 0, 0
 	for _, a := range m.Addons {
 		if a.State == "exported" {
@@ -345,15 +546,22 @@ func exportEvent(u store.User, m exportManifestJSON) audit.Event {
 			items += a.Items
 		}
 	}
-	return audit.Event{Action: audit.AccountExport, Target: userTarget(u), Details: map[string]any{
+	details := map[string]any{
 		"files": m.Files.Files, "folders": m.Files.Folders, "bytes": m.Files.Bytes, "addons": addons, "items": items,
-	}}
+	}
+	if encrypted {
+		details["encrypted"] = true
+	}
+	if state != exportDone {
+		details["reason"] = state
+	}
+	return audit.Event{Action: audit.AccountExport, Actor: actorOf(u), Target: userTarget(u), Details: details}
 }
 
 // writeAccountExport writes the archive to w: files/, the addons' parts,
 // then the manifest (with what was really written) and the README.
 func (s *Server) writeAccountExport(ctx context.Context, w io.Writer, user store.User, root zipRoot, plan zipPlan,
-	parts []fetchedPart, manifest *exportManifestJSON, extend func(int64)) error {
+	parts []fetchedPart, manifest *exportManifestJSON, readme string, extend func(int64)) error {
 	zw := newZipWriter(w)
 	now := s.now()
 	if err := exportDir(zw, "files/", now); err != nil {
@@ -396,7 +604,7 @@ func (s *Server) writeAccountExport(ctx context.Context, w io.Writer, user store
 	for _, f := range []struct {
 		name string
 		body []byte
-	}{{"orrby-export.json", append(body, '\n')}, {"README.txt", []byte(exportReadme)}} {
+	}{{"orrby-export.json", append(body, '\n')}, {"README.txt", []byte(readme)}} {
 		dst, err := zw.CreateHeader(&zip.FileHeader{Name: f.name, Method: zip.Deflate, Modified: now.UTC()})
 		if err != nil {
 			return err
@@ -431,12 +639,20 @@ func writeExportPart(ctx context.Context, zw *zip.Writer, p fetchedPart, now tim
 	if err := exportDir(zw, p.part.Name, now); err != nil {
 		return err
 	}
+	names := newExportNames(p.part.Name)
 	for _, f := range p.zip.File {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		name, ok := exportEntryName(p.part.Name, f.Name)
 		if !ok || (f.Method != zip.Store && f.Method != zip.Deflate) {
+			continue
+		}
+		// The addon's own names go through the rules of the rest of the
+		// archive (zipSegment: full width, Windows' device names, a dot at
+		// the end; zipFolder: a name taken, whatever its case).
+		name, ok = names.claim(strings.TrimPrefix(name, p.part.Name))
+		if !ok {
 			continue
 		}
 		// Only what the copy needs, never the addon's own header: its Extra
@@ -463,6 +679,56 @@ func writeExportPart(ctx context.Context, zw *zip.Writer, p fetchedPart, now tim
 		}
 	}
 	return nil
+}
+
+// exportNames hands out the names of the entries of one addon's zip unpacked
+// under dir, each folder once, with the rules of files/ (zipFolder).
+type exportNames struct {
+	dir     string
+	dirs    map[string]string    // an original folder path, no "/" at the end -> its name in the archive
+	folders map[string]zipFolder // a folder's name in the archive -> the names it holds
+	written map[string]bool      // the folders already written
+}
+
+func newExportNames(dir string) *exportNames {
+	return &exportNames{dir: dir, dirs: map[string]string{}, folders: map[string]zipFolder{}, written: map[string]bool{}}
+}
+
+// claim is the name in the archive of the entry rel (relative to dir, already
+// checked by exportEntryName), or false for a folder entry written already.
+// A folder keeps one new name for every entry under it.
+func (n *exportNames) claim(rel string) (string, bool) {
+	isDir := strings.HasSuffix(rel, "/")
+	parts := strings.Split(strings.TrimSuffix(rel, "/"), "/")
+	out := n.dir
+	for i, seg := range parts {
+		last := i == len(parts)-1
+		key := strings.Join(parts[:i+1], "/")
+		dir := !last || isDir
+		if got, ok := n.dirs[key]; ok && dir {
+			out += got + "/"
+			continue
+		}
+		fold, ok := n.folders[out]
+		if !ok {
+			fold = newZipFolder()
+			n.folders[out] = fold
+		}
+		got := fold.claim(seg, dir)
+		if dir {
+			n.dirs[key] = got
+			out += got + "/"
+		} else {
+			out += got
+		}
+	}
+	if isDir {
+		if n.written[out] {
+			return "", false
+		}
+		n.written[out] = true
+	}
+	return out, true
 }
 
 // exportEntryName is the name in the archive of the entry name of an
@@ -534,19 +800,17 @@ func (s *Server) fetchAddonExport(ctx context.Context, p exportPart) fetchedPart
 		return fail("http_" + strconv.Itoa(resp.StatusCode))
 	}
 	// The spool file is on the disk of the data: it must keep the uploads'
-	// margin free, as an upload or an addon's write does (DiskRoom).
-	if err := s.DiskRoom(0); err != nil {
-		s.logger.WarnContext(ctx, "addon export spool", slog.String("addon", p.ID), slog.String("error", err.Error()))
-		if errors.Is(err, ErrNoRoom) {
-			return fail("no_room")
-		}
-		return fail("failed")
-	}
+	// margin free, as an upload or an addon's write does (DiskRoom), the
+	// whole time it grows (copyToSpool), not only when it begins.
 	if fp.file, err = s.SpoolFile(); err != nil {
 		s.logger.WarnContext(ctx, "addon export spool", slog.String("addon", p.ID), slog.String("error", err.Error()))
 		return fail("failed")
 	}
-	fp.size, err = io.Copy(fp.file, io.LimitReader(resp.Body, maxAddonExport+1))
+	fp.size, err = s.copyToSpool(fp.file, resp.Body, maxAddonExport+1)
+	if errors.Is(err, ErrNoRoom) {
+		s.logger.WarnContext(ctx, "addon export spool", slog.String("addon", p.ID), slog.String("error", err.Error()))
+		return fail("no_room")
+	}
 	switch {
 	case err != nil:
 		s.logger.WarnContext(ctx, "addon export", slog.String("addon", p.ID), slog.String("error", err.Error()))
@@ -574,6 +838,39 @@ func (s *Server) fetchAddonExport(ctx context.Context, p exportPart) fetchedPart
 		}
 	}
 	return fp
+}
+
+// spoolChunk is how much of an addon's export is written between two checks
+// of the disk. After a check, at most this much is written before the next.
+var spoolChunk int64 = 64 << 20
+
+// copyToSpool copies at most limit bytes of src to dst, keeping the uploads'
+// margin free on the disk of the data (DiskRoom) the whole time: the margin
+// before the first chunk, then room for the next whole chunk before each
+// one, so that the file never grows past the margin (another writer taking
+// the room in between is the one thing left). ErrNoRoom when it does not
+// hold; the bytes written are returned all the same.
+func (s *Server) copyToSpool(dst io.Writer, src io.Reader, limit int64) (int64, error) {
+	var total int64
+	for total < limit {
+		n := min(spoolChunk, limit-total)
+		need := n
+		if total == 0 {
+			need = 0
+		}
+		if err := s.DiskRoom(need); err != nil {
+			return total, err
+		}
+		w, err := io.CopyN(dst, src, n)
+		total += w
+		if errors.Is(err, io.EOF) {
+			return total, nil
+		}
+		if err != nil {
+			return total, err
+		}
+	}
+	return total, nil
 }
 
 // countICalItems counts the lines that are item (BEGIN:VEVENT, BEGIN:VTODO)

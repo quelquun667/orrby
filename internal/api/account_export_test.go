@@ -3,9 +3,12 @@ package api
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
@@ -535,6 +538,137 @@ func TestAccountExportNoRoom(t *testing.T) {
 	}
 }
 
+// The room is checked all along the copy of an addon's export, not only
+// before it: when the disk fills while it is copied, the addon is told
+// no_room in the manifest, and the archive is whole. After each check at
+// most one chunk (spoolChunk) is written, and never past the margin.
+func TestAccountExportNoRoomWhileCopying(t *testing.T) {
+	addons := newExportAddons(t, http.StatusOK)
+	f := newFilesTest(t, func(o *Options) { o.Addons = addons })
+	f.addFile("top", f.alexSpace, "", "top.txt", "top")
+	old := spoolChunk
+	spoolChunk = 4 << 10
+	t.Cleanup(func() { spoolChunk = old })
+	addons.handlers["calendar"] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("BEGIN:VEVENT\r\n" + strings.Repeat("x", 10<<10)))
+	})
+	var calls int
+	f.srv.uploads.freeSpace = func(string) (uint64, error) {
+		calls++
+		// The margin for the first chunk and room for the second, then the
+		// disk is full: the third chunk does not fit.
+		if calls <= 2 {
+			return uploadDiskMargin + 1<<20, nil
+		}
+		return uploadDiskMargin + 100, nil
+	}
+	got, m := exportOf(t, f, f.alexC)
+	if got["files/top.txt"] != "top" || got["orrby-export.json"] == "" {
+		t.Errorf("archive = %s", zipNames(got))
+	}
+	if m.Addons[1] != (exportAddonJSON{ID: "calendar", State: "error", Error: "no_room"}) {
+		t.Errorf("calendar on a disk that fills = %+v", m.Addons[1])
+	}
+	if m.Addons[0].State != "exported" {
+		t.Errorf("notes = %+v", m.Addons[0])
+	}
+}
+
+// The names of an addon's zip go through the rules of the rest of the
+// archive: Windows' device names, a dot at the end, full-width characters,
+// and two names that differ by their case only.
+func TestAccountExportNotesNames(t *testing.T) {
+	addons := newExportAddons(t, http.StatusOK)
+	f := newFilesTest(t, func(o *Options) { o.Addons = addons })
+	var z bytes.Buffer
+	zw := zip.NewWriter(&z)
+	for _, name := range []string{"CON.md", "Work./", "Work./a.md", "A.md", "a.md", "aux/Plan.md", "x／y.md", "end."} {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write([]byte(name))
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	addons.handlers["notes"] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(z.Bytes())
+	})
+	got, _ := exportOf(t, f, f.alexC)
+	want := "README.txt,calendar.ics,files/,notes/,notes/A.md,notes/Work_/,notes/Work_/a.md,notes/_CON.md,notes/_aux/Plan.md," +
+		"notes/a (2).md,notes/end_,notes/x_y.md,orrby-export.json"
+	if names := zipNames(got); names != want {
+		t.Errorf("archive = %s\nwant      %s", names, want)
+	}
+}
+
+// goneWriter is a client that stops reading: every write fails, and gone
+// (when set) ends the request's context first, as a closed connection does.
+type goneWriter struct {
+	*httptest.ResponseRecorder
+	gone context.CancelFunc
+}
+
+func (g goneWriter) Write([]byte) (int, error) {
+	if g.gone != nil {
+		g.gone()
+	}
+	return 0, errors.New("client gone")
+}
+
+// An archive that does not reach its end leaves its line in the audit log
+// all the same, with how it ended: done (whole), cancelled (the client
+// left), failed (a write failed).
+func TestAccountExportAuditedWhenCut(t *testing.T) {
+	f := newFilesTest(t, func(o *Options) { o.Addons = newExportAddons(t, http.StatusOK) })
+	f.addFile("top", f.alexSpace, "", "top.txt", "top")
+	stateOf := func() string {
+		var details string
+		if err := f.db.QueryRowContext(t.Context(), `SELECT details FROM audit_log WHERE action = 'account.export' ORDER BY id DESC LIMIT 1`).Scan(&details); err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal([]byte(details), &got); err != nil {
+			t.Fatalf("details %q: %v", details, err)
+		}
+		s, _ := got["reason"].(string)
+		return s
+	}
+	exportOf(t, f, f.alexC)
+	if s := stateOf(); s != "" {
+		t.Errorf("whole archive: reason = %q, want none", s)
+	}
+	for _, c := range []struct {
+		name string
+		gone bool
+		want string
+	}{{"client left", true, "cancelled"}, {"write failed", false, "failed"}} {
+		ctx, cancel := context.WithCancel(t.Context())
+		g := goneWriter{ResponseRecorder: httptest.NewRecorder()}
+		if c.gone {
+			g.gone = cancel
+		}
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/account/export", nil)
+		r.AddCookie(f.alexC)
+		func() {
+			defer func() {
+				if v := recover(); !isAbort(v) {
+					t.Errorf("%s: panic = %v, want http.ErrAbortHandler", c.name, v)
+				}
+			}()
+			f.h.ServeHTTP(g, r)
+		}()
+		cancel()
+		if s := stateOf(); s != c.want {
+			t.Errorf("%s: reason = %q, want %q", c.name, s, c.want)
+		}
+	}
+	if n := f.count(`SELECT count(*) FROM audit_log WHERE action = 'account.export'`); n != 3 {
+		t.Errorf("account.export lines = %d, want 3", n)
+	}
+}
+
 // Without a session: 401; with an API token: refused like the whole
 // /account area.
 // While exports are off, an API token gets no addon export either.
@@ -564,4 +698,10 @@ func TestAccountExportNeedsASession(t *testing.T) {
 		t.Errorf("the addons were called: %v", addons.callers)
 	}
 	wantStatus(t, f.do(http.MethodGet, "/api/v1/addons/notes/other", nil, bearer(tok.Secret)), http.StatusTeapot)
+}
+
+// isAbort reports whether v, a recovered panic, is http.ErrAbortHandler.
+func isAbort(v any) bool {
+	err, _ := v.(error)
+	return errors.Is(err, http.ErrAbortHandler)
 }

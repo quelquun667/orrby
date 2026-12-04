@@ -42,6 +42,10 @@ published.
   turn exports off (on by default for a home server, off for a team); this
   does not stop anyone from downloading, one by one, or syncing the files
   they can open.
+- **Protect the archive with a passphrase**: the archive of all your data
+  can be encrypted with a passphrase of at least 12 characters. Orrby or the
+  [age](https://age-encryption.org) tool opens it; nothing else does, and
+  Orrby does not keep the passphrase.
 
 ## [1.2.0] - 2026-12-04
 

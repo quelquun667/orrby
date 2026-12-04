@@ -310,8 +310,9 @@ var DetailKeys = []string{
 	"created", "updated", "disabled", "reenabled", "missing", "conflicts",
 	"groups_created", "groups_updated", "held",
 	"folders",
-	// An archive of all of a person's data (account.export): its counts.
-	"files", "addons", "items",
+	// An archive of all of a person's data (account.export): its counts,
+	// and whether it was encrypted with a passphrase (never the passphrase).
+	"files", "addons", "items", "encrypted",
 	// Such an archive brought back (account.import): its summary's counts.
 	"added", "unchanged", "skipped", "trashed", "cancelled", "replaced",
 }

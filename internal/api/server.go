@@ -548,6 +548,7 @@ func (s *Server) routes(r chi.Router) {
 	// Everything one owns in one archive (account_export.go).
 	r.With(s.requireUser, s.requireStorage).Get("/account/export", s.accountExport)
 	r.With(s.requireUser, s.requireStorage).Post("/account/import", s.accountImport)
+	r.With(s.requireUser, s.requireStorage).Post("/account/export", s.accountExportEncrypted)
 	// v0.7: one's SSO identity, linked from the account page (sso_link.go).
 	s.accountSSORoutes(r)
 
