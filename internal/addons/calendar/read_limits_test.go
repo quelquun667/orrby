@@ -180,6 +180,22 @@ func TestReadPendingBounded(t *testing.T) {
 	}
 }
 
+// TestReadUntilPastMaxYear: an UNTIL past the years Orrby takes ends the
+// series at the last of them, and the event is listed simplified.
+func TestReadUntilPastMaxYear(t *testing.T) {
+	data := calendarOf(vevent("UID:a", "SUMMARY:Daily", "DTSTART:20270101T090000Z",
+		"RRULE:FREQ=DAILY;UNTIL=99991231T235959Z"))
+	file, err := readICS(strings.NewReader(data), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := file.items[0]
+	if in.until.Year != 2999 || in.until.Month != time.December || in.until.Day != 31 ||
+		!slices.Contains(in.lost, dataport.LostRepeat) {
+		t.Errorf("until %v, lost %v", in.until, in.lost)
+	}
+}
+
 // TestReadMovedAfterSeriesBounded: changed occurrences after their series
 // stop being kept one past MaxExceptionsPerEvent too.
 func TestReadMovedAfterSeriesBounded(t *testing.T) {

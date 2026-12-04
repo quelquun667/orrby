@@ -524,6 +524,10 @@ func (z zoneCtx) eventOf(c *ical.Component) (*incoming, string) {
 			switch {
 			case r.Until != nil:
 				in.until = z.untilOf(*r.Until, in)
+				if in.until.Year > recur.MaxYear { // UNTIL=99991231: the series ends with the years Orrby takes
+					in.until = recur.Civil{Year: recur.MaxYear, Month: time.December, Day: 31}
+					in.lose(dataport.LostRepeat)
+				}
 			case r.Count > 0:
 				in.until = lastOf(in, r.Count)
 			}
