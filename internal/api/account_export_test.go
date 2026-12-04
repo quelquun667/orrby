@@ -535,6 +535,42 @@ func TestAccountExportNoRoom(t *testing.T) {
 	}
 }
 
+// The room is checked all along the copy of an addon's export, not only
+// before it: when the disk fills while it is copied, the addon is told
+// no_room in the manifest, and the archive is whole. After each check at
+// most one chunk (spoolChunk) is written, and never past the margin.
+func TestAccountExportNoRoomWhileCopying(t *testing.T) {
+	addons := newExportAddons(t, http.StatusOK)
+	f := newFilesTest(t, func(o *Options) { o.Addons = addons })
+	f.addFile("top", f.alexSpace, "", "top.txt", "top")
+	old := spoolChunk
+	spoolChunk = 4 << 10
+	t.Cleanup(func() { spoolChunk = old })
+	addons.handlers["calendar"] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("BEGIN:VEVENT\r\n" + strings.Repeat("x", 10<<10)))
+	})
+	var calls int
+	f.srv.uploads.freeSpace = func(string) (uint64, error) {
+		calls++
+		// The margin for the first chunk and room for the second, then the
+		// disk is full: the third chunk does not fit.
+		if calls <= 2 {
+			return uploadDiskMargin + 1<<20, nil
+		}
+		return uploadDiskMargin + 100, nil
+	}
+	got, m := exportOf(t, f, f.alexC)
+	if got["files/top.txt"] != "top" || got["orrby-export.json"] == "" {
+		t.Errorf("archive = %s", zipNames(got))
+	}
+	if m.Addons[1] != (exportAddonJSON{ID: "calendar", State: "error", Error: "no_room"}) {
+		t.Errorf("calendar on a disk that fills = %+v", m.Addons[1])
+	}
+	if m.Addons[0].State != "exported" {
+		t.Errorf("notes = %+v", m.Addons[0])
+	}
+}
+
 // Without a session: 401; with an API token: refused like the whole
 // /account area.
 // While exports are off, an API token gets no addon export either.

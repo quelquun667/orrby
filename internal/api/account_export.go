@@ -721,19 +721,17 @@ func (s *Server) fetchAddonExport(ctx context.Context, p exportPart) fetchedPart
 		return fail("http_" + strconv.Itoa(resp.StatusCode))
 	}
 	// The spool file is on the disk of the data: it must keep the uploads'
-	// margin free, as an upload or an addon's write does (DiskRoom).
-	if err := s.DiskRoom(0); err != nil {
-		s.logger.WarnContext(ctx, "addon export spool", slog.String("addon", p.ID), slog.String("error", err.Error()))
-		if errors.Is(err, ErrNoRoom) {
-			return fail("no_room")
-		}
-		return fail("failed")
-	}
+	// margin free, as an upload or an addon's write does (DiskRoom), the
+	// whole time it grows (copyToSpool), not only when it begins.
 	if fp.file, err = s.SpoolFile(); err != nil {
 		s.logger.WarnContext(ctx, "addon export spool", slog.String("addon", p.ID), slog.String("error", err.Error()))
 		return fail("failed")
 	}
-	fp.size, err = io.Copy(fp.file, io.LimitReader(resp.Body, maxAddonExport+1))
+	fp.size, err = s.copyToSpool(fp.file, resp.Body, maxAddonExport+1)
+	if errors.Is(err, ErrNoRoom) {
+		s.logger.WarnContext(ctx, "addon export spool", slog.String("addon", p.ID), slog.String("error", err.Error()))
+		return fail("no_room")
+	}
 	switch {
 	case err != nil:
 		s.logger.WarnContext(ctx, "addon export", slog.String("addon", p.ID), slog.String("error", err.Error()))
@@ -761,6 +759,39 @@ func (s *Server) fetchAddonExport(ctx context.Context, p exportPart) fetchedPart
 		}
 	}
 	return fp
+}
+
+// spoolChunk is how much of an addon's export is written between two checks
+// of the disk. After a check, at most this much is written before the next.
+var spoolChunk int64 = 64 << 20
+
+// copyToSpool copies at most limit bytes of src to dst, keeping the uploads'
+// margin free on the disk of the data (DiskRoom) the whole time: the margin
+// before the first chunk, then room for the next whole chunk before each
+// one, so that the file never grows past the margin (another writer taking
+// the room in between is the one thing left). ErrNoRoom when it does not
+// hold; the bytes written are returned all the same.
+func (s *Server) copyToSpool(dst io.Writer, src io.Reader, limit int64) (int64, error) {
+	var total int64
+	for total < limit {
+		n := min(spoolChunk, limit-total)
+		need := n
+		if total == 0 {
+			need = 0
+		}
+		if err := s.DiskRoom(need); err != nil {
+			return total, err
+		}
+		w, err := io.CopyN(dst, src, n)
+		total += w
+		if errors.Is(err, io.EOF) {
+			return total, nil
+		}
+		if err != nil {
+			return total, err
+		}
+	}
+	return total, nil
 }
 
 // countICalItems counts the lines that are item (BEGIN:VEVENT, BEGIN:VTODO)
