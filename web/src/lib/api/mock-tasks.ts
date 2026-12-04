@@ -55,6 +55,13 @@ class MockTasks {
 		return this.#tasks;
 	}
 
+	/** 1.3 (account/data/mock.ts): a task another mock queues (an import); returns its id. */
+	add(task: Omit<Task, 'id'>): number {
+		const id = Math.max(0, ...this.#all.map((t) => t.id)) + 1;
+		this.#all.push({ ...task, id });
+		return id;
+	}
+
 	#find(id: number): Task {
 		const task = this.#all.find((t) => t.id === id);
 		if (!task) throw new ApiError(404, 'not_found', 'No such task.');
