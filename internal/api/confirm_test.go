@@ -134,6 +134,7 @@ var unconfirmedWrites = map[string]string{ //nolint:gosec // route names and rea
 	"POST /account/password":                 "asks the current password itself",
 	"POST /account/sso/link":                 "asks the password (and code) itself",
 	"POST /account/sso/unlink":               "asks the password (and code) itself",
+	"POST /account/export":                   "the export of GET /account/export, sealed with a passphrase: writes nothing",
 	"DELETE /account/tokens/{id}":            "a revocation only takes access away",
 	"POST /admin/checkup":                    "a check, changes nothing",
 	"PATCH /admin/settings":                  "link creation and disk display: no account, role or sign-in",
