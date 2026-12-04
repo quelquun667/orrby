@@ -29,4 +29,3 @@ func TestImportSpoolRefused(t *testing.T) {
 		t.Errorf("an event was imported without a spool:\n%s", got)
 	}
 }
-
