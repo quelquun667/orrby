@@ -1499,6 +1499,8 @@ PATCH /api/v1/nodes/{id} response .node.shared boolean
 PATCH /api/v1/nodes/{id} response .node.size number
 PATCH /api/v1/nodes/{id} response .node.spaceId number
 PATCH /api/v1/nodes/{id} response .node.thumbnail string
+POST /api/v1/account/export request . object
+POST /api/v1/account/export request .passphrase string
 POST /api/v1/account/import request . object
 POST /api/v1/account/import request .mode string
 POST /api/v1/account/import request .node string
@@ -1524,6 +1526,7 @@ POST /api/v1/account/import response .files.added number
 POST /api/v1/account/import response .files.folders number
 POST /api/v1/account/import response .files.more number
 POST /api/v1/account/import response .files.reason string optional
+POST /api/v1/account/import response .files.replaced number
 POST /api/v1/account/import response .files.skipped array
 POST /api/v1/account/import response .files.skipped[] object
 POST /api/v1/account/import response .files.skipped[].name string
@@ -1532,8 +1535,10 @@ POST /api/v1/account/import response .files.state string
 POST /api/v1/account/import response .files.trashed number
 POST /api/v1/account/import response .files.unchanged number
 POST /api/v1/account/import response .files.updated number
+POST /api/v1/account/import response .interrupted boolean
 POST /api/v1/account/import response .mode string
 POST /api/v1/account/import response .task number
+POST /api/v1/account/import response .unknown boolean
 POST /api/v1/account/password request . object
 POST /api/v1/account/password request .currentPassword string
 POST /api/v1/account/password request .newPassword string
@@ -2378,8 +2383,10 @@ error not_enabled
 error not_found
 error not_implemented
 error not_local
+error passphrase_invalid
 error passphrase_needed
 error passphrase_required
+error passphrase_too_short
 error passphrase_wrong
 error password_change_required
 error password_changed
@@ -2564,6 +2571,7 @@ route PATCH /api/v1/admin/storage/mounts/{id}
 route PATCH /api/v1/admin/users/{id}
 route PATCH /api/v1/links/{id}
 route PATCH /api/v1/nodes/{id}
+route POST /api/v1/account/export
 route POST /api/v1/account/import
 route POST /api/v1/account/password
 route POST /api/v1/account/sso/link

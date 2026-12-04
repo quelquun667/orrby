@@ -33,7 +33,7 @@ You need Docker with the Compose plugin (`docker compose version` answers).
    Without `ORRBY_IMAGE_TAG`, this runs the `latest` image. To pin a version (recommended, so that you know what to go back to, see [Upgrade and roll back](upgrade.md)), write it in a `.env` file next to the Compose file, or export it first:
 
    ```sh
-   export ORRBY_IMAGE_TAG=1.2.0
+   export ORRBY_IMAGE_TAG=1.3.0
    docker compose up -d
    ```
 
@@ -143,7 +143,7 @@ Last checked: 2026-11-29, in a Debian 13 container with systemd (`jrei/systemd-d
 Orrby is one static binary (no library, no CGO). Download the archive for your processor (`amd64` for most servers, `arm64` for a Raspberry Pi 4 or 5 or an ARM server) from the [releases page](https://github.com/quelquun667/orrby/releases), with `checksums.txt`:
 
 ```sh
-VERSION=1.2.0
+VERSION=1.3.0
 ARCH=amd64   # or arm64
 curl -fsSLO "https://github.com/quelquun667/orrby/releases/download/v${VERSION}/orrby_${VERSION}_linux_${ARCH}.tar.gz"
 curl -fsSLO "https://github.com/quelquun667/orrby/releases/download/v${VERSION}/checksums.txt"

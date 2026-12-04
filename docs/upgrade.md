@@ -1,6 +1,42 @@
 # Upgrade and roll back
 
-Last checked: 2026-12-04, with Docker Compose and the `deploy/docker-compose.yml` of `main` at 329a98c: the image of the tag `v1.1.0` (schema 37) updated to an image of 1.2.0 (schema 37, unchanged), put back to 1.1.0 by its tag alone, then updated again; both images were built locally and tagged, so there was no `docker compose pull`. The trial used the project name `rel120` (volume `rel120_data`, where yours is `orrby_data`), the container name `rel120-orrby` and port 18620 in place of `orrby` and 8080. "Without Docker" was not run. The sections "From X to Y" below keep the date and the trial of their own update: they were not run again.
+Last checked: 2026-12-04, with Docker Compose and the `deploy/docker-compose.yml` of `main` at 0c7f0cc: the image of the tag `v1.2.0` (schema 37) updated to an image of 1.3.0 (schema 38), refused by 1.2.0 on the database at schema 38, put back to 1.2.0 with the copy as in "Roll back", then updated again; both images were built locally and tagged, so there was no `docker compose pull`. The trial used the project name `rel130` (volume `rel130_data`, where yours is `orrby_data`), the container name `rel130-orrby` and port 18630 in place of `orrby` and 8080. "Without Docker" was not run. The sections "From X to Y" below keep the date and the trial of their own update: they were not run again.
+
+## From 1.2.0 to 1.3.0
+
+Last checked: 2026-12-04, on amd64, with Docker Compose: the 1.2.0 image (built from the tag `v1.2.0`) and the 1.3.0 image (built from `main` at 0c7f0cc), with the Compose file of `main`, which is identical to the one of 1.2.0. The images were built locally and tagged, so there was no pull. One override file named the image and the container, and put the container on the host network (`network_mode: host`, `ORRBY_PORT=18630`, `ORRBY_BASE_URL=http://127.0.0.1:18630`, `ORRBY_TOOLS_LISTEN` empty, so no Tools container); the project name was `rel130` (so its volume was `rel130_data`, where yours is `orrby_data`).
+
+1. Back up first ([Back up and restore](backup-restore.md)) and note that you run 1.2.0.
+2. The Compose file has not changed since 1.2.0: keep yours and your `docker-compose.override.yml`.
+3. Set `ORRBY_IMAGE_TAG=1.3.0`, then `docker compose pull` and `docker compose up -d` (with `--profile outils` when you run the Tools container). In the trial (local images, no pull): `ORRBY_IMAGE_TAG=1.3.0 docker compose -p rel130 up -d` recreated the container in 0.22 s, and `/healthz` answered 200 at 0.38 s.
+4. Read the log. Orrby copies the database first (`orrby-37-to-38-<date>.db` in `/data/backups`), then migrates from schema 37 to 38. Notes, Calendar and Reminders migrate their own tables too, with the same copy: they take none of their own. Wait for `database ready` with `schema_version` 38:
+
+   ```sh
+   docker logs orrby | grep -E 'copying|copied|database ready|addons finished|listening'
+   ```
+
+   ```
+   "msg":"copying the database before migrating","size_bytes":802816,"dir":"/data/backups","from_schema":37,"to_schema":38
+   "msg":"database copied before migrating","backup":"/data/backups/orrby-37-to-38-20261204T152305Z.db","from_schema":37,"to_schema":38
+   "msg":"database ready","path":"/data/orrby.db","schema_version":38,"boot_count":2
+   "msg":"database copied before the addons migrate","backup":"/data/backups/orrby-37-to-38-20261204T152305Z.db","addons":["notes","reminders","calendar"]
+   "msg":"the update of the addons finished: the copy taken before it is kept","backup":"/data/backups/orrby-37-to-38-20261204T152305Z.db"
+   "msg":"orrby listening","version":"1.3.0","addr":":18630"
+   ```
+
+5. The update does not set the new switch that turns exports off: until an administrator saves it, the setup's choice decides. In the trial, set up "For me and my family", exports were on; a server set up "For a team" has them off (not run here). The switch is **Everyone can export their data** in Administration, Users. See [Export and import your data](export-import.md).
+6. Nothing else changes for your data, accounts, links or tokens.
+
+Measured in the Docker trial:
+
+- 1.2.0, `up -d` in 0.56 s, set up with the code from `docker logs` as "For me and my family", with a managed storage: the administrator "alex" with two-step sign-in, and "sam"; two files uploaded by tus (a 5 MiB file of random bytes, SHA-256 `78cd6b9b40c2bc77...`, and a text file); a share link of the 5 MiB file with a password; an API token of "alex"; Notes, Calendar and Reminders added, with two notes in a notebook, two events (one repeating every week) and two reminders. The browser sessions of "alex" and "sam" were kept for after the update.
+- Updating to 1.3.0: the copy (a database of 802,816 bytes) took 18 ms, `database ready` at schema 38 came 6 ms after it, `orrby listening` 74 ms later. `/data/backups` then held the copy `orrby-37-to-38-...` and the one taken when the components were added, nothing else.
+- Found again: both files with the same SHA-256, read with the session of "alex" kept from 1.2.0; the share link (page 200, the password accepted, a download without a session with the same SHA-256); the token (200 on `/api/v1/spaces`); the notebook and its two notes, both events (the weekly one still weekly) and both reminders; two-step sign-in of "alex" (his sign-in asked for the code); the three components running. The sessions of 1.2.0 still answered 200.
+- New in 1.3.0: `GET /api/v1/admin/settings` gave `"personalExport": true` (the update writes no value: the setup's choice decides). With the session of "alex" kept from 1.2.0, the export of Notes gave a zip of the two notes in a folder `Home`, those of Calendar and Reminders an `.ics` file with two events (`RRULE:FREQ=WEEKLY` kept) and two to-dos. `GET /api/v1/account/export` gave a zip of 5.2 MB with `files/` (both files, same SHA-256), `notes/`, `calendar.ics`, `reminders.ics`, `orrby-export.json` and `README.txt`; with a passphrase, `POST /api/v1/account/export` gave `orrby-alex-<date>.zip.age` in 0.69 s (a passphrase of 9 characters was refused, `400 passphrase_too_short`). That file, uploaded by "sam" into his space and imported with `POST /api/v1/account/import` (`"mode": "merge"`), ended in 1.6 s with a summary of 2 files, 2 notes, 2 events and 2 reminders added (a wrong passphrase was refused first, `422 passphrase_wrong`). Importing the same file again added nothing: 2 of each unchanged, and "sam" still had 2 of each.
+- Memory (`docker stats`, 3 samples 10 s apart, from 20 s after a start with no request), a fresh start with no component, each version measured twice, once first and once right after the other: 1.3.0 34.4 to 34.8 MiB first, 33.6 to 33.8 MiB second; 1.2.0 33.7 to 34.1 MiB first, 34.0 to 34.2 MiB second. The two versions are within about 1 MiB of each other, which a single start does not tell apart.
+- Image: 28.3 MB on disk (`du -skx /` in the container, as the CI: 28,324 kB, under the limit of 30,000 kB); the 1.2.0 image measured 27,548 kB the same way.
+
+To go back to 1.2.0: 1.2.0 refuses a database at schema 38 and changes nothing, exit code 1, with the message `database schema 38 comes from a newer version of Orrby (this one knows up to 37): run that newer version, or restore a copy from /data/backups: see "Upgrade and roll back" in the README`; Docker started it again and again (7 restarts in 8 seconds), so stop it first. In the trial, following [Roll back](#roll-back) with the copy `orrby-37-to-38-<date>.db` (`docker compose stop`, the `docker run ... alpine:3.24 sh -c` of step 2, then `ORRBY_IMAGE_TAG=1.2.0 docker compose up -d`, `/healthz` 200 after 0.24 s) gave `database ready` at schema 37 with 1.2.0, the three components started, and everything listed above as it was before the update: the sessions, the files and their SHA-256, the link, the token, the notes, events and reminders, two-step sign-in. Lost: what was done with 1.3 (the import into the account of "sam": started again on that copy, 1.3.0 showed his space, notes, events and reminders empty). The log said `orphan sweep held`, as described in [Roll back](#roll-back). Updating to 1.3.0 again on that copy worked the same way: a new copy `orrby-37-to-38-...`, `database ready` at schema 38, the components on the same copy, everything found again.
 
 ## From 1.1.0 to 1.2.0
 
