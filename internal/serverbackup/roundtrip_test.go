@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"syscall"
 	"testing"
 
 	"github.com/quelquun667/orrby/internal/storage"
@@ -329,6 +330,22 @@ func TestRestoreFailuresLeaveNothingReady(t *testing.T) {
 		}
 		noStaging(t, dir)
 	})
+	for _, full := range []syscall.Errno{syscall.ENOSPC, syscall.EDQUOT} {
+		t.Run("storage full: "+full.Error(), func(t *testing.T) {
+			mem := newMem()
+			mem.putErr = &os.PathError{Op: "write", Path: "objects/x", Err: full}
+			dir, err := restore(t, t.Context(), func(context.Context, string, []byte) (storage.Storage, error) { return mem, nil })
+			if !errors.Is(err, ErrNoSpace) {
+				t.Errorf("err %v, want ErrNoSpace", err)
+			}
+			noStaging(t, dir)
+		})
+		t.Run("disk full: "+full.Error(), func(t *testing.T) {
+			if err := diskError(&os.PathError{Op: "write", Path: "orrby.db", Err: full}); !errors.Is(err, ErrNoSpace) {
+				t.Errorf("diskError = %v, want ErrNoSpace", err)
+			}
+		})
+	}
 	t.Run("cancelled", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		mem := newMem()

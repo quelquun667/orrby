@@ -99,10 +99,10 @@ func TestCheckCopyRefusesATrappedSchema(t *testing.T) {
 			`CREATE TRIGGER wipe AFTER INSERT ON settings BEGIN DELETE FROM users; END`), "unknown trigger wipe"},
 		"changed trigger": {migratedFile(t, 0, `DROP TRIGGER `+trigger,
 			`CREATE TRIGGER `+trigger+` AFTER INSERT ON settings BEGIN DELETE FROM users; END`), "changed trigger " + trigger},
-		"view":           {migratedFile(t, 0, `CREATE VIEW peek AS SELECT * FROM users`), "unknown view peek"},
-		"index":          {migratedFile(t, 0, `CREATE INDEX extra ON settings (value)`), "unknown index extra"},
-		"missing table":  {migratedFile(t, 0, `PRAGMA foreign_keys = OFF`, `DROP TABLE `+table), "missing table " + table},
-		"unknown addon":  {migratedFile(t, 0, `CREATE TABLE a_x_items (id INTEGER PRIMARY KEY)`), "unknown table a_x_items"},
+		"view":          {migratedFile(t, 0, `CREATE VIEW peek AS SELECT * FROM users`), "unknown view peek"},
+		"index":         {migratedFile(t, 0, `CREATE INDEX extra ON settings (value)`), "unknown index extra"},
+		"missing table": {migratedFile(t, 0, `PRAGMA foreign_keys = OFF`, `DROP TABLE `+table), "missing table " + table},
+		"unknown addon": {migratedFile(t, 0, `CREATE TABLE a_x_items (id INTEGER PRIMARY KEY)`), "unknown table a_x_items"},
 		"two tables only": {func() string {
 			path := filepath.Join(t.TempDir(), "orrby.db")
 			conn, err := sql.Open("sqlite", path)

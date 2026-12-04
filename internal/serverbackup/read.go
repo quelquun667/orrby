@@ -498,7 +498,7 @@ func (a *archive) restoreObject(ctx context.Context, st storage.Storage, key str
 		return ctx.Err()
 	case a.src.err != nil || errors.Is(err, io.ErrUnexpectedEOF):
 		return a.fail(ctx, io.ErrUnexpectedEOF)
-	case errors.Is(err, syscall.ENOSPC):
+	case diskFull(err):
 		return fmt.Errorf("%w: %w", ErrNoSpace, err)
 	case err != nil:
 		return fmt.Errorf("%w: %w", ErrStorage, err)
@@ -508,9 +508,15 @@ func (a *archive) restoreObject(ctx context.Context, st storage.Storage, key str
 	return nil
 }
 
-// diskError marks a full disk as ErrNoSpace.
+// diskFull reports whether err is a full disk or a full quota: both are
+// ErrNoSpace (backup_no_space), and the restore resumes once there is room.
+func diskFull(err error) bool {
+	return errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT)
+}
+
+// diskError marks a full disk or quota as ErrNoSpace.
 func diskError(err error) error {
-	if errors.Is(err, syscall.ENOSPC) {
+	if diskFull(err) {
 		return fmt.Errorf("%w: %w", ErrNoSpace, err)
 	}
 	return fmt.Errorf("serverbackup: %w", err)
