@@ -390,7 +390,7 @@ func restoreErrorOf(err error) *apiError {
 		return &apiError{status: http.StatusBadRequest, code: "backup_invalid",
 			message: "This file is not a complete Orrby server backup."}
 	case errors.Is(err, serverbackup.ErrNoSpace), errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
-		return errBackupNoSpace
+		return errRestoreNoSpace
 	case errors.Is(err, errStorageUnreachable), errors.Is(err, serverbackup.ErrStorage):
 		return &apiError{status: http.StatusBadGateway, code: "restore_storage_unreachable",
 			message: "The storage the backup names does not answer: nothing was put in place."}
@@ -401,7 +401,7 @@ func restoreErrorOf(err error) *apiError {
 var (
 	errBackupTooNew = &apiError{status: http.StatusConflict, code: "backup_too_new",
 		message: "This backup comes from a newer version of Orrby: install that version first."}
-	errBackupNoSpace = &apiError{status: http.StatusInsufficientStorage, code: "backup_no_space",
+	errRestoreNoSpace = &apiError{status: http.StatusInsufficientStorage, code: "backup_no_space",
 		message: "The server does not have enough free space for this backup."}
 )
 
@@ -551,7 +551,7 @@ func (s *Server) setupRestoreStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if free < restoreRoomNeeded(m) {
-		writeError(w, errBackupNoSpace.status, errBackupNoSpace.code, errBackupNoSpace.message)
+		writeError(w, errRestoreNoSpace.status, errRestoreNoSpace.code, errRestoreNoSpace.message)
 		return
 	}
 	ctx, leave, ok := s.life.enter()
@@ -726,7 +726,7 @@ func (u restoreUploadFile) WriteChunk(ctx context.Context, offset int64, src io.
 
 func restoreDiskError(err error) error {
 	if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
-		return tusError(errBackupNoSpace)
+		return tusError(errRestoreNoSpace)
 	}
 	return err
 }
@@ -775,7 +775,7 @@ func (s *Server) beforeRestoreUpload(ev tusd.HookEvent) (tusd.HTTPResponse, tusd
 		return none, tusd.FileInfoChanges{}, err
 	}
 	if !restoreUploadFits(free+s.restoreUploadsBytes(), ev.Upload.Size) {
-		return none, tusd.FileInfoChanges{}, tusError(errBackupNoSpace)
+		return none, tusd.FileInfoChanges{}, tusError(errRestoreNoSpace)
 	}
 	for _, id := range s.restoreUploadIDs() {
 		s.removeRestoreUpload(id)
