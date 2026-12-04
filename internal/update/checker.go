@@ -135,7 +135,7 @@ func newChecker(settings Settings, logger *slog.Logger, latestURL string, rt htt
 			t := time.NewTimer(d)
 			return t.C, func() { t.Stop() }
 		},
-		jitter: func(max time.Duration) time.Duration { return rand.N(max) },
+		jitter: func(max time.Duration) time.Duration { return rand.N(max) }, //nolint:gosec // spreads a schedule, not a secret
 		wake:   make(chan struct{}, 1),
 	}
 	host := ""
@@ -256,6 +256,7 @@ func (c *Checker) attempt(ctx context.Context, st State) {
 	st.Error, st.Status = code, status
 	if code == "" {
 		st.Latest, st.CheckedAt = latest, now
+		c.logger.Info("update check", "latest", latest)
 	} else {
 		c.logger.Warn("update check failed", "error", code, "status", status)
 	}
