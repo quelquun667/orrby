@@ -8,6 +8,7 @@ import {
 	type LoginChallenge,
 	type LoginCodeRequest,
 	type LoginRequest,
+	type MeUpdate,
 	type User
 } from '#lib/api/index.ts';
 
@@ -23,6 +24,8 @@ class Session {
 	addons = $state.raw<AddedAddon[]>([]);
 	/** v0.5: the person may create share and drop links (GET /auth/me `canCreateLinks`). */
 	canCreateLinks = $state(false);
+	/** 1.2: a newer release is out (GET /auth/me `update`, administrators only), else null. */
+	update = $state.raw<MeUpdate | null>(null);
 	#loading: Promise<void> | null = null;
 	/**
 	 * Which read of the session is the last one asked for. Reads can overlap
@@ -52,6 +55,7 @@ class Session {
 			this.user = null;
 			this.addons = [];
 			this.canCreateLinks = false;
+			this.update = null;
 			if (done) {
 				try {
 					const me = await api.me();
@@ -59,6 +63,7 @@ class Session {
 					this.user = me.user;
 					this.addons = me.addons ?? [];
 					this.canCreateLinks = me.canCreateLinks === true;
+					this.update = me.update ?? null;
 				} catch (error) {
 					if (mine !== this.#generation) return void (await this.#latest);
 					if (!(error instanceof ApiError) || error.status !== 401) throw error;
@@ -118,6 +123,7 @@ class Session {
 			if (mine !== this.#generation) return this.#superseded();
 			this.addons = me.addons ?? [];
 			this.canCreateLinks = me.canCreateLinks === true;
+			this.update = me.update ?? null;
 		} catch (error) {
 			if (mine !== this.#generation) return this.#superseded();
 			if (error instanceof ApiError && error.status === 401) {
@@ -141,6 +147,7 @@ class Session {
 			this.user = null;
 			this.addons = [];
 			this.canCreateLinks = false;
+			this.update = null;
 			clearBadges();
 		}
 	}
@@ -158,6 +165,7 @@ class Session {
 		this.user = null;
 		this.addons = [];
 		this.canCreateLinks = false;
+		this.update = null;
 		clearBadges();
 	}
 }

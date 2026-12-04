@@ -32,6 +32,7 @@ import (
 	"github.com/quelquun667/orrby/internal/space"
 	"github.com/quelquun667/orrby/internal/storage"
 	"github.com/quelquun667/orrby/internal/sysmem"
+	"github.com/quelquun667/orrby/internal/update"
 	"github.com/quelquun667/orrby/web"
 )
 
@@ -201,6 +202,9 @@ func Run(ctx context.Context, o Options) (err error) {
 	toolsClient, toolsLn := setupTools(ctx, cfg, logger)
 
 	memTotal := memoryLimit(logger, cfg.HeavyJobs)
+	// The check for a new version: once a day, on by default, a switch in
+	// Administration > About (internal/update).
+	updates := update.New(store.New(database), logger)
 	apiServer, err := api.NewServer(api.Options{
 		Logger:         logger,
 		DB:             database,
@@ -221,6 +225,9 @@ func Run(ctx context.Context, o Options) (err error) {
 		HashMaxMBps:    cfg.HashMaxMBps,
 		Tools:          toolsClient,
 		Tasks:          taskQueue,
+		Updates:        updates,
+		// The published image sets ORRBY_INSTALL=docker (Dockerfile).
+		Install: os.Getenv("ORRBY_INSTALL"),
 	})
 	if err != nil {
 		if toolsLn != nil {
@@ -238,6 +245,9 @@ func Run(ctx context.Context, o Options) (err error) {
 	}
 	core := sched.Group(coreOwner)
 	if err := startCoreTasks(core, apiServer, logger); err != nil {
+		return err
+	}
+	if err := core.Go("update check", updates.Run); err != nil {
 		return err
 	}
 	if toolsClient != nil {

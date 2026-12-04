@@ -17,6 +17,7 @@
 		onclick,
 		status,
 		badge,
+		dot,
 		class: className
 	}: {
 		href: string;
@@ -36,6 +37,8 @@
 		};
 		/** A count next to the name (overdue reminders), with the words that say it. */
 		badge?: { count: number; label: string };
+		/** A dot next to the name (a new version is out), with the words that say it. */
+		dot?: string;
 		class?: string;
 	} = $props();
 
@@ -67,6 +70,17 @@
 			{badge.count > 99 ? '99+' : badge.count}
 		</span>
 		<span class="sr-only">{badge.label}</span>
+	{/if}
+	{#if dot}
+		<span
+			class={cn(
+				'size-2.5 shrink-0 rounded-full bg-primary ring-2 ring-background',
+				collapsed ? 'absolute end-1.5 top-1.5' : 'ms-auto'
+			)}
+			data-slot="nav-dot"
+			aria-hidden="true"
+		></span>
+		<span class="sr-only">{dot}</span>
 	{/if}
 	{#if status}
 		{#if collapsed}
@@ -114,7 +128,7 @@
 			{/snippet}
 		</Tooltip.Trigger>
 		<Tooltip.Content side="right">
-			{status ? `${label} · ${status.label}` : label}
+			{status ? `${label} · ${status.label}` : dot ? `${label} · ${dot}` : label}
 		</Tooltip.Content>
 	</Tooltip.Root>
 {:else}

@@ -722,8 +722,14 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
+	upd, err := s.meUpdate(r.Context(), sess.user.IsAdmin)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
 	user := resp["user"]
 	writeJSON(w, http.StatusOK, meJSON{User: user, Addons: addons,
 		CanCreateLinks: user.LinkPermission != nil && user.LinkPermission.Effective,
-		Confirm:        confirmStateOf(how, sess.confirmedAt, s.now())})
+		Confirm:        confirmStateOf(how, sess.confirmedAt, s.now()),
+		Update:         upd})
 }
