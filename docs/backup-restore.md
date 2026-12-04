@@ -1,8 +1,192 @@
 # Back up and restore
 
+Last checked: 2026-12-05, on a binary built from `main` at 413e6c87 (version 1.3.0-1, schema 38), without Docker, local storage, `TZ=Europe/Paris`. Server A: Alex (administrator) and Sam, a 6 MiB file of random bytes, a text file, a PNG with its thumbnail, a mounted space and the Notes component. Tried: **Administration** > **Backup** read in a browser at 1440 x 900 (the download, the schedule and **Run now** were driven by the API with `curl`-style requests, not clicked); `orrby backup --out` with a passphrase file, with `ORRBY_BACKUP_PASSPHRASE` and typed at a terminal, and its refusals (no passphrase, a short one, a file that exists, a relative path); `orrby backup check` on a good file, with a wrong passphrase, on a cut file and on a file that is not a backup; a restore at the setup wizard of a new server B (from the folder, and from a file sent by tus in two parts) and, in a browser, the choice, passphrase and summary steps of the wizard on a third new server; the sign-in of both accounts and the SHA-256 of all three files, and the thumbnail, on the restored server. Not tried: Docker (`docker exec`, `docker cp`; only `docker compose config` was run on the override below, and it read), S3 (read from the code), an archive of a newer or an older version, a full disk, a bucket that does not answer, the final screens of the wizard (the restore ran by the API), a phone. The old methods below were last checked as their own lines say.
+
+Orrby can write one encrypted file that holds the whole server, and read it back at setup on a new machine. This is the backup to use. Copying the data volume yourself ([Back up the volume yourself](#back-up-the-volume-yourself)) still works and is kept for when you prefer it.
+
+## Back up from Orrby
+
+### In the browser
+
+Open **Administration** > **Backup**. Under **Back up now**:
+
+1. Type a **Passphrase** of at least 12 characters, with no other rule, then the same one under **Confirm the passphrase**. The counter under the field shows `0 characters of at least 12`.
+2. Select **Back up now**. If you signed in a while ago, Orrby asks for your password first (see [Confirm it is you](accounts.md#confirm-it-is-you)).
+3. The browser downloads `orrby-backup-<date>T<time>Z.orrby` (UTC) as the archive is made. **Keep the page open until the download ends**: a file that stops short is useless, and Orrby cannot tell your browser it is incomplete (`orrby backup check` below does).
+
+The page shows the size to expect before encryption (6.8 MB for server A) and, while a backup runs, its step and how many files are done. Only one backup runs at a time: asking for a second answers that one is already being made.
+
+**The passphrase cannot be recovered.** Nobody, you included, can open the file without it. Keep it somewhere that is not this server.
+
+### What the archive holds
+
+One file, encrypted with a passphrase (the age format, the same as the archive of [Export and import your data](export-import.md)). Inside, in this order and nothing else:
+
+- the **database** (a consistent copy taken when the backup starts): accounts, rights, settings, the names and settings of the spaces, share links, the data of the components;
+- **`secret.key`**, so that the secrets of the vault (S3 keys, the secrets of single sign-on and of the directory, the keys behind two-step sign-in) are not lost on a new machine;
+- **the files**: every object the copy names, that is the files, their versions, the old contents of the history component, the objects of the components, and the **thumbnails** of the managed spaces (Orrby does not make a thumbnail again when its object is missing). On local disk or on S3;
+- a closing record, listing any object the database names that the storage no longer had (the backup does not fail for it; the page, the log and `orrby backup` say how many).
+
+It does **not** hold:
+
+- the uploads in progress, and the copies in `backups/` (the copies Orrby takes before a migration or a component change);
+- the secret of the Tools container;
+- **the files of the mounted spaces** and their thumbnails: only their settings (name, path). Back those folders up as you do today;
+- `docker-compose.override.yml` and `.env`: keep them with the archive.
+
+The archive holds `secret.key` and the database. It is encrypted, so whoever holds it cannot read it without the passphrase, but store it as carefully as the server.
+
+### With the `orrby backup` command
+
+The command asks the running Orrby to write the file, so it works from a script and for a server too big to download through a browser. The file is written by Orrby: give an **absolute path of a file that does not exist yet**, in a folder that exists and that Orrby's own account can write to. The file is made as `<file>.tmp` (readable by its owner only) and put in place when it is complete.
+
+With Docker, write inside the container, copy the file out, then remove it:
+
+```sh
+docker exec -it orrby orrby backup --out /data/orrby-backup.orrby
+docker cp orrby:/data/orrby-backup.orrby .
+docker exec orrby rm /data/orrby-backup.orrby
+```
+
+Without Docker, as the account that runs Orrby (`ORRBY_DATA_DIR` is how the command finds Orrby, as in [Installation](installation.md#binary-and-systemd)):
+
+```sh
+sudo -u orrby env ORRBY_DATA_DIR=/var/lib/orrby orrby backup --out /srv/backups/orrby-backup.orrby
+```
+
+The passphrase is never an argument (every user of the machine sees arguments, and your shell keeps them). The command takes it from the first of these that exists:
+
+1. `--passphrase-file <file>`: the file holds the passphrase (a line end after it is ignored);
+2. the environment variable `ORRBY_BACKUP_PASSPHRASE` (with Docker: `docker exec -e ORRBY_BACKUP_PASSPHRASE=... orrby ...`, which your shell history keeps);
+3. at a terminal, asked twice without echo (with Docker, `docker exec -it`).
+
+What it printed for server A:
+
+```
+Step: database
+Files: 0 of 4 (704512 of 7080933 bytes)
+Backup: /srv/backups/orrby-backup.orrby
+Orrby v1.3.0-1-g413e6c87, schema 38, made 2026-12-04T23:21:35Z: 2 accounts, 3 spaces, storage local
+4 objects, 6376421 bytes
+```
+
+It took 0.9 s for 7 MB. Its refusals, all with exit code 1 and nothing written: `No passphrase: give --passphrase-file <file>, set ORRBY_BACKUP_PASSPHRASE, or run the command in a terminal.`; `The passphrase must have at least 12 characters.`; and, for a file that exists or a path that is not absolute, `The backup failed: give the absolute path of a new file, in a folder that exists and that Orrby can write to`. If Orrby is stopped, the command says so: it needs the running server. The path of the data folder must leave room for the socket (`<data>/run/orrby.sock` is limited to 107 bytes by the system): a longer one is refused with a message that suggests a short link.
+
+### Check a backup
+
+```sh
+orrby backup check --in orrby-backup.orrby --passphrase-file pp.txt
+```
+
+It reads the whole file and writes nothing. Run it on the copy you keep, not only on the one just made. For a good file:
+
+```
+Step: database
+Backup: orrby-backup.orrby
+Orrby v1.3.0-1-g413e6c87, schema 38, made 2026-12-04T23:21:35Z: 2 accounts, 3 spaces, storage local
+4 objects, 6376421 bytes
+The backup is complete and readable.
+```
+
+A wrong passphrase gives `The passphrase does not open this backup`; a file cut short (a download that stopped) gives `The backup is incomplete: it ends before its closing record`; anything else gives `This is not an Orrby server backup, or one this version cannot read`. All exit with code 1. With Docker, run it where the file is: `docker exec` needs the file inside the container.
+
+## Scheduled backups
+
+Orrby can write a backup by itself, in a folder of the server. It is **off by default**. In **Administration** > **Backup**, under **Automatic backup**:
+
+1. Turn on **Turn the automatic backup on**.
+2. Choose **How often** (**Every day** or **Every week**, with the **Day of the week**) and the **Time**. The time is the server's: the page says `Server time (Europe/Paris).` The Docker image runs in UTC; set `TZ` to change it (see [Configuration](configuration.md#tz)).
+3. Set **Backups kept**, from 1 to 90. After each successful backup, Orrby erases the oldest ones beyond that number. It only ever erases files named like its own (`orrby-backup-<date>T<time>Z.orrby`); other files of the folder are left alone.
+4. Type the **Passphrase** (12 characters or more). Orrby keeps it in the vault of secrets (the same place as the S3 keys) and never shows it. **Change the passphrase** replaces it; the old backups keep the old one.
+5. Save. Orrby asks for your password if you signed in a while ago.
+
+**Run now** writes a backup in the folder at once with the saved passphrase (save the changes first). The list **Backups in the folder** shows each file, newest first, with **Download** (it asks you to confirm it is you); **Last backup in the folder** says when, how big, how long, and why it failed if it did.
+
+If Orrby was off at the chosen time, it makes up for it: two minutes after a start, when the last good backup is older than a day (a week, for weekly), it runs one. If an automatic backup fails, the **Overview** page shows `The last automatic backup failed on <date>.` with a link to the backup page. A backup that works clears it, and so does turning the automatic backup off. A **Run now** that fails does not raise it.
+
+### The folder
+
+By default the folder is `server-backups` inside the data folder (`/data/server-backups`), created readable by its owner only. The page shows the folder, its free space, and, when it is on the same disk as the data, `This folder is on the same disk as the data. A backup on the same disk is lost with it: mount another disk here.` You cannot choose another folder in the page: set `ORRBY_BACKUP_DIR`, an absolute path ([Configuration](configuration.md#orrby_backup_dir)).
+
+A backup on the disk that fails is lost with it. **Put the folder on another disk**:
+
+With Docker, in `docker-compose.override.yml` (next to `docker-compose.yml`, see [Set options](installation.md#set-options)), mount the disk at the folder and name it:
+
+```yaml
+services:
+  orrby:
+    environment:
+      ORRBY_BACKUP_DIR: /backups
+    volumes:
+      - /mnt/backup-disk/orrby:/backups
+```
+
+Make the folder first and give it to user id 1000, the user Orrby runs as in the container (Docker would otherwise create it owned by root, and the page would say `Orrby cannot write in this folder`):
+
+```sh
+sudo install -d -o 1000 -g 1000 -m 0700 /mnt/backup-disk/orrby
+docker compose up -d
+```
+
+`docker compose config` read this override together with `deploy/docker-compose.yml` and showed `ORRBY_BACKUP_DIR: /backups` and the bind mount `/mnt/backup-disk/orrby` on `/backups`. It was not started. If you already have a `volumes:` list in the override (for [existing folders](installation.md#existing-folders-on-the-server)), add the line to it.
+
+Without Docker, mount the disk (an entry of `/etc/fstab`), make a folder on it that the account of Orrby owns, and set the variable in the unit:
+
+```ini
+Environment=ORRBY_BACKUP_DIR=/mnt/backup-disk/orrby
+```
+
+then `sudo systemctl daemon-reload && sudo systemctl restart orrby`. A folder that does not exist, or that Orrby cannot write in, is shown on the page (`This folder does not exist and cannot be created`, `Orrby cannot write in this folder`) and the automatic backup cannot be turned on.
+
+## Restore on a new server
+
+A backup is restored **at the setup of a new Orrby**, before any account exists. It replaces nothing on a server already set up: to go back on a server in use, see [Upgrade and roll back](upgrade.md) and [Restore the volume](#restore-the-volume).
+
+1. Install Orrby as for a new server ([Installation](installation.md)): if you used `docker-compose.override.yml` or a `.env`, put them next to the Compose file, and put the folders of the mounted spaces back at the same paths. Do not start the wizard yet.
+2. Get the archive where Orrby can read it, in one of two ways:
+   - copy it into the backup folder of the new server (`/data/server-backups` by default, or `ORRBY_BACKUP_DIR`), for instance with `docker exec orrby mkdir -p /data/server-backups`, then `docker cp orrby-backup.orrby orrby:/data/server-backups/` (the file name must stay `orrby-backup-<date>T<time>Z.orrby`, and the file must be readable by the user id 1000);
+   - or send it from your browser in the wizard (see below).
+3. Open Orrby, enter the setup code ([the setup code](installation.md#the-setup-code)). The wizard asks **What do you want to do?** with two choices: **Install a new server** and **Restore a backup** (`Take up an installation saved by Orrby: the accounts, the files and the settings come back as they were.`).
+4. The four steps are **Backup**, **Passphrase**, **Summary**, **Restore**:
+   - **Backup**: **In the server's folder** lists the files of the folder (with **Refresh**) and says where to copy them when it is empty. **From this device**: **Choose a .orrby file** sends the file by a resumable upload; an upload that stopped goes on from where it stopped when you choose the same file again;
+   - **Passphrase**: the one typed when the backup was made. A wrong one gives `The passphrase does not match this backup.`;
+   - **Summary** (**What the backup contains**): the date, the Orrby version, the number of accounts, spaces and files, the size, the storage (**On this machine's disk**, or the S3 bucket), and the **Mounted spaces** with, for each, whether the folder is there on this machine. A folder that is missing is not an error: its space stays offline until you put the folder back at the same path. For a backup from an older version, the summary adds `The database will be updated to this version of Orrby.`;
+   - **Restore**: asks `Restore this backup?` (the content replaces this empty installation, then Orrby restarts by itself), then follows the restore.
+5. When it is done, Orrby **restarts by itself** in the same process (**Restore finished**, `Orrby is restarting. This page waits for its answer.`), then **Go to the sign-in**. Sign in with an account of the old server: accounts, passwords, rights and spaces are as they were. On server A's 7 MB, the restarted server answered 1.8 seconds after the **Restore** request.
+
+Checked on the restored server B, from the folder and from an upload: both accounts signed in, the three files had the SHA-256 they had on A, and the thumbnail was served. What the restore does with what the new server already had: its own database and key go aside in `/data/backups/before-restore-<date>T<time>Z` (see below), and everything else of the new server is the archive's.
+
+### Versions
+
+- A backup from a **newer** version of Orrby than the one you run is refused before anything is written (`This backup comes from a newer version of Orrby than this one. Install the latest version, then try again.`). Install the newer version, then restore.
+- A backup from an **older** version is restored, and its database is migrated at the start that follows, like an update (with the copy taken before a migration, see [Upgrade and roll back](upgrade.md)). The summary says so beforehand. This path was read from the code and its tests, not run.
+
+### S3 storage
+
+With S3 storage the archive holds the files too. They are written to **the bucket the backup names** (its endpoint, bucket and prefix, with the S3 keys from the vault in the archive): create that bucket first if it is gone, with the same name. An object that is already there with the same size is kept, not written again. If the bucket does not answer, the restore stops with `The backup's S3 bucket does not answer. Check the network and the rights, then try again.` Read from the code and its tests, not run against a real bucket.
+
+If the bucket was used by the old server, which may still run, objects that the backup does not name may be in it. **The daily cleanup of unused objects then stays held on the restored server**: the restored database gets new cleanup tokens, and the marker the old one left in the bucket does not match them, so nothing is deleted. The log says `orphan sweep held` with `the storage was last swept by another database`. Orrby deletes nothing until you remove the marker, once you know that no other server uses the bucket and the files added since the backup are not wanted: delete the object `<prefix>00000000-0000-0000-0000-000000000000` of the bucket with the tool you use for it (the same step as at the end of "Roll back" in [Upgrade and roll back](upgrade.md#roll-back)). Until then, only unused objects pile up.
+
+The same happens on a **new local disk**: the new server writes this marker at its first start, before the wizard, so after a restore the log shows `orphan sweep held` there too (seen on server B, and still held after a restart). Nothing is lost, only unused files are not cleaned. To let the cleanup run, remove the marker, then restart Orrby: `docker exec orrby rm /data/files/objects/00/00000000-0000-0000-0000-000000000000` (without Docker, the same file under the data folder). After removing it on server B, the next start logged no hold.
+
+### Two-step sign-in
+
+The archive also brings back the two-step sign-in of the day it was made: recovery codes that were replaced since then become valid again, and two-step sign-in that was turned off since then is on again. After a restore, ask everyone who uses two-step sign-in to make new recovery codes (**My account** > **Make new recovery codes**, see [Accounts](accounts.md#after-restoring-an-older-backup)), and check that nobody who turned it off on purpose has it back.
+
+## What stays fragile
+
+- **A restore that stopped goes on by size only.** If a restore stops (a full disk, Orrby stopped), you run it again and it keeps every object that is already in the storage **with the right size**. It does not compare the content: an object of the right size but wrong content is kept. Run the restore again on a clean storage if you doubt one.
+- **The old files stay.** `/data/backups/before-restore-<date>T<time>Z` holds the database and key the new server had before the restore. Orrby never removes these folders. They hold nothing of yours, and cost little: delete them when the restored server works.
+- **A bucket that is full or does not answer** stops the restore (`The backup's S3 bucket does not answer...`); what it wrote before stays in the bucket.
+- **`orrby backup --out` checks no free space before it writes.** The backup of the folder and the download of **Administration** do (`There is not enough free space to make the backup.`); the command only finds out when the disk is full, then stops, removes its partial file and says `there is not enough free space for the backup`. Look at the free space of the folder first. A file of the folder that a stopped backup left half-written (`.tmp`) is removed by the next backup; a `<file>.tmp` that the command finds in its way is not removed for you, and the message gives the `rm` to run.
+- **A backup is not a copy of the mounted folders**, and the passphrase is not recoverable (above).
+- **The page cannot tell a cut download from a whole one.** If your browser's download stopped on the way, the file is incomplete: check it with `orrby backup check`.
+
+## Back up the volume yourself
+
 Last checked: 2026-11-29, on an image built from `main` at 9ce2cfe (schema 36) with Docker Compose and the `deploy/docker-compose.yml` of that commit, local storage. A 0.7.0 install (two accounts, a 5 MiB file of random bytes and a text file) was backed up as written below, updated to `main`, put back by the copy, then deleted with `docker compose down -v` and restored in the same folder after `docker compose create`: both files came back with the same SHA-256, and the account signed in. The trial used the project name `d331b` (so the volume was `d331b_data`, where yours is `orrby_data`), the container name `orrby-d331b` and port 18355 in place of `orrby` and 8080. The section "Without Docker" was not run: see it. "If secret.key is lost": 2026-11-29, same image, run with no stored secret; the case with a stored secret was read in the code (`internal/secrets/secrets.go`) and its test (`internal/secrets/key_test.go`), not run.
 
-Everything Orrby keeps is in the `/data` volume (`orrby_data` with the Compose file of this repository), except your settings and the existing folders (see the end of [Back up](#back-up)):
+This is the method of 1.0 to 1.3, which has no passphrase: it copies the volume with Orrby stopped. Prefer it when you want the exact files of a stopped server, for example before an update you can undo, or when the server is too big for the backup above. Everything Orrby keeps is in the `/data` volume (`orrby_data` with the Compose file of this repository), except your settings and the existing folders (see the end of [Back up the volume](#back-up-the-volume)):
 
 | In `/data`   | What it is                                                                                                                                                                                                                                                                                                                      |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -14,7 +198,7 @@ Everything Orrby keeps is in the `/data` volume (`orrby_data` with the Compose f
 | `run/`       | The socket the `orrby` command talks to while Orrby runs. Nothing to keep: it is in the archive as an empty folder, and Orrby makes the socket again at start.                                                                                                                                                                 |
 | `backups/`   | Copies of the database that Orrby takes before it migrates it (see [Upgrade and roll back](upgrade.md)), before it adds or erases a component (see [Copies taken before a component change](#copies-taken-before-a-component-change)), and before an administrator resets the vault (**Administration** > **Storage**, or `orrby secrets reset`). **This is not a backup**: it sits in the same volume as the data, and holds no file. |
 
-## Back up
+### Back up the volume
 
 Run these in the folder that holds `docker-compose.yml`. The archive is written in the current folder, readable by you only:
 
@@ -36,13 +220,13 @@ The archive holds neither your settings nor the files of the existing folders. B
 
 On a new server, put those folders back at the same paths on the host before you restore: the spaces of the restored database point to their paths under `/mnt` (`/mnt/movies`), and `docker-compose.override.yml` mounts the host folders there.
 
-## Restore
+### Restore the volume
 
 This replaces everything in the volume with the archive. If the volume still holds data you may want, make a backup of it first. With S3 storage the archive holds the database but not the files: the files added to the bucket after the backup are named by no row of the restored database. Orrby then stops its daily cleanup of those objects instead of deleting them (log line `orphan sweep held`): see the end of "Roll back" in [Upgrade and roll back](upgrade.md#roll-back) to let it run again once you are sure.
 
 The archive also brings back the two-step sign-in of the day it was made: recovery codes that were replaced since then become valid again, and two-step sign-in that was turned off since then is on again. After a restore, ask everyone who uses two-step sign-in to make new recovery codes (**My account** > **Make new recovery codes**, see [Accounts](accounts.md#after-restoring-an-older-backup)), and check that nobody who turned it off on purpose has it back.
 
-On a new server, first get the folder of the Compose file back: fetch `docker-compose.yml` as in [Installation](installation.md#docker-compose), copy your own `docker-compose.override.yml` and `.env` next to it (the archive holds `/data` only), put the existing folders back as said at the end of [Back up](#back-up), and create the container and its volume without starting them:
+On a new server, first get the folder of the Compose file back: fetch `docker-compose.yml` as in [Installation](installation.md#docker-compose), copy your own `docker-compose.override.yml` and `.env` next to it (the archive holds `/data` only), put the existing folders back as said at the end of [Back up the volume](#back-up-the-volume), and create the container and its volume without starting them:
 
 ```sh
 docker compose create
@@ -100,13 +284,13 @@ Before it adds a component (its tables are created or updated) or erases one's d
 
 When the copy cannot be written (no space, `/data/backups` not writable), nothing changes: the component is neither added nor erased.
 
-To get erased data back, put the copy taken just before the erase in place of `orrby.db` as in step 2 of "Roll back" in [Upgrade and roll back](upgrade.md#roll-back), with `COPY=orrby-before-addons-...` instead. Everything written after the copy (files added, accounts changed) is lost with it: take a backup first ([Back up](#back-up)).
+To get erased data back, put the copy taken just before the erase in place of `orrby.db` as in step 2 of "Roll back" in [Upgrade and roll back](upgrade.md#roll-back), with `COPY=orrby-before-addons-...` instead. Everything written after the copy (files added, accounts changed) is lost with it: take a backup first ([Back up the volume](#back-up-the-volume)).
 
 ## Version history
 
 Last checked: 2026-11-19, against `internal/history` and `internal/addonhost/history.go` and their tests, not yet on a release image.
 
-With the Version history component added, an old version of a file is not a copy: it is the object the file had in the storage (`files/objects/`, or the S3 bucket), and only `orrby.db` says which file and which date it belongs to. **Back up the database and the storage together**, in the same backup (the archive of [Back up](#back-up) does): a database without its objects lists versions whose content is gone (410 `version_gone` when one is opened, and the log line `old version missing`), and objects without their database are named by nothing.
+With the Version history component added, an old version of a file is not a copy: it is the object the file had in the storage (`files/objects/`, or the S3 bucket), and only `orrby.db` says which file and which date it belongs to. **Back up the database and the storage together**, in the same backup (the archive of [Back up the volume](#back-up-the-volume) does): a database without its objects lists versions whose content is gone (410 `version_gone` when one is opened, and the log line `old version missing`), and objects without their database are named by nothing.
 
 The version ids the screens and links use are sealed with a key derived from `secret.key`. A restored `orrby.db` with the `secret.key` of the same archive keeps them. With a new key (possible only when no secret was stored, see below), the history still works, but an address of a version taken before (a bookmark, a link sent to someone) no longer opens.
 

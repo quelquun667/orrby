@@ -1,6 +1,6 @@
 # Configuration
 
-Last checked: 2026-11-29, every `ORRBY_*` variable that `internal/config` and `cmd/orrby-tools` read, against `main` (9ce2cfe): the table has a row for each of them, with its default, and no row for a variable that no code reads. The error messages below are the ones the image built from `main` printed for each wrong value (`ORRBY_PORT`, `ORRBY_HEAVY_JOBS`, `ORRBY_HASH_MAX_MBPS`, `ORRBY_TRUSTED_PROXIES`, `ORRBY_BASE_URL`, `ORRBY_TOOLS_LISTEN`, `ORRBY_FFMPEG`, `ORRBY_DATA_DIR`, and `ORRBY_TOOLS_LISTEN` with `ORRBY_FFMPEG`). Run again on that image: a start with `ORRBY_BASE_URL` set and the refusal of another origin (`403 Cross-origin request refused.`), the Tools container with `ORRBY_TOOLS_LISTEN`. Not run again: the rules of the Tools container and of `ORRBY_FFMPEG` (checked on 2026-11-17, with the tests of `internal/tools`), and the behavior of `ORRBY_HASH_MAX_MBPS` (checked in 0.2 against its tests).
+Last checked: 2026-12-05 for `ORRBY_BACKUP_DIR` and `TZ` (a binary of `main` at 413e6c87: `TZ=Europe/Paris` gave `Server time (Europe/Paris).` on the backup page,; the default folder was `server-backups` under the data folder; the refusal of a relative `ORRBY_BACKUP_DIR` is read from `internal/config`, not run). The rest, last checked 2026-11-29, every `ORRBY_*` variable that `internal/config` and `cmd/orrby-tools` read, against `main` (9ce2cfe): the table has a row for each of them, with its default, and no row for a variable that no code reads. The error messages below are the ones the image built from `main` printed for each wrong value (`ORRBY_PORT`, `ORRBY_HEAVY_JOBS`, `ORRBY_HASH_MAX_MBPS`, `ORRBY_TRUSTED_PROXIES`, `ORRBY_BASE_URL`, `ORRBY_TOOLS_LISTEN`, `ORRBY_FFMPEG`, `ORRBY_DATA_DIR`, and `ORRBY_TOOLS_LISTEN` with `ORRBY_FFMPEG`). Run again on that image: a start with `ORRBY_BASE_URL` set and the refusal of another origin (`403 Cross-origin request refused.`), the Tools container with `ORRBY_TOOLS_LISTEN`. Not run again: the rules of the Tools container and of `ORRBY_FFMPEG` (checked on 2026-11-17, with the tests of `internal/tools`), and the behavior of `ORRBY_HASH_MAX_MBPS` (checked in 0.2 against its tests).
 
 Orrby is configured with environment variables, read once at startup: change one, then restart Orrby. A variable that is not set takes its default. A wrong value stops Orrby at startup, with the reason in the log, and nothing is changed. Everything else (storage, users, rights, the audience of the installation) is chosen in the web interface and kept in the database.
 
@@ -11,6 +11,8 @@ Where to set them: with Docker Compose, in a `docker-compose.override.yml` ([Ins
 | `ORRBY_PORT`            | `8080`                        | The TCP port Orrby listens on, on all addresses. A whole number from 1 to 65535.                                                                                                                                                                                                                                                                                                               |
 | `ORRBY_DATA_DIR`        | `/data`                       | The data folder. Orrby creates it when it is missing and checks that it can write in it. It holds the database (`orrby.db`), the key for the stored secrets (`secret.key`), the files of the managed space on local disk (`files/`), uploads in progress (`uploads/`), the socket of the `orrby` command (`run/`) and the database copies taken before a migration (`backups/`, made when a migration has to run). A relative path is made absolute from where Orrby starts. |
 | `ORRBY_MOUNTS_DIR`      | `/mnt`                        | The folder under which Orrby offers existing folders to show as they are: a folder is offered when it is directly inside this one. Orrby never shows a folder outside it, nor the data folder.                                                                                                                                                                                                 |
+| `ORRBY_BACKUP_DIR`      | `<ORRBY_DATA_DIR>/server-backups` | The folder where the automatic server backups are written (an absolute path). Orrby creates it, readable by its owner only. See below. |
+| `TZ`                    | `UTC` in the Docker image     | Not an `ORRBY_*` variable: the time zone of the server, which says what time the automatic backup runs. See below. |
 | `ORRBY_BASE_URL`        | not set                       | The public address of Orrby, for example `https://files.example.com`. Scheme and host (and a port if it is not the usual one), no path. Needed behind a reverse proxy with https: see below.                                                                                                                                                                                                   |
 | `ORRBY_TRUSTED_PROXIES` | not set (no proxy is trusted) | The reverse proxies whose `X-Forwarded-For` header is believed: IP addresses or CIDR ranges, separated by commas.                                                                                                                                                                                                                                                                              |
 | `ORRBY_TOOLS_LISTEN`    | not set                       | Where Orrby serves files to the Tools container (ffmpeg, for video previews): the name or address of Orrby on the internal network of the Compose file, and a port. Set by `deploy/docker-compose.yml` to `orrby-internal:8090`. See below.                                                                                                                                                       |
@@ -37,9 +39,25 @@ A value that is not a number from 1 to 65535 stops Orrby: `ORRBY_PORT must be a 
 ORRBY_DATA_DIR=/var/lib/orrby
 ```
 
-The folder must belong to the user that runs Orrby and should not be readable by the other users of the machine (mode `0750`): it holds every user's files and `secret.key`, and the setup checkup warns when other users can list it. With Docker, the volume is created with the right owner and mode; with a bind mount (`./data:/data`), make the folder yourself and give it to user id 1000: `sudo install -d -o 1000 -g 1000 -m 0750 data`. Back it up as a whole, with Orrby stopped: [Back up and restore](backup-restore.md).
+The folder must belong to the user that runs Orrby and should not be readable by the other users of the machine (mode `0750`): it holds every user's files and `secret.key`, and the setup checkup warns when other users can list it. With Docker, the volume is created with the right owner and mode; with a bind mount (`./data:/data`), make the folder yourself and give it to user id 1000: `sudo install -d -o 1000 -g 1000 -m 0750 data`. Back it up as a whole, from Orrby or with Orrby stopped: [Back up and restore](backup-restore.md).
 
 Orrby stops if the folder cannot be created, is not a folder, or is not writable: `ORRBY_DATA_DIR /data: not writable: ...`.
+
+## ORRBY_BACKUP_DIR
+
+```
+ORRBY_BACKUP_DIR=/backups
+```
+
+The folder of the automatic server backups ([Scheduled backups](backup-restore.md#scheduled-backups)) and the one the setup wizard lists to restore from. It must be an absolute path: `ORRBY_BACKUP_DIR must be an absolute path (/backups), got "backups"` stops Orrby. Without it, the folder is `server-backups` inside the data folder, which is on the same disk as the data: a backup there is lost with the disk, and **Administration** > **Backup** says so. Mount another disk at this path: [Put the folder on another disk](backup-restore.md#the-folder). A folder that does not exist is created when Orrby needs it.
+
+## TZ
+
+```
+TZ=Europe/Paris
+```
+
+The time of the automatic backup (**Administration** > **Backup**) is the server's time, which is the time zone of the Orrby process: UTC in the Docker image, and the system's zone for the binary. Set `TZ` to a name of the IANA list (`Europe/Paris`) to change it; with Docker, in the `environment:` of `docker-compose.override.yml`. The page shows the zone in use (`Server time (Europe/Paris).`). An unknown name leaves UTC.
 
 ## ORRBY_MOUNTS_DIR
 
