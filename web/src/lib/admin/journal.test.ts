@@ -457,3 +457,14 @@ describe('the helpers of the Journal page', () => {
 		expect(eventWhen('not a date', 'fr')).toEqual({ day: 'not a date', time: '' });
 	});
 });
+
+describe('the sentence of an archive of all the data', () => {
+	it('says an archive that was not downloaded to the end', () => {
+		expect(en(event('account.export'))).toBe('alex downloaded the archive of all their data');
+		const cut = event('account.export', { details: { reason: 'cancelled' } });
+		expect(en(cut)).toBe(
+			'alex asked for the archive of all their data, which was not downloaded to the end'
+		);
+		expect(fr(cut)).toContain('pas été téléchargée jusqu’au bout');
+	});
+});
