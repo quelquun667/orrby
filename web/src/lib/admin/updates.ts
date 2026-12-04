@@ -66,7 +66,7 @@ export function binarySteps(latest: string, arch: string): UpdateStep[] {
 				'sudo cp /usr/local/bin/orrby /usr/local/bin/orrby.old',
 				'sudo install -m 0755 orrby /usr/local/bin/orrby',
 				'sudo systemctl start orrby',
-				"journalctl -u orrby | grep -E 'copied before migrating|database ready'"
+				"journalctl -u orrby | grep -E 'copied before|reusing the copy|database ready'"
 			].join('\n')
 		}
 	];
