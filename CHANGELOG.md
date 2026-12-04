@@ -12,6 +12,24 @@ published.
 
 ### New
 
+- **Notes, export and import**: export all your notes as Markdown files in a
+  zip (a folder per notebook, tags and pins kept), and import such a zip, or
+  the Markdown files of another app, by merging (nothing doubled) or
+  replacing. An account holds at most 1,000 notebooks and 10,000 tags.
+- **Calendar and Reminders, export and import**: export your own events or
+  reminders as an `.ics` file that other calendar apps open, and import one
+  back, merging (nothing doubled) or replacing what you have. For notes,
+  events and reminders alike, replacing asks you to confirm your password
+  first.
+- **Export all your data**: one archive with the files of your personal
+  space, your notes, your calendar and your reminders. An administrator can
+  turn exports off (on by default for a home server, off for a team); this
+  does not stop anyone from downloading, one by one, or syncing the files
+  they can open.
+- **Protect the archive with a passphrase**: the archive of all your data
+  can be encrypted with a passphrase of at least 12 characters. Orrby or the
+  [age](https://age-encryption.org) tool opens it; nothing else does, and
+  Orrby does not keep the passphrase.
 - **Bring your data back**: import an Orrby archive, protected by a
   passphrase or not, into your account. Merge doubles nothing; replace puts
   your personal files in the trash first, where you can still restore them,
@@ -25,33 +43,29 @@ published.
   says it was interrupted (not cancelled), keeps what was already brought
   back, and the import does not start again by itself: start it again from
   My account.
-- **Notes, export and import**: export all your notes as Markdown files in a
-  zip (a folder per notebook, tags and pins kept), and import such a zip, or
-  the Markdown files of another app, by merging (nothing doubled) or
-  replacing. An account holds at most 1,000 notebooks and 10,000 tags.
-- **Calendar and Reminders, export and import**: export your own events or
-  reminders as an `.ics` file that other calendar apps open, and import one
-  back, merging (nothing doubled) or replacing what you have. For notes,
-  events and reminders alike, replacing asks you to confirm your password
-  first.
 - **My data, in My account**: a section to export everything you own (with
   or without a passphrase) and to bring it back: an archive, or the file of
   Notes, Calendar or Reminders, merging or replacing. The summary of an
   import says what was added, already there, updated, skipped and, for a
   calendar or reminders file from another app, what Orrby does not keep.
-- **Export all your data**: one archive with the files of your personal
-  space, your notes, your calendar and your reminders. An administrator can
-  turn exports off (on by default for a home server, off for a team); this
-  does not stop anyone from downloading, one by one, or syncing the files
-  they can open.
-- **Protect the archive with a passphrase**: the archive of all your data
-  can be encrypted with a passphrase of at least 12 characters. Orrby or the
-  [age](https://age-encryption.org) tool opens it; nothing else does, and
-  Orrby does not keep the passphrase.
 - **An Export button in Notes, Calendar and Reminders**: one click downloads
   your notes, events or reminders. Administration, Users has the switch
   "Everyone can export their data", saved with the other settings, and the
   window that erases a component says whether people can still export first.
+
+### Fixed
+
+- **An update that changes only a component's tables** (Notes, Calendar,
+  Reminders...) now copies the database first, to
+  `backups/orrby-before-component-update-<date>.db`, so that you can go back
+  to the version you ran before. When the copy cannot be taken (no space
+  left, for example), that component is not updated and shows the reason in
+  Administration, Components; the others start. When that update fails,
+  the next starts of the same version reuse the same copy instead of taking
+  another, and the error names it: it always takes you back to the version
+  that ran just before. An update that also changes the core's tables uses
+  the core's copy for the components instead of taking a second one. See
+  [Roll back](docs/upgrade.md#roll-back).
 
 ## [1.2.0] - 2026-12-04
 

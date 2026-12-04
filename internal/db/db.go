@@ -153,17 +153,34 @@ func Migrate(ctx context.Context, db *sql.DB, backupDir string, logger *slog.Log
 	return migrate(ctx, db, embedded(), backupDir, time.Now, logger)
 }
 
+// MigrateCopy is Migrate, and also returns the copy of the database taken
+// (or reused) before the migrations, "" when none was needed: the server
+// hands it to the addons, whose update at the same start reuses it rather
+// than taking a second copy of the same database.
+func MigrateCopy(ctx context.Context, db *sql.DB, backupDir string, logger *slog.Logger) (int64, string, error) {
+	return migrateCopy(ctx, db, embedded(), backupDir, time.Now, logger)
+}
+
 // migrate is Migrate with the migrations and the clock as parameters, so
 // tests can run other migrations than the embedded ones.
 func migrate(ctx context.Context, db *sql.DB, fsys fs.FS, backupDir string,
 	now func() time.Time, logger *slog.Logger,
 ) (int64, error) {
+	v, _, err := migrateCopy(ctx, db, fsys, backupDir, now, logger)
+	return v, err
+}
+
+// migrateCopy is migrate, and also returns the copy taken (or reused)
+// before the migrations: "" when none was needed.
+func migrateCopy(ctx context.Context, db *sql.DB, fsys fs.FS, backupDir string,
+	now func() time.Time, logger *slog.Logger,
+) (int64, string, error) {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
 	p, err := goose.NewProvider(goose.DialectSQLite3, db, fsys)
 	if err != nil {
-		return 0, fmt.Errorf("load migrations: %w", err)
+		return 0, "", fmt.Errorf("load migrations: %w", err)
 	}
 	sources := p.ListSources()
 	known := sources[len(sources)-1].Version // NewProvider refuses an empty set
@@ -173,32 +190,32 @@ func migrate(ctx context.Context, db *sql.DB, fsys fs.FS, backupDir string,
 	// Checked before goose creates its version table.
 	tracked, hasTables, err := schemaState(ctx, db)
 	if err != nil {
-		return 0, fmt.Errorf("read the database tables: %w", err)
+		return 0, "", fmt.Errorf("read the database tables: %w", err)
 	}
 	if hasTables && !tracked {
-		return 0, errForeignDatabase(backupDir)
+		return 0, "", errForeignDatabase(backupDir)
 	}
 
 	current, err := p.GetDBVersion(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("read schema version: %w", err)
+		return 0, "", fmt.Errorf("read schema version: %w", err)
 	}
 	if current > known {
-		return 0, errNewerSchema(current, known, backupDir)
+		return 0, "", errNewerSchema(current, known, backupDir)
 	}
 	pending, err := p.HasPending(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("check pending migrations: %w", err)
+		return 0, "", fmt.Errorf("check pending migrations: %w", err)
 	}
 	if !pending {
-		return current, nil
+		return current, "", nil
 	}
 
 	var backup string
 	if current > 0 || hasTables {
 		backup, err = copyBeforeMigrating(ctx, db, backupDir, current, known, now().UTC(), logger)
 		if err != nil {
-			return 0, fmt.Errorf("copy the database before migrating from schema %d to %d: %w; "+
+			return 0, "", fmt.Errorf("copy the database before migrating from schema %d to %d: %w; "+
 				"nothing was migrated", current, known, err)
 		}
 	}
@@ -216,18 +233,18 @@ func migrate(ctx context.Context, db *sql.DB, fsys fs.FS, backupDir string,
 			err = fmt.Errorf("%w (the copy taken before this update is %s)",
 				err, copyBeforeUpdate(backupDir, known, backup))
 		}
-		return 0, err
+		return 0, "", err
 	}
 	v, err := p.GetDBVersion(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("read schema version: %w", err)
+		return 0, "", fmt.Errorf("read schema version: %w", err)
 	}
 	if backup != "" {
 		if err := pruneBackups(backupDir, keepBackups, v, backup); err != nil {
 			logger.Warn("remove old database copies", "dir", backupDir, "error", err.Error())
 		}
 	}
-	return v, nil
+	return v, backup, nil
 }
 
 // dropIdleConnections closes the idle connections of the pool. A migration
@@ -499,11 +516,11 @@ func BackupBefore(ctx context.Context, db *sql.DB, dir, what string, at time.Tim
 }
 
 // PruneBefore keeps the newest keep copies BackupBefore took for what, and
-// protect (the copy just taken, whatever its name says about the clock), and
-// removes the others. Newest is by the time in the name, then the -n suffix.
+// every protect (the copy just taken, whatever its name says about the
+// clock, or one a caller must keep longer), and removes the others. Newest is by the time in the name, then the -n suffix.
 // Only regular files named orrby-before-<what>-<stamp>[-n].db are touched;
 // copies taken for another what, and Migrate's, never are.
-func PruneBefore(dir, what string, keep int, protect string) error {
+func PruneBefore(dir, what string, keep int, protect ...string) error {
 	if !backupWhat.MatchString(what) {
 		return fmt.Errorf("backup: invalid name %q", what)
 	}
@@ -536,9 +553,15 @@ func PruneBefore(dir, what string, keep int, protect string) error {
 		}
 		return copies[i].n < copies[j].n
 	})
+	kept := make(map[string]bool, len(protect))
+	for _, p := range protect {
+		if p != "" {
+			kept[filepath.Base(p)] = true
+		}
+	}
 	var errs []error
 	for _, c := range copies[:max(0, len(copies)-keep)] {
-		if c.name == filepath.Base(protect) {
+		if kept[c.name] {
 			continue
 		}
 		errs = append(errs, removeIfThere(filepath.Join(dir, c.name)))

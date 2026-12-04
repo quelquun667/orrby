@@ -282,14 +282,14 @@ sudo systemctl stop orrby
 sudo cp /usr/local/bin/orrby /usr/local/bin/orrby.old
 sudo install -m 0755 orrby /usr/local/bin/orrby
 sudo systemctl start orrby
-journalctl -u orrby | grep -E 'copied before migrating|database ready'
+journalctl -u orrby | grep -E 'copied before|reusing the copy|database ready'
 ```
 
 The copies of the database taken before a migration are in `/var/lib/orrby/backups`. To go back, replace `orrby.db` by the copy as in "Roll back" below (with the service stopped, and `chown orrby:orrby` on the file), and put `orrby.old` back as `/usr/local/bin/orrby`.
 
 ## Roll back
 
-You can go back to the version you ran before, as long as the update took a copy (a line `database copied before migrating` in its logs). The older version has to get the database as it was, so the new database is replaced by the copy. **What was done in Orrby since the update is lost** (files added, folders and users created, settings changed). Files that you purged from the trash since the update are gone from the disk, and the restored database still lists them: they can be missing.
+You can go back to the version you ran before, as long as the update took a copy (a line `database copied before migrating` in its logs, or `database copied before the addons migrate` when only components were updated, or `database copied` with `"before":"addons"` when a component added from Administration or with `orrby install` was migrated). The older version has to get the database as it was, so the new database is replaced by the copy. **What was done in Orrby since the update is lost** (files added, folders and users created, settings changed). Files that you purged from the trash since the update are gone from the disk, and the restored database still lists them: they can be missing.
 
 The files added since the update are still in the storage, but the copy does not name them. Orrby does not delete them: the storage holds a marker written by the newer database, and while it does not match the database, the daily cleanup of the objects nothing names deletes nothing and logs `orphan sweep held` with `the storage was last swept by another database`. Keep the newer database aside (step 2 below copies it to `/data/before-rollback/`): if you go back to the newer version with it, those files come back. Once you are sure you will not, remove the marker; the next cleanup (an hour after a start, then every day) deletes the objects nothing names and older than 24 hours:
 
@@ -318,6 +318,24 @@ With S3 storage, the marker is the object `<prefix>00000000-0000-0000-0000-00000
      chown 1000:1000 /data/orrby.db &&
      chmod 600 /data/orrby.db'
    ```
+
+   When the update migrated only components (the core's schema did not change, so there is no `orrby-<schema>-to-<schema>-...` copy of that day), choose the copy named `orrby-before-component-update-...` dated just before the update, and put it back the same way:
+
+   ```sh
+   COPY=orrby-before-component-update-20261204T091500Z.db
+   ```
+
+   An update of the components takes one copy, before any of them migrates. When a migration fails, the next starts of the same version take no other copy until the update succeeds: they reuse that one, and the error in Administration, Components names it (`the copy taken before this update is ...`). The copy the errors name always takes you back to the version that ran just before this one. When a component removed earlier was migrated by adding it again (Administration or `orrby install`), its copy is the `orrby-before-addons-...` that add took, or, when an update of the components had not finished then, the copy of that update; the error names it the same way.
+
+   When the update migrated both the core and components, the components take no copy of their own: they use the core's, `orrby-<schema>-to-<schema>-...`, taken first, and their errors name it. Put that one back.
+
+   Another version that starts ends an update of the components that had not finished: a newer one, or the older one started again without putting the copy back. The next update of the components then takes a new copy, of the database as the version that ran just before left it (a component that had failed is still at its older schema, the others at their newer one). The older copies stay in `/data/backups` for a while (the newest three of each kind are kept): to go back further than the version that ran just before, take the one dated just before the update you want to undo.
+
+   A component removed (its data kept) while an update of the components had not finished no longer holds that update open: once the other components reach their new version, the update is over, and the next one takes a copy of its own. Adding the component again takes a copy of the database as it is then.
+
+   If the copy the errors name was removed by hand, the next start takes a new one, of the database as it is then: it holds the components that did migrate at their newer schema, which the older version refuses for them.
+
+   Without that, the older version starts but keeps those components in error: Administration, Components shows `migrations: schema version 4 is newer than this build's 3`.
 
    Leave `secret.key` where it is: it is the same key before and after.
 
