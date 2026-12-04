@@ -600,6 +600,10 @@ func readICSIn(r io.Reader, keep int, fallback *time.Location) (*icsFile, error)
 			z.fallback = loc
 		}
 		switch {
+		case c.TooLarge:
+			if c.Name == "VEVENT" {
+				file.skipped = append(file.skipped, dataport.Skipped{Name: c.Text("SUMMARY"), Reason: dataport.TooLarge})
+			}
 		case c.Name == "VTIMEZONE":
 			if id := c.Text("TZID"); id != "" && len(z.zones) < 1000 {
 				z.zones[id] = c

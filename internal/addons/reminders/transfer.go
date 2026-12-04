@@ -332,12 +332,16 @@ func readICS(r io.Reader, keep int, now time.Time, fallback *time.Location) (*ic
 		if loc, ok := loadZone(cal.Text("X-WR-TIMEZONE")); ok {
 			fallback = loc
 		}
-		switch c.Name {
-		case "VTIMEZONE":
+		switch {
+		case c.TooLarge:
+			if c.Name == "VTODO" {
+				file.skipped = append(file.skipped, dataport.Skipped{Name: c.Text("SUMMARY"), Reason: dataport.TooLarge})
+			}
+		case c.Name == "VTIMEZONE":
 			if id := c.Text("TZID"); id != "" && len(zones) < 1000 {
 				zones[id] = c
 			}
-		case "VTODO":
+		case c.Name == "VTODO":
 			in, why := todoOf(c, zones, fallback, now)
 			if why != "" {
 				file.skipped = append(file.skipped, dataport.Skipped{Name: in.name, Reason: why})

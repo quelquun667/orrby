@@ -22,14 +22,31 @@ import (
 // ErrInvalid: the input is not an iCalendar file this reader can read.
 var ErrInvalid = errors.New("ical: not a readable iCalendar file")
 
-// The limits of the reader: a longer line, a deeper nesting or a component
-// with more properties is refused (ErrInvalid), so a hostile file costs
-// bounded memory whatever its size.
+// The limits of the reader, so a hostile file costs bounded memory
+// whatever its size. A longer line, a deeper nesting or a component with
+// more properties is refused (ErrInvalid). A component under VCALENDAR
+// whose lines, its children's included, weigh more than MaxComponent, or
+// that holds a line with more than MaxParams parameters, more than
+// MaxParamValues values for one of them or a name longer than MaxName, is
+// handed over TooLarge, without its content; the same in the VCALENDAR's
+// own properties is ErrInvalid.
 const (
-	MaxLine  = 256 << 10 // bytes of one unfolded line
-	MaxDepth = 6         // VCALENDAR > VEVENT > VALARM nests 3
-	MaxProps = 2000      // properties of one component
+	MaxLine        = 256 << 10 // bytes of one unfolded line
+	MaxDepth       = 6         // VCALENDAR > VEVENT > VALARM nests 3
+	MaxProps       = 2000      // properties of one component
+	MaxComponent   = 1 << 20   // bytes of one component under VCALENDAR
+	MaxParams      = 32        // parameters of one line
+	MaxParamValues = 64        // values of one parameter
+	MaxName        = 255       // bytes of a property or parameter name
 )
+
+// paramCost is what one parameter value weighs against MaxComponent
+// besides its bytes: an empty value takes one comma of the file but a
+// string header in memory.
+const paramCost = 16
+
+// errLineTooLarge: a line over MaxParams, MaxParamValues or MaxName.
+var errLineTooLarge = errors.New("ical: line over the limits")
 
 // Prop is one content line: "DTSTART;TZID=Europe/Paris:20261204T090000".
 type Prop struct {
@@ -58,6 +75,10 @@ type Component struct {
 	Name     string
 	Props    []Prop
 	Children []*Component
+	// TooLarge is a component under VCALENDAR over the limits of the
+	// reader: it keeps only its first SUMMARY, to name it, and no child.
+	// The caller skips it (too_large).
+	TooLarge bool
 }
 
 // Get returns the first property name.
@@ -116,6 +137,10 @@ func Decode(r io.Reader, fn func(cal, c *Component) error) (*Component, error) {
 	cal := &Component{Name: "VCALENDAR"}
 	var stack []*Component
 	seen := false
+	// used is what the lines of the component under VCALENDAR being read
+	// weigh, its children's included; calUsed is the same for the
+	// VCALENDAR's own properties.
+	used, calUsed := 0, 0
 	for {
 		line, err := lr.next()
 		if errors.Is(err, io.EOF) {
@@ -124,9 +149,14 @@ func Decode(r io.Reader, fn func(cal, c *Component) error) (*Component, error) {
 		if err != nil {
 			return nil, err
 		}
-		p, err := parseLine(line)
+		p, values, err := readLine(line)
+		cost := len(line) + paramCost*values
+		if errors.Is(err, errLineTooLarge) && len(stack) >= 2 && p.Name != "BEGIN" && p.Name != "END" {
+			stack[1].drop()
+			continue
+		}
 		if err != nil {
-			return nil, err
+			return nil, ErrInvalid
 		}
 		switch p.Name {
 		case "BEGIN":
@@ -142,6 +172,12 @@ func Decode(r io.Reader, fn func(cal, c *Component) error) (*Component, error) {
 				stack = append(stack, cal)
 				continue
 			}
+			if len(stack) == 1 {
+				used = 0
+			}
+			if used += cost; used > MaxComponent && len(stack) >= 2 {
+				stack[1].drop()
+			}
 			stack = append(stack, &Component{Name: name})
 		case "END":
 			if len(stack) == 0 || strings.ToUpper(p.Value) != stack[len(stack)-1].Name {
@@ -156,14 +192,30 @@ func Decode(r io.Reader, fn func(cal, c *Component) error) (*Component, error) {
 					return nil, err
 				}
 			default:
-				parent := stack[len(stack)-1]
-				parent.Children = append(parent.Children, done)
+				if parent := stack[len(stack)-1]; !stack[1].TooLarge {
+					parent.Children = append(parent.Children, done)
+				}
 			}
 		default:
-			if len(stack) == 0 {
+			switch len(stack) {
+			case 0:
 				return nil, ErrInvalid
+			case 1:
+				if calUsed += cost; calUsed > MaxComponent {
+					return nil, ErrInvalid
+				}
+			default:
+				if used += cost; used > MaxComponent {
+					stack[1].drop()
+				}
 			}
 			top := stack[len(stack)-1]
+			if stack[len(stack)-1] != cal && stack[1].TooLarge {
+				if top == stack[1] && p.Name == "SUMMARY" && !top.Has("SUMMARY") {
+					top.Props = append(top.Props, p)
+				}
+				continue
+			}
 			if len(top.Props) >= MaxProps {
 				return nil, ErrInvalid
 			}
@@ -174,6 +226,19 @@ func Decode(r io.Reader, fn func(cal, c *Component) error) (*Component, error) {
 		return nil, ErrInvalid
 	}
 	return cal, nil
+}
+
+// drop marks c TooLarge and lets go of its content but its first SUMMARY.
+func (c *Component) drop() {
+	if c.TooLarge {
+		return
+	}
+	c.TooLarge = true
+	summary, ok := c.Get("SUMMARY")
+	c.Props, c.Children = nil, nil
+	if ok {
+		c.Props = []Prop{summary}
+	}
 }
 
 // lineReader reads unfolded lines: a line that starts with a space or a tab
@@ -262,31 +327,52 @@ func isNameByte(c byte) bool {
 
 // parseLine reads "NAME;P=a,"b:c";Q=d:value".
 func parseLine(line string) (Prop, error) {
+	p, _, err := readLine(line)
+	return p, err
+}
+
+// readLine is parseLine that also counts the values of the parameters.
+// Past MaxName, MaxParams or MaxParamValues it stops with errLineTooLarge,
+// the name read when it got that far.
+func readLine(line string) (p Prop, values int, err error) {
 	i := 0
 	for i < len(line) && isNameByte(line[i]) {
 		i++
 	}
 	if i == 0 || i == len(line) {
-		return Prop{}, ErrInvalid
+		return Prop{}, 0, ErrInvalid
 	}
-	p := Prop{Name: strings.ToUpper(line[:i])}
+	if i > MaxName {
+		return Prop{}, 0, errLineTooLarge
+	}
+	p = Prop{Name: strings.ToUpper(line[:i])}
+	params := 0
 	for line[i] == ';' {
+		if params++; params > MaxParams {
+			return Prop{Name: p.Name}, values, errLineTooLarge
+		}
 		i++
 		j := i
 		for j < len(line) && isNameByte(line[j]) {
 			j++
 		}
 		if j == i || j == len(line) || line[j] != '=' {
-			return Prop{}, ErrInvalid
+			return Prop{}, 0, ErrInvalid
+		}
+		if j-i > MaxName {
+			return Prop{Name: p.Name}, values, errLineTooLarge
 		}
 		name := strings.ToUpper(line[i:j])
 		i = j + 1
-		for {
+		for n := 1; ; n++ {
+			if n > MaxParamValues {
+				return Prop{Name: p.Name}, values, errLineTooLarge
+			}
 			var v string
 			if i < len(line) && line[i] == '"' {
 				end := strings.IndexByte(line[i+1:], '"')
 				if end < 0 {
-					return Prop{}, ErrInvalid
+					return Prop{}, 0, ErrInvalid
 				}
 				v, i = line[i+1:i+1+end], i+end+2
 			} else {
@@ -300,6 +386,7 @@ func parseLine(line string) (Prop, error) {
 				p.Params = map[string][]string{}
 			}
 			p.Params[name] = append(p.Params[name], v)
+			values++
 			if i < len(line) && line[i] == ',' {
 				i++
 				continue
@@ -307,14 +394,14 @@ func parseLine(line string) (Prop, error) {
 			break
 		}
 		if i >= len(line) {
-			return Prop{}, ErrInvalid
+			return Prop{}, 0, ErrInvalid
 		}
 	}
 	if line[i] != ':' {
-		return Prop{}, ErrInvalid
+		return Prop{}, 0, ErrInvalid
 	}
 	p.Value = line[i+1:]
-	return p, nil
+	return p, values, nil
 }
 
 // Escape writes s as a TEXT value: backslash, semicolon, comma and line
