@@ -63,6 +63,9 @@ func (a *Addon) Handler() http.Handler {
 	route("PUT /notes/{id}/links/{node}", a.linkNote)
 	route("DELETE /notes/{id}/links/{link}", a.unlinkNote)
 	route("GET /search", a.searchNotes)
+	route("GET /export", a.exportNotes)
+	route("POST /import/merge", a.importNotes(false))
+	route("POST /import/replace", a.importNotes(true))
 	for _, kind := range []string{"notebooks", "tags"} {
 		route("GET /"+kind, a.listLabels(kind))
 		route("POST /"+kind, a.createLabel(kind))
@@ -296,9 +299,16 @@ func (in *noteInput) check(w http.ResponseWriter) bool {
 	return true
 }
 
-// inTx runs fn in a transaction of the addon's database.
-func inTx(ctx context.Context, h addon.Host, fn func(tx *sql.Tx) error) error {
-	tx, err := h.DB().BeginTx(ctx, nil)
+// txBeginner opens a transaction: the addon's database, or one connection
+// of it (an import, with a page cache of its own).
+type txBeginner interface {
+	BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error)
+}
+
+// inTx runs fn in a transaction of db, on ctx: always the request's own
+// context, which a change of the account cancels (BeginTx then fails).
+func inTx(ctx context.Context, db txBeginner, fn func(tx *sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -344,7 +354,7 @@ func (a *Addon) createNote(w http.ResponseWriter, r *http.Request, h addon.Host,
 	if in.TagIDs != nil {
 		n.tags = *in.TagIDs
 	}
-	err := inTx(r.Context(), h, func(tx *sql.Tx) error {
+	err := inTx(r.Context(), h.DB(), func(tx *sql.Tx) error {
 		if err := applyRefs(r.Context(), tx, caller, in); err != nil {
 			return err
 		}
@@ -383,7 +393,7 @@ func (a *Addon) updateNote(w http.ResponseWriter, r *http.Request, h addon.Host,
 		return
 	}
 	var n note
-	err := inTx(r.Context(), h, func(tx *sql.Tx) error {
+	err := inTx(r.Context(), h.DB(), func(tx *sql.Tx) error {
 		var err error
 		if n, err = ownedNote(r.Context(), tx, caller, r.PathValue("id"), Edit); err != nil {
 			return err
@@ -452,7 +462,7 @@ func equalIDs(a, b []int64) bool {
 
 func (a *Addon) deleteNote(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
 	var n note
-	err := inTx(r.Context(), h, func(tx *sql.Tx) error {
+	err := inTx(r.Context(), h.DB(), func(tx *sql.Tx) error {
 		var err error
 		if n, err = ownedNote(r.Context(), tx, caller, r.PathValue("id"), Delete); err != nil {
 			return err
@@ -717,9 +727,17 @@ func (a *Addon) createLabel(kind string) func(http.ResponseWriter, *http.Request
 			return
 		}
 		l := label{name: name, created: h.Now().UnixMilli()}
-		err := inTx(r.Context(), h, func(tx *sql.Tx) error {
+		err := inTx(r.Context(), h.DB(), func(tx *sql.Tx) error {
 			if taken, err := nameTaken(r.Context(), tx, kind, caller.ID, name, 0); err != nil || taken {
 				return cmpErr(err, errNameTaken)
+			}
+			var count int64
+			if err := tx.QueryRowContext(r.Context(), `SELECT count(*) FROM `+labelTables[kind].table+` WHERE owner_id = ?`,
+				int64(caller.ID)).Scan(&count); err != nil {
+				return err
+			}
+			if limit := labelLimits[kind]; count >= limit {
+				return &overLimit{Unit: kind, Existing: count, Adding: 1, Limit: limit}
 			}
 			res, err := tx.ExecContext(r.Context(), labelTables[kind].insert, int64(caller.ID), name, sortKey(name), l.created)
 			if err != nil {
@@ -728,6 +746,10 @@ func (a *Addon) createLabel(kind string) func(http.ResponseWriter, *http.Request
 			l.id, err = res.LastInsertId()
 			return err
 		})
+		if ol := (*overLimit)(nil); errors.As(err, &ol) {
+			writeOverLimit(w, "notes_over_limit", "you have reached the limit of your "+kind, ol)
+			return
+		}
 		if err != nil {
 			fail(w, h, err)
 			return
@@ -764,7 +786,7 @@ func (a *Addon) renameLabel(kind string) func(http.ResponseWriter, *http.Request
 			return
 		}
 		var l label
-		err = inTx(r.Context(), h, func(tx *sql.Tx) error {
+		err = inTx(r.Context(), h.DB(), func(tx *sql.Tx) error {
 			if err := ownedObject(r.Context(), tx, labelTables[kind].table, caller, id, Edit); err != nil {
 				return err
 			}
@@ -792,7 +814,7 @@ func (a *Addon) deleteLabel(kind string) func(http.ResponseWriter, *http.Request
 	return func(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
 		id, err := labelID(r)
 		if err == nil {
-			err = inTx(r.Context(), h, func(tx *sql.Tx) error {
+			err = inTx(r.Context(), h.DB(), func(tx *sql.Tx) error {
 				if err := ownedObject(r.Context(), tx, labelTables[kind].table, caller, id, Delete); err != nil {
 					return err
 				}
