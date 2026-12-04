@@ -262,7 +262,7 @@ func printSummary(w io.Writer, lang, file string, m *serverbackup.Manifest, end 
 
 // backupMessages are the texts of orrby backup.
 //
-//nolint:misspell // French messages
+//nolint:misspell,gosec // French messages; G101: texts about a passphrase, not credentials
 var backupMessages = map[string]map[string]string{
 	"en": {
 		"passphrase_prompt":     "Passphrase of the backup: ",

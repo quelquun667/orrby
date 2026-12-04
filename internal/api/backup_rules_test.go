@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -25,7 +26,7 @@ func TestValidateBackupSchedule(t *testing.T) {
 		{backupSchedule{Frequency: backupDaily, Time: "1:00", Keep: 1}, errBackupInvalidSchedule},
 		{backupSchedule{Frequency: backupDaily, Time: "+1:00", Keep: 1}, errBackupInvalidSchedule},
 	} {
-		if got := validateBackupSchedule(c.s); got != c.want {
+		if got := validateBackupSchedule(c.s); !errors.Is(got, c.want) {
 			t.Errorf("%+v: %v, want %v", c.s, got, c.want)
 		}
 	}

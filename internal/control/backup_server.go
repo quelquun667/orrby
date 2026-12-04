@@ -110,5 +110,5 @@ func backupError(err error) *Error {
 func (s *Server) write(c *net.UnixConn, r Response) bool {
 	r.V, r.Lang = Version, s.o.Lang
 	_ = c.SetWriteDeadline(time.Now().Add(writeWait))
-	return json.NewEncoder(c).Encode(r) == nil
+	return json.NewEncoder(c).Encode(r) == nil //nolint:gosec // G117: the temporary password of a reset, for the local socket only
 }
