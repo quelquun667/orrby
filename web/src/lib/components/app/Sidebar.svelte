@@ -25,6 +25,7 @@
 	import { spaces } from '#lib/files/spaces.svelte.ts';
 	import {
 		nav_admin,
+		nav_admin_update,
 		nav_favorites,
 		nav_home,
 		nav_main_label,
@@ -242,6 +243,7 @@
 				current={page.url.pathname.startsWith('/admin')}
 				label={nav_admin()}
 				icon={ShieldIcon}
+				dot={session.update ? nav_admin_update() : undefined}
 				{collapsed}
 				tall={drawer}
 				onclick={onnavigate}

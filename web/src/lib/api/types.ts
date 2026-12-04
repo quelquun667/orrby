@@ -1515,6 +1515,19 @@ export interface MeResponse extends UserResponse {
 	canCreateLinks: boolean;
 	/** #329: how this session confirms a sensitive action, and until when its last confirmation holds. */
 	confirm: ConfirmState;
+	/**
+	 * 1.2: a newer release is out. Only for administrators, and only when the
+	 * check is on and the running build is an older release; absent
+	 * otherwise. Decided by the server at each read, so it goes by itself
+	 * once Orrby runs the new version.
+	 */
+	update?: MeUpdate;
+}
+
+/** GET /auth/me `update`: the running version and the newer release, "X.Y.Z". */
+export interface MeUpdate {
+	current: string;
+	latest: string;
 }
 
 export interface UsersResponse {
@@ -1925,6 +1938,13 @@ export interface AdminSettings {
 	 * from v0.5, and the pages built before it do not have to name it.
 	 */
 	linkCreation?: LinkCreationDefault;
+	/**
+	 * 1.2, key `update_check`: the daily check for a new version
+	 * (`AdminUpdates`), on by default. Turned back on, the server asks at
+	 * once (`AdminUpdates.checking`). Optional: a server before 1.2 does not
+	 * send it.
+	 */
+	updateCheck?: boolean;
 }
 
 /**
@@ -1953,7 +1973,46 @@ export interface AdminAbout {
 	version: string;
 	dataDir: string;
 	schemaVersion: number;
+	/** 1.2: the check for a new version. Optional: a server before 1.2 does not send it. */
+	updates?: AdminUpdates;
 }
+
+/**
+ * The check for a new version (GET /admin/about `updates`). Once a day the
+ * server asks GitHub for the latest release, sending nothing else; it never
+ * updates itself. The switch is `AdminSettings.updateCheck`.
+ *
+ * `state`: `off` (the switch is off: nothing is asked, and `latest`,
+ * `releaseUrl`, the dates and the error are empty), `pending` (on, no answer
+ * yet), `available` (`latest` is newer than `current`), `up_to_date`, or
+ * `unreleased_build` (the running build is not a release, `dev` or a commit:
+ * `latest` is shown, never compared).
+ */
+export interface AdminUpdates {
+	enabled: boolean;
+	/** The switch was just turned back on and its request is not done: read again. */
+	checking: boolean;
+	state: UpdateState;
+	current: string;
+	/** "X.Y.Z", or "" before the first answer. */
+	latest: string;
+	/** The release page of `latest`, built by the server ("" when none). */
+	releaseUrl: string;
+	/** The last request that succeeded, and the last one (ISO dates). */
+	checkedAt: string | null;
+	attemptAt: string | null;
+	/** The last request failed: why ("" when it succeeded); `errorStatus` for `status`. */
+	error: '' | UpdateError;
+	errorStatus: number;
+	/** How Orrby is installed: `docker` (the published image) or `binary`. */
+	install: 'docker' | 'binary';
+	/** The processor (Go's GOARCH: amd64, arm64), for the archive to download. */
+	arch: string;
+}
+
+export type UpdateState = 'off' | 'pending' | 'available' | 'up_to_date' | 'unreleased_build';
+export type UpdateError =
+	'network' | 'timeout' | 'redirect' | 'status' | 'too_large' | 'invalid_response';
 
 /** A team space or mounted folder the caller may open, for the "Team spaces" block. */
 export interface HomeSpace {

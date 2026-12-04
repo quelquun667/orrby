@@ -24,6 +24,7 @@ import * as hist from './mock-history.ts';
 import * as mnt from './mock-mounts.ts';
 import { mockPreviewUrl } from './mock-previews.ts';
 import * as store from './mock-storage.ts';
+import * as upd from './mock-updates.ts';
 import * as v02 from './mock-v02.ts';
 import * as v02b from './mock-v02b.ts';
 import { FILE_CATEGORIES } from './types.ts';
@@ -114,6 +115,8 @@ interface State {
 	homeDiskForQuotaUsers?: boolean;
 	/** Admin setting `linkCreation`; absent in older stored states: everyone. */
 	linkCreation?: LinkCreationDefault;
+	/** 1.2: the check for a new version (mock-updates.ts); absent: the demo's default. */
+	updates?: upd.MockUpdates;
 	/** Addons, favorites (mock-v02.ts); absent in older stored states: the demo. */
 	v02?: v02.V02State;
 	/** Home layouts, content hashes (mock-v02b.ts); absent in older stored states: none. */
@@ -160,6 +163,8 @@ export interface MockOptions {
 	 * duplicates and a file still waiting for its hash (mock-v02b.ts).
 	 */
 	demoCleanup?: boolean;
+	/** 1.2: the check for a new version, `&update=` (mock-updates.ts). */
+	demoUpdate?: upd.UpdateDemo;
 	/**
 	 * Node ids hidden from the signed-in person by an access entry, for the
 	 * version history routes only (the mock has no access entries): what hangs
@@ -829,8 +834,12 @@ export function createMockApi(options: MockOptions = {}): Api {
 
 		async adminAbout() {
 			await delay();
-			adminUser(read());
-			return { version: '0.1.0-dev', dataDir: '/data', schemaVersion: 14 };
+			const state = read();
+			adminUser(state);
+			state.updates ??= {};
+			const updates = upd.mockAboutUpdates(state.updates, options.demoUpdate);
+			write(state);
+			return { version: updates.current, dataDir: '/data', schemaVersion: 14, updates };
 		},
 
 		async adminSettings() {
@@ -839,7 +848,8 @@ export function createMockApi(options: MockOptions = {}): Api {
 			adminUser(state);
 			return {
 				homeDiskForQuotaUsers: state.homeDiskForQuotaUsers === true,
-				linkCreation: state.linkCreation ?? 'everyone'
+				linkCreation: state.linkCreation ?? 'everyone',
+				updateCheck: upd.updateCheckOn(state.updates, options.demoUpdate)
 			};
 		},
 
@@ -851,7 +861,10 @@ export function createMockApi(options: MockOptions = {}): Api {
 			for (const [key, value] of Object.entries(request as Record<string, unknown>)) {
 				if (key === 'linkCreation') {
 					if (value !== 'everyone' && value !== 'allowed_only') fields[key] = 'invalid';
-				} else if (key !== 'homeDiskForQuotaUsers' || typeof value !== 'boolean') {
+				} else if (
+					(key !== 'homeDiskForQuotaUsers' && key !== 'updateCheck') ||
+					typeof value !== 'boolean'
+				) {
 					fields[key] = 'invalid';
 				}
 			}
@@ -860,10 +873,15 @@ export function createMockApi(options: MockOptions = {}): Api {
 				state.homeDiskForQuotaUsers = request.homeDiskForQuotaUsers;
 			}
 			if (request.linkCreation !== undefined) state.linkCreation = request.linkCreation;
+			if (request.updateCheck !== undefined) {
+				state.updates ??= {};
+				upd.setUpdateCheck(state.updates, options.demoUpdate, request.updateCheck);
+			}
 			write(state);
 			return {
 				homeDiskForQuotaUsers: state.homeDiskForQuotaUsers === true,
-				linkCreation: state.linkCreation ?? 'everyone'
+				linkCreation: state.linkCreation ?? 'everyone',
+				updateCheck: upd.updateCheckOn(state.updates, options.demoUpdate)
 			};
 		},
 
@@ -1188,7 +1206,11 @@ export function createMockApi(options: MockOptions = {}): Api {
 				addons: v02.meAddons(v02State(state)),
 				canCreateLinks: user.linkPermission?.effective === true,
 				// #329: only the demo (`demoConfirm`) asks a confirmation (mock-confirm.ts).
-				confirm: { method: 'password', needsCode: false, until: null }
+				confirm: { method: 'password', needsCode: false, until: null },
+				// 1.2: only administrators are told (mock-updates.ts).
+				update: user.isAdmin
+					? upd.mockMeUpdate(state.updates, options.demoUpdate)
+					: undefined
 			};
 		},
 

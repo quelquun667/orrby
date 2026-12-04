@@ -12,6 +12,11 @@ published.
 
 ### Added
 
+- Orrby tells administrators when a new version is out: a banner in
+  Administration, a dot on its menu entry, and in Administration, About, the
+  steps to update Docker Compose or the binary, with the commands to copy.
+  Once a day it asks GitHub for the latest version number and sends nothing
+  else; a switch in About turns it off. Orrby never updates itself.
 - Notes: export all your notes as Markdown files in a zip (a folder per
   notebook, tags and pins kept), and import such a zip, or the Markdown
   files of another app, by merging (nothing doubled) or replacing.
