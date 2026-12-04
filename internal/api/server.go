@@ -32,6 +32,7 @@ import (
 	"github.com/quelquun667/orrby/internal/storage"
 	"github.com/quelquun667/orrby/internal/tasks"
 	"github.com/quelquun667/orrby/internal/tools"
+	"github.com/quelquun667/orrby/internal/update"
 )
 
 // Rate limits. Login attempts are counted per (client IP, username), per
@@ -87,6 +88,10 @@ type Options struct {
 	// GET /admin/about; SchemaVersion is what db.Migrate returned.
 	Version       string
 	SchemaVersion int64
+	// Updates is the check for a new version (internal/update; nil: none,
+	// the switch is saved all the same). Install is update.InstallKind.
+	Updates UpdateChecker
+	Install string
 	// SecretKeyPath is the secrets store's key file (config.SecretKeyPath).
 	SecretKeyPath string
 	// UploadDir holds unfinished uploads (absolute path, created if missing).
@@ -160,6 +165,9 @@ type Server struct {
 	// version and schemaVersion are reported by GET /admin/about.
 	version       string
 	schemaVersion int64
+	// updates and install: the check for a new version (updates.go).
+	updates UpdateChecker
+	install string
 	// diskStats measures a disk (total and free bytes) for the home page;
 	// nil is statfs (tests hand their own).
 	diskStats func(path string) (total, free uint64, err error)
@@ -403,6 +411,8 @@ func NewServer(o Options) (*Server, error) {
 		dataDir:           o.DataDir,
 		version:           o.Version,
 		schemaVersion:     o.SchemaVersion,
+		updates:           o.Updates,
+		install:           update.InstallKind(o.Install),
 		previews:          newPreviewState(o.DataDir, o.MemoryTotal),
 		hashes:            newHashState(o.HashMaxMBps),
 		heavySlots:        o.HeavySlots,
