@@ -99,6 +99,11 @@ describe('the end of a restore at setup', () => {
 		expect(done?.textContent).toContain(m.restore_done_ready());
 		expect(goto).not.toHaveBeenCalled();
 		expect(failed).not.toHaveBeenCalled();
+		// The button's coming is said by the status line, and the focus is on it.
+		const status = done?.querySelector('[role="status"]');
+		expect(status?.textContent).toContain(m.restore_done_open());
+		const open = document.querySelector<HTMLButtonElement>('[data-restore-open]');
+		expect(document.activeElement).toBe(open);
 
 		document.querySelector<HTMLButtonElement>('[data-restore-open]')!.click();
 		await settle();

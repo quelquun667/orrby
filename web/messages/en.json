@@ -4220,7 +4220,7 @@
 	"restore_running_text": "The files are being put back. You can keep this page open: it follows the restore.",
 	"restore_done_title": "Restore finished",
 	"restore_done_waiting": "Orrby is restarting. This page waits for its answer.",
-	"restore_done_ready": "Orrby answers again.",
+	"restore_done_ready": "Orrby answers again. The “Go to the sign-in” button is ready.",
 	"restore_done_open": "Go to the sign-in",
 	"restore_done_slow": "Orrby is slow to answer. Reload the page in a moment: the sign-in should show.",
 	"restore_failed_title": "The restore failed",

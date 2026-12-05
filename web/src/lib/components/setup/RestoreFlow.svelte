@@ -17,7 +17,6 @@
 	import {
 		JOB_POLL_MS,
 		resumable,
-		serverUploads,
 		sourceOf,
 		startRestoreUpload,
 		waitForServer,
@@ -172,7 +171,7 @@
 				// Read before each request: after a restart, the new code typed is the one sent.
 				code: () => run((code) => Promise.resolve(code)),
 				// The same file (name and size) continues an upload the server holds (GET /setup/restore).
-				serverUploads: serverUploads(info)
+				serverUpload: info?.upload ?? null
 			},
 			{
 				onProgress: (received, total) => {
@@ -337,6 +336,13 @@
 		});
 		if (result === 'cancelled') return;
 		waiting = result === 'ready' ? 'ready' : 'timeout';
+		// The status line says the button is there (role="status"); focus goes to it too, unless
+		// the person moved it elsewhere on the page meanwhile.
+		await tick();
+		const active = document.activeElement;
+		if (!active || active === document.body || container?.contains(active)) {
+			container?.querySelector<HTMLElement>('[data-restore-open]')?.focus();
+		}
 	}
 
 	onDestroy(() => {
