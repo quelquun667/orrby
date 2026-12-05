@@ -746,7 +746,7 @@
 	"checkup_s3_access_key": "Le service ne reconnaît pas cette clé d’accès.",
 	"checkup_s3_access_key_todo": "Copiez de nouveau la clé d’accès.",
 	"checkup_s3_bucket_ok": "Le bucket existe et Orrby y a accès.",
-	"checkup_s3_bucket_title": "Bucket",
+	"checkup_s3_bucket_title": "Compartiment",
 	"checkup_s3_clock_no_date": "Le service n’a pas donné son heure.",
 	"checkup_s3_clock_no_date_todo": "Vérifiez que cette machine est à l’heure.",
 	"checkup_s3_clock_ok": "L’horloge du service et celle d’Orrby sont d’accord.",
@@ -986,7 +986,7 @@
 	"field_folder_name": "Nom du dossier",
 	"field_password": "Mot de passe",
 	"field_s3_access_key": "Clé d’accès",
-	"field_s3_bucket": "Bucket",
+	"field_s3_bucket": "Compartiment",
 	"field_s3_endpoint": "Adresse du service (endpoint)",
 	"field_s3_path_style": "Adressage par chemin (path-style)",
 	"field_s3_path_style_hint": "Nécessaire pour MinIO et la plupart des S3 auto-hébergés. À désactiver pour AWS.",
@@ -4205,7 +4205,7 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "1 objet manquant : le stockage ne l’avait plus avant la sauvegarde.",
+				"countPlural=one": "{count} objet manquant : le stockage ne l’avait plus avant la sauvegarde.",
 				"countPlural=other": "{count} objets manquants : le stockage ne les avait plus avant la sauvegarde."
 			}
 		}
@@ -4344,7 +4344,7 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "1 archive envoyée",
+				"countPlural=one": "{count} archive envoyée",
 				"countPlural=other": "{count} archives envoyées"
 			}
 		}
@@ -4354,7 +4354,7 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "1 archive effacée du compartiment",
+				"countPlural=one": "{count} archive effacée du compartiment",
 				"countPlural=other": "{count} archives effacées du compartiment"
 			}
 		}
@@ -4364,7 +4364,7 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "Le fournisseur a refusé d’effacer 1 ancienne archive",
+				"countPlural=one": "Le fournisseur a refusé d’effacer {count} ancienne archive",
 				"countPlural=other": "Le fournisseur a refusé d’effacer {count} anciennes archives"
 			}
 		}

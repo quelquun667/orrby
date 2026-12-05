@@ -445,3 +445,15 @@ describe('one "Save" for the two forms of the page', () => {
 		expect(autoSwitch().getAttribute('aria-checked')).toBe('false');
 	});
 });
+
+describe('the counts of a copy in French', () => {
+	// French reads 0 as "one": a text that wrote "1" in that variant said "1 archive
+	// envoyée" for a copy that sent nothing (a failed copy, seen on a real server).
+	it('say 0, not 1, when nothing was sent or removed', () => {
+		const fr = { locale: 'fr' as const };
+		expect(m.offsite_last_sent({ count: 0 }, fr)).toBe('0 archive envoyée');
+		expect(m.offsite_last_removed({ count: 0 }, fr)).toBe('0 archive effacée du compartiment');
+		expect(m.offsite_last_sent({ count: 1 }, fr)).toBe('1 archive envoyée');
+		expect(m.offsite_last_sent({ count: 2 }, fr)).toBe('2 archives envoyées');
+	});
+});
