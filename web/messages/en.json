@@ -727,6 +727,8 @@
 	"checkup_running": "Checkup running…",
 	"checkup_s3_access_key": "The service does not recognize this access key.",
 	"checkup_s3_access_key_todo": "Copy the access key again.",
+	"checkup_s3_bucket_list_denied": "These keys may not list the bucket. The off-site copy lists its prefix to know which copies to remove.",
+	"checkup_s3_bucket_list_denied_todo": "Allow `s3:ListBucket` on this prefix.",
 	"checkup_s3_bucket_ok": "The bucket exists and Orrby can reach it.",
 	"checkup_s3_bucket_title": "Bucket",
 	"checkup_s3_clock_no_date": "The service did not give its time.",

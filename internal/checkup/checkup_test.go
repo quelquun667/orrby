@@ -138,3 +138,47 @@ func TestS3Findings(t *testing.T) {
 		})
 	}
 }
+
+// Keys that may not list the bucket are fine for the storage and a problem
+// for the off-site copy, which lists its prefix on every copy.
+func TestOffsiteS3FindingsListDenied(t *testing.T) {
+	steps := func() []storage.S3StepResult {
+		out := make([]storage.S3StepResult, 0, 7)
+		for _, st := range []storage.S3Step{storage.S3StepReach, storage.S3StepClock, storage.S3StepCredentials,
+			storage.S3StepBucket, storage.S3StepWrite, storage.S3StepRead, storage.S3StepDelete} {
+			out = append(out, storage.S3StepResult{Step: st, Outcome: storage.S3OK})
+		}
+		return out
+	}
+	bucket := func(fs []Finding) Finding {
+		for _, f := range fs {
+			if f.ID == "s3.bucket" {
+				return f
+			}
+		}
+		t.Fatal("no s3.bucket finding")
+		return Finding{}
+	}
+	denied := storage.S3TestReport{Steps: steps(), ClockKnown: true, ListDenied: true}
+	if got := bucket(OffsiteS3Findings(denied)); got.Status != Problem || got.Reason != ReasonListDenied {
+		t.Errorf("off-site, listing denied: s3.bucket = %+v", got)
+	}
+	if n := len(OffsiteS3Findings(denied)); n != 7 {
+		t.Errorf("off-site, listing denied: %d findings, want 7 (the bucket line is replaced)", n)
+	}
+	// The storage does not list: the same report stays ok.
+	if got := bucket(S3Findings(denied)); got.Status != OK || got.Reason != "" {
+		t.Errorf("storage, listing denied: s3.bucket = %+v", got)
+	}
+	// Listing allowed: nothing changes.
+	allowed := storage.S3TestReport{Steps: steps(), ClockKnown: true}
+	if got := bucket(OffsiteS3Findings(allowed)); got.Status != OK || got.Reason != "" {
+		t.Errorf("off-site, listing allowed: s3.bucket = %+v", got)
+	}
+	// A bucket that failed keeps its own reason.
+	failed := storage.S3TestReport{Steps: steps(), ClockKnown: true, ListDenied: true}
+	failed.Steps[3] = storage.S3StepResult{Step: storage.S3StepBucket, Outcome: storage.S3Failed, Reason: storage.S3ReasonNoBucket}
+	if got := bucket(OffsiteS3Findings(failed)); got.Reason != storage.S3ReasonNoBucket {
+		t.Errorf("off-site, bucket missing: s3.bucket = %+v", got)
+	}
+}

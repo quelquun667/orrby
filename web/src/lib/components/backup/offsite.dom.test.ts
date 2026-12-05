@@ -196,6 +196,28 @@ describe('a form that is empty or wrong never leaves the browser', () => {
 		expect(section().querySelectorAll('[data-offsite-probe] li').length).toBe(1);
 		expect(pending.count).toBeGreaterThan(0);
 	});
+
+	it('says in words that the keys may not list the bucket, and what to allow', async () => {
+		vi.spyOn(api.serverBackup, 'saveOffsite').mockRejectedValue(
+			new ApiError(422, 'storage_test_failed', 'x', {
+				findings: [
+					{ id: 's3.reach', status: 'ok' },
+					{ id: 's3.bucket', status: 'problem', reason: 'list_denied' }
+				]
+			} as never)
+		);
+		mountPanel(savedOn());
+		type('offsite-bucket', 'another-bucket');
+		type('offsite-access-key', 'AKIA');
+		type('offsite-secret-key', 'secret');
+		await expect(pending.save()).rejects.toThrow();
+		await settle();
+		const line = section().querySelector('[data-offsite-probe] [data-check="s3.bucket"]')!;
+		expect(line.getAttribute('data-status')).toBe('problem');
+		expect(line.textContent).toContain(m.checkup_s3_bucket_list_denied());
+		expect(line.textContent).toContain(m.checkup_s3_bucket_list_denied_todo());
+		expect(line.textContent).not.toContain(m.checkup_unknown());
+	});
 });
 
 describe('the states of the section', () => {

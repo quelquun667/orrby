@@ -183,7 +183,7 @@ func (s *Server) adminOffsiteSave(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		findings := s.testS3(ctx, cfg)
+		findings := s.testOffsiteS3(ctx, cfg)
 		release()
 		if setupStorageTestFailed(findings) {
 			writeErrorBody(w, http.StatusUnprocessableEntity, errorDetail{Code: "storage_test_failed",

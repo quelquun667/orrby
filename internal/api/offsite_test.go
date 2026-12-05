@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/quelquun667/orrby/internal/auth"
+	"github.com/quelquun667/orrby/internal/checkup"
 	"github.com/quelquun667/orrby/internal/db/store"
 	"github.com/quelquun667/orrby/internal/netguard"
 	"github.com/quelquun667/orrby/internal/serverbackup"
@@ -687,6 +688,51 @@ func TestOffsitePutKeys(t *testing.T) {
 	}
 	o.srv.secrets = nil
 	wantBackupCode(t, o.put(offsiteBody(true, 3, "p/")), http.StatusServiceUnavailable, "vault_locked")
+}
+
+// Keys that may not list the bucket pass the storage test, but the copy
+// lists its prefix every time: turning the copy on with them is refused, with
+// a finding that says why, and nothing is saved. Turned off, nothing is
+// tested.
+func TestOffsiteListDeniedRefused(t *testing.T) {
+	o := newOffsiteEnv(t)
+	o.put(offsiteBody(true, 3, "p/"))
+	var steps []storage.S3StepResult
+	for _, st := range []storage.S3Step{storage.S3StepReach, storage.S3StepClock, storage.S3StepCredentials,
+		storage.S3StepBucket, storage.S3StepWrite, storage.S3StepRead, storage.S3StepDelete} {
+		steps = append(steps, storage.S3StepResult{Step: st, Outcome: storage.S3OK})
+	}
+	o.srv.checker.TestS3 = func(context.Context, storage.S3Config) storage.S3TestReport {
+		return storage.S3TestReport{Steps: steps, ClockKnown: true, ListDenied: true}
+	}
+	rec := o.put(offsiteBody(true, 5, "q/"))
+	wantBackupCode(t, rec, http.StatusUnprocessableEntity, "storage_test_failed")
+	var body struct {
+		Error struct {
+			Findings []checkup.Finding `json:"findings"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, f := range body.Error.Findings {
+		if f.ID == "s3.bucket" && f.Status == checkup.Problem && f.Reason == checkup.ReasonListDenied {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no s3.bucket list_denied problem in %s", rec.Body.String())
+	}
+	if st := o.state(); st.Offsite.S3.Prefix != "p/" || st.Offsite.Keep != 3 || !st.Offsite.Enabled {
+		t.Errorf("saved after a refused listing: %+v", st.Offsite)
+	}
+	// Off: nothing to list, the setting is saved.
+	wantStatus(t, o.put(offsiteBody(false, 5, "q/")), http.StatusOK)
+	// The storage test of the same keys stays ok.
+	if f := o.srv.testS3(t.Context(), storage.S3Config{}); !noProblem(f) {
+		t.Errorf("storage findings with a refused listing: %+v", f)
+	}
 }
 
 // The keys are never in a response, the audit log or the server's log,

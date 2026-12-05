@@ -745,6 +745,8 @@
 	"checkup_running": "Bilan en cours…",
 	"checkup_s3_access_key": "Le service ne reconnaît pas cette clé d’accès.",
 	"checkup_s3_access_key_todo": "Copiez de nouveau la clé d’accès.",
+	"checkup_s3_bucket_list_denied": "Ces clés ne peuvent pas lister le compartiment. La copie hors du serveur liste son préfixe pour savoir quelles copies effacer.",
+	"checkup_s3_bucket_list_denied_todo": "Autorisez `s3:ListBucket` sur ce préfixe.",
 	"checkup_s3_bucket_ok": "Le bucket existe et Orrby y a accès.",
 	"checkup_s3_bucket_title": "Compartiment",
 	"checkup_s3_clock_no_date": "Le service n’a pas donné son heure.",

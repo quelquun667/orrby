@@ -168,6 +168,10 @@ type S3TestReport struct {
 	// ClockKnown (the clock step is S3OK).
 	ClockSkew  time.Duration
 	ClockKnown bool
+	// ListDenied is true when the keys may not list the bucket. The storage
+	// does not need to list, so it is no failure here: callers that list
+	// (the off-site copy) make it one.
+	ListDenied bool
 }
 
 // S3TestTimeout bounds a whole TestS3.

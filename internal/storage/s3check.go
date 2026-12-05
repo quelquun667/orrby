@@ -183,6 +183,7 @@ func (t *s3Test) credentialsAndBucket(ctx context.Context, client *minio.Client,
 	case S3ReasonDenied:
 		t.add(S3StepCredentials, S3OK, "", "")
 		t.add(S3StepBucket, S3OK, "", "listing denied: "+detail)
+		t.rep.ListDenied = true
 		return true
 	case S3ReasonNoBucket, S3ReasonWrongRegion:
 		t.add(S3StepCredentials, S3OK, "", "")
