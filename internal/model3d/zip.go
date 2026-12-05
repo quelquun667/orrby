@@ -90,7 +90,7 @@ func openZip(r io.ReaderAt, size int64, lim Limits) (*zipDir, error) {
 	if length > maxCentralDir {
 		return nil, tooLarge("zip: central directory of %d bytes", length)
 	}
-	if off > uint64(end) || uint64(end)-off < length {
+	if off > uint64(end) || uint64(end)-off < length { //nolint:gosec // end ≥ 0, an offset in the file
 		return nil, corrupt("zip: central directory out of the file")
 	}
 	return &zipDir{r: r, size: size, off: int64(off), length: int64(length), //nolint:gosec // both < size

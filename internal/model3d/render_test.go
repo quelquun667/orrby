@@ -152,12 +152,13 @@ func TestRenderShading(t *testing.T) {
 }
 
 // Triangles far larger than the image are clipped before their pixels are
-// visited: unclipped, these would visit 10^12 pixels each.
+// visited: unclipped, these 2 000 triangles of 1 500 pixels a side would
+// visit 2.4 million pixels each, instead of the 4 096 of the image.
 func TestRenderClipsGiantTriangles(t *testing.T) {
 	m := &Mesh{}
 	for i := range 2000 {
-		g := oneTriangle(1e6)
-		base := uint32(len(m.Positions) / 3)
+		g := oneTriangle(100)
+		base := uint32(len(m.Positions) / 3) //nolint:gosec // a few hundred thousand
 		g.Positions[2] += float32(i)
 		m.Positions = append(m.Positions, g.Positions...)
 		m.Indices = append(m.Indices, base, base+1, base+2)
@@ -170,7 +171,7 @@ func TestRenderClipsGiantTriangles(t *testing.T) {
 	if _, err := Render(t.Context(), m, cam, DefaultStyle); err != nil {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > 2*time.Second {
 		t.Fatalf("took %v", d)
 	}
 }
@@ -178,7 +179,7 @@ func TestRenderClipsGiantTriangles(t *testing.T) {
 func TestRenderStopsOnCancel(t *testing.T) {
 	m := &Mesh{}
 	for range 70_000 {
-		base := uint32(len(m.Positions) / 3)
+		base := uint32(len(m.Positions) / 3) //nolint:gosec // a few hundred thousand
 		m.Positions = append(m.Positions, oneTriangle(1).Positions...)
 		m.Indices = append(m.Indices, base, base+1, base+2)
 	}
@@ -256,7 +257,7 @@ func differing(got *image.NRGBA, want image.Image) int {
 		for x := r.Min.X; x < r.Max.X; x++ {
 			a := got.NRGBAAt(x, y)
 			wr, wg, wb, _ := want.At(x, y).RGBA()
-			d := max(absDiff(a.R, uint8(wr>>8)), absDiff(a.G, uint8(wg>>8)), absDiff(a.B, uint8(wb>>8)))
+			d := max(absDiff(a.R, uint8(wr>>8)), absDiff(a.G, uint8(wg>>8)), absDiff(a.B, uint8(wb>>8))) //nolint:gosec // 16 bits to 8
 			if d > 8 {
 				n++
 			}

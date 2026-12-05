@@ -105,7 +105,7 @@ func (h *headerOnly) ReadAt(p []byte, off int64) (int, error) {
 }
 
 func TestSTLCountBeforeAnyRead(t *testing.T) {
-	h := &headerOnly{n: uint32(DefaultLimits.MaxTriangles + 1)}
+	h := &headerOnly{n: uint32(DefaultLimits.MaxTriangles + 1)} //nolint:gosec // 2 000 001
 	_, err := Read(h, 84+50*int64(h.n), STL, DefaultLimits)
 	wantErr(t, err, ErrTooLarge)
 	if h.read > 84 {
@@ -248,6 +248,8 @@ func Test3MF(t *testing.T) {
 	deep := strings.Repeat("<x>", 70) + strings.Repeat("</x>", 70)
 	lim := DefaultLimits
 	lim.MaxZipEntries = 1
+	small := DefaultLimits
+	small.MaxInflated = 4 << 20
 	for name, c := range map[string]struct {
 		data []byte
 		lim  Limits
@@ -261,8 +263,12 @@ func Test3MF(t *testing.T) {
 		"long attribute": {model3MF(t, tri3MF+`<x a="`+strings.Repeat("a", 2<<20)+`"/>`, `<item objectid="1"/>`), DefaultLimits, ErrTooLarge},
 		"entity":         {model3MF(t, tri3MF+`<x a="&ent;"/>`, `<item objectid="1"/>`), DefaultLimits, ErrCorrupt},
 		"entries":        {model3MF(t, tri3MF, `<item objectid="1"/>`), lim, ErrTooLarge},
-		"no build":       {model3MF(t, tri3MF, ``), DefaultLimits, ErrCorrupt},
-		"not a zip":      {[]byte("PK not really"), DefaultLimits, ErrCorrupt},
+		// Few tokens, each under 1 MiB, 5.4 MiB in all: only the shared
+		// counter of decompressed bytes stops it.
+		"inflated": {model3MF(t, tri3MF+strings.Repeat(`<x a="`+strings.Repeat("a", 900<<10)+`"/>`, 6), `<item objectid="1"/>`),
+			small, ErrTooLarge},
+		"no build":  {model3MF(t, tri3MF, ``), DefaultLimits, ErrCorrupt},
+		"not a zip": {[]byte("PK not really"), DefaultLimits, ErrCorrupt},
 	} {
 		_, err := read(c.data, ThreeMF, c.lim)
 		if !errorsIs(err, c.want) {

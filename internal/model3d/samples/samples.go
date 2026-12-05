@@ -474,7 +474,7 @@ func trap3MFBomb() ([]byte, error) {
 		}
 	}
 	f, err := zw.CreateRaw(&zip.FileHeader{Name: "3D/3dmodel.model", Method: zip.Deflate, CRC32: crc,
-		CompressedSize64: uint64(comp.Len()), UncompressedSize64: size})
+		CompressedSize64: uint64(comp.Len()), UncompressedSize64: size}) //nolint:gosec // about 1 MiB
 	if err != nil {
 		return nil, err
 	}
