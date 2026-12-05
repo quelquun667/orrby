@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/quelquun667/orrby/internal/serverbackup"
 )
@@ -228,15 +230,52 @@ func clampUint64(f float64) uint64 {
 	return uint64(f)
 }
 
-// backupArchiveName reports whether name may be served from the backup
-// folder: a single name, no path, that parse (serverbackup.ParseName)
-// recognizes. Pure.
+// backupArchiveName reports whether name is a backup the automatic backup
+// made in the backup folder: a single name, no path, that parse
+// (serverbackup.ParseName) recognizes. Only these are counted and removed
+// by the rotation. Pure.
 func backupArchiveName(name string, parse func(string) (time.Time, bool)) bool {
-	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`+"\x00") ||
-		filepath.Base(name) != name || strings.HasPrefix(name, ".") {
+	if !plainBackupFolderName(name) {
 		return false
 	}
 	_, ok := parse(name)
+	return ok
+}
+
+// plainBackupFolderName reports whether name is a single, visible name of
+// the backup folder: no path, no folder above, not hidden, no control
+// character, valid UTF-8. Pure.
+func plainBackupFolderName(name string) bool {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) ||
+		filepath.Base(name) != name || strings.HasPrefix(name, ".") || !utf8.ValidString(name) {
+		return false
+	}
+	return !strings.ContainsFunc(name, unicode.IsControl)
+}
+
+// folderArchiveTime returns the date of an archive of the backup folder
+// that may be listed, downloaded or restored, and false for any other name:
+// a backup the automatic backup made (backupArchiveName), dated by its
+// name, or any other plain name that ends in serverbackup.Ext (an archive
+// named by hand, as orrby backup --out manual.orrby writes it), dated by
+// modTime, the file's modification time. The rotation never uses it. Pure.
+func folderArchiveTime(name string, modTime time.Time, parse func(string) (time.Time, bool)) (time.Time, bool) {
+	if !plainBackupFolderName(name) {
+		return time.Time{}, false
+	}
+	if at, ok := parse(name); ok {
+		return at, true
+	}
+	// ".orrby" alone is hidden: plainBackupFolderName refused it above.
+	if !strings.HasSuffix(name, serverbackup.Ext) {
+		return time.Time{}, false
+	}
+	return modTime, true
+}
+
+// folderArchiveName reports whether folderArchiveTime takes name. Pure.
+func folderArchiveName(name string, parse func(string) (time.Time, bool)) bool {
+	_, ok := folderArchiveTime(name, time.Time{}, parse)
 	return ok
 }
 

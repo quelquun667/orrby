@@ -370,6 +370,9 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.clearSetupCode()
+	// The objects a restore that failed or was left wrote to the local
+	// storage are of no use to this new server (restore_ledger.go).
+	s.settleRestoreLedger(r.Context(), nil)
 	// An archive sent to restore is of no use once setup is done; the next
 	// start would remove it too (initRestore). A PATCH still under way
 	// writes at most the size its creation checked, to a removed file.

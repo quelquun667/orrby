@@ -34,8 +34,9 @@
 	 * the server's folder, or one sent from this device by tus, resumable),
 	 * the passphrase, the summary of what the archive holds, then the restore
 	 * with its progress. When the job is done the server restarts by itself:
-	 * the screen waits for `/healthz`, then for the setup status to say
-	 * "done", and leads to the sign-in. A failed job says why in words and
+	 * the screen says the restore is done, waits for `/healthz`, then for the
+	 * setup status to say "done", and leads to the sign-in on a click only
+	 * (the end screen is never skipped). A failed job says why in words and
 	 * offers to try again or to go back to the choice. Nothing is kept of the
 	 * passphrase after it is sent.
 	 */
@@ -45,11 +46,18 @@
 		onready,
 		prefill
 	}: {
-		/** A call with the setup code: a refused code or a finished setup is handled by the wizard. */
-		run: <T>(call: (code: string) => Promise<T>) => Promise<T>;
+		/**
+		 * A call with the setup code: a refused code or a finished setup is
+		 * handled by the wizard, except a finished setup with `expectDone`,
+		 * which is the restore's own restart and is left to this screen.
+		 */
+		run: <T>(
+			call: (code: string) => Promise<T>,
+			options?: { expectDone?: boolean }
+		) => Promise<T>;
 		/** Back to the choice "new server / restore". */
 		onback: () => void;
-		/** The server answers again with the installation done: go to the sign-in. */
+		/** The person asks for the sign-in, from the end screen. */
 		onready: () => void;
 		/** `dev:mock` only: opens a stage with a source and a passphrase already given. */
 		prefill?: 'passphrase' | 'summary' | null;
@@ -87,6 +95,7 @@
 	let uploading = $state<{ name: string; received: number; total: number } | null>(null);
 	let uploadProblem = $state<string | null>(null);
 	let handle: RestoreUploadHandle | null = null;
+	let cancelling = $state(false);
 
 	const stageIndex = $derived(
 		STAGES.indexOf(stage === 'done' || stage === 'failed' ? 'running' : stage)
@@ -155,11 +164,15 @@
 		uploadProblem = null;
 		pick = null;
 		uploading = { name: file.name, received: 0, total: file.size };
-		const code = await run((code) => Promise.resolve(code)).catch(() => null);
-		if (code === null) return;
 		handle = startRestoreUpload(
 			file,
-			{ endpoint: api.serverBackup.restoreUploadEndpoint(), code },
+			{
+				endpoint: api.serverBackup.restoreUploadEndpoint(),
+				// Read before each request: after a restart, the new code typed is the one sent.
+				code: () => run((code) => Promise.resolve(code)),
+				// The same file (name and size) continues an upload the server holds (GET /setup/restore).
+				serverUpload: info?.upload ?? null
+			},
 			{
 				onProgress: (received, total) => {
 					if (uploading) uploading = { name: file.name, received, total };
@@ -187,10 +200,27 @@
 		handle.start();
 	}
 
+	/**
+	 * Gives up the upload: the server deletes it (tus termination). A refusal
+	 * is said, and the panel stays so the person can try again; the upload
+	 * is stopped either way.
+	 */
 	async function cancelUpload() {
-		await handle?.cancel();
+		if (!handle || cancelling) return;
+		cancelling = true;
+		uploadProblem = null;
+		const failure = await handle.cancel();
+		cancelling = false;
+		if (failure) {
+			uploadProblem = m.restore_source_upload_cancel_failed({
+				reason:
+					failure.status === 0 ? m.err_network() : restoreErrorText(failure.code ?? '')
+			});
+			return;
+		}
 		handle = null;
 		uploading = null;
+		void load();
 	}
 
 	/* ---- The summary ---- */
@@ -254,7 +284,11 @@
 
 	async function poll() {
 		try {
-			const state = await run((code) => api.serverBackup.restoreState(code));
+			// The restart that ends the restore makes the setup "done" (409 setup_done):
+			// that is this screen's own end, not a setup finished elsewhere.
+			const state = await run((code) => api.serverBackup.restoreState(code), {
+				expectDone: true
+			});
 			info = state;
 			job = state.job;
 			if (state.job?.state === 'failed') {
@@ -282,7 +316,10 @@
 		return () => clearTimeout(timer);
 	});
 
-	/** The job is done: the server restarts; wait for it, then lead to the sign-in. */
+	/**
+	 * The job is done: the server restarts. The end screen waits for it, then
+	 * offers the sign-in; it never leaves by itself.
+	 */
 	async function finished() {
 		go('done');
 		waiting = 'waiting';
@@ -299,13 +336,20 @@
 		});
 		if (result === 'cancelled') return;
 		waiting = result === 'ready' ? 'ready' : 'timeout';
-		if (result === 'ready') onready();
+		// The status line says the button is there (role="status"); focus goes to it too, unless
+		// the person moved it elsewhere on the page meanwhile.
+		await tick();
+		const active = document.activeElement;
+		if (!active || active === document.body || container?.contains(active)) {
+			container?.querySelector<HTMLElement>('[data-restore-open]')?.focus();
+		}
 	}
 
 	onDestroy(() => {
 		alive = false;
 		clearTimeout(timer);
-		void handle?.cancel();
+		// Leaving (a code lost to a restart, Back) keeps the upload: the same file continues it.
+		void handle?.stop();
 	});
 
 	/** The lines of the summary: what the archive holds, as the server's manifest says. */
@@ -459,7 +503,14 @@
 							)}
 						</p>
 						<div>
-							<Button type="button" variant="ghost" size="sm" onclick={cancelUpload}>
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								loading={cancelling}
+								onclick={cancelUpload}
+								data-restore-cancel
+							>
 								{m.restore_source_upload_cancel()}
 							</Button>
 						</div>
@@ -471,7 +522,8 @@
 							{m.restore_source_upload_done({ name: pick.name })}
 						</p>
 					{/if}
-					{@const partial = resumable(info)}
+					<!-- Once this file is sent, the server's upload is that one: no "interrupted" note left over. -->
+					{@const partial = pick?.kind === 'upload' ? null : resumable(info)}
 					{#if partial}
 						<p class="mt-2 text-sm text-muted-foreground" data-restore-resume>
 							{m.restore_source_upload_resume({

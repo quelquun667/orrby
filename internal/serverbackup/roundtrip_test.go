@@ -3,6 +3,7 @@ package serverbackup
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,6 +12,10 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/pressly/goose/v3"
+
+	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/addons/all"
 	"github.com/quelquun667/orrby/internal/storage"
 )
 
@@ -383,4 +388,72 @@ func TestRestoreFailuresLeaveNothingReady(t *testing.T) {
 		}
 		noStaging(t, dir)
 	})
+}
+
+// A backup whose database carries the tables of the components, filled or
+// emptied again, is a valid backup: Check and Restore give the migrations of
+// the components of this build to the database check, so their tables and
+// version tables are not taken for a foreign database.
+func TestRoundTripWithComponentTables(t *testing.T) {
+	var withMigrations []addon.Addon
+	for _, a := range all.Addons() {
+		if a.Migrations() != nil {
+			withMigrations = append(withMigrations, a)
+		}
+	}
+	if len(withMigrations) < 2 {
+		t.Fatalf("the build has %d components with migrations, the cases need at least 2", len(withMigrations))
+	}
+	provider := func(t *testing.T, conn *sql.DB, a addon.Addon) *goose.Provider {
+		t.Helper()
+		p, err := goose.NewProvider(goose.DialectSQLite3, conn, a.Migrations(),
+			goose.WithTableName(addon.VersionTable(a.Manifest().ID)), goose.WithDisableGlobalRegistry(true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	cases := []struct {
+		name  string
+		setup func(t *testing.T, conn *sql.DB)
+	}{
+		{"no component", func(*testing.T, *sql.DB) {}},
+		{"all components", func(t *testing.T, conn *sql.DB) {
+			for _, a := range withMigrations {
+				if _, err := provider(t, conn, a).Up(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}},
+		{"all components migrated, then down to 0", func(t *testing.T, conn *sql.DB) {
+			for _, a := range withMigrations {
+				p := provider(t, conn, a)
+				if _, err := p.Up(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := p.DownTo(t.Context(), 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}},
+		{"one component", func(t *testing.T, conn *sql.DB) {
+			if _, err := provider(t, conn, withMigrations[0]).Up(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newServer(t)
+			tc.setup(t, s.conn)
+			archive, m, _ := s.backup()
+			if _, _, err := Check(t.Context(), bytes.NewReader(archive), testPassphrase, nil); err != nil {
+				t.Fatalf("Check: %v", err)
+			}
+			target, _ := localTarget(t, m.Schema)
+			if _, _, err := Restore(t.Context(), bytes.NewReader(archive), testPassphrase, target, nil); err != nil {
+				t.Fatalf("Restore: %v", err)
+			}
+		})
+	}
 }
