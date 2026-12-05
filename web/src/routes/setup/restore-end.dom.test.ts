@@ -102,6 +102,8 @@ describe('the end of a restore at setup', () => {
 		// The button's coming is said by the status line, and the focus is on it.
 		const status = done?.querySelector('[role="status"]');
 		expect(status?.textContent).toContain(m.restore_done_open());
+		// That sentence is for a screen reader only: the button is in plain sight.
+		expect(status?.querySelector('.sr-only')?.textContent).toBe(m.restore_done_ready_button());
 		const open = document.querySelector<HTMLButtonElement>('[data-restore-open]');
 		expect(document.activeElement).toBe(open);
 

@@ -696,11 +696,15 @@
 				{m.restore_done_title()}
 			</h2>
 			<p class="max-w-sm text-muted-foreground" role="status">
-				{waiting === 'waiting'
-					? m.restore_done_waiting()
-					: waiting === 'ready'
-						? m.restore_done_ready()
-						: m.restore_done_slow()}
+				{#if waiting === 'waiting'}
+					{m.restore_done_waiting()}
+				{:else if waiting === 'ready'}
+					{m.restore_done_ready()}
+					<!-- Said to a screen reader only: the button is in plain sight. -->
+					<span class="sr-only">{m.restore_done_ready_button()}</span>
+				{:else}
+					{m.restore_done_slow()}
+				{/if}
 			</p>
 			{#if waiting === 'waiting'}
 				<Progress aria-label={m.restore_done_waiting()} class="max-w-xs" />
