@@ -60,12 +60,24 @@ describe('the readers of the worker, on a cube and a sphere', () => {
 	});
 
 	it('turns a Z-up STL and 3MF Y-up, and leaves an OBJ as it is', () => {
-		const tall = { vertices: [[0, 0, 0], [1, 0, 0], [0, 0, 5]], triangles: [[0, 1, 2]] };
+		const tall = {
+			vertices: [
+				[0, 0, 0],
+				[1, 0, 0],
+				[0, 0, 5]
+			],
+			triangles: [[0, 1, 2]]
+		};
 		for (const [format, bytes] of [
 			['stl', stlBinary(tall)],
 			['3mf', threeMf(modelXml(tall))]
 		] as const) {
-			const box = meshBounds(...Object.values(mesh(read(format, bytes))).slice(0, 2) as [Float32Array, Uint32Array])!;
+			const box = meshBounds(
+				...(Object.values(mesh(read(format, bytes))).slice(0, 2) as [
+					Float32Array,
+					Uint32Array
+				])
+			)!;
 			// Z = 5 in the file is the height: Y in the view.
 			expect(box.max[1]).toBe(5);
 		}
@@ -100,15 +112,25 @@ describe('STL', () => {
 	});
 
 	it('refuses a facet without 3 vertices, a line over 64 KiB, and what is not an STL', () => {
-		expect(read('stl', strToU8('solid x\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nendloop\nendfacet\nendsolid\n'))).toEqual({ error: 'corrupt' });
-		expect(read('stl', strToU8(`solid x\n${' '.repeat(70_000)}\nendsolid\n`))).toEqual({ error: 'corrupt' });
+		expect(
+			read(
+				'stl',
+				strToU8(
+					'solid x\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nendloop\nendfacet\nendsolid\n'
+				)
+			)
+		).toEqual({ error: 'corrupt' });
+		expect(read('stl', strToU8(`solid x\n${' '.repeat(70_000)}\nendsolid\n`))).toEqual({
+			error: 'corrupt'
+		});
 		expect(read('stl', strToU8('hello'))).toEqual({ error: 'corrupt' });
 	});
 });
 
 describe('OBJ', () => {
 	it('reads every form of index, negative ones and polygons as fans', () => {
-		const text = 'v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0 1.0\nvt 0 0\nf 1/1 2/1/1 3//1 4\nf -4 -3 -2\n';
+		const text =
+			'v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0 1.0\nvt 0 0\nf 1/1 2/1/1 3//1 4\nf -4 -3 -2\n';
 		const m = mesh(read('obj', strToU8(text)));
 		expect([...m.indices]).toEqual([0, 1, 2, 0, 2, 3, 0, 1, 2]);
 	});
@@ -128,8 +150,18 @@ describe('OBJ', () => {
 describe('NaN and Inf', () => {
 	it('drops the triangles that touch a coordinate that is not finite, and keeps the rest', () => {
 		const shape = {
-			vertices: [[0, 0, 0], [1, 0, 0], [0, 1, 0], [NaN, 0, 0], [0, Infinity, 0]],
-			triangles: [[0, 1, 2], [0, 1, 3], [0, 4, 2]]
+			vertices: [
+				[0, 0, 0],
+				[1, 0, 0],
+				[0, 1, 0],
+				[NaN, 0, 0],
+				[0, Infinity, 0]
+			],
+			triangles: [
+				[0, 1, 2],
+				[0, 1, 3],
+				[0, 4, 2]
+			]
 		};
 		for (const [format, bytes] of [
 			['stl', stlBinary(shape)],
@@ -145,7 +177,14 @@ describe('NaN and Inf', () => {
 	});
 
 	it('is corrupt when no triangle is left', () => {
-		const shape = { vertices: [[NaN, 0, 0], [1, 0, 0], [0, 1, 0]], triangles: [[0, 1, 2]] };
+		const shape = {
+			vertices: [
+				[NaN, 0, 0],
+				[1, 0, 0],
+				[0, 1, 0]
+			],
+			triangles: [[0, 1, 2]]
+		};
 		expect(read('stl', stlBinary(shape))).toEqual({ error: 'corrupt' });
 	});
 });
@@ -153,7 +192,18 @@ describe('NaN and Inf', () => {
 describe('3MF', () => {
 	it('follows components and transforms, and expands every instance', () => {
 		const components = `<object id="2" type="model"><components><component objectid="1" transform="1 0 0 0 1 0 0 0 1 10 0 0"/><component objectid="1"/></components></object>`;
-		const m = mesh(read('3mf', threeMf(modelXml(CUBE, components, '<item objectid="2" transform="1 0 0 0 1 0 0 0 1 0 0 5"/>'))));
+		const m = mesh(
+			read(
+				'3mf',
+				threeMf(
+					modelXml(
+						CUBE,
+						components,
+						'<item objectid="2" transform="1 0 0 0 1 0 0 0 1 0 0 5"/>'
+					)
+				)
+			)
+		);
 		expect(m.indices.length / 3).toBe(24);
 		// x from -1 to 11; z (the file's height) from 4 to 6, Y in the view.
 		expect(meshBounds(m.positions, m.indices)).toEqual({ min: [-1, 4, -1], max: [11, 6, 1] });
@@ -161,7 +211,9 @@ describe('3MF', () => {
 
 	it('stops a cycle of components at the depth limit, as corrupt', () => {
 		const cycle = `<object id="2"><components><component objectid="3"/></components></object><object id="3"><components><component objectid="2"/></components></object>`;
-		expect(read('3mf', threeMf(modelXml(CUBE, cycle, '<item objectid="2"/>')))).toEqual({ error: 'corrupt' });
+		expect(read('3mf', threeMf(modelXml(CUBE, cycle, '<item objectid="2"/>')))).toEqual({
+			error: 'corrupt'
+		});
 	});
 
 	it('counts the instances before copying them', () => {
@@ -170,11 +222,15 @@ describe('3MF', () => {
 		for (let level = 2; level <= 21; level++) {
 			extra += `<object id="${level}"><components><component objectid="${level - 1}"/><component objectid="${level - 1}"/></components></object>`;
 		}
-		expect(read('3mf', threeMf(modelXml(CUBE, extra, '<item objectid="21"/>')))).toEqual({ error: 'too_large' });
+		expect(read('3mf', threeMf(modelXml(CUBE, extra, '<item objectid="21"/>')))).toEqual({
+			error: 'too_large'
+		});
 	});
 
 	it('refuses an unknown object and a vertex index out of bounds', () => {
-		expect(read('3mf', threeMf(modelXml(CUBE, '', '<item objectid="9"/>')))).toEqual({ error: 'corrupt' });
+		expect(read('3mf', threeMf(modelXml(CUBE, '', '<item objectid="9"/>')))).toEqual({
+			error: 'corrupt'
+		});
 		const bad = { vertices: CUBE.vertices, triangles: [[0, 1, 8]] };
 		expect(read('3mf', threeMf(modelXml(bad)))).toEqual({ error: 'corrupt' });
 	});
@@ -208,12 +264,16 @@ describe('3MF', () => {
 			if (view.getUint32(at, true) === 0x02014b50) view.setUint16(at + 8, 1, true);
 		}
 		expect(read('3mf', bytes)).toEqual({ error: 'unsupported' });
-		expect(read('3mf', strToU8('not a zip at all, not a zip at all'))).toEqual({ error: 'corrupt' });
+		expect(read('3mf', strToU8('not a zip at all, not a zip at all'))).toEqual({
+			error: 'corrupt'
+		});
 	});
 
 	it('refuses a tag longer than 64 KiB', () => {
 		const model = modelXml(CUBE).replace('<build>', `<build note="${'x'.repeat(70_000)}">`);
-		expect(read('3mf', zipSync({ '3D/3dmodel.model': strToU8(model) }))).toEqual({ error: 'corrupt' });
+		expect(read('3mf', zipSync({ '3D/3dmodel.model': strToU8(model) }))).toEqual({
+			error: 'corrupt'
+		});
 	});
 });
 

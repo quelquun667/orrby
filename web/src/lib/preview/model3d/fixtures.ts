@@ -33,7 +33,13 @@ export function cube(side = 2): Shape {
 		[2, 3, 7, 6],
 		[3, 0, 4, 7]
 	];
-	return { vertices, triangles: quads.flatMap(([a, b, c, d]) => [[a, b, c], [a, c, d]]) };
+	return {
+		vertices,
+		triangles: quads.flatMap(([a, b, c, d]) => [
+			[a, b, c],
+			[a, c, d]
+		])
+	};
 }
 
 /** A UV sphere of radius 1: 64 x 32 gives 3 968 triangles, as the server's sample. */
@@ -61,7 +67,8 @@ export function sphere(segments = 64, rings = 32): Shape {
 			triangles.push([at(r, s), at(r + 1, s + 1), at(r, s + 1)]);
 		}
 	}
-	for (let s = 0; s < segments; s++) triangles.push([bottom, at(rings - 1, s + 1), at(rings - 1, s)]);
+	for (let s = 0; s < segments; s++)
+		triangles.push([bottom, at(rings - 1, s + 1), at(rings - 1, s)]);
 	return { vertices, triangles };
 }
 
@@ -84,7 +91,9 @@ export function stlBinary(shape: Shape, count?: number): Uint8Array {
 	view.setUint32(80, count ?? n, true);
 	shape.triangles.forEach((t, i) => {
 		t.forEach((v, k) => {
-			shape.vertices[v].forEach((c, j) => view.setFloat32(84 + 50 * i + 12 + 12 * k + 4 * j, c, true));
+			shape.vertices[v].forEach((c, j) =>
+				view.setFloat32(84 + 50 * i + 12 + 12 * k + 4 * j, c, true)
+			);
 		});
 	});
 	return bytes;
@@ -106,7 +115,9 @@ const RELS = `<?xml version="1.0" encoding="UTF-8"?>
 
 /** The 3D/3dmodel.model of a shape: one object, one build item. */
 export function modelXml(shape: Shape, extra = '', items = '<item objectid="1"/>'): string {
-	const vertices = shape.vertices.map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`).join('');
+	const vertices = shape.vertices
+		.map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`)
+		.join('');
 	const triangles = shape.triangles
 		.map(([a, b, c]) => `<triangle v1="${a}" v2="${b}" v3="${c}"/>`)
 		.join('');
@@ -157,14 +168,21 @@ export function zipEndAnnouncing(entries: number): Uint8Array {
 type Json = Record<string, unknown>;
 
 /** The JSON and binary chunk of a glTF of a shape (Y-up: (x, z, -y)). */
-function gltfParts(shape: Shape, json: (doc: Json) => Json = (d) => d): { doc: Json; bin: Uint8Array } {
+function gltfParts(
+	shape: Shape,
+	json: (doc: Json) => Json = (d) => d
+): { doc: Json; bin: Uint8Array } {
 	const positions = new Float32Array(shape.vertices.flatMap(([x, y, z]) => [x, z, -y]));
 	const indices = new Uint32Array(shape.triangles.flat());
 	const bin = new Uint8Array(positions.byteLength + indices.byteLength);
 	bin.set(new Uint8Array(positions.buffer));
 	bin.set(new Uint8Array(indices.buffer), positions.byteLength);
-	const min = [0, 1, 2].map((k) => Math.min(...shape.vertices.map((v) => [v[0], v[2], -v[1]][k])));
-	const max = [0, 1, 2].map((k) => Math.max(...shape.vertices.map((v) => [v[0], v[2], -v[1]][k])));
+	const min = [0, 1, 2].map((k) =>
+		Math.min(...shape.vertices.map((v) => [v[0], v[2], -v[1]][k]))
+	);
+	const max = [0, 1, 2].map((k) =>
+		Math.max(...shape.vertices.map((v) => [v[0], v[2], -v[1]][k]))
+	);
 	const doc: Json = {
 		asset: { version: '2.0' },
 		scene: 0,
@@ -172,7 +190,14 @@ function gltfParts(shape: Shape, json: (doc: Json) => Json = (d) => d): { doc: J
 		nodes: [{ mesh: 0 }],
 		meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
 		accessors: [
-			{ bufferView: 0, componentType: 5126, count: shape.vertices.length, type: 'VEC3', min, max },
+			{
+				bufferView: 0,
+				componentType: 5126,
+				count: shape.vertices.length,
+				type: 'VEC3',
+				min,
+				max
+			},
 			{ bufferView: 1, componentType: 5125, count: indices.length, type: 'SCALAR' }
 		],
 		bufferViews: [

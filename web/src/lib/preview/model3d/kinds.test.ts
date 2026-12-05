@@ -36,8 +36,14 @@ describe('3D files outside the viewer', () => {
 	it('are shown on a shared link within the device limits, else offered for download', () => {
 		expect(previewKindOf('model/stl', 'a.stl', 1000)).toBe('model');
 		expect(previewKindOf('text/plain', 'a.obj', 1000)).toBe('model');
-		expect(previewKindOf('model/gltf-binary', 'a.glb', 201 * 2 ** 20, DESKTOP_LIMITS)).toBe('none');
-		expect(previewKindOf('model/gltf-binary', 'a.glb', 65 * 2 ** 20, SMALL_LIMITS)).toBe('none');
-		expect(previewKindOf('model/gltf-binary', 'a.glb', 65 * 2 ** 20, DESKTOP_LIMITS)).toBe('model');
+		expect(previewKindOf('model/gltf-binary', 'a.glb', 201 * 2 ** 20, DESKTOP_LIMITS)).toBe(
+			'none'
+		);
+		expect(previewKindOf('model/gltf-binary', 'a.glb', 65 * 2 ** 20, SMALL_LIMITS)).toBe(
+			'none'
+		);
+		expect(previewKindOf('model/gltf-binary', 'a.glb', 65 * 2 ** 20, DESKTOP_LIMITS)).toBe(
+			'model'
+		);
 	});
 });

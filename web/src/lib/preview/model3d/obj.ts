@@ -1,4 +1,13 @@
-import { MeshError, eachLine, finish, floats, num, uints, type Mesh, type MeshLimits } from './mesh.ts';
+import {
+	MeshError,
+	eachLine,
+	finish,
+	floats,
+	num,
+	uints,
+	type Mesh,
+	type MeshLimits
+} from './mesh.ts';
 
 /**
  * The index of a vertex in an "f" line ("7", "7/2", "7//3", "7/2/3"), from

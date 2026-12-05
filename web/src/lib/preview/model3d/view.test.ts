@@ -6,13 +6,7 @@ import { cube, glb, gltfText, sphere } from './fixtures.ts';
 import { fileAxesSize, fitView, sizeFigures, type Box } from './frame.ts';
 import { checkGltf, checkGltfBytes, MAX_GLTF_OBJECTS } from './gltf-check.ts';
 import { modelKeyAction, ROTATE_STEP } from './keys.ts';
-import {
-	DESKTOP_LIMITS,
-	SMALL_LIMITS,
-	modelFormat,
-	tooLargeToView,
-	viewLimits
-} from './limits.ts';
+import { DESKTOP_LIMITS, SMALL_LIMITS, modelFormat, tooLargeToView, viewLimits } from './limits.ts';
 import { DEFAULT_MESH_LIMITS, MeshError } from './mesh.ts';
 import { createUrlModifier, decideUri, REFUSED_URL } from './url.ts';
 
@@ -67,9 +61,18 @@ describe('checkGltf', () => {
 			'EXT_meshopt_compression',
 			'KHR_mesh_quantization'
 		]) {
-			expect(code(() => checkGltf(doc((d) => (d.extensionsRequired = [name])), DEFAULT_MESH_LIMITS))).toBe('unsupported');
+			expect(
+				code(() =>
+					checkGltf(
+						doc((d) => (d.extensionsRequired = [name])),
+						DEFAULT_MESH_LIMITS
+					)
+				)
+			).toBe('unsupported');
 		}
-		const fine = doc((d) => (d.extensionsRequired = ['KHR_materials_unlit', 'KHR_texture_transform']));
+		const fine = doc(
+			(d) => (d.extensionsRequired = ['KHR_materials_unlit', 'KHR_texture_transform'])
+		);
 		expect(code(() => checkGltf(fine, DEFAULT_MESH_LIMITS))).toBe('ok');
 	});
 
@@ -81,10 +84,36 @@ describe('checkGltf', () => {
 	});
 
 	it('refuses broken references and too many objects or triangles', () => {
-		expect(code(() => checkGltf(doc((d) => (d.nodes = [{ mesh: 3 }])), DEFAULT_MESH_LIMITS))).toBe('corrupt');
-		expect(code(() => checkGltf(doc((d) => ((d.meshes as Doc[])[0].primitives = [{ attributes: { POSITION: 7 } }])), DEFAULT_MESH_LIMITS))).toBe('corrupt');
-		expect(code(() => checkGltf(doc((d) => (d.nodes = new Array(MAX_GLTF_OBJECTS + 1).fill({}))), DEFAULT_MESH_LIMITS))).toBe('too_large');
-		expect(code(() => checkGltf(doc(), { ...DEFAULT_MESH_LIMITS, maxTriangles: 11 }))).toBe('too_large');
+		expect(
+			code(() =>
+				checkGltf(
+					doc((d) => (d.nodes = [{ mesh: 3 }])),
+					DEFAULT_MESH_LIMITS
+				)
+			)
+		).toBe('corrupt');
+		expect(
+			code(() =>
+				checkGltf(
+					doc(
+						(d) =>
+							((d.meshes as Doc[])[0].primitives = [{ attributes: { POSITION: 7 } }])
+					),
+					DEFAULT_MESH_LIMITS
+				)
+			)
+		).toBe('corrupt');
+		expect(
+			code(() =>
+				checkGltf(
+					doc((d) => (d.nodes = new Array(MAX_GLTF_OBJECTS + 1).fill({}))),
+					DEFAULT_MESH_LIMITS
+				)
+			)
+		).toBe('too_large');
+		expect(code(() => checkGltf(doc(), { ...DEFAULT_MESH_LIMITS, maxTriangles: 11 }))).toBe(
+			'too_large'
+		);
 		expect(code(() => checkGltf([], DEFAULT_MESH_LIMITS))).toBe('corrupt');
 	});
 
@@ -108,7 +137,10 @@ describe('checkGltf', () => {
 	});
 
 	it('refuses a GLB with Draco required', () => {
-		const draco = glb(cube(), (d) => ({ ...d, extensionsRequired: ['KHR_draco_mesh_compression'] }));
+		const draco = glb(cube(), (d) => ({
+			...d,
+			extensionsRequired: ['KHR_draco_mesh_compression']
+		}));
 		expect(code(() => checkGltfBytes(draco, DEFAULT_MESH_LIMITS))).toBe('unsupported');
 	});
 
@@ -138,7 +170,9 @@ describe('the URL modifier of the glTF loader', () => {
 	});
 
 	it('gives a relative path to the route of files next to the model', () => {
-		const urls = createUrlModifier((path) => `/api/v1/nodes/n1/related?path=${encodeURIComponent(path)}`);
+		const urls = createUrlModifier(
+			(path) => `/api/v1/nodes/n1/related?path=${encodeURIComponent(path)}`
+		);
 		expect(urls.modify('model.bin')).toBe('/api/v1/nodes/n1/related?path=model.bin');
 		expect(urls.modify('textures/wood%20grain.png')).toBe(
 			'/api/v1/nodes/n1/related?path=textures%2Fwood%20grain.png'
@@ -177,9 +211,15 @@ describe('the URL modifier of the glTF loader', () => {
 
 describe('viewLimits and what is fetched', () => {
 	it('gives 200 MiB and 3 M triangles on a desktop, 64 MiB and 1 M on a phone or 4 GB', () => {
-		expect(viewLimits({ coarse: false })).toEqual({ maxBytes: 200 * 2 ** 20, maxTriangles: 3_000_000 });
+		expect(viewLimits({ coarse: false })).toEqual({
+			maxBytes: 200 * 2 ** 20,
+			maxTriangles: 3_000_000
+		});
 		expect(viewLimits({ coarse: false, deviceMemory: 8 })).toBe(DESKTOP_LIMITS);
-		expect(viewLimits({ coarse: true })).toEqual({ maxBytes: 64 * 2 ** 20, maxTriangles: 1_000_000 });
+		expect(viewLimits({ coarse: true })).toEqual({
+			maxBytes: 64 * 2 ** 20,
+			maxTriangles: 1_000_000
+		});
 		expect(viewLimits({ coarse: false, deviceMemory: 4 })).toBe(SMALL_LIMITS);
 		expect(viewLimits({ coarse: false, deviceMemory: 2 })).toBe(SMALL_LIMITS);
 	});
@@ -206,7 +246,14 @@ describe('viewLimits and what is fetched', () => {
 
 describe('the keys of the 3D view', () => {
 	const key = (k: string, more: Partial<KeyboardEvent> = {}) =>
-		modelKeyAction({ key: k, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...more });
+		modelKeyAction({
+			key: k,
+			shiftKey: false,
+			ctrlKey: false,
+			metaKey: false,
+			altKey: false,
+			...more
+		});
 
 	it('turns by 15 degrees with an arrow, moves with Shift, zooms with + and -, recentres with 0', () => {
 		expect(key('ArrowLeft')).toEqual({ kind: 'rotate', left: -ROTATE_STEP, up: 0 });
@@ -251,9 +298,17 @@ describe('framing and the size line', () => {
 	});
 
 	it('frames a flat box and a point without dividing by zero, and refuses one that is not finite', () => {
-		expect(fitView({ min: [0, 0, 0], max: [0, 0, 0] }, 35, 1)!.position.every(Number.isFinite)).toBe(true);
-		expect(fitView({ min: [0, 0, 0], max: [1, 1, 0] }, 35, 1)!.position.every(Number.isFinite)).toBe(true);
-		expect(fitView({ min: [-1e30, 0, 0], max: [1e30, 1, 1] }, 35, 1)!.position.every(Number.isFinite)).toBe(true);
+		expect(
+			fitView({ min: [0, 0, 0], max: [0, 0, 0] }, 35, 1)!.position.every(Number.isFinite)
+		).toBe(true);
+		expect(
+			fitView({ min: [0, 0, 0], max: [1, 1, 0] }, 35, 1)!.position.every(Number.isFinite)
+		).toBe(true);
+		expect(
+			fitView({ min: [-1e30, 0, 0], max: [1e30, 1, 1] }, 35, 1)!.position.every(
+				Number.isFinite
+			)
+		).toBe(true);
 		expect(fitView({ min: [NaN, 0, 0], max: [1, 1, 1] }, 35, 1)).toBeNull();
 	});
 
@@ -262,7 +317,12 @@ describe('framing and the size line', () => {
 		const view: Box = { min: [0, 0, -80], max: [120, 45, 0] };
 		expect(fileAxesSize(view, 'stl')).toEqual([120, 80, 45]);
 		expect(fileAxesSize(view, 'glb')).toEqual([120, 45, 80]);
-		expect(sizeFigures([2, 2, 2.00004], 12, 'en')).toEqual({ x: '2', y: '2', z: '2', triangles: '12' });
+		expect(sizeFigures([2, 2, 2.00004], 12, 'en')).toEqual({
+			x: '2',
+			y: '2',
+			z: '2',
+			triangles: '12'
+		});
 		const fr = sizeFigures([123.456, 0.012345, 98765], 12480, 'fr');
 		expect([fr.x, fr.y, fr.z]).toEqual(['123', '0,0123', '98 800']);
 		expect(fr.triangles).toBe('12 480');

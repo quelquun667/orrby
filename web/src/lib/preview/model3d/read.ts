@@ -12,8 +12,7 @@ export interface WorkerRequest {
 
 /** What the worker answers: the mesh, or why there is none. */
 export type WorkerResponse =
-	| { positions: Float32Array; indices: Uint32Array; dropped: number }
-	| { error: MeshErrorCode };
+	{ positions: Float32Array; indices: Uint32Array; dropped: number } | { error: MeshErrorCode };
 
 /** The worker's work, callable without a worker (tests). */
 export function readMesh({ format, bytes, limits }: WorkerRequest): WorkerResponse {

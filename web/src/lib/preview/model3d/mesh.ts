@@ -72,7 +72,9 @@ export class Grow<T extends Float32Array | Uint32Array | Float64Array> {
 	}
 	/** The values pushed, in an array of their exact length (a copy only when needed). */
 	done(): T {
-		return this.length === this.data.length ? this.data : (this.data.slice(0, this.length) as T);
+		return this.length === this.data.length
+			? this.data
+			: (this.data.slice(0, this.length) as T);
 	}
 }
 

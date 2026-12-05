@@ -32,10 +32,7 @@ export function relatedPath(uri: string): string | null {
 }
 
 export type UriDecision =
-	| { kind: 'data' }
-	| { kind: 'blob' }
-	| { kind: 'related'; path: string }
-	| { kind: 'refused' };
+	{ kind: 'data' } | { kind: 'blob' } | { kind: 'related'; path: string } | { kind: 'refused' };
 
 /**
  * What becomes of a URI the loader asks for. `blob:` URLs are the loader's

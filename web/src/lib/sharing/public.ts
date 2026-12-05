@@ -3,7 +3,12 @@
  * it. Pure, so the choice is tested without a browser.
  */
 
-import { DESKTOP_LIMITS, modelFormat, tooLargeToView, type ViewLimits } from '#lib/preview/model3d/limits.ts';
+import {
+	DESKTOP_LIMITS,
+	modelFormat,
+	tooLargeToView,
+	type ViewLimits
+} from '#lib/preview/model3d/limits.ts';
 
 export type PreviewKind = 'image' | 'video' | 'audio' | 'text' | 'model' | 'none';
 

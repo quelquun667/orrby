@@ -62,12 +62,7 @@
 	} = $props();
 
 	type Failure =
-		| 'too_large'
-		| 'corrupt'
-		| 'unsupported'
-		| 'no_webgl'
-		| 'context_lost'
-		| 'network';
+		'too_large' | 'corrupt' | 'unsupported' | 'no_webgl' | 'context_lost' | 'network';
 
 	const MESSAGES: Record<Failure, () => string> = {
 		too_large: model_too_large,
@@ -213,7 +208,7 @@
 					class="flex w-full max-w-sm flex-col items-center gap-4 rounded-xl bg-card p-8 text-center text-card-foreground shadow-overlay"
 					role="alert"
 				>
-					<FileIcon kind="model" class="size-20 rounded-2xl" iconClass="size-9" />
+					<FileIcon kind="model" class="rounded-2xl size-20" iconClass="size-9" />
 					<h2 class="text-lg font-bold">{MESSAGES[failure]()}</h2>
 					<div class="flex flex-wrap justify-center gap-2">
 						{#if retry}
@@ -232,9 +227,7 @@
 		{/if}
 
 		{#if status === 'ready'}
-			<div
-				class="absolute inset-x-2 bottom-2 flex flex-col gap-1.5 pointer-events-none"
-			>
+			<div class="pointer-events-none absolute inset-x-2 bottom-2 flex flex-col gap-1.5">
 				{#if missing}
 					<p
 						class="self-start rounded-md bg-card px-3 py-1.5 text-sm text-card-foreground shadow-raised"

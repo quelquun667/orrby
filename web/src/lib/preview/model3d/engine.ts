@@ -228,7 +228,8 @@ export function createEngine(canvas: HTMLCanvasElement, options: EngineOptions):
 				const mesh = object as Mesh;
 				if (!mesh.isMesh) return;
 				const geometry = mesh.geometry;
-				triangles += (geometry.index?.count ?? geometry.attributes.position?.count ?? 0) / 3;
+				triangles +=
+					(geometry.index?.count ?? geometry.attributes.position?.count ?? 0) / 3;
 			});
 			const box: Box = { min: box3.min.toArray(), max: box3.max.toArray() };
 			place(root, box);

@@ -95,7 +95,8 @@ export function checkGltf(doc: unknown, limits: MeshLimits): { triangles: number
 		if (!isObject(mesh) || !Array.isArray(mesh.primitives)) throw new MeshError('corrupt');
 		let sum = 0;
 		for (const primitive of mesh.primitives) {
-			if (!isObject(primitive) || !isObject(primitive.attributes)) throw new MeshError('corrupt');
+			if (!isObject(primitive) || !isObject(primitive.attributes))
+				throw new MeshError('corrupt');
 			const mode = primitive.mode ?? 4;
 			const corners =
 				primitive.indices !== undefined

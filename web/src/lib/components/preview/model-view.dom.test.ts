@@ -11,7 +11,11 @@ import ModelView from './ModelView.svelte';
  * what it frees, and what it does not fetch.
  */
 const engine = {
-	showMesh: vi.fn(() => ({ box: { min: [-1, -1, -1], max: [1, 1, 1] }, triangles: 12, missing: 0 })),
+	showMesh: vi.fn(() => ({
+		box: { min: [-1, -1, -1], max: [1, 1, 1] },
+		triangles: 12,
+		missing: 0
+	})),
 	showGltf: vi.fn(),
 	reset: vi.fn(),
 	rotate: vi.fn(),
@@ -66,7 +70,10 @@ function show(props: Partial<{ name: string; size: number }> = {}) {
 async function ready() {
 	await vi.waitFor(() => {
 		flushSync();
-		expect(document.querySelector('#' + CSS.escape(canvas().getAttribute('aria-describedby')!))?.textContent).toContain('12');
+		expect(
+			document.querySelector('#' + CSS.escape(canvas().getAttribute('aria-describedby')!))
+				?.textContent
+		).toContain('12');
 	});
 }
 
@@ -90,15 +97,25 @@ describe('ModelView', () => {
 		document.body.addEventListener('keydown', (event) => {
 			if (!event.defaultPrevented && event.key === 'ArrowRight') stepped();
 		});
-		const right = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true });
+		const right = new KeyboardEvent('keydown', {
+			key: 'ArrowRight',
+			bubbles: true,
+			cancelable: true
+		});
 		canvas().dispatchEvent(right);
 		expect(right.defaultPrevented).toBe(true);
 		expect(engine.rotate).toHaveBeenCalledOnce();
 		expect(stepped).not.toHaveBeenCalled();
-		canvas().dispatchEvent(new KeyboardEvent('keydown', { key: '0', bubbles: true, cancelable: true }));
+		canvas().dispatchEvent(
+			new KeyboardEvent('keydown', { key: '0', bubbles: true, cancelable: true })
+		);
 		expect(engine.reset).toHaveBeenCalledOnce();
 		// A key the view does not take goes on to the viewer.
-		const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+		const escape = new KeyboardEvent('keydown', {
+			key: 'Escape',
+			bubbles: true,
+			cancelable: true
+		});
 		canvas().dispatchEvent(escape);
 		expect(escape.defaultPrevented).toBe(false);
 	});
@@ -118,7 +135,9 @@ describe('ModelView', () => {
 			expect(document.querySelector('[role="alert"]')).not.toBeNull();
 		});
 		expect(fetches).not.toHaveBeenCalled();
-		expect(document.querySelector('a[download]')?.getAttribute('href')).toBe('/api/v1/nodes/n1/download');
+		expect(document.querySelector('a[download]')?.getAttribute('href')).toBe(
+			'/api/v1/nodes/n1/download'
+		);
 	});
 
 	it('says why a file cannot be read', async () => {

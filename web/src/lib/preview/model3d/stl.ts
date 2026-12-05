@@ -1,4 +1,13 @@
-import { MeshError, eachLine, finish, floats, num, zUpToYUp, type Mesh, type MeshLimits } from './mesh.ts';
+import {
+	MeshError,
+	eachLine,
+	finish,
+	floats,
+	num,
+	zUpToYUp,
+	type Mesh,
+	type MeshLimits
+} from './mesh.ts';
 
 const SOLID = /^\s*solid/;
 

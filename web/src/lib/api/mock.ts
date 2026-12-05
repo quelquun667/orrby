@@ -1575,8 +1575,7 @@ export function createMockApi(options: MockOptions = {}): Api {
 				as === 'svg' ? 'svg' : 'content'
 			),
 		// The demo has no file next to a model: the viewer shows it without its textures.
-		relatedUrl: (id: string, path: string) =>
-			`#mock-related-${id}-${encodeURIComponent(path)}`,
+		relatedUrl: (id: string, path: string) => `#mock-related-${id}-${encodeURIComponent(path)}`,
 
 		async adminAddons() {
 			await delay();

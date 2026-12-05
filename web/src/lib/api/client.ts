@@ -347,7 +347,8 @@ export function createHttpApi(
 			`${base}/nodes/${encodeURIComponent(id)}/thumbnail?size=${size}`,
 		contentUrl: (id, as) =>
 			`${base}/nodes/${encodeURIComponent(id)}/content${as ? `?as=${as}` : ''}`,
-		relatedUrl: (id, path) => `${base}/nodes/${encodeURIComponent(id)}/related${query({ path })}`,
+		relatedUrl: (id, path) =>
+			`${base}/nodes/${encodeURIComponent(id)}/related${query({ path })}`,
 		historyChildren: (spaceId, folderId, at) =>
 			request(
 				'GET',

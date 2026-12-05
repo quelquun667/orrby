@@ -26,15 +26,13 @@ export const SMALL_LIMITS: ViewLimits = { maxBytes: 64 * MIB, maxTriangles: 1_00
  * 4 GB of memory or less (`navigator.deviceMemory`, when the browser tells).
  */
 export function viewLimits(device: { coarse: boolean; deviceMemory?: number }): ViewLimits {
-	const small =
-		device.coarse || (device.deviceMemory !== undefined && device.deviceMemory <= 4);
+	const small = device.coarse || (device.deviceMemory !== undefined && device.deviceMemory <= 4);
 	return small ? SMALL_LIMITS : DESKTOP_LIMITS;
 }
 
 /** The limits of the device the page runs on. */
 export function deviceViewLimits(): ViewLimits {
-	const coarse =
-		typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+	const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 	const memory = (globalThis.navigator as { deviceMemory?: number } | undefined)?.deviceMemory;
 	return viewLimits({ coarse, deviceMemory: typeof memory === 'number' ? memory : undefined });
 }
@@ -49,11 +47,7 @@ export function meshLimitsFor(view: ViewLimits): MeshLimits {
  * size, and for a binary STL by the triangles its size gives. Other formats
  * are stopped by the worker or `checkGltf`, before the graphics card.
  */
-export function tooLargeToView(
-	format: ModelFormat,
-	size: number,
-	limits: ViewLimits
-): boolean {
+export function tooLargeToView(format: ModelFormat, size: number, limits: ViewLimits): boolean {
 	if (size > limits.maxBytes) return true;
 	if (format === 'stl') {
 		const triangles = stlBinaryTriangles(size);

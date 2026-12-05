@@ -6,15 +6,7 @@
 import type { FileNode, PassageNode, PathItem, ThumbnailState } from '#lib/api/types.ts';
 
 export type FileKind =
-	| 'folder'
-	| 'pdf'
-	| 'doc'
-	| 'image'
-	| 'video'
-	| 'code'
-	| 'sheet'
-	| 'archive'
-	| 'model';
+	'folder' | 'pdf' | 'doc' | 'image' | 'video' | 'code' | 'sheet' | 'archive' | 'model';
 
 export interface FileEntry {
 	id: string;
@@ -307,7 +299,12 @@ const KIND_BY_EXTENSION: Record<string, FileKind> = {
 };
 
 /** Names of formats people do not write in capitals. */
-const FORMAT_NAMES: Record<string, string> = { md: 'Markdown', go: 'Go', txt: 'Text', gltf: 'glTF' };
+const FORMAT_NAMES: Record<string, string> = {
+	md: 'Markdown',
+	go: 'Go',
+	txt: 'Text',
+	gltf: 'glTF'
+};
 
 /** The lower-case extension of a file name; "" when there is none ("Makefile", ".bashrc"). */
 export function extensionOf(name: string): string {
