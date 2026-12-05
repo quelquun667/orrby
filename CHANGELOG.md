@@ -15,7 +15,9 @@ published.
 - **3D thumbnails stay quick on hostile files**: a glTF whose nodes share a
   mesh of many primitives is read in a fraction of a second, no longer in
   minutes, and a 3D thumbnail that runs out of time stops reading its file
-  at once instead of keeping the processor busy.
+  at once instead of keeping the processor busy. A glTF whose scene holds
+  more than 100 000 primitives in all, every use of a mesh counted, is too
+  large to preview, so that opening it can no longer freeze the page.
 
 ## [1.4.0] - 2026-12-05
 

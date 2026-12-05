@@ -149,7 +149,9 @@ describe('checkGltf, every node visit counted', () => {
 
 	it('refuses 262 144 primitive instances, a mesh on every path of 19 levels', () => {
 		// Under the 1 000 000 visits, over the 100 000 primitive instances.
-		expect(code(() => checkGltf(shared(19, true, true), DEFAULT_MESH_LIMITS))).toBe('too_large');
+		expect(code(() => checkGltf(shared(19, true, true), DEFAULT_MESH_LIMITS))).toBe(
+			'too_large'
+		);
 		expect(MAX_GLTF_PRIM_INSTANCES).toBe(100_000);
 	});
 

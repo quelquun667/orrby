@@ -112,7 +112,10 @@ export function checkGltf(doc: unknown, limits: MeshLimits): { triangles: number
 			const mode = primitive.mode ?? 4;
 			// As the server: another mode, or no POSITION, leaves the primitive out
 			// (counted as an instance, but nothing else of it is looked at).
-			if ((mode !== 4 && mode !== 5 && mode !== 6) || primitive.attributes.POSITION === undefined)
+			if (
+				(mode !== 4 && mode !== 5 && mode !== 6) ||
+				primitive.attributes.POSITION === undefined
+			)
 				continue;
 			const corners =
 				primitive.indices !== undefined
