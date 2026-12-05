@@ -1,6 +1,8 @@
 import type { HttpRequest, HttpResponse, HttpStack } from 'tus-js-client';
 import { describe, expect, it, vi } from 'vitest';
+import type { RestoreUpload } from './types.ts';
 import {
+	resumeUrlFor,
 	sessionUploadStore,
 	startRestoreUpload,
 	type KeptUploadStore,
@@ -132,12 +134,12 @@ function run(
 	server: FakeServer,
 	code: () => string,
 	store: KeptUploadStore,
-	serverUpload: { id: string; size: number; received: number } | null = null
+	serverUploads: RestoreUpload[] = []
 ): Promise<{ done: string } | { failed: UploadFailure }> {
 	return new Promise((resolve) => {
 		startRestoreUpload(
 			file,
-			{ endpoint: ENDPOINT, code, store, serverUpload, httpStack: server },
+			{ endpoint: ENDPOINT, code, store, serverUploads, httpStack: server },
 			{
 				onProgress: () => {},
 				onDone: (id) => resolve({ done: id }),
@@ -199,14 +201,69 @@ describe('the upload of an archive after a restart of Orrby', () => {
 		const file = archive();
 		await run(file, server, () => 'AAAA-AAAA-AAAA', memoryStore());
 		server.patches = [];
-		const result = await run(file, server, () => server.code, memoryStore(), {
-			id: 'u1',
-			size: SIZE,
-			received: 600
-		});
+		const result = await run(file, server, () => server.code, memoryStore(), [
+			{ id: 'u1', size: SIZE, received: 600, name: file.name }
+		]);
 		expect(result).toEqual({ done: 'u1' });
 		expect(server.posts).toBe(1);
 		expect(server.patches).toEqual([SIZE - 600]);
+	});
+
+	it('starts a new upload when the upload the server reports has another size', async () => {
+		const server = new FakeServer();
+		server.cutAt = 600;
+		const file = archive();
+		await run(file, server, () => 'AAAA-AAAA-AAAA', memoryStore());
+		const result = await run(file, server, () => server.code, memoryStore(), [
+			{ id: 'u1', size: SIZE + 1, received: 600, name: file.name }
+		]);
+		expect(result).toEqual({ done: 'u2' });
+		expect(server.posts).toBe(2);
+		expect(server.uploads.get('u1')?.offset).toBe(600);
+	});
+
+	it('starts a new upload for another file of the same size than the upload the server reports', async () => {
+		const server = new FakeServer();
+		server.cutAt = 600;
+		await run(archive(), server, () => 'AAAA-AAAA-AAAA', memoryStore());
+		const other = new File([new Uint8Array(SIZE).fill(9)], 'other.orrby', { lastModified: 5 });
+		server.patches = [];
+		const result = await run(other, server, () => server.code, memoryStore(), [
+			{ id: 'u1', size: SIZE, received: 600, name: archive().name }
+		]);
+		expect(result).toEqual({ done: 'u2' });
+		expect(server.posts).toBe(2);
+		expect(server.patches).toEqual([SIZE]);
+		expect(server.uploads.get('u2')?.bytes).toEqual(new Uint8Array(SIZE).fill(9));
+	});
+
+	it('never continues an upload the server holds without a name', () => {
+		const file = archive();
+		const nameless = [{ id: 'u1', size: SIZE, received: 600, name: '' }];
+		expect(resumeUrlFor(file, null, nameless, ENDPOINT)).toBeNull();
+		expect(
+			resumeUrlFor(
+				file,
+				null,
+				[...nameless, { ...nameless[0], id: 'u2', name: file.name }],
+				ENDPOINT
+			)
+		).toBe(`${ENDPOINT}u2`);
+	});
+
+	it('starts a new upload for a file of the same name and size but another date, when this tab kept one', async () => {
+		const server = new FakeServer();
+		server.cutAt = 500;
+		const store = memoryStore();
+		await run(archive(), server, () => 'AAAA-AAAA-AAAA', store);
+		const kept = JSON.parse(sessionStorage.getItem('orrby.restore.upload') ?? 'null');
+		expect(kept).toMatchObject({ url: expect.stringContaining('/u1'), size: SIZE });
+		const later = new File([new Uint8Array(SIZE)], archive().name, {
+			lastModified: 1_700_000_001
+		});
+		const result = await run(later, server, () => server.code, sessionUploadStore());
+		expect(result).toEqual({ done: 'u2' });
+		expect(server.posts).toBe(2);
 	});
 
 	it('starts a new upload for another file, even when one is kept', async () => {

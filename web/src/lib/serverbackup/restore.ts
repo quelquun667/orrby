@@ -110,19 +110,29 @@ export const keptUploads: KeptUploadStore = sessionUploadStore();
 
 type FileId = Pick<File, 'name' | 'size' | 'lastModified'>;
 
+/** The uploads the server reports, whichever form its answer has (`uploads`, or the older `upload`). */
+export function serverUploads(
+	state: Pick<RestoreState, 'uploads' | 'upload'> | null
+): RestoreUpload[] {
+	if (!state) return [];
+	if (Array.isArray(state.uploads)) return state.uploads;
+	return state.upload ? [state.upload] : [];
+}
+
 /**
  * The address to continue for this file, or null to start a new upload. The
  * upload this tab kept wins when it is the same file (name, size, date), and
  * a kept upload of another file means a new one. With nothing kept (another
- * tab, a browser opened again), the unfinished upload the server reports is
- * continued when its size is the file's: the server holds one upload at a
- * time, and a wrong file of the very same size would fail at the summary
- * (`backup_invalid`), not restore anything.
+ * tab, a browser opened again), an unfinished upload the server reports is
+ * continued only when both its name and its size are the file's: the server
+ * does not know the file's date, and a size alone would let another archive
+ * of the same size write after the first one's bytes. An upload the server
+ * holds without a name is never continued.
  */
 export function resumeUrlFor(
 	file: FileId,
 	kept: KeptUpload | null,
-	server: RestoreUpload | null,
+	server: readonly RestoreUpload[],
 	endpoint: string
 ): string | null {
 	if (kept) {
@@ -132,10 +142,14 @@ export function resumeUrlFor(
 			kept.lastModified === file.lastModified;
 		return same ? kept.url : null;
 	}
-	if (server && server.received < server.size && server.size === file.size) {
-		return `${endpoint.replace(/\/+$/, '')}/${encodeURIComponent(server.id)}`;
-	}
-	return null;
+	const match = server.find(
+		(upload) =>
+			upload.received < upload.size &&
+			upload.size === file.size &&
+			upload.name !== '' &&
+			upload.name === file.name
+	);
+	return match ? `${endpoint.replace(/\/+$/, '')}/${encodeURIComponent(match.id)}` : null;
 }
 
 /** Whether a failed request of the upload may be tried again. */
@@ -149,8 +163,8 @@ export interface RestoreUploadOptions {
 	endpoint: string;
 	/** The setup code now: read before every request, so a new code typed after a restart is the one sent. */
 	code: () => string | Promise<string>;
-	/** The unfinished upload of `GET /setup/restore`, continued when nothing is kept for this file. */
-	serverUpload?: RestoreUpload | null;
+	/** The uploads of `GET /setup/restore`: one of the same name and size is continued when nothing is kept. */
+	serverUploads?: readonly RestoreUpload[];
 	/** Where the address is kept (`keptUploads` by default). */
 	store?: KeptUploadStore;
 	/** Tests only: the HTTP stack tus sends its requests with. */
@@ -176,7 +190,7 @@ export function startRestoreUpload(
 	const resumeUrl = resumeUrlFor(
 		file,
 		store.get(),
-		options.serverUpload ?? null,
+		options.serverUploads ?? [],
 		options.endpoint
 	);
 	const upload = new tus.Upload(file, {
@@ -240,9 +254,8 @@ export function sourceOf(
 }
 
 /** An upload the server still holds that a file chosen again would continue. */
-export function resumable(state: Pick<RestoreState, 'upload'>): RestoreUpload | null {
-	const upload = state.upload;
-	return upload && upload.received < upload.size ? upload : null;
+export function resumable(state: Pick<RestoreState, 'uploads' | 'upload'>): RestoreUpload | null {
+	return serverUploads(state).find((upload) => upload.received < upload.size) ?? null;
 }
 
 /** Whether the job is over, one way or the other. */

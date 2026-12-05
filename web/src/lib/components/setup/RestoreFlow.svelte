@@ -17,6 +17,7 @@
 	import {
 		JOB_POLL_MS,
 		resumable,
+		serverUploads,
 		sourceOf,
 		startRestoreUpload,
 		waitForServer,
@@ -169,8 +170,8 @@
 				endpoint: api.serverBackup.restoreUploadEndpoint(),
 				// Read before each request: after a restart, the new code typed is the one sent.
 				code: () => run((code) => Promise.resolve(code)),
-				// The same file continues the upload the server holds (`upload` of GET /setup/restore).
-				serverUpload: info?.upload ?? null
+				// The same file (name and size) continues an upload the server holds (GET /setup/restore).
+				serverUploads: serverUploads(info)
 			},
 			{
 				onProgress: (received, total) => {

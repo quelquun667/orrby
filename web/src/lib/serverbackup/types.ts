@@ -123,12 +123,17 @@ export interface RestoreUpload {
 	id: string;
 	size: number;
 	received: number;
+	/** The tus metadata `filename` sent at the creation, cleaned by the server; "" when it had none. */
+	name: string;
 }
 
 /** GET /setup/restore. */
 export interface RestoreState {
 	folder: { path: string; archives: BackupArchive[] };
-	upload: RestoreUpload | null;
+	/** The uploads the server holds (one at a time today); read through `serverUploads`. */
+	uploads?: RestoreUpload[];
+	/** The same, as a single entry: the form of the first 1.4 servers. */
+	upload?: RestoreUpload | null;
 	job: RestoreJob | null;
 }
 

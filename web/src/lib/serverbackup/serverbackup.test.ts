@@ -58,7 +58,7 @@ const CONTRACT_STATE = {
 
 const CONTRACT_RESTORE = {
 	folder: { path: '/data/server-backups', archives: [{ name: 'a', size: 0, created_at: 'x' }] },
-	upload: { id: 'u', size: 2, received: 1 },
+	uploads: [{ id: 'u', size: 2, received: 1, name: 'n.orrby' }],
 	job: {
 		state: 'running',
 		step: 'objects',
@@ -203,8 +203,8 @@ describe('the routes of the server backup', () => {
 		for (const key of keys(CONTRACT_STATE)) expect(stateKeys, key).toContain(key);
 		const restore = await mock.restoreState('x');
 		for (const key of keys(CONTRACT_RESTORE)) {
-			// `upload` is null in the mock (no upload under way).
-			if (key.startsWith('.upload.')) continue;
+			// `uploads` is empty in the mock (no upload under way).
+			if (key.startsWith('.uploads[]')) continue;
 			if (key.startsWith('.job.error')) continue;
 			expect(new Set(keys(restore)), key).toContain(key);
 		}
