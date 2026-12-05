@@ -34,21 +34,55 @@ func sharedPrimitives(depth, prims int) []byte {
 }
 
 // A node visit costs the same whatever the number of primitives of its
-// mesh: 524 287 visits of 3 000 primitives each took 12 s, the 1.5
-// billion primitive instances of two passes.
+// mesh: 524 287 visits of 3 000 primitives each took 12 s, the 1.5 billion
+// primitive instances of two passes. Under the limit of primitive instances
+// (45 000 here, of 100 000), the mesh is worked out once, whatever the visits.
 func TestReadSharedPrimitivesIsFast(t *testing.T) {
-	data := sharedPrimitives(19, 3000)
+	data := sharedPrimitives(4, 3000)
 	start := time.Now()
 	m, err := Read(bytes.NewReader(data), int64(len(data)), GLTF, DefaultLimits)
 	d := time.Since(start)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Triangles() != 1 || m.Dropped != (1<<19-1)*3000 {
+	if m.Triangles() != 1 || m.Dropped != (1<<4-1)*3000 {
 		t.Fatalf("%d triangles, %d dropped", m.Triangles(), m.Dropped)
 	}
 	if d > slowRead() {
 		t.Fatalf("%d bytes read in %v", len(data), d)
+	}
+}
+
+// The file that took 17 s (19 levels of shared nodes, 3 000 primitives
+// each) is over the limit of primitive instances: refused at once, without
+// a walk of its 524 287 visits.
+func TestReadSharedPrimitivesIsTooLarge(t *testing.T) {
+	data := sharedPrimitives(19, 3000)
+	start := time.Now()
+	_, err := Read(bytes.NewReader(data), int64(len(data)), GLTF, DefaultLimits)
+	if !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("error %v", err)
+	}
+	if d := time.Since(start); d > slowRead() {
+		t.Fatalf("refused after %v", d)
+	}
+}
+
+// The primitive instances are counted per visit, the ones left out too:
+// maxPrimInstances is allowed, one more is not.
+func TestReadPrimitiveInstancesLimit(t *testing.T) {
+	for _, c := range []struct {
+		big, small int
+		ok         bool
+	}{{big: 200, ok: true}, {big: 200, small: 1}, {big: 199, small: 500, ok: true}, {big: 199, small: 501}} {
+		data := primInstances(c.big, c.small)
+		m, err := Read(bytes.NewReader(data), int64(len(data)), GLTF, DefaultLimits)
+		switch {
+		case c.ok && (err != nil || m.Triangles() != c.big+c.small):
+			t.Errorf("%d+%d: %v", c.big, c.small, err)
+		case !c.ok && !errors.Is(err, ErrTooLarge):
+			t.Errorf("%d+%d: error %v, want too large", c.big, c.small, err)
+		}
 	}
 }
 

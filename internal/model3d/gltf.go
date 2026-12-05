@@ -13,6 +13,12 @@ import (
 const (
 	maxGLTFItems = 100_000   // meshes, nodes, accessors, each
 	maxVisits    = 1_000_000 // node visits: a tree of shared children grows exponentially
+	// maxPrimInstances bounds the primitives of the scene, every instance
+	// counted: the sum, over each node visit, of the primitives of its mesh.
+	// GLTFLoader makes one object per primitive instance on the page's main
+	// thread, so a few nodes sharing a mesh of thousands of primitives could
+	// freeze the tab. The viewer (gltf-check.ts) has the same limit.
+	maxPrimInstances = 100_000
 )
 
 type gltfDoc struct {
@@ -129,6 +135,7 @@ type gltfReader struct {
 	onPath  []bool
 	buf     []byte
 	infos   map[int64]*meshInfo
+	insts   int64     // primitive instances of the first pass, those left out included
 	rec     *recorder // its steps: the node visits, the blocks of a buffer
 }
 
@@ -336,6 +343,9 @@ func (g *gltfReader) walk(i int64, parent mat4, depth int, fill bool) error {
 		}
 		if !fill {
 			g.tris, g.verts, g.dropped = sat(g.tris, mi.tris), sat(g.verts, mi.verts), g.dropped+mi.dropped
+			if g.insts += int64(len(d.Meshes[*n.Mesh].Primitives)); g.insts > maxPrimInstances {
+				return tooLarge("gltf: more than %d primitive instances", maxPrimInstances)
+			}
 		}
 		for _, k := range mi.live {
 			if !fill {
