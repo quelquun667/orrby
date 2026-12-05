@@ -341,7 +341,7 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			context.checkSetupCode(code);
 			return {
 				folder: { path: '/data/server-backups', archives: folderArchives },
-				uploads: [],
+				upload: null,
 				job: job()
 			};
 		},

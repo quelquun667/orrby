@@ -49,11 +49,11 @@ async function settle() {
 
 const PARTIAL = { id: 'u1', size: 10, received: 4, name: 'server.orrby' };
 
-/** The source stage, with `uploads` as the server reports them, and a file chosen. */
-async function chooseFile(uploads: (typeof PARTIAL)[] = []) {
+/** The source stage, with `upload` as the server reports it, and a file chosen. */
+async function chooseFile(upload: typeof PARTIAL | null = null) {
 	const state = vi.spyOn(api.serverBackup, 'restoreState').mockResolvedValue({
 		folder: { path: '/data/backups', archives: [] },
-		uploads,
+		upload,
 		job: null
 	});
 	vi.spyOn(api.serverBackup, 'restoreUploadEndpoint').mockReturnValue(
@@ -163,7 +163,7 @@ describe('Restore at setup: the upload from this device, given up or left', () =
 	});
 
 	it('drops the "interrupted" note once the file is sent', async () => {
-		await chooseFile([PARTIAL]);
+		await chooseFile(PARTIAL);
 		started.events!.onError({ status: 500, code: 'internal' });
 		await settle();
 		expect(document.querySelector('[data-restore-resume]')).not.toBeNull();

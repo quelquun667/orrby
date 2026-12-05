@@ -146,12 +146,12 @@ function run(
 	server: FakeServer,
 	code: () => string,
 	store: KeptUploadStore,
-	serverUploads: RestoreUpload[] = []
+	serverUpload: RestoreUpload | null = null
 ): Promise<{ done: string } | { failed: UploadFailure }> {
 	return new Promise((resolve) => {
 		startRestoreUpload(
 			file,
-			{ endpoint: ENDPOINT, code, store, serverUploads, httpStack: server },
+			{ endpoint: ENDPOINT, code, store, serverUpload, httpStack: server },
 			{
 				onProgress: () => {},
 				onDone: (id) => resolve({ done: id }),
@@ -236,9 +236,12 @@ describe('the upload of an archive after a restart of Orrby', () => {
 		const file = archive();
 		await run(file, server, () => 'AAAA-AAAA-AAAA', memoryStore());
 		server.patches = [];
-		const result = await run(file, server, () => server.code, memoryStore(), [
-			{ id: 'u1', size: SIZE, received: 600, name: file.name }
-		]);
+		const result = await run(file, server, () => server.code, memoryStore(), {
+			id: 'u1',
+			size: SIZE,
+			received: 600,
+			name: file.name
+		});
 		expect(result).toEqual({ done: 'u1' });
 		expect(server.posts).toBe(1);
 		expect(server.patches).toEqual([SIZE - 600]);
@@ -249,9 +252,12 @@ describe('the upload of an archive after a restart of Orrby', () => {
 		server.cutAt = 600;
 		const file = archive();
 		await run(file, server, () => 'AAAA-AAAA-AAAA', memoryStore());
-		const result = await run(file, server, () => server.code, memoryStore(), [
-			{ id: 'u1', size: SIZE + 1, received: 600, name: file.name }
-		]);
+		const result = await run(file, server, () => server.code, memoryStore(), {
+			id: 'u1',
+			size: SIZE + 1,
+			received: 600,
+			name: file.name
+		});
 		expect(result).toEqual({ done: 'u2' });
 		expect(server.posts).toBe(2);
 		expect(server.uploads.get('u1')?.offset).toBe(600);
@@ -263,9 +269,12 @@ describe('the upload of an archive after a restart of Orrby', () => {
 		await run(archive(), server, () => 'AAAA-AAAA-AAAA', memoryStore());
 		const other = new File([new Uint8Array(SIZE).fill(9)], 'other.orrby', { lastModified: 5 });
 		server.patches = [];
-		const result = await run(other, server, () => server.code, memoryStore(), [
-			{ id: 'u1', size: SIZE, received: 600, name: archive().name }
-		]);
+		const result = await run(other, server, () => server.code, memoryStore(), {
+			id: 'u1',
+			size: SIZE,
+			received: 600,
+			name: archive().name
+		});
 		expect(result).toEqual({ done: 'u2' });
 		expect(server.posts).toBe(2);
 		expect(server.patches).toEqual([SIZE]);
@@ -274,16 +283,11 @@ describe('the upload of an archive after a restart of Orrby', () => {
 
 	it('never continues an upload the server holds without a name', () => {
 		const file = archive();
-		const nameless = [{ id: 'u1', size: SIZE, received: 600, name: '' }];
+		const nameless = { id: 'u1', size: SIZE, received: 600, name: '' };
 		expect(resumeUrlFor(file, null, nameless, ENDPOINT)).toBeNull();
-		expect(
-			resumeUrlFor(
-				file,
-				null,
-				[...nameless, { ...nameless[0], id: 'u2', name: file.name }],
-				ENDPOINT
-			)
-		).toBe(`${ENDPOINT}u2`);
+		expect(resumeUrlFor(file, null, { ...nameless, name: file.name }, ENDPOINT)).toBe(
+			`${ENDPOINT}u1`
+		);
 	});
 
 	it('starts a new upload for a file of the same name and size but another date, when this tab kept one', async () => {
