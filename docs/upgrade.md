@@ -423,7 +423,7 @@ With S3 storage, the marker is the object `<prefix>00000000-0000-0000-0000-00000
 
 Do not start an older Orrby on the migrated database without these steps. Orrby refuses a database from a newer version: it stops with exit code 1 and `database schema 37 comes from a newer version of Orrby (this one knows up to 35): run that newer version, or restore a copy from /data/backups: see "Upgrade and roll back" in the README`, and leaves the database untouched. With the Compose file's `restart: unless-stopped`, Docker starts that older container again and again (`docker compose ps` shows `Restarting (1)`) and the same message fills the log: stop it with `docker compose stop orrby`, then either run the newer version again, or roll back as above.
 
-To undo a rollback you made too early, restore the backup taken in step 1 of the upgrade ([Restore](backup-restore.md#restore)).
+To undo a rollback you made too early, restore the backup taken in step 1 of the upgrade ([Restore](backup-restore.md#restore-the-volume)).
 
 ## Tools container: shared secret (0.2)
 

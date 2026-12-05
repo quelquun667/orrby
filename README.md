@@ -25,6 +25,7 @@ What Orrby does today:
   - an overview for administrators: the disk, who takes the most room, the quotas near their limit, the refused uploads
   - sign in with Active Directory or LDAP: the people of the groups you choose, administrators from a group, accounts disabled when they leave ([Connect Active Directory or LDAP](docs/directory.md))
   - sign in with single sign-on (OpenID Connect: Entra ID, Keycloak, Authentik…), closed until you choose an access group or email domains ([Sign in with single sign-on (SSO)](docs/sso.md))
+- Back up the whole server in one encrypted file, with a passphrase, from **Administration** > **Backup** or with `orrby backup`, by hand or on a schedule you choose (off by default), and restore it on a new server from the setup wizard ([Back up and restore](docs/backup-restore.md))
 - Export everything you own in one archive (your personal files, notes, calendar and reminders), protected by a passphrase if you want, and bring it back into this server or another; export and import the file of Notes, Calendar or Reminders ([Export and import your data](docs/export-import.md))
 - Personal API tokens, for a script or for the drive: read only or read and write, with an end date, and never an administrator
 - Several accounts, each with its own space, a trash, and two-step sign-in (a 6-digit code from an app on the phone, and 10 recovery codes; [Accounts and sign-in](docs/accounts.md))
@@ -176,7 +177,7 @@ Who may use the command: the `orrby` command reaches the running Orrby through a
 
 ## Back up, restore, upgrade
 
-Everything Orrby keeps is in one data folder (`/data`, the `orrby_data` volume with the Compose file of this repository): the database, the key for the stored secrets (`secret.key`) and the files. Stop Orrby, archive that folder, keep the archive somewhere else. Your `docker-compose.override.yml`, your `.env` and the existing folders are not in it: back them up separately. Back up `secret.key` together with `orrby.db`: without it, the stored secrets (such as S3 credentials) cannot be decrypted and every one of them has to be entered again.
+**Administration** > **Backup** (or `orrby backup --out <file>`) writes the whole server, encrypted with a passphrase, in one file: the database, the key for the stored secrets (`secret.key`) and the files, thumbnails included. It can also run by itself, every day or every week, into a folder you can put on another disk; the setup wizard of a new server restores it (**Restore a backup**). Everything Orrby keeps is in one data folder (`/data`, the `orrby_data` volume with the Compose file of this repository), and archiving that folder with Orrby stopped still works too. Your `docker-compose.override.yml`, your `.env` and the existing folders are not in it: back them up separately. Back up `secret.key` together with `orrby.db`: without it, the stored secrets (such as S3 credentials) cannot be decrypted and every one of them has to be entered again.
 
 - [Back up and restore](docs/backup-restore.md), and what to do if `secret.key` is lost
 - [Upgrade and roll back](docs/upgrade.md): Orrby copies its database before a migration, and refuses to start on a database from a newer version
