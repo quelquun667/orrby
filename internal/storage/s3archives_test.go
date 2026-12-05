@@ -320,6 +320,38 @@ func TestS3ArchivesPutShortObject(t *testing.T) {
 	}
 }
 
+// TestS3ArchivesPutFromTheStart: Put sends the file from its first byte,
+// whatever its position (a file read before, a second Put of it).
+func TestS3ArchivesPutFromTheStart(t *testing.T) {
+	t.Parallel()
+	f := &fakeArchives{headSize: 10}
+	a := newFakeArchives(t, f)
+	var got [][]byte
+	a.put = func(_ context.Context, _, _ string, r io.Reader, _ int64, _ minio.PutObjectOptions) (minio.UploadInfo, error) {
+		b, err := io.ReadAll(r)
+		got = append(got, b)
+		return minio.UploadInfo{Size: int64(len(b))}, err
+	}
+	file := tempArchive(t, 10)
+	want, err := os.ReadFile(file.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.Seek(0, io.SeekEnd); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := a.Put(t.Context(), archiveA, file, 10, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, b := range got {
+		if !bytes.Equal(b, want) {
+			t.Errorf("Put %d sent %q, want the whole file %q", i+1, b, want)
+		}
+	}
+}
+
 // TestS3ArchivesPutAborts: a failed Put aborts its multipart upload, even
 // with its context cancelled.
 func TestS3ArchivesPutAborts(t *testing.T) {

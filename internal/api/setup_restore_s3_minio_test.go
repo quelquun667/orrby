@@ -137,10 +137,8 @@ func TestRestoreFromABucketEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Put reads a small file from its offset, not its start: rewind it.
-	if _, err := af.Seek(0, io.SeekStart); err != nil {
-		t.Fatal(err)
-	}
+	// The file was just written: its position is at its end. Put sends it
+	// from its first byte all the same.
 	if err := bucket.Put(ctx, name, af, info.Size(), nil); err != nil {
 		t.Fatal(err)
 	}

@@ -27,16 +27,24 @@ function presetFromUrl(): 'ready' | 'login' | undefined {
 	return value === 'ready' || value === 'login' ? value : undefined;
 }
 
-/** `&backup=set`, `failed`, `running`, `samedisk`, `offsite` or `offsitefailed`: the server backup page (dev:mock only). */
+/** `&backup=set`, `failed`, `running`, `samedisk`, `offsite`, `offsitefailed` or `offsitepaused`: the server backup page (dev:mock only). */
 function demoBackupFromUrl():
-	'set' | 'failed' | 'running' | 'samedisk' | 'offsite' | 'offsitefailed' | undefined {
+	| 'set'
+	| 'failed'
+	| 'running'
+	| 'samedisk'
+	| 'offsite'
+	| 'offsitefailed'
+	| 'offsitepaused'
+	| undefined {
 	const value = new URLSearchParams(globalThis.location?.search).get('backup');
 	return value === 'set' ||
 		value === 'failed' ||
 		value === 'running' ||
 		value === 'samedisk' ||
 		value === 'offsite' ||
-		value === 'offsitefailed'
+		value === 'offsitefailed' ||
+		value === 'offsitepaused'
 		? value
 		: undefined;
 }

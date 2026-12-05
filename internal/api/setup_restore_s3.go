@@ -194,9 +194,9 @@ func (s *Server) stopDownload(id string) {
 // writeS3Unreachable answers 502 restore_s3_unreachable with the reason
 // (a storage.S3Reason word): never the service's own message.
 func writeS3Unreachable(w http.ResponseWriter, err error) {
-	writeJSON(w, http.StatusBadGateway, map[string]any{"error": map[string]any{
-		"code": "restore_s3_unreachable", "message": "The bucket cannot be read.", "reason": storage.S3Reason(err),
-	}})
+	writeErrorBody(w, http.StatusBadGateway, errorDetail{
+		Code: "restore_s3_unreachable", Message: "The bucket cannot be read.", Reason: storage.S3Reason(err),
+	})
 }
 
 // ---- POST /setup/restore/s3/list ----

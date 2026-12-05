@@ -162,6 +162,16 @@
 		<p class="text-muted-foreground">{m.offsite_text()}</p>
 	</div>
 
+	{#if saved.paused_after_restore}
+		<p
+			class="flex max-w-xl items-start gap-2 rounded-md bg-warning-soft p-3 text-sm"
+			data-offsite-paused
+		>
+			<CircleAlertIcon class="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+			<span>{m.offsite_paused_after_restore()}</span>
+		</p>
+	{/if}
+
 	<form
 		class="flex max-w-xl flex-col gap-4"
 		novalidate
@@ -323,7 +333,7 @@
 					<p class="font-semibold">
 						{m.offsite_warning_title({ count: last.warnings.length })}
 					</p>
-					<ul class="mt-1 list-disc ps-5 font-mono text-sm break-all">
+					<ul class="mt-1 list-disc ps-5 font-mono text-sm [overflow-wrap:anywhere]">
 						{#each last.warnings as warning (warning.name)}
 							<li>{warning.name}</li>
 						{/each}
@@ -362,7 +372,9 @@
 					>
 						{#each saved.bucket.archives as archive (archive.name)}
 							<li class="px-4 py-2">
-								<p class="font-mono text-sm break-all">{archive.name}</p>
+								<p class="font-mono text-sm [overflow-wrap:anywhere]">
+									{archive.name}
+								</p>
 								<p class="text-sm text-muted-foreground tabular-nums">
 									{formatExactDate(new Date(archive.created_at), locale)} ·
 									{formatBytes(archive.size, locale)}

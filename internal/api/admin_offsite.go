@@ -27,6 +27,9 @@ type offsiteStateJSON struct {
 	Last                *offsiteLastJSON    `json:"last"`
 	NextRetryAt         *time.Time          `json:"next_retry_at"`
 	Bucket              *offsiteBucketJSON  `json:"bucket"`
+	// PausedAfterRestore: the copy was turned off at the first start of
+	// this restored server, until the next PUT /admin/backup/offsite.
+	PausedAfterRestore bool `json:"paused_after_restore"`
 }
 
 // offsiteRequest is PUT /admin/backup/offsite's body.
@@ -43,7 +46,8 @@ func (s *Server) offsiteState(ctx context.Context) (offsiteStateJSON, error) {
 		return offsiteStateJSON{}, err
 	}
 	out := offsiteStateJSON{Enabled: set.Enabled, Keep: set.Keep, S3: adminS3JSON{Endpoint: set.Endpoint,
-		Region: set.Region, Bucket: set.Bucket, Prefix: set.Prefix, PathStyle: set.PathStyle}}
+		Region: set.Region, Bucket: set.Bucket, Prefix: set.Prefix, PathStyle: set.PathStyle},
+		PausedAfterRestore: set.PausedAfterRestore}
 	if s.secrets != nil && !s.secrets.Locked() {
 		entries, err := s.secrets.List(ctx, "")
 		if err != nil {

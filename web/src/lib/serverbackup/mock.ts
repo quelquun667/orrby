@@ -29,7 +29,8 @@ import type {
  * half-way by a restart: the keys are asked again).
  */
 
-export type BackupDemo = 'set' | 'failed' | 'running' | 'samedisk' | 'offsite' | 'offsitefailed';
+export type BackupDemo =
+	'set' | 'failed' | 'running' | 'samedisk' | 'offsite' | 'offsitefailed' | 'offsitepaused';
 export type RestoreDemo = 'empty' | 'running' | 'failed' | 'done' | 's3stopped';
 
 export interface MockServerBackupContext {
@@ -132,11 +133,15 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			}
 		};
 	}
-	/** The off-site copy of the demo: off, or on with its last copy done or failed. */
+	/**
+	 * The off-site copy of the demo: off, on with its last copy done or
+	 * failed, or paused by the restore of this server.
+	 */
 	function offsiteDemo(): OffsiteState {
-		const on = demo === 'offsite' || demo === 'offsitefailed';
+		const paused = demo === 'offsitepaused';
+		const on = demo === 'offsite' || demo === 'offsitefailed' || paused;
 		const offsite: OffsiteState = {
-			enabled: on,
+			enabled: on && !paused,
 			keep: 14,
 			s3: {
 				endpoint: on ? 'https://s3.eu-west-3.amazonaws.com' : '',
@@ -151,7 +156,8 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			running: null,
 			last: null,
 			next_retry_at: null,
-			bucket: null
+			bucket: null,
+			paused_after_restore: paused
 		};
 		if (!on) return offsite;
 		offsite.bucket = { seen_at: at(DAY), archives: archives.slice() };
@@ -170,7 +176,10 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 				...offsite.last,
 				at: at(2 * HOUR),
 				ok: false,
+				// Unreachable: nothing went, nothing was removed.
 				sent: [],
+				removed: [],
+				warnings: [],
 				error: { code: 'offsite_unreachable', message: 'The bucket cannot be reached' }
 			};
 			offsite.next_retry_at = new Date(
@@ -483,6 +492,8 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			}
 			state.offsite = {
 				...state.offsite,
+				// Saved again: the pause of a restore is over.
+				paused_after_restore: false,
 				enabled: request.enabled,
 				keep: request.keep,
 				s3: {

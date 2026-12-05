@@ -473,7 +473,7 @@
 									onchange={() => (pick = { kind: 'folder', name: archive.name })}
 								/>
 								<span class="min-w-0">
-									<span class="block font-mono text-sm break-all">
+									<span class="block font-mono text-sm [overflow-wrap:anywhere]">
 										{archive.name}
 									</span>
 									<span class="block text-sm text-muted-foreground tabular-nums">
@@ -597,7 +597,9 @@
 				{m.restore_passphrase_title()}
 			</h2>
 			<p class="mt-1 text-muted-foreground">{m.restore_passphrase_intro()}</p>
-			<p class="mt-3 font-mono text-sm break-all text-muted-foreground">{pickedName}</p>
+			<p class="mt-3 font-mono text-sm [overflow-wrap:anywhere] text-muted-foreground">
+				{pickedName}
+			</p>
 			{#if problem}
 				<p
 					id="restore-problem"

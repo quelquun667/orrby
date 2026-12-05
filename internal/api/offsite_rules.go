@@ -86,6 +86,9 @@ type offsiteSettings struct {
 	Prefix    string `json:"prefix"`
 	PathStyle bool   `json:"path_style"`
 	Keep      int    `json:"keep"`
+	// PausedAfterRestore: the first start of a restored server turned the
+	// copy off (offsitePauseAfterRestore); the next PUT clears it.
+	PausedAfterRestore bool `json:"paused_after_restore,omitempty"`
 }
 
 // defaultOffsiteSettings: off, 14 archives under orrby-backups/.

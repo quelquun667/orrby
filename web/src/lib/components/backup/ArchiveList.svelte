@@ -51,7 +51,10 @@
 			{#each archives as archive (archive.name)}
 				<li class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
 					<div class="min-w-0">
-						<p class="font-mono text-sm break-all" data-backup-archive-name>
+						<p
+							class="font-mono text-sm [overflow-wrap:anywhere]"
+							data-backup-archive-name
+						>
 							{archive.name}
 						</p>
 						<p class="text-sm text-muted-foreground tabular-nums">

@@ -165,6 +165,12 @@ export interface OffsiteState {
 	/** The next automatic try after a failed copy, while the setting is on. */
 	next_retry_at: string | null;
 	bucket: OffsiteBucket | null;
+	/**
+	 * The copy was turned off at the first start of this restored server
+	 * (an old server may still send its copies to the same prefix), until
+	 * the next PUT /admin/backup/offsite.
+	 */
+	paused_after_restore?: boolean;
 }
 
 /**

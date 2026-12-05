@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -170,6 +171,11 @@ func Run(ctx context.Context, o Options) (err error) {
 	logger.Info("database ready", "path", cfg.DBPath(), "schema_version", schemaVersion, "boot_count", boots)
 	if restored {
 		noteRestored(ctx, database, logger)
+		// Before the server serves: no copy may leave under the old
+		// server's prefix (api.PauseOffsiteAfterRestore).
+		if err := api.PauseOffsiteAfterRestore(ctx, database, logger); err != nil {
+			return fmt.Errorf("pause the off-site copy of the restored server: %w", err)
+		}
 	}
 
 	// A key that is missing, unusable or does not match the stored secrets

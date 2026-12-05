@@ -334,7 +334,10 @@
 					size: formatBytes(view.upload.size, locale)
 				})}
 			</p>
-			<p class="font-mono text-sm break-all text-muted-foreground" data-bucket-where>
+			<p
+				class="font-mono text-sm [overflow-wrap:anywhere] text-muted-foreground"
+				data-bucket-where
+			>
 				{values.endpoint} · {values.bucket}{values.prefix ? ` · ${values.prefix}` : ''}
 			</p>
 			<div class="grid gap-4 sm:grid-cols-2">
@@ -451,7 +454,7 @@
 								data-bucket-archive
 							/>
 							<span class="min-w-0">
-								<span class="block font-mono text-sm break-all">
+								<span class="block font-mono text-sm [overflow-wrap:anywhere]">
 									{archive.name}
 								</span>
 								<span class="block text-sm text-muted-foreground tabular-nums">

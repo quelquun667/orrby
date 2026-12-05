@@ -10,6 +10,24 @@ published.
 
 ## [Unreleased]
 
+### New
+
+- **Off-site copy of the server backups**: Administration > Backup can send
+  the archives of the automatic backup to an S3 bucket (any S3-compatible
+  service, or a NAS with an S3 server). It is off by default, keeps its own
+  number of archives in the bucket, tries again every hour after a failure,
+  and the overview says when a copy failed. "Copy now" sends at once.
+- **Restore from a bucket**: on a new server, the setup wizard lists the
+  archives of a bucket and restores one, without downloading it by hand
+  first. A download cut by a restart goes on where it stopped once the keys
+  are typed again.
+- A restored server starts with its off-site copy paused, so that it never
+  sends its archives over those of the old server, which may still run: it
+  says so above the setting, until the copy is saved again.
+- A failed restore into an S3 bucket now cleans up what it wrote there, as
+  one to the local disk already did; what it cannot remove is listed in a
+  file next to the data, never removed by Orrby.
+
 ## [1.4.0] - 2026-12-05
 
 You can now back up the whole server in one file, and bring it back on a new

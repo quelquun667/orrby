@@ -162,6 +162,13 @@ func (a *S3Archives) Put(ctx context.Context, name string, f *os.File, size int6
 	if sent != nil {
 		opts.Progress = sentFunc(sent)
 	}
+	// minio-go reads a file sent in one part from its position, not its
+	// start (the parts of a bigger one are read in place, by offset): a
+	// file read before, or a second Put of the same file, starts again
+	// from its first byte.
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return fmt.Errorf("storage: s3 put %s: %w", name, err)
+	}
 	if _, err := a.put(ctx, a.cfg.Bucket, obj, f, size, opts); err != nil {
 		a.abort(ctx, obj)
 		return wrapS3(ctx, "put", err)
