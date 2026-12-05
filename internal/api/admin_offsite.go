@@ -7,6 +7,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"time"
@@ -77,7 +78,8 @@ func (s *Server) offsiteState(ctx context.Context) (offsiteStateJSON, error) {
 		return offsiteStateJSON{}, err
 	} else if ok {
 		out.Last = &last
-		if set.Enabled && !last.OK {
+		// None while a copy runs: that copy is the next try.
+		if set.Enabled && !last.OK && job == nil {
 			t := offsiteNextRetry(last.end(), catchUpAt).UTC()
 			out.NextRetryAt = &t
 		}
@@ -98,6 +100,12 @@ func (s *Server) adminOffsiteSave(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	// One PUT at a time, from the reading of the saved setting and keys to
+	// their writing: two PUTs that cross never leave one's place with the
+	// other's keys.
+	runner := &s.backups.offsite
+	runner.putMu.Lock()
+	defer runner.putMu.Unlock()
 	if err := offsiteKeepError(req.Keep); err != nil {
 		s.writeTxError(w, r, err)
 		return
@@ -112,23 +120,34 @@ func (s *Server) adminOffsiteSave(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
+	next := offsiteSettings{Enabled: req.Enabled, Endpoint: cfg.Endpoint, Region: cfg.Region, Bucket: cfg.Bucket,
+		Prefix: cfg.Prefix, PathStyle: cfg.PathStyle, Keep: req.Keep}
+	// Where the saved keys may go: where the vault says they were
+	// confirmed; with the vault locked (they cannot be used then), the
+	// saved setting.
 	stored := false
+	savedFor, hasSavedFor := saved.keysFor(), hasSaved && saved.Bucket != ""
 	vaultLocked := s.secrets == nil || s.secrets.Locked()
 	if !vaultLocked {
 		_, _, kerr := s.offsiteKeysOf(ctx)
+		bound, hasBound, berr := s.offsiteKeysBound(ctx)
 		switch {
-		case kerr == nil:
-			stored = true
-		case errors.Is(kerr, errBackupVaultLocked):
+		case errors.Is(kerr, errBackupVaultLocked), errors.Is(berr, errBackupVaultLocked):
 			vaultLocked = true
-		case !errors.Is(kerr, secrets.ErrNotFound):
+		case kerr != nil && !errors.Is(kerr, secrets.ErrNotFound):
 			s.internalError(w, r, kerr)
 			return
+		case berr != nil:
+			s.internalError(w, r, berr)
+			return
+		case kerr == nil && hasBound:
+			stored = true
+			savedFor, hasSavedFor = bound, true
 		}
 	}
 	keys, keyFields := validateOffsiteSettings(offsiteKeysInput{Enabled: req.Enabled, Prefix: cfg.Prefix,
-		AccessKey: access, SecretKey: secret, Saved: saved.identity(), HasSaved: hasSaved && saved.Bucket != "",
-		Next: cfg.Identity(), Stored: stored})
+		AccessKey: access, SecretKey: secret, Saved: savedFor, HasSaved: hasSavedFor,
+		Next: next.keysFor(), Stored: stored})
 	for k, v := range keyFields {
 		if _, ok := fields[k]; !ok {
 			fields[k] = v
@@ -172,7 +191,21 @@ func (s *Server) adminOffsiteSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.saveOffsiteKeys(ctx, keys, cfg); err != nil {
+	var last offsiteLastJSON
+	hasLast, err := s.backupSettingJSON(ctx, offsiteLastKey, &last)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	// A copy running toward the old place, or one turned off, stops
+	// before anything is written: it removes nothing after this PUT.
+	runner.mu.Lock()
+	if job := runner.job; job != nil && (!next.Enabled || !job.set.samePlace(next)) {
+		job.stop()
+	}
+	err = s.saveOffsite(r, next, keys, cfg, stored)
+	runner.mu.Unlock()
+	if err != nil {
 		if errors.Is(err, secrets.ErrLocked) {
 			s.writeTxError(w, r, errBackupVaultLocked)
 			return
@@ -180,14 +213,9 @@ func (s *Server) adminOffsiteSave(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	next := offsiteSettings{Enabled: req.Enabled, Endpoint: cfg.Endpoint, Region: cfg.Region, Bucket: cfg.Bucket,
-		Prefix: cfg.Prefix, PathStyle: cfg.PathStyle, Keep: req.Keep}
-	if err := s.saveOffsiteSettings(r, next, keys != offsiteKeysKeep); err != nil {
-		s.internalError(w, r, err)
-		return
-	}
-	// A copy starts when the setting is turned on, or points elsewhere.
-	if next.Enabled && (!saved.Enabled || saved.identity() != next.identity()) {
+	// A copy starts when the setting is turned on, points elsewhere, gets
+	// new keys, or when the last copy did not succeed.
+	if next.Enabled && (!saved.Enabled || !saved.samePlace(next) || keys == offsiteKeysNew || (hasLast && !last.OK)) {
 		s.askOffsite(ctx, offsiteEnabled)
 	}
 	out, err := s.backupState(ctx)
@@ -198,38 +226,42 @@ func (s *Server) adminOffsiteSave(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// saveOffsiteKeys writes the new keys to the vault, or removes the saved
-// ones (offsiteKeysDrop).
-func (s *Server) saveOffsiteKeys(ctx context.Context, keys offsiteKeys, cfg storage.S3Config) error {
-	switch keys {
-	case offsiteKeysNew:
-		if err := s.secrets.Put(ctx, offsiteAccessKeyName, cfg.AccessKey); err != nil {
-			return err
-		}
-		return s.secrets.Put(ctx, offsiteSecretKeyName, cfg.SecretKey)
-	case offsiteKeysDrop:
-		for _, name := range []string{offsiteAccessKeyName, offsiteSecretKeyName} {
-			if err := s.secrets.Delete(ctx, name); err != nil && !errors.Is(err, secrets.ErrNotFound) {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// saveOffsiteSettings writes the setting and its audit line in one
-// transaction; turned off, the copy's alert goes.
-func (s *Server) saveOffsiteSettings(r *http.Request, set offsiteSettings, keysChanged bool) error {
+// saveOffsite writes, in one transaction, the keys (new ones, or the saved
+// ones dropped) with where they were confirmed (offsiteKeysForName, also
+// written again for kept keys that are stored), the setting and its audit
+// line; turned off, the copy's alert goes.
+func (s *Server) saveOffsite(r *http.Request, set offsiteSettings, keys offsiteKeys, cfg storage.S3Config, stored bool) error {
 	raw, err := jsonString(set)
+	if err != nil {
+		return err
+	}
+	bound, err := jsonString(set.keysFor())
 	if err != nil {
 		return err
 	}
 	ev := audit.Event{Action: audit.BackupOffsiteSettings, Details: map[string]any{
 		"enabled": set.Enabled, "endpoint": set.Endpoint, "bucket": set.Bucket, "prefix": set.Prefix,
-		"path_style": set.PathStyle, "keep": set.Keep, "keys_changed": keysChanged,
+		"path_style": set.PathStyle, "keep": set.Keep, "keys_changed": keys != offsiteKeysKeep,
 	}}
 	ctx := r.Context()
-	return s.withTx(ctx, func(q *store.Queries) error {
+	return s.withSQLTx(ctx, func(tx *sql.Tx, q *store.Queries) error {
+		switch {
+		case keys == offsiteKeysNew:
+			for name, v := range map[string]secrets.Value{offsiteAccessKeyName: cfg.AccessKey,
+				offsiteSecretKeyName: cfg.SecretKey, offsiteKeysForName: secrets.NewValue(bound)} {
+				if err := s.putSecretTx(ctx, tx, name, v); err != nil {
+					return err
+				}
+			}
+		case keys == offsiteKeysKeep && stored:
+			if err := s.putSecretTx(ctx, tx, offsiteKeysForName, secrets.NewValue(bound)); err != nil {
+				return err
+			}
+		case keys == offsiteKeysDrop:
+			if _, err := s.secrets.DeletePrefixTx(ctx, tx, offsiteVaultPrefix); err != nil {
+				return err
+			}
+		}
 		if err := q.SetSetting(ctx, store.SetSettingParams{Key: offsiteKey, Value: raw}); err != nil {
 			return err
 		}

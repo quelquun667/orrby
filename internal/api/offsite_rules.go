@@ -103,6 +103,29 @@ func (o offsiteSettings) config() storage.S3Config {
 // identity is where the copies go.
 func (o offsiteSettings) identity() storage.S3Identity { return o.config().Identity() }
 
+// samePlace reports whether two settings send the copies to the same place:
+// same identity, region and path style. A PUT that changes any of them, or
+// turns the copy off, stops the copy running.
+func (o offsiteSettings) samePlace(p offsiteSettings) bool {
+	return o.identity() == p.identity() && o.Region == p.Region && o.PathStyle == p.PathStyle
+}
+
+// offsiteKeysFor is where the keys of the copy were confirmed: the vault
+// keeps it beside them (offsiteKeysForName), and a copy refuses to send
+// them anywhere else.
+type offsiteKeysFor struct {
+	Endpoint  string `json:"endpoint"`
+	Region    string `json:"region"`
+	Bucket    string `json:"bucket"`
+	PathStyle bool   `json:"path_style"`
+}
+
+// keysFor is where the setting sends the keys.
+func (o offsiteSettings) keysFor() offsiteKeysFor {
+	id := o.identity()
+	return offsiteKeysFor{Endpoint: id.Endpoint, Region: o.Region, Bucket: id.Bucket, PathStyle: o.PathStyle}
+}
+
 // offsiteKeepError is errOffsiteKeep when keep is out of 1..365. Pure.
 func offsiteKeepError(keep int) error {
 	if keep < 1 || keep > serverbackup.OffsiteKeepMax {
@@ -126,20 +149,22 @@ type offsiteKeysInput struct {
 	// Prefix is the normalized prefix asked.
 	Prefix               string
 	AccessKey, SecretKey string
-	// Saved is the identity saved before (HasSaved false: none), Next the
-	// one asked.
-	Saved    storage.S3Identity
+	// Saved is where the keys were confirmed (HasSaved false: nowhere),
+	// Next where the request sends them.
+	Saved    offsiteKeysFor
 	HasSaved bool
-	Next     storage.S3Identity
+	Next     offsiteKeysFor
 	// Stored: both keys are in the vault.
 	Stored bool
 }
 
 // offsiteKeysRequired reports whether the keys must be typed again: always
-// for another endpoint or another bucket than the saved ones, so the saved
-// keys never go anywhere else. Pure.
-func offsiteKeysRequired(saved storage.S3Identity, hasSaved bool, next storage.S3Identity) bool {
-	return !hasSaved || saved.Endpoint != next.Endpoint || saved.Bucket != next.Bucket
+// for another endpoint, bucket or path style than the saved ones (the path
+// style decides the host: <bucket>.<host> or <host>), so the saved keys
+// never go anywhere else. Pure.
+func offsiteKeysRequired(saved offsiteKeysFor, hasSaved bool, next offsiteKeysFor) bool {
+	return !hasSaved || saved.Endpoint != next.Endpoint || saved.Bucket != next.Bucket ||
+		saved.PathStyle != next.PathStyle
 }
 
 // validateOffsiteSettings judges the prefix and the keys of a PUT (keep and

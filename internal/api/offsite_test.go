@@ -43,21 +43,27 @@ func TestOffsiteRules(t *testing.T) {
 			}
 		}
 	})
+	// Where the keys go: the prefix aside.
+	kf := func(ep, b string) offsiteKeysFor { return offsiteKeysFor{Endpoint: ep, Bucket: b} }
 	t.Run("keys required", func(t *testing.T) {
+		a := kf(a.Endpoint, a.Bucket)
 		if !offsiteKeysRequired(a, false, a) {
 			t.Error("nothing saved: keys not required")
 		}
-		if offsiteKeysRequired(a, true, id(a.Endpoint, a.Bucket, "other/")) {
-			t.Error("another prefix asks the keys again")
+		if offsiteKeysRequired(a, true, offsiteKeysFor{Endpoint: a.Endpoint, Bucket: a.Bucket, Region: "elsewhere-1"}) {
+			t.Error("another region asks the keys again")
 		}
-		for _, next := range []storage.S3Identity{id("https://other.example.com", "b", a.Prefix), id(a.Endpoint, "c", a.Prefix)} {
+		// The path style decides the host the keys go to.
+		for _, next := range []offsiteKeysFor{kf("https://other.example.com", "b"), kf(a.Endpoint, "c"),
+			{Endpoint: a.Endpoint, Bucket: a.Bucket, PathStyle: true}} {
 			if !offsiteKeysRequired(a, true, next) {
 				t.Errorf("saved keys allowed toward %+v", next)
 			}
 		}
 	})
 	t.Run("validate", func(t *testing.T) {
-		other := id("https://evil.example.com", "b", a.Prefix)
+		a := kf(a.Endpoint, a.Bucket)
+		other := kf("https://evil.example.com", "b")
 		for _, c := range []struct {
 			name   string
 			in     offsiteKeysInput
@@ -163,18 +169,25 @@ type fakeOffsite struct {
 	removeErr map[string]error
 	listErr   error
 	duringPut func(ctx context.Context, name string) error
-	puts      []string
-	removes   []string
-	aborts    []string
-	cfg       storage.S3Config
-	opened    int
+	// duringList runs before each listing (no lock held).
+	duringList func(ctx context.Context) error
+	puts       []string
+	removes    []string
+	aborts     []string
+	cfg        storage.S3Config
+	opened     int
 }
 
 func newFakeOffsite() *fakeOffsite {
 	return &fakeOffsite{objs: map[string]int64{}, putErr: map[string]error{}, removeErr: map[string]error{}}
 }
 
-func (f *fakeOffsite) List(context.Context, int) ([]storage.ArchiveObject, bool, error) {
+func (f *fakeOffsite) List(ctx context.Context, _ int) ([]storage.ArchiveObject, bool, error) {
+	if f.duringList != nil {
+		if err := f.duringList(ctx); err != nil {
+			return nil, false, err
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.listErr != nil {

@@ -41,9 +41,25 @@ const (
 	offsiteAccessKeyName = "backup.offsite.access_key"
 	//nolint:gosec // G101: same
 	offsiteSecretKeyName = "backup.offsite.secret_key"
+	// offsiteKeysForName is where the keys were confirmed (offsiteKeysFor).
+	offsiteKeysForName = "backup.offsite.keys_for"
+	// offsiteVaultPrefix holds the three names above.
+	offsiteVaultPrefix = "backup.offsite."
 	// offsiteBucketMax bounds the archives of the bucket GET shows.
 	offsiteBucketMax = 400
 )
+
+// offsiteListTimeout bounds each listing of the bucket by a copy; tests
+// shorten it.
+var offsiteListTimeout = 5 * time.Minute
+
+// listOffsite lists the bucket within offsiteListTimeout.
+func listOffsite(ctx context.Context, bucket offsiteBucket) ([]storage.ArchiveObject, error) {
+	ctx, cancel := context.WithTimeout(ctx, offsiteListTimeout)
+	defer cancel()
+	objs, _, err := bucket.List(ctx, 0)
+	return objs, err
+}
 
 // offsiteBucket is the bucket of the copies (storage.S3Archives); tests
 // hand their own.
@@ -58,6 +74,10 @@ type offsiteBucket interface {
 type offsiteRunner struct {
 	// open makes the bucket of a config; nil is storage.NewS3Archives.
 	open func(cfg storage.S3Config) (offsiteBucket, error)
+
+	// putMu holds a whole PUT /admin/backup/offsite: two PUTs never mix
+	// one's place with the other's keys.
+	putMu sync.Mutex
 
 	mu  sync.Mutex
 	job *offsiteJob
@@ -77,11 +97,25 @@ type offsiteJob struct {
 	trigger   string
 	// written is the runner's written when the copy started.
 	written string
+	// set is the setting the copy runs with.
+	set offsiteSettings
+	// cancel stops the copy; bySettings says a PUT did it (stop).
+	cancel     context.CancelFunc
+	bySettings bool
 
 	mu                    sync.Mutex
 	name                  string
 	bytesDone, bytesTotal int64
 	sent, removed         int
+}
+
+// stop stops the copy because its settings changed (turned off, or
+// pointing elsewhere): it ends as offsite_stopped, without an alert.
+func (j *offsiteJob) stop() {
+	j.mu.Lock()
+	j.bySettings = true
+	j.mu.Unlock()
+	j.cancel()
 }
 
 func (j *offsiteJob) update(f func(j *offsiteJob)) {
@@ -183,6 +217,28 @@ func (s *Server) offsiteKeysOf(ctx context.Context) (access, secret secrets.Valu
 	return access, secret, nil
 }
 
+// offsiteKeysBound reads where the keys were confirmed: ok false when the
+// vault holds no such record, or one it cannot read.
+func (s *Server) offsiteKeysBound(ctx context.Context) (offsiteKeysFor, bool, error) {
+	var b offsiteKeysFor
+	if s.secrets == nil {
+		return b, false, errBackupVaultLocked
+	}
+	v, err := s.secrets.Get(ctx, offsiteKeysForName)
+	switch {
+	case errors.Is(err, secrets.ErrNotFound):
+		return b, false, nil
+	case errors.Is(err, secrets.ErrLocked):
+		return b, false, errBackupVaultLocked
+	case err != nil:
+		return b, false, err
+	}
+	if json.Unmarshal([]byte(v.Reveal()), &b) != nil {
+		return offsiteKeysFor{}, false, nil
+	}
+	return b, true, nil
+}
+
 // storageS3Identity is where the server's own files are, when they are on
 // S3 (isS3 false otherwise): the saved settings, whatever the state of the
 // storage.
@@ -248,12 +304,14 @@ func (s *Server) askOffsite(ctx context.Context, trigger string) bool {
 	if !ok {
 		return false
 	}
-	job := &offsiteJob{startedAt: s.now(), trigger: due, written: r.written}
+	jctx, cancel := context.WithCancel(lctx)
+	job := &offsiteJob{startedAt: s.now(), trigger: due, written: r.written, set: set, cancel: cancel}
 	r.job, r.pending, r.catchUpAt, r.written = job, "", time.Time{}, ""
 	go func() {
 		defer leave()
 		defer r.finish(job)
-		s.runOffsite(lctx, job, set)
+		defer cancel()
+		s.runOffsite(jctx, job, set)
 	}()
 	return true
 }
@@ -296,8 +354,11 @@ func (o *offsiteOutcome) fail(code string, err error) {
 func (s *Server) runOffsite(ctx context.Context, job *offsiteJob, set offsiteSettings) {
 	start := s.now()
 	out := s.copyOffsite(ctx, job, set)
-	stopped := out.err != nil && ctx.Err() != nil
+	// Stopped (Orrby stops, or a PUT changed the settings): whatever it
+	// did, it did not finish.
+	stopped := ctx.Err() != nil
 	if stopped {
+		out.fail(offsiteStopped, ctx.Err())
 		out.code = offsiteStopped
 	}
 	last := offsiteLastJSON{At: start.UTC(), Trigger: job.trigger, OK: out.err == nil,
@@ -316,7 +377,13 @@ func (s *Server) runOffsite(ctx context.Context, job *offsiteJob, set offsiteSet
 	case stopped:
 		last.Error = offsiteErrorJSON(offsiteStopped)
 		details["reason"] = "stopped"
-		s.logger.InfoContext(rctx, "off-site copy stopped: Orrby is stopping", slog.String("trigger", job.trigger))
+		job.mu.Lock()
+		why := "Orrby is stopping"
+		if job.bySettings {
+			why = "its settings changed"
+		}
+		job.mu.Unlock()
+		s.logger.InfoContext(rctx, "off-site copy stopped: "+why, slog.String("trigger", job.trigger))
 	default:
 		last.Error = offsiteErrorJSON(out.code)
 		details["reason"] = last.Error.Code
@@ -398,6 +465,11 @@ func (s *Server) copyOffsite(ctx context.Context, job *offsiteJob, set offsiteSe
 		out.fail(offsiteKeysMissing, errors.New("off-site copy: the keys cannot be read from the vault"))
 		return out
 	}
+	// The keys go only where they were confirmed.
+	if bound, ok, err := s.offsiteKeysBound(ctx); err != nil || !ok || bound != set.keysFor() {
+		out.fail(offsiteKeysMissing, errors.New("off-site copy: the keys were confirmed for another bucket"))
+		return out
+	}
 	open := s.backups.offsite.open
 	if open == nil {
 		open = func(c storage.S3Config) (offsiteBucket, error) { return storage.NewS3Archives(c) }
@@ -416,7 +488,7 @@ func (s *Server) copyOffsite(ctx context.Context, job *offsiteJob, set offsiteSe
 		out.fail(offsiteFolderBad, err)
 		return out
 	}
-	objs, _, err := bucket.List(ctx, 0)
+	objs, err := listOffsite(ctx, bucket)
 	if err != nil {
 		out.fail(offsiteCodeOf(err), err)
 		return out
@@ -434,21 +506,22 @@ func (s *Server) copyOffsite(ctx context.Context, job *offsiteJob, set offsiteSe
 	}
 	job.update(func(j *offsiteJob) { j.bytesTotal = total })
 
-	// Nothing is removed unless the newest archive of the folder is in the
-	// bucket: already there, or sent now (it is then plan.Send[0]).
+	// Nothing is removed unless the newest archive of the folder, and the
+	// one a backup just wrote, are in the bucket: already there, or sent
+	// now.
 	removeOK := true
-	for i, name := range plan.Send {
-		newestSend := i == 0 && name == newest
+	for _, name := range plan.Send {
+		protected := name == newest || name == job.written
 		sent, err := s.offsiteSend(ctx, job, bucket, name)
 		switch {
 		case err != nil:
 			out.fail(offsiteCodeOf(err), err)
-			if newestSend || ctx.Err() != nil {
+			if protected || ctx.Err() != nil {
 				return out
 			}
 		case !sent:
-			// Removed by the rotation meanwhile: the next copy plans again.
-			removeOK = removeOK && !newestSend
+			// Removed meanwhile: the next copy plans again.
+			removeOK = removeOK && !protected
 		default:
 			out.sent = append(out.sent, name)
 			out.bytes += sizes[name]
@@ -530,7 +603,7 @@ func (s *Server) offsiteSend(ctx context.Context, job *offsiteJob, bucket offsit
 // offsiteListing lists the bucket after a copy: the backups' names only,
 // newest first, offsiteBucketMax at most; nil when it cannot list.
 func (s *Server) offsiteListing(ctx context.Context, bucket offsiteBucket) *offsiteBucketJSON {
-	objs, _, err := bucket.List(ctx, 0)
+	objs, err := listOffsite(ctx, bucket)
 	if err != nil {
 		return nil
 	}
