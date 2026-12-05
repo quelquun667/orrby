@@ -34,7 +34,10 @@ func (e *S3Error) Unwrap() error { return ErrUnavailable }
 
 // wrap turns a minio-go error into ErrNotFound, the context's own error
 // when the caller gave up (it is not the service's fault), or an S3Error.
-func (s *S3) wrap(ctx context.Context, op string, err error) error {
+func (s *S3) wrap(ctx context.Context, op string, err error) error { return wrapS3(ctx, op, err) }
+
+// wrapS3 is S3.wrap, shared with S3Archives.
+func wrapS3(ctx context.Context, op string, err error) error {
 	if isS3NotFound(err) && minio.ToErrorResponse(err).Code != "NoSuchBucket" {
 		return ErrNotFound
 	}
@@ -61,6 +64,21 @@ func isS3NotFound(err error) bool {
 		return true
 	}
 	return false
+}
+
+// S3Reason is the S3Reason* word of an error of the service: the Reason of
+// an S3Error, or what classifyS3 finds in a minio-go or network error; ""
+// for nil.
+func S3Reason(err error) string {
+	if err == nil {
+		return ""
+	}
+	var se *S3Error
+	if errors.As(err, &se) {
+		return se.Reason
+	}
+	reason, _ := classifyS3(err)
+	return reason
 }
 
 // classifyS3 names why a request failed: one of the S3Reason* words, and a
