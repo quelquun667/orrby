@@ -237,7 +237,7 @@ describe('the states of the section', () => {
 			savedOn({
 				running: {
 					started_at: '2026-12-05T03:00:00Z',
-					trigger: 'manual',
+					trigger: 'now',
 					name: 'orrby-backup-20261205T030000Z.orrby',
 					bytes_done: 50,
 					bytes_total: 100,

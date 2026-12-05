@@ -204,14 +204,12 @@ describe('the download', () => {
 		const download = vi
 			.spyOn(api.serverBackup, 'restoreS3Download')
 			.mockResolvedValue({ upload: s3Upload() });
-		const read = vi
-			.spyOn(api.serverBackup, 'restoreState')
-			.mockResolvedValue(
-				state({
-					upload: s3Upload(),
-					download: { upload_id: 'u-bucket', state: 'running', error: null }
-				})
-			);
+		const read = vi.spyOn(api.serverBackup, 'restoreState').mockResolvedValue(
+			state({
+				upload: s3Upload(),
+				download: { upload_id: 'u-bucket', state: 'running', error: null }
+			})
+		);
 		await listAndPick(onstate);
 		root().querySelector<HTMLButtonElement>('[data-bucket-download]')!.click();
 		await settle();
