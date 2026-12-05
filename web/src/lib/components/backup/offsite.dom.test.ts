@@ -216,7 +216,7 @@ describe('a form that is empty or wrong never leaves the browser', () => {
 		expect(line.getAttribute('data-status')).toBe('problem');
 		expect(line.textContent).toContain(m.checkup_s3_bucket_list_denied());
 		expect(line.textContent).toContain(m.checkup_s3_bucket_list_denied_todo());
-		expect(line.textContent).not.toContain(m.checkup_unknown());
+		expect(line.textContent).not.toContain(m.checkup_unknown({ reason: 'list_denied' }));
 	});
 });
 
