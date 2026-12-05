@@ -1,5 +1,5 @@
-import { BoxGeometry, Group, LoadingManager, Mesh, MeshBasicMaterial } from 'three';
-import type { Scene, WebGLRenderer } from 'three';
+import { BoxGeometry, BufferGeometry, Group, LoadingManager, Mesh, MeshBasicMaterial } from 'three';
+import type { WebGLRenderer } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEngine, MissingParts, readInWorker, WORKER_TIMEOUT_MS } from './engine.ts';
 import { createUrlModifier, REFUSED_URL } from './url.ts';
@@ -29,7 +29,7 @@ function engineOf() {
 		setPixelRatio() {},
 		setClearColor() {},
 		setSize() {},
-		render(_scene: Scene) {},
+		render() {},
 		dispose() {},
 		forceContextLoss() {}
 	} as unknown as WebGLRenderer;
@@ -70,6 +70,15 @@ describe('closing the view while a glTF is read', () => {
 		await expect(shown).rejects.toMatchObject({ name: 'AbortError' });
 		expect(spies.geometry).toHaveBeenCalled();
 		expect(spies.material).toHaveBeenCalled();
+	});
+
+	it('keeps nothing of a mesh placed after dispose', () => {
+		const dispose = vi.spyOn(BufferGeometry.prototype, 'dispose');
+		const engine = engineOf();
+		engine.dispose();
+		engine.showMesh(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), new Uint32Array([0, 1, 2]));
+		expect(dispose).toHaveBeenCalled();
+		dispose.mockRestore();
 	});
 
 	it('makes no blob: URL after revoke', () => {
