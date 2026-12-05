@@ -11,6 +11,8 @@ import (
 	"syscall"
 
 	"github.com/minio/minio-go/v7"
+
+	"github.com/quelquun667/orrby/internal/netguard"
 )
 
 // S3Error is a request to S3 that failed for a reason other than a missing
@@ -23,14 +25,25 @@ type S3Error struct {
 	Op     string // put, get, stat, delete, list uploads, abort upload
 	Reason string // an S3Reason* word
 	Detail string
+	// Err is the error the request failed with. Only the refusal of
+	// netguard is seen through it (errors.Is(err, netguard.ErrBlocked)):
+	// a deadline or a cancel of the HTTP client must not look like the
+	// caller's own context giving up.
+	Err error
 }
 
 func (e *S3Error) Error() string {
 	return "storage: s3 " + e.Op + ": " + e.Reason + " (" + e.Detail + ")"
 }
 
-// Unwrap makes errors.Is(err, ErrUnavailable) true.
-func (e *S3Error) Unwrap() error { return ErrUnavailable }
+// Unwrap makes errors.Is(err, ErrUnavailable) true, and errors.Is(err,
+// netguard.ErrBlocked) for an address netguard refused.
+func (e *S3Error) Unwrap() []error {
+	if e.Err != nil && errors.Is(e.Err, netguard.ErrBlocked) {
+		return []error{ErrUnavailable, netguard.ErrBlocked}
+	}
+	return []error{ErrUnavailable}
+}
 
 // wrap turns a minio-go error into ErrNotFound, the context's own error
 // when the caller gave up (it is not the service's fault), or an S3Error.
@@ -53,7 +66,7 @@ func wrapS3(ctx context.Context, op string, err error) error {
 		return fmt.Errorf("storage: s3 %s: %s: %s", op, code, minio.ToErrorResponse(err).Message)
 	}
 	reason, detail := classifyS3(err)
-	return &S3Error{Op: op, Reason: reason, Detail: detail}
+	return &S3Error{Op: op, Reason: reason, Detail: detail, Err: err}
 }
 
 // isS3NotFound reports whether err says the key (or, from a HEAD, maybe the

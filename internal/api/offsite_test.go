@@ -146,13 +146,16 @@ func TestOffsiteRules(t *testing.T) {
 	})
 	t.Run("codes", func(t *testing.T) {
 		for err, want := range map[error]string{
-			&storage.S3Error{Reason: storage.S3ReasonRefused}:                                                          offsiteUnreachable,
-			&storage.S3Error{Reason: storage.S3ReasonNotS3}:                                                            offsiteUnreachable,
-			&storage.S3Error{Reason: storage.S3ReasonSignature}:                                                        offsiteDenied,
-			&storage.S3Error{Reason: storage.S3ReasonWrongRegion}:                                                      offsiteNoBucket,
-			fmt.Errorf("x: %w", storage.ErrArchiveSize):                                                                offsiteSizeMismatch,
-			&storage.S3Error{Reason: storage.S3ReasonOther, Detail: netguard.ErrBlocked.Error() + ": 169.254.169.254"}: offsiteUnreachable,
-			errors.New("disk on fire"):                                                                                 offsiteFailed,
+			&storage.S3Error{Reason: storage.S3ReasonRefused}:                                                 offsiteUnreachable,
+			&storage.S3Error{Reason: storage.S3ReasonNotS3}:                                                   offsiteUnreachable,
+			&storage.S3Error{Reason: storage.S3ReasonSignature}:                                               offsiteDenied,
+			&storage.S3Error{Reason: storage.S3ReasonWrongRegion}:                                             offsiteNoBucket,
+			fmt.Errorf("x: %w", storage.ErrArchiveSize):                                                       offsiteSizeMismatch,
+			&storage.S3Error{Reason: storage.S3ReasonOther, Err: fmt.Errorf("dial: %w", netguard.ErrBlocked)}: offsiteUnreachable,
+			// Only the text of netguard, from a service: not a refusal of ours.
+			&storage.S3Error{Reason: storage.S3ReasonOther, Detail: netguard.ErrBlocked.Error() + ": 169.254.169.254"}: offsiteFailed,
+			fmt.Errorf("list: %w", storage.ErrListTooLong):                                                             offsiteFailed,
+			errors.New("disk on fire"): offsiteFailed,
 		} {
 			if got := offsiteCodeOf(err); got != want {
 				t.Errorf("%v: %s, want %s", err, got, want)

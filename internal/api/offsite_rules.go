@@ -7,7 +7,6 @@ package api
 import (
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/quelquun667/orrby/internal/auth"
@@ -280,7 +279,7 @@ func offsiteCodeOf(err error) string {
 	if errors.Is(err, storage.ErrArchiveSize) {
 		return offsiteSizeMismatch
 	}
-	if errors.Is(err, netguard.ErrBlocked) || strings.Contains(err.Error(), netguard.ErrBlocked.Error()) {
+	if errors.Is(err, netguard.ErrBlocked) {
 		return offsiteUnreachable
 	}
 	switch storage.S3Reason(err) {
