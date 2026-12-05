@@ -105,6 +105,21 @@ The jobs that read a whole file and use a lot of processor and memory wait for a
 
 Version 0.1 made up to two previews at once on a machine with more than two cores; `ORRBY_HEAVY_JOBS=2` gives that back.
 
+## 3D files
+
+Last checked: 2026-12-06, read from the code of `main` (the 3D preview, #57) and its tests; the viewer was not opened in a browser for this page.
+
+Orrby shows 3D models without an extra component or a second container.
+
+- **Formats**: STL (text and binary), OBJ, 3MF and glTF 2.0 (`.glb`, and `.gltf`). It goes by the extension (`.stl`, `.obj`, `.3mf`, `.gltf`) or, for a GLB, by the content.
+- **Thumbnails**: Orrby draws each model itself, in the background, like the thumbnail of a picture, in managed and mounted spaces: one isometric view, the model in the colour of the interface on a light grey ground. A file it cannot read shows an icon, and the server goes on. A model that waits for its turn follows `ORRBY_HEAVY_JOBS`; one that takes more than 30 seconds fails.
+- **The viewer**: open the file as you open a PDF. The model is drawn in your browser (WebGL); nothing is sent elsewhere. It shows the size of the model in the units of the file and its number of triangles. With the mouse: left button to turn, right button or Shift and left button to move, wheel to zoom. On a touch screen: one finger to turn, a pinch to zoom, two fingers to move. With the keyboard, when the 3D area has the focus: the arrows turn by 15 degrees, Shift and the arrows move, `+` and `-` zoom, `0` brings the view back. **Reset view**, **Zoom in** and **Zoom out** do the same with the pointer. The viewer's code is loaded only when you open a 3D file.
+- **Colours**: STL, OBJ and 3MF show in one colour, with no material: the colours of a 3MF and the `.mtl` file of an OBJ are not read. A glTF keeps its materials and textures.
+- **Limits**: the server draws a thumbnail for up to 2,000,000 triangles (1,000,000 on a machine with 2 GiB of memory or less). A 3MF that unpacks to more than 1 GiB, a glTF that needs Draco, meshopt or quantization, or a damaged file gets no thumbnail. The viewer opens a file of up to 200 MiB and 3,000,000 triangles on a computer, and 64 MiB and 1,000,000 on a touch device or a device with 4 GB of memory or less. Beyond that, it offers the download and loads nothing.
+- **A `.gltf` with files next to it** (a `.bin`, textures): the viewer reads them in the same folder, or in a sub-folder below it (four levels at most), with the rights of the person who looks: a folder you may not see gives the same answer as a missing file, and the model shows without it with `Some files this model uses were not found or are not shared: it is shown without them.` A `.gltf` that sends to an outside file gets no thumbnail; one that holds its data inside (`data:`) does, and so does a `.glb`, which is one file.
+- **Shared links**: a link to a 3D file opens in the same viewer. For a `.gltf`, the neighbours are read only if the link covers them, that is a link to the **folder**: a link to the `.gltf` alone shows the model without them, with the message above. Reading a neighbour does not count as an opening or a download of the link, and the password, the expiry and the limits of the link apply to it as to the file.
+- **After an update** from 1.4.0, 3D files already stored are read once to get their thumbnail ([Upgrade and roll back](upgrade.md#from-140-to-150)).
+
 ## ORRBY_HASH_MAX_MBPS
 
 ```

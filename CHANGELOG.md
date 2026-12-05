@@ -10,6 +10,18 @@ published.
 
 ## [Unreleased]
 
+### New
+
+- **Preview 3D files**: STL (text and binary), OBJ, 3MF and glTF 2.0
+  (`.glb` and `.gltf`) now have a thumbnail in the file list, drawn by the
+  server in the background, and open in a viewer in the browser: turn them
+  with the mouse, the arrows or your fingers, zoom, move, and bring the view
+  back. A `.gltf` shows the textures and files next to it, also on a shared
+  link to the folder. A model too big or damaged shows an icon and a
+  download button, and the server goes on. The 3D files already stored are
+  read once after the update to get their thumbnail. See
+  [3D files](docs/configuration.md#3d-files).
+
 ## [1.4.0] - 2026-12-05
 
 You can now back up the whole server in one file, and bring it back on a new
