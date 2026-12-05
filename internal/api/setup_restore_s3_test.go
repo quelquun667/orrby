@@ -146,4 +146,19 @@ func TestRestoreIntoS3Bucket(t *testing.T) {
 			t.Errorf("object %s = %q, %v; want %q", k, b, err, v)
 		}
 	}
+	// What the restore created is in the S3 ledger of that bucket (a
+	// success through runRestore removes it); the marker is not.
+	id, keys, found, err := readRestoreLedgerS3(re.srv.restoreLedgerS3Path())
+	if err != nil || !found || id != cfg.Identity() || len(keys) != len(objects) {
+		t.Errorf("S3 ledger = %+v %v %v %v", id, keys, found, err)
+	}
+	for _, k := range keys {
+		if _, ok := objects[k]; !ok {
+			t.Errorf("the S3 ledger notes %s", k)
+		}
+	}
+	re.srv.finishRestoreLedgerS3(cfg.Identity())
+	if _, _, found, _ := readRestoreLedgerS3(re.srv.restoreLedgerS3Path()); found {
+		t.Error("the S3 ledger stays after a success")
+	}
 }

@@ -375,7 +375,9 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	s.settleRestoreLedger(r.Context(), nil)
 	// An archive sent to restore is of no use once setup is done; the next
 	// start would remove it too (initRestore). A PATCH still under way
-	// writes at most the size its creation checked, to a removed file.
+	// writes at most the size its creation checked, to a removed file. A
+	// download from a bucket is stopped first, and waited for.
+	s.stopDownload("")
 	if dir := s.restoreUploadDir(); dir != "" {
 		if err := os.RemoveAll(dir); err != nil {
 			s.logger.WarnContext(r.Context(), "setup: remove the archives sent to restore", "error", err.Error())
@@ -393,6 +395,15 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 			// Saved: the admin repairs it in Administration > Storage.
 			s.logger.ErrorContext(r.Context(), "setup: build the S3 storage", "error", err.Error())
 		}
+	}
+	// What a restore to a bucket wrote (restore_ledger_s3.go): removed when
+	// this server runs on that bucket (its new database names none of it),
+	// otherwise left as a list. What cannot be removed now is tried again at
+	// the next start.
+	if cur, ok, err := s3IdentityOf(r.Context(), s.q); err != nil {
+		s.logger.WarnContext(r.Context(), "setup: read the storage settings to settle the S3 ledger", "error", err.Error())
+	} else {
+		s.settleRestoreLedgerS3(r.Context(), s.currentStorage(), cur, ok, namedBy(s.q))
 	}
 
 	if err := s.startSession(w, r, admin, false, device.key); err != nil {

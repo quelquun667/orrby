@@ -258,6 +258,8 @@ var tokenRouteDecisions = map[string]bool{
 	"GET /api/v1/setup/restore":              false,
 	"POST /api/v1/setup/restore":             false,
 	"POST /api/v1/setup/restore/manifest":    false,
+	"POST /api/v1/setup/restore/s3/list":     false, // the restore from a bucket (#54)
+	"POST /api/v1/setup/restore/s3/download": false,
 	"POST /api/v1/setup/restore/upload":      false,
 	"HEAD /api/v1/setup/restore/upload":      false,
 	"PATCH /api/v1/setup/restore/upload":     false,

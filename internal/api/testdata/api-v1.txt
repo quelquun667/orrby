@@ -1017,6 +1017,25 @@ GET /api/v1/setup/mounts response .mounts[].path string
 GET /api/v1/setup/mounts response .mounts[].problem string optional
 GET /api/v1/setup/mounts response .mounts[].readOnlyFs boolean
 GET /api/v1/setup/restore response . object
+GET /api/v1/setup/restore response .download object nullable
+GET /api/v1/setup/restore response .download.error object nullable
+GET /api/v1/setup/restore response .download.error.attemptsLeft number nullable optional
+GET /api/v1/setup/restore response .download.error.code string
+GET /api/v1/setup/restore response .download.error.confirm object nullable optional
+GET /api/v1/setup/restore response .download.error.confirm.method string
+GET /api/v1/setup/restore response .download.error.confirm.needsCode boolean
+GET /api/v1/setup/restore response .download.error.fields object optional
+GET /api/v1/setup/restore response .download.error.fields.* string
+GET /api/v1/setup/restore response .download.error.findings array optional
+GET /api/v1/setup/restore response .download.error.findings[] object
+GET /api/v1/setup/restore response .download.error.findings[].id string
+GET /api/v1/setup/restore response .download.error.findings[].params object optional
+GET /api/v1/setup/restore response .download.error.findings[].params.* any
+GET /api/v1/setup/restore response .download.error.findings[].reason string optional
+GET /api/v1/setup/restore response .download.error.findings[].status string
+GET /api/v1/setup/restore response .download.error.message string
+GET /api/v1/setup/restore response .download.state string
+GET /api/v1/setup/restore response .download.upload_id string
 GET /api/v1/setup/restore response .folder object
 GET /api/v1/setup/restore response .folder.archives array
 GET /api/v1/setup/restore response .folder.archives[] object
@@ -1051,7 +1070,14 @@ GET /api/v1/setup/restore response .upload object nullable
 GET /api/v1/setup/restore response .upload.id string
 GET /api/v1/setup/restore response .upload.name string
 GET /api/v1/setup/restore response .upload.received number
+GET /api/v1/setup/restore response .upload.s3 object nullable
+GET /api/v1/setup/restore response .upload.s3.bucket string
+GET /api/v1/setup/restore response .upload.s3.endpoint string
+GET /api/v1/setup/restore response .upload.s3.pathStyle boolean
+GET /api/v1/setup/restore response .upload.s3.prefix string
+GET /api/v1/setup/restore response .upload.s3.region string
 GET /api/v1/setup/restore response .upload.size number
+GET /api/v1/setup/restore response .upload.source string
 GET /api/v1/setup/status response . object
 GET /api/v1/setup/status response .done boolean
 GET /api/v1/spaces response . object
@@ -2459,6 +2485,45 @@ POST /api/v1/setup/restore/manifest response .mounts[].name string
 POST /api/v1/setup/restore/manifest response .mounts[].path string
 POST /api/v1/setup/restore/manifest response .mounts[].present boolean
 POST /api/v1/setup/restore/manifest response .will_migrate boolean
+POST /api/v1/setup/restore/s3/download request . object
+POST /api/v1/setup/restore/s3/download request .name string
+POST /api/v1/setup/restore/s3/download request .s3 object
+POST /api/v1/setup/restore/s3/download request .s3.accessKey string
+POST /api/v1/setup/restore/s3/download request .s3.bucket string
+POST /api/v1/setup/restore/s3/download request .s3.endpoint string
+POST /api/v1/setup/restore/s3/download request .s3.pathStyle boolean
+POST /api/v1/setup/restore/s3/download request .s3.prefix string
+POST /api/v1/setup/restore/s3/download request .s3.region string
+POST /api/v1/setup/restore/s3/download request .s3.secretKey string
+POST /api/v1/setup/restore/s3/download response . object
+POST /api/v1/setup/restore/s3/download response .upload object nullable
+POST /api/v1/setup/restore/s3/download response .upload.id string
+POST /api/v1/setup/restore/s3/download response .upload.name string
+POST /api/v1/setup/restore/s3/download response .upload.received number
+POST /api/v1/setup/restore/s3/download response .upload.s3 object nullable
+POST /api/v1/setup/restore/s3/download response .upload.s3.bucket string
+POST /api/v1/setup/restore/s3/download response .upload.s3.endpoint string
+POST /api/v1/setup/restore/s3/download response .upload.s3.pathStyle boolean
+POST /api/v1/setup/restore/s3/download response .upload.s3.prefix string
+POST /api/v1/setup/restore/s3/download response .upload.s3.region string
+POST /api/v1/setup/restore/s3/download response .upload.size number
+POST /api/v1/setup/restore/s3/download response .upload.source string
+POST /api/v1/setup/restore/s3/list request . object
+POST /api/v1/setup/restore/s3/list request .s3 object
+POST /api/v1/setup/restore/s3/list request .s3.accessKey string
+POST /api/v1/setup/restore/s3/list request .s3.bucket string
+POST /api/v1/setup/restore/s3/list request .s3.endpoint string
+POST /api/v1/setup/restore/s3/list request .s3.pathStyle boolean
+POST /api/v1/setup/restore/s3/list request .s3.prefix string
+POST /api/v1/setup/restore/s3/list request .s3.region string
+POST /api/v1/setup/restore/s3/list request .s3.secretKey string
+POST /api/v1/setup/restore/s3/list response . object
+POST /api/v1/setup/restore/s3/list response .archives array
+POST /api/v1/setup/restore/s3/list response .archives[] object
+POST /api/v1/setup/restore/s3/list response .archives[].created_at string(time)
+POST /api/v1/setup/restore/s3/list response .archives[].name string
+POST /api/v1/setup/restore/s3/list response .archives[].size number
+POST /api/v1/setup/restore/s3/list response .truncated boolean
 POST /api/v1/setup/test-storage request . object
 POST /api/v1/setup/test-storage request .s3 object
 POST /api/v1/setup/test-storage request .s3.accessKey string
@@ -2939,6 +3004,8 @@ error quota_exceeded
 error rate_limited
 error rescue_admin
 error restore_running
+error restore_s3_changed
+error restore_s3_unreachable
 error restore_storage_unreachable
 error search_query_too_long
 error search_query_too_short
@@ -3013,6 +3080,9 @@ map (*Server).setupMounts mounts
 map (*Server).setupRestoreManifest manifest
 map (*Server).setupRestoreManifest mounts
 map (*Server).setupRestoreManifest will_migrate
+map (*Server).setupRestoreS3List archives
+map (*Server).setupRestoreS3List truncated
+map (*Server).setupRestoreStatus download
 map (*Server).setupRestoreStatus folder
 map (*Server).setupRestoreStatus folder.archives
 map (*Server).setupRestoreStatus folder.path
@@ -3033,9 +3103,14 @@ map (*Server).twoFactorStatus available
 map (*Server).twoFactorStatus enabled
 map (*Server).twoFactorStatus enabledAt
 map (*Server).twoFactorStatus recoveryCodesLeft
+map (*Server).writeDownloadStarted upload
 map (*Server).writeImportError error
 map (*Server).writeLinks cursor
 map (*Server).writeLinks links
+map writeS3Unreachable error
+map writeS3Unreachable error.code
+map writeS3Unreachable error.message
+map writeS3Unreachable error.reason
 route * /api/v1/addons/{id}/*
 route * /api/v1/public/{token}/upload
 route * /api/v1/public/{token}/upload/*
@@ -3179,6 +3254,8 @@ route POST /api/v1/setup
 route POST /api/v1/setup/checkup
 route POST /api/v1/setup/restore
 route POST /api/v1/setup/restore/manifest
+route POST /api/v1/setup/restore/s3/download
+route POST /api/v1/setup/restore/s3/list
 route POST /api/v1/setup/restore/upload
 route POST /api/v1/setup/restore/upload/*
 route POST /api/v1/setup/test-storage
