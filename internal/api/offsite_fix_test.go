@@ -64,8 +64,12 @@ func (o *offsiteEnv) blockPut() (in, release chan struct{}) {
 func TestOffsitePutStopsTheCopyRunning(t *testing.T) {
 	elsewhere := offsiteBody(true, 1, "orrby-backups/")
 	elsewhere["s3"].(map[string]any)["region"] = "eu-central-1"
+	// Only the path style changes: the requests would go to another host
+	// (<bucket>.<endpoint> rather than <endpoint>/<bucket>).
+	otherStyle := offsiteBody(true, 1, "orrby-backups/")
+	otherStyle["s3"].(map[string]any)["pathStyle"] = false
 	for name, body := range map[string]map[string]any{"off": offsiteBody(false, 1, "orrby-backups/"),
-		"another region": elsewhere} {
+		"another region": elsewhere, "another path style": otherStyle} {
 		t.Run(name, func(t *testing.T) {
 			o := newOffsiteEnv(t)
 			o.archive(0, 10)
