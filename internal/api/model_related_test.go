@@ -46,6 +46,33 @@ func TestNodeRelatedMounted(t *testing.T) {
 	}
 }
 
+// A dot name the index still holds after the space stopped showing hidden
+// names (until its next scan) is not there for the related route either,
+// as in its listing: nameShownAlong, not only the scan, keeps it out.
+func TestNodeRelatedMountedHiddenAfterward(t *testing.T) {
+	m, mgr := realEnv(t)
+	c := withCookie(m.adminC)
+	m.write("models/scene.gltf", `{"asset":{"version":"2.0"}}`)
+	m.write("models/textures/.secret.png", "SECRET")
+	m.write("models/.private/wood.png", "WOOD")
+	dir := filepath.Join(m.mounts, "models")
+	rec := m.do(http.MethodPost, mountsPath, map[string]any{"path": dir, "access": []any{}, "showHidden": true}, c)
+	wantStatus(t, rec, http.StatusCreated)
+	id := decodeAs[mountResponse](t, rec).Mount.ID
+	waitState(t, mgr, id, space.StateReady)
+	model := m.listNames(spacePath(id))["scene.gltf"]
+	if model == "" {
+		t.Fatal("scene.gltf not listed")
+	}
+	for _, p := range []string{"textures/.secret.png", ".private/wood.png"} {
+		wantStatus(t, m.do(http.MethodGet, relatedPathOf(model, p), nil, c), http.StatusOK)
+	}
+	m.exec(`UPDATE mounts SET show_hidden = 0 WHERE space_id = ?`, id)
+	for _, p := range []string{"textures/.secret.png", ".private/wood.png"} {
+		wantError(t, m.do(http.MethodGet, relatedPathOf(model, p), nil, c), http.StatusNotFound, "not_found")
+	}
+}
+
 func relatedPathOf(id, path string) string {
 	return "/api/v1/nodes/" + id + "/related?path=" + url.QueryEscape(path)
 }
