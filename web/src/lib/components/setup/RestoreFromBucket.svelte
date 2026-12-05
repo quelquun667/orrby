@@ -99,7 +99,11 @@
 			const found: Partial<Record<S3Key, string>> = {};
 			for (const [name, reason] of Object.entries(error.fields ?? {})) {
 				const key = name.replace(/^s3\./, '') as S3Key;
-				if (['endpoint', 'region', 'bucket', 'prefix', 'accessKey', 'secretKey'].includes(key)) {
+				if (
+					['endpoint', 'region', 'bucket', 'prefix', 'accessKey', 'secretKey'].includes(
+						key
+					)
+				) {
 					found[key] = offsiteProblemText(key, String(reason));
 				}
 			}
@@ -136,9 +140,7 @@
 		archives = null;
 		chosen = null;
 		try {
-			const answer = await run((code) =>
-				api.serverBackup.restoreS3List(code, { s3: s3() })
-			);
+			const answer = await run((code) => api.serverBackup.restoreS3List(code, { s3: s3() }));
 			archives = answer.archives;
 			truncated = answer.truncated;
 			await tick();
@@ -180,7 +182,10 @@
 			);
 			if (failure) {
 				problem = m.restore_bucket_abandon_failed({
-					reason: failure.status === 0 ? m.err_network() : restoreErrorText(failure.code ?? '')
+					reason:
+						failure.status === 0
+							? m.err_network()
+							: restoreErrorText(failure.code ?? '')
 				});
 				return;
 			}
@@ -244,7 +249,12 @@
 	const keyError = (key: 'accessKey' | 'secretKey') => errors[key] ?? null;
 </script>
 
-<section class="mt-6" aria-labelledby="restore-bucket-title" bind:this={container} data-restore-bucket>
+<section
+	class="mt-6"
+	aria-labelledby="restore-bucket-title"
+	bind:this={container}
+	data-restore-bucket
+>
 	<h3 id="restore-bucket-title" class="font-semibold">{m.restore_source_bucket()}</h3>
 
 	{#if view.kind === 'done'}
@@ -274,7 +284,10 @@
 			/>
 			<p class="text-sm text-muted-foreground tabular-nums" role="status">
 				{m.restore_source_upload_percent({ percent })}
-				· {formatBytes(view.upload.received, locale)} / {formatBytes(view.upload.size, locale)}
+				· {formatBytes(view.upload.received, locale)} / {formatBytes(
+					view.upload.size,
+					locale
+				)}
 			</p>
 			<div>
 				<Button
@@ -438,7 +451,9 @@
 								data-bucket-archive
 							/>
 							<span class="min-w-0">
-								<span class="block font-mono text-sm break-all">{archive.name}</span>
+								<span class="block font-mono text-sm break-all">
+									{archive.name}
+								</span>
 								<span class="block text-sm text-muted-foreground tabular-nums">
 									{formatExactDate(new Date(archive.created_at), locale)} ·
 									{formatBytes(archive.size, locale)}

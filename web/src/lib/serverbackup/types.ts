@@ -113,6 +113,8 @@ export type OffsiteErrorCode =
 	| 'offsite_overlaps_storage'
 	| 'offsite_keys_missing'
 	| 'offsite_folder_unreadable'
+	// Orrby stopped during the copy: not a failure, no alert; it starts again.
+	| 'offsite_stopped'
 	| 'offsite_failed';
 
 /** The copy running now. `name` is the archive being sent, "" while listing or removing. */

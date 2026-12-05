@@ -75,10 +75,16 @@
 					<span class="font-semibold">
 						{overview.backup_alert.kind === 'offsite'
 							? m.admin_overview_offsite_alert({
-									date: formatExactDate(new Date(overview.backup_alert.at), getLocale())
+									date: formatExactDate(
+										new Date(overview.backup_alert.at),
+										getLocale()
+									)
 								})
 							: m.admin_overview_backup_alert({
-									date: formatExactDate(new Date(overview.backup_alert.at), getLocale())
+									date: formatExactDate(
+										new Date(overview.backup_alert.at),
+										getLocale()
+									)
 								})}
 					</span>
 					{overview.backup_alert.kind === 'offsite'

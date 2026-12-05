@@ -4278,7 +4278,7 @@
 	"offsite_last_ok": "Done",
 	"offsite_last_failed": "Failed",
 	"offsite_last_stopped": "Interrupted",
-	"offsite_last_stopped_text": "Orrby stopped during the copy: it starts again at the next start.",
+	"offsite_error_stopped": "The copy stopped because Orrby was stopping. It will start again.",
 	"offsite_last_summary": "Started {trigger}, in {seconds} s.",
 	"offsite_last_sent": [
 		{

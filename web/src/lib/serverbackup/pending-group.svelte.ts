@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import type { PendingSource } from '#lib/forms/pending.svelte.ts';
 
 /*
@@ -43,10 +44,9 @@ export function createPendingGroup(): PendingGroup {
 	return {
 		source,
 		register(item) {
-			sources = [...sources, item];
-			return () => {
-				sources = sources.filter((other) => other !== item);
-			};
+			// Called from an effect of the form: reading the list there would make the effect depend on it.
+			untrack(() => (sources = [...sources, item]));
+			return () => untrack(() => (sources = sources.filter((other) => other !== item)));
 		}
 	};
 }

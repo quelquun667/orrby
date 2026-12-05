@@ -218,7 +218,11 @@ export function offsiteSaveFailure(error: ApiError): OffsiteSaveFailure | null {
 		case 'invalid_keep':
 			return { ...none, fields: { keep: m.offsite_err_keep() } };
 		case 'offsite_overlaps_storage':
-			return { ...none, fields: { prefix: m.offsite_err_overlap() }, note: m.offsite_err_overlap() };
+			return {
+				...none,
+				fields: { prefix: m.offsite_err_overlap() },
+				note: m.offsite_err_overlap()
+			};
 		case 'storage_test_failed':
 			return { ...none, findings: error.findings ?? [], note: m.offsite_err_test_failed() };
 		case 'validation': {
@@ -289,6 +293,8 @@ export function offsiteErrorText(code: string): string {
 			return m.offsite_error_keys_missing();
 		case 'offsite_folder_unreadable':
 			return m.offsite_error_folder();
+		case 'offsite_stopped':
+			return m.offsite_error_stopped();
 		default:
 			return m.offsite_error_failed();
 	}
@@ -303,6 +309,7 @@ export const OFFSITE_ERROR_CODES: readonly OffsiteErrorCode[] = [
 	'offsite_overlaps_storage',
 	'offsite_keys_missing',
 	'offsite_folder_unreadable',
+	'offsite_stopped',
 	'offsite_failed'
 ];
 
@@ -321,11 +328,11 @@ export function offsiteTriggerText(trigger: OffsiteTrigger): string {
 
 /**
  * A copy cut short by Orrby stopping is not a failure: the server keeps it
- * as `ok: false` with no error (or the word `stopped`), and starts it again
+ * as `ok: false` with the code `offsite_stopped` (no error also counts), and starts it again
  * after the restart.
  */
 export const copyWasStopped = (last: { ok: boolean; error: { code: string } | null }): boolean =>
-	!last.ok && (last.error === null || last.error.code === 'stopped');
+	!last.ok && (last.error === null || last.error.code === 'offsite_stopped');
 
 /* ---- The restore from a bucket ---- */
 

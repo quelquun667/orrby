@@ -201,7 +201,10 @@
 					class="flex items-start gap-2 rounded-md bg-warning-soft p-3 text-sm"
 					data-offsite-same-bucket
 				>
-					<CircleAlertIcon class="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+					<CircleAlertIcon
+						class="mt-0.5 size-4 shrink-0 text-warning"
+						aria-hidden="true"
+					/>
 					<span>{m.offsite_same_bucket()}</span>
 				</p>
 			{/if}
@@ -309,7 +312,7 @@
 				{m.offsite_last_removed({ count: last.removed.length })}
 			</p>
 			{#if !last.ok && copyWasStopped(last)}
-				<p class="mt-1">{m.offsite_last_stopped_text()}</p>
+				<p class="mt-1">{offsiteErrorText('offsite_stopped')}</p>
 			{:else if !last.ok && last.error}
 				<p class="mt-1" data-offsite-last-error={last.error.code}>
 					{offsiteErrorText(last.error.code)}

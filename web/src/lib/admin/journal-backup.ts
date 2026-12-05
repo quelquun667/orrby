@@ -137,7 +137,8 @@ export function describeBackupEvent(
 			if (d.enabled === true) parts.push(m.journal_backup_part_on({}, o));
 			else if (d.enabled === false) parts.push(m.journal_backup_part_off({}, o));
 			const bucket = text(d.bucket);
-			if (bucket && d.enabled !== false) parts.push(m.journal_backup_part_bucket({ bucket }, o));
+			if (bucket && d.enabled !== false)
+				parts.push(m.journal_backup_part_bucket({ bucket }, o));
 			if (typeof d.keep === 'number' && d.enabled !== false)
 				parts.push(m.journal_backup_part_keep({ count: d.keep }, o));
 			if (d.keys_changed === true) parts.push(m.journal_backup_part_keys_changed({}, o));
