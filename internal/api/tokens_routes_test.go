@@ -252,6 +252,8 @@ var tokenRouteDecisions = map[string]bool{
 	"PUT /api/v1/admin/backup/schedule":        false, // the /admin area: a token never changes the automatic backup
 	"POST /api/v1/admin/backup/run":            false, // the /admin area: a token never starts a backup
 	"GET /api/v1/admin/backup/archives/{name}": false, // the /admin area: a token never downloads a backup of the folder
+	"PUT /api/v1/admin/backup/offsite":         false, // the /admin area: a token never points the off-site copy elsewhere
+	"POST /api/v1/admin/backup/offsite/run":    false, // the /admin area: a token never starts an off-site copy
 	// The restore at setup (#23): no session, no token.
 	"GET /api/v1/setup/restore":              false,
 	"POST /api/v1/setup/restore":             false,
