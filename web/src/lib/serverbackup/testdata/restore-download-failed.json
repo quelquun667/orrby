@@ -1,0 +1,30 @@
+{
+	"download": {
+		"error": {
+			"code": "restore_s3_unreachable",
+			"message": "The bucket cannot be read.",
+			"reason": "refused"
+		},
+		"state": "failed",
+		"upload_id": "1db5bd95e1741c38e357a212f4ee5c9d"
+	},
+	"folder": {
+		"archives": [],
+		"path": "/data/server-backups"
+	},
+	"job": null,
+	"upload": {
+		"id": "1db5bd95e1741c38e357a212f4ee5c9d",
+		"name": "orrby-backup-20261205T030000Z.orrby",
+		"received": 1,
+		"s3": {
+			"bucket": "backups",
+			"endpoint": "https://s3.example.test",
+			"pathStyle": true,
+			"prefix": "orrby-backups/",
+			"region": "us-east-1"
+		},
+		"size": 4,
+		"source": "s3"
+	}
+}
