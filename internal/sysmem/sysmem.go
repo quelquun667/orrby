@@ -99,3 +99,13 @@ func MaxPixels(total int64) int64 {
 	}
 	return 50_000_000
 }
+
+// MaxTriangles is the largest 3D model the previews draw: 1 000 000
+// triangles on a machine of 2 GiB or less, 2 000 000 above (and when total
+// is unknown).
+func MaxTriangles(total int64) int {
+	if total > 0 && total <= 2*gib {
+		return 1_000_000
+	}
+	return 2_000_000
+}

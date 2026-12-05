@@ -100,6 +100,7 @@ func (s *Server) publicLinkRoutes(r chi.Router) {
 			r.Get("/zip", s.publicZip)
 			r.Get("/thumbnail", s.publicThumbnail)
 			r.Get("/content", s.publicContent)
+			r.Get("/related", s.publicRelated)
 			// tus 1.0, as /upload (upload.go): POST creates, HEAD and
 			// PATCH resume, DELETE gives up.
 			r.Handle("/upload", http.HandlerFunc(s.publicUpload))

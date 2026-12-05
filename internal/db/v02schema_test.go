@@ -97,6 +97,9 @@ func TestV02SchemaObjects(t *testing.T) {
 	for _, name := range historyTriggers {
 		known[name] = true
 	}
+	// 3D previews (migration 00039): their test is TestPreviews3DMigration.
+	known["nodes_preview_insert_3d"] = true
+	known["nodes_preview_change_3d"] = true
 	rows, err := db.QueryContext(t.Context(), `SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'nodes'`)
 	if err != nil {
 		t.Fatal(err)
