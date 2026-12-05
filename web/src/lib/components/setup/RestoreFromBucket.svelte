@@ -198,9 +198,15 @@
 		}
 	}
 
-	/* The download runs on the server: the page asks how far it is, only while it runs. */
+	/*
+	 * The download runs on the server: the page asks how far it is, at once
+	 * and then every JOB_POLL_MS, only while it runs. The effect depends on a
+	 * boolean, not on `view` (a new object at each answer): an answer does not
+	 * restart the loop.
+	 */
+	const running = $derived(view.kind === 'running');
 	$effect(() => {
-		if (view.kind !== 'running') return;
+		if (!running) return;
 		let stopped = false;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const poll = async () => {
@@ -212,7 +218,7 @@
 			}
 			if (!stopped) timer = setTimeout(() => void poll(), JOB_POLL_MS);
 		};
-		timer = setTimeout(() => void poll(), JOB_POLL_MS);
+		void poll();
 		return () => {
 			stopped = true;
 			clearTimeout(timer);
@@ -258,7 +264,7 @@
 	<h3 id="restore-bucket-title" class="font-semibold">{m.restore_source_bucket()}</h3>
 
 	{#if view.kind === 'done'}
-		<p class="mt-2 flex items-center gap-2 text-sm" data-bucket-done>
+		<p class="mt-2 flex items-center gap-2 text-sm" role="status" data-bucket-done>
 			<CircleCheckIcon class="size-4 text-success" aria-hidden="true" />
 			{m.restore_bucket_done({ name: view.upload.name })}
 		</p>
@@ -276,13 +282,16 @@
 		</div>
 	{:else if view.kind === 'running'}
 		<div class="mt-2 flex flex-col gap-2" data-bucket-running>
-			<p class="text-sm">{m.restore_bucket_downloading({ name: view.upload.name })}</p>
+			<!-- The one live region: said once when the download starts, never again as the bytes grow. -->
+			<p class="text-sm" role="status">
+				{m.restore_bucket_downloading({ name: view.upload.name })}
+			</p>
 			<Progress
 				value={percent}
 				aria-label={m.restore_bucket_downloading({ name: view.upload.name })}
 				class="max-w-xl"
 			/>
-			<p class="text-sm text-muted-foreground tabular-nums" role="status">
+			<p class="text-sm text-muted-foreground tabular-nums" data-bucket-bytes>
 				{m.restore_source_upload_percent({ percent })}
 				· {formatBytes(view.upload.received, locale)} / {formatBytes(
 					view.upload.size,

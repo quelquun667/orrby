@@ -255,7 +255,8 @@ describe('the download', () => {
 		expect(box.textContent).toContain(NAME);
 		expect(box.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('40');
 		expect(root().querySelector('[data-bucket-form]')).toBeNull();
-		expect(read).not.toHaveBeenCalled();
+		// The first question leaves at once (the bar does not wait a period).
+		expect(read).toHaveBeenCalledOnce();
 	});
 
 	it('tells the wizard when the archive is whole, and lets the person abandon it', async () => {
