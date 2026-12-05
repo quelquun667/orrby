@@ -44,7 +44,8 @@ var now = time.Now
 //  4. the place mark is written: the data folder holds no old file;
 //  5. the restored database and key move from the staging folder to the
 //     data folder;
-//  6. the staging folder is removed.
+//  6. the mark PausePendingFile is written to the data folder;
+//  7. the staging folder is removed.
 func Recover(dataDir string, logger *slog.Logger) (restored bool, err error) {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
@@ -124,6 +125,15 @@ func Recover(dataDir string, logger *slog.Logger) (restored bool, err error) {
 			return false, err
 		}
 	}
+	// The pause of the off-site copy is owed from here on, even if this
+	// start stops before the database is open: the mark outlives the
+	// staging folder, and only the start that paused the copy removes it.
+	if err := markPausePending(dataDir); err != nil {
+		return false, err
+	}
+	if err := step("pause pending"); err != nil {
+		return false, err
+	}
 	if err := os.RemoveAll(staging); err != nil {
 		return false, fmt.Errorf("serverbackup: remove %s: %w", staging, err)
 	}
@@ -132,6 +142,50 @@ func Recover(dataDir string, logger *slog.Logger) (restored bool, err error) {
 	}
 	logger.Info("restore put in place", "previous_files", aside)
 	return true, nil
+}
+
+// PausePendingFile is the mark, in the data folder, that a restore was put
+// in place and the off-site copy it brings is not paused yet. Recover
+// writes it before removing the staging folder; the start that paused the
+// copy removes it (ClearPausePending). A start that stops in between (a
+// failed migration, a stop of the process) leaves it, and the next start
+// pauses the copy.
+const PausePendingFile = "restored-pause-pending"
+
+// markPausePending writes PausePendingFile, flushed with its folder. One
+// already there (a Recover stopped after it) is kept.
+func markPausePending(dataDir string) error {
+	path := filepath.Join(dataDir, PausePendingFile)
+	err := writeFile(path, strings.NewReader("the off-site copy of the restored server is to be paused\n"))
+	if err != nil && !errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("serverbackup: %w", err)
+	}
+	if err := errors.Join(syncPath(path), syncPath(dataDir)); err != nil {
+		return fmt.Errorf("serverbackup: %w", err)
+	}
+	return nil
+}
+
+// PausePending reports whether PausePendingFile is in dataDir.
+func PausePending(dataDir string) (bool, error) {
+	_, err := os.Lstat(filepath.Join(dataDir, PausePendingFile))
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	default:
+		return false, fmt.Errorf("serverbackup: %w", err)
+	}
+}
+
+// ClearPausePending removes PausePendingFile, once the pause is committed.
+func ClearPausePending(dataDir string) error {
+	err := os.Remove(filepath.Join(dataDir, PausePendingFile))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("serverbackup: %w", err)
+	}
+	return syncPath(dataDir)
 }
 
 func step(name string) error {

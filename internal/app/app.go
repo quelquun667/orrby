@@ -171,11 +171,9 @@ func Run(ctx context.Context, o Options) (err error) {
 	logger.Info("database ready", "path", cfg.DBPath(), "schema_version", schemaVersion, "boot_count", boots)
 	if restored {
 		noteRestored(ctx, database, logger)
-		// Before the server serves: no copy may leave under the old
-		// server's prefix (api.PauseOffsiteAfterRestore).
-		if err := api.PauseOffsiteAfterRestore(ctx, database, logger); err != nil {
-			return fmt.Errorf("pause the off-site copy of the restored server: %w", err)
-		}
+	}
+	if err := pauseRestoredOffsite(ctx, database, cfg.DataDir, restored, logger); err != nil {
+		return err
 	}
 
 	// A key that is missing, unusable or does not match the stored secrets
@@ -449,6 +447,32 @@ func prepareServerBackupDir(dir, dataDir string, logger *slog.Logger) {
 		logger.Warn("the folder of the server backups cannot be created; a backup to it will fail",
 			"folder", dir, "error", err.Error())
 	}
+}
+
+// pauseRestoredOffsite pauses the off-site copy of a restored server
+// before it serves, so that no copy leaves under the old server's prefix
+// (api.PauseOffsiteAfterRestore): at the start that put the restore in
+// place, or at a later one while the mark Recover wrote is there (the
+// start that put it in place stopped before the pause). The mark goes once
+// the pause is committed.
+func pauseRestoredOffsite(ctx context.Context, database *sql.DB, dataDir string, restored bool, logger *slog.Logger) error {
+	pending, err := serverbackup.PausePending(dataDir)
+	if err != nil {
+		return err
+	}
+	if !restored && !pending {
+		return nil
+	}
+	if err := api.PauseOffsiteAfterRestore(ctx, database, logger); err != nil {
+		return fmt.Errorf("pause the off-site copy of the restored server: %w", err)
+	}
+	if err := serverbackup.ClearPausePending(dataDir); err != nil {
+		// The copy is paused: the next start pauses it again, which only
+		// turns off a copy an administrator turned on meanwhile.
+		logger.Error("remove the mark of the pause after a restore: the next start pauses the off-site copy again",
+			"file", filepath.Join(dataDir, serverbackup.PausePendingFile), "error", err.Error())
+	}
+	return nil
 }
 
 // noteRestored writes "restore done" in the audit log, at the first start
