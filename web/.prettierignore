@@ -10,3 +10,6 @@ bun.lockb
 
 # Generated
 /src/lib/paraglide/
+
+# Written by the Go test TestWebShapes (-update)
+/src/lib/serverbackup/testdata/

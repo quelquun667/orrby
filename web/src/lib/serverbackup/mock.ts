@@ -1,4 +1,5 @@
 import { ApiError } from '#lib/api/client.ts';
+import type { FieldErrors } from '#lib/api/types.ts';
 import { passphraseLength } from '#lib/account/data/rules.ts';
 import type {
 	BackupAlert,
@@ -545,7 +546,7 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			const keys = Boolean(s3.accessKey) || Boolean(s3.secretKey);
 			const sameTarget =
 				s3.endpoint === state.offsite.s3.endpoint && s3.bucket === state.offsite.s3.bucket;
-			const fields: Record<string, string> = {};
+			const fields: FieldErrors = {};
 			if (!s3.endpoint) fields['s3.endpoint'] = 'required';
 			if (!s3.bucket) fields['s3.bucket'] = 'required';
 			if (!prefix) fields['s3.prefix'] = 'required';

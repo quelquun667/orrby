@@ -71,6 +71,14 @@ func oldServerArchive(t *testing.T, path string, set offsiteSettings, access, se
 	if err := vault.Put(ctx, offsiteSecretKeyName, secrets.NewValue(secret)); err != nil {
 		t.Fatal(err)
 	}
+	// As a save of the old server writes it with its keys (saveOffsite).
+	bound, err := jsonString(set.keysFor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := vault.Put(ctx, offsiteKeysForName, secrets.NewValue(bound)); err != nil {
+		t.Fatal(err)
+	}
 	raw, err := jsonString(set)
 	if err != nil {
 		t.Fatal(err)

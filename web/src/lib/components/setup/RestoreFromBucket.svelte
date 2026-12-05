@@ -324,11 +324,11 @@
 					data-bucket-failed={view.error.code}
 				>
 					<CircleAlertIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-					<span
-						>{view.error.code === 'restore_s3_unreachable'
+					<span>
+						{view.error.code === 'restore_s3_unreachable'
 							? restoreS3ReasonText(view.error.reason)
-							: restoreErrorText(view.error.code)}</span
-					>
+							: restoreErrorText(view.error.code)}
+					</span>
 				</p>
 			{/if}
 			<p class="text-sm text-muted-foreground tabular-nums">

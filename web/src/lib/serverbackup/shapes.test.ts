@@ -17,8 +17,7 @@ const real = (name: string): unknown => {
 	return file;
 };
 
-const kind = (v: unknown): string =>
-	v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
+const kind = (v: unknown): string => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
 
 /** The places where the shapes of a (the server) and b (the mock) differ. */
 function differences(a: unknown, b: unknown, path = ''): string[] {
