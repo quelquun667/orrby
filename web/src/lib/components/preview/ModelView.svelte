@@ -171,7 +171,6 @@
 		const action = modelKeyAction(event);
 		if (!action || !engine) return;
 		// Taken here: the viewer leaves a handled key alone, so the arrows do not change the file.
-		event.preventDefault();
 		if (action.kind === 'rotate') engine.rotate(action.left, action.up);
 		else if (action.kind === 'pan') engine.pan(action.x, action.y);
 		else if (action.kind === 'zoom') engine.zoom(action.factor);

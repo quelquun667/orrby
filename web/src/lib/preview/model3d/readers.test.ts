@@ -245,6 +245,15 @@ describe('3MF', () => {
 		expect(mesh(read('3mf', bytes)).indices.length).toBe(36);
 	});
 
+	it('counts the inflated bytes of every part together, not each part alone', () => {
+		const model = modelXml(CUBE);
+		const size = strToU8(model).length;
+		const limits = (max: number): MeshLimits => ({ ...DEFAULT_MESH_LIMITS, maxInflated: max });
+		// The model alone fits; with _rels/.rels read before it, the file does not.
+		expect(read('3mf', threeMf(model), limits(size + 10))).toEqual({ error: 'too_large' });
+		expect(mesh(read('3mf', threeMf(model), limits(size + 4096))).indices.length).toBe(36);
+	});
+
 	it('refuses a directory of 100 000 entries before reading it', () => {
 		expect(read('3mf', zipEndAnnouncing(100_000))).toEqual({ error: 'too_large' });
 	});
