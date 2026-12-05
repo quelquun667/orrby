@@ -490,7 +490,8 @@
 							{m.restore_source_upload_done({ name: pick.name })}
 						</p>
 					{/if}
-					{@const partial = resumable(info)}
+					<!-- Once this file is sent, the server's upload is that one: no "interrupted" note left over. -->
+					{@const partial = pick?.kind === 'upload' ? null : resumable(info)}
 					{#if partial}
 						<p class="mt-2 text-sm text-muted-foreground" data-restore-resume>
 							{m.restore_source_upload_resume({

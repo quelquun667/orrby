@@ -8,7 +8,12 @@ import {
 } from './restore.ts';
 
 // The browser build of tus-js-client, the one the page ships (its Node build reads no File).
-vi.mock('tus-js-client', async () => await import('tus-js-client/lib.esm/browser/index.js'));
+vi.mock(
+	'tus-js-client',
+	async () =>
+		// @ts-expect-error the browser build has no declaration file of its own (the package's types are the same API)
+		await import('tus-js-client/lib.esm/browser/index.js')
+);
 
 /*
  * The upload of an archive at setup, continued after a restart of Orrby
