@@ -152,4 +152,33 @@ describe('Restore at setup: the upload from this device, given up or left', () =
 			m.restore_source_upload_cancel_failed({ reason: m.err_network() })
 		);
 	});
+
+	it('stops the upload without deleting it when the screen is left', async () => {
+		await chooseFile();
+		void unmount(instance!);
+		instance = null;
+		await settle();
+		expect(started.stop).toHaveBeenCalledOnce();
+		expect(started.cancel).not.toHaveBeenCalled();
+	});
+
+	it('drops the "interrupted" note once the file is sent', async () => {
+		await chooseFile([PARTIAL]);
+		started.events!.onError({ status: 500, code: 'internal' });
+		await settle();
+		expect(document.querySelector('[data-restore-resume]')).not.toBeNull();
+
+		const input = document.querySelector<HTMLInputElement>('[data-restore-file]')!;
+		Object.defineProperty(input, 'files', {
+			value: [new File(['x'], 'server.orrby')],
+			configurable: true
+		});
+		input.dispatchEvent(new Event('change', { bubbles: true }));
+		await settle();
+		started.events!.onDone('u1');
+		await settle();
+		expect(document.querySelector('[data-restore-uploaded]')).not.toBeNull();
+		// The server's answer read before still says 4 of 10: the note must not come back.
+		expect(document.querySelector('[data-restore-resume]')).toBeNull();
+	});
 });

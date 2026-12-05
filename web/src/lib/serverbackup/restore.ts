@@ -167,9 +167,9 @@ export function retryCancel(status: number, code: string | undefined): boolean {
 }
 
 /** Whether a failed request of the upload may be tried again. */
-export function retryUpload(status: number, code: string | undefined): boolean {
-	// A refused setup code (Orrby restarted with a new one) waits for the person: never again by itself.
-	if (status === 403 || code === 'setup_code_invalid') return false;
+export function retryUpload(status: number): boolean {
+	// A refused setup code (403 `setup_code_invalid`, Orrby restarted with a new one) is a 4xx:
+	// shouldRetry never tries it again, so it waits for the person.
 	return status !== 507 && shouldRetry(status);
 }
 
@@ -235,7 +235,7 @@ export function startRestoreUpload(
 		},
 		onShouldRetry(error) {
 			const response = (error as tus.DetailedError).originalResponse;
-			return retryUpload(response?.getStatus() ?? 0, codeFromBody(response?.getBody()));
+			return retryUpload(response?.getStatus() ?? 0);
 		},
 		onProgress: (received, total) => events.onProgress(received, total),
 		onSuccess: () => {
