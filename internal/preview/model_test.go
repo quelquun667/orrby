@@ -274,13 +274,13 @@ func TestMakeModelTimeout(t *testing.T) {
 func TestGateAtReadsWithinSize(t *testing.T) {
 	g := &gateAt{src: strings.NewReader("0123456789"), size: 6}
 	p := make([]byte, 4)
-	if n, err := g.ReadAt(p, 4); n != 2 || err != io.EOF || string(p[:n]) != "45" {
+	if n, err := g.ReadAt(p, 4); n != 2 || !errors.Is(err, io.EOF) || string(p[:n]) != "45" {
 		t.Errorf("ReadAt(4) = %d %v %q", n, err, p[:n])
 	}
 	if n, err := g.ReadAt(p, 1); n != 4 || err != nil || string(p) != "1234" {
 		t.Errorf("ReadAt(1) = %d %v %q", n, err, p)
 	}
-	if _, err := g.ReadAt(p, 6); err != io.EOF {
+	if _, err := g.ReadAt(p, 6); !errors.Is(err, io.EOF) {
 		t.Errorf("ReadAt(6) = %v", err)
 	}
 	if _, err := g.ReadAt(p, -1); err == nil {
