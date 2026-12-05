@@ -202,6 +202,19 @@ function cancelledError(): ApiError {
 	return new ApiError(0, 'cancelled', 'The confirmation was cancelled');
 }
 
+/**
+ * The JSON body of a 2xx answer, or `undefined` when it has none: a 204, but
+ * also a 202 (`POST /setup/restore` answers 202 with an empty body, 1.4) or
+ * any answer of length zero. Reading `json()` of an empty body throws, and a
+ * call the server did carry out would then look like a failure.
+ */
+async function bodyOf(response: Response): Promise<unknown> {
+	if (response.status === 204 || response.status === 205) return undefined;
+	const text = await response.text();
+	if (text.trim() === '') return undefined;
+	return JSON.parse(text);
+}
+
 /** The real client: `fetch` against the Go server. */
 export function createHttpApi(
 	fetchFn: typeof fetch = (input, init) => fetch(input, init),
@@ -245,8 +258,7 @@ export function createHttpApi(
 			if (error.code === 'password_change_required') passwordChangeRequired();
 			throw error;
 		}
-		if (response.status === 204) return undefined as T;
-		return (await response.json()) as T;
+		return (await bodyOf(response)) as T;
 	}
 
 	/** A call whose body is not JSON (a file, 1.3 "My data"): the response itself, replayed after a confirmation. */

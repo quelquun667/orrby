@@ -401,6 +401,12 @@ func TestAdminBackupFolderAndRotation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// An archive named by hand is listed, dated by its modification time
+	// (older than the others here), but never counted nor removed.
+	old := time.Date(1999, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(filepath.Join(b.dir, "orrby-backup-bad.orrby"), old, old); err != nil {
+		t.Fatal(err)
+	}
 	for i := range 3 {
 		b.clock = b.clock.Add(time.Hour)
 		_ = i
@@ -409,7 +415,8 @@ func TestAdminBackupFolderAndRotation(t *testing.T) {
 		wantStatus(t, b.runNow(), http.StatusAccepted)
 	}
 	st := b.state()
-	if len(st.Archives) != 2 || st.Archives[0].Name != b.fake.core().fileName(b.clock) {
+	if len(st.Archives) != 3 || st.Archives[0].Name != b.fake.core().fileName(b.clock) ||
+		st.Archives[2].Name != "orrby-backup-bad.orrby" || !st.Archives[2].CreatedAt.Equal(old) {
 		t.Fatalf("archives = %+v", st.Archives)
 	}
 	if fi, err := os.Stat(filepath.Join(b.dir, st.Archives[0].Name)); err != nil || fi.Mode().Perm() != 0o600 {
@@ -482,7 +489,8 @@ func TestAdminBackupFolderAndRotation(t *testing.T) {
 	}
 	rec = b.do(http.MethodGet, "/api/v1/admin/backup/archives/"+name, nil, withCookie(b.admin), withHeader("Sec-Fetch-Site", "same-origin"))
 	wantStatus(t, rec, http.StatusOK)
-	for _, bad := range []string{"notes.txt", "..%2Fsecret.key", "orrby-backup-bad.orrby", url.PathEscape(name + ".tmp")} {
+	wantStatus(t, b.do(http.MethodGet, "/api/v1/admin/backup/archives/orrby-backup-bad.orrby", nil, withCookie(b.admin)), http.StatusOK)
+	for _, bad := range []string{"notes.txt", "..%2Fsecret.key", ".orrby", url.PathEscape(name + ".tmp")} {
 		wantStatus(t, b.do(http.MethodGet, "/api/v1/admin/backup/archives/"+bad, nil, withCookie(b.admin)), http.StatusNotFound)
 	}
 }

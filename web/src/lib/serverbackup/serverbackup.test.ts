@@ -13,7 +13,7 @@ import {
 	confirmationHolds,
 	CONFIRM_MARGIN_MS
 } from './rules.ts';
-import { uploadIdOf, waitForServer } from './restore.ts';
+import { retryCancel, retryUpload, uploadIdOf, waitForServer } from './restore.ts';
 
 /*
  * The routes and the fields the web uses, against the contract of the
@@ -58,7 +58,7 @@ const CONTRACT_STATE = {
 
 const CONTRACT_RESTORE = {
 	folder: { path: '/data/server-backups', archives: [{ name: 'a', size: 0, created_at: 'x' }] },
-	upload: { id: 'u', size: 2, received: 1 },
+	upload: { id: 'u', size: 2, received: 1, name: 'n.orrby' },
 	job: {
 		state: 'running',
 		step: 'objects',
@@ -281,6 +281,26 @@ describe('the rules of the server backup screens', () => {
 	it('takes the id of an upload from its address', () => {
 		expect(uploadIdOf('http://x/api/v1/setup/restore/upload/abc123')).toBe('abc123');
 		expect(uploadIdOf('/api/v1/setup/restore/upload/abc123/?x=1')).toBe('abc123');
+	});
+
+	it("tries an upload again only for the network and the server's trouble, never a refused code or a full disk", () => {
+		// The setup code of the contract is refused with 403 only (setup_code_invalid).
+		expect(retryUpload(403)).toBe(false);
+		expect(retryUpload(507)).toBe(false);
+		expect(retryUpload(404)).toBe(false);
+		expect(retryUpload(413)).toBe(false);
+		expect(retryUpload(0)).toBe(true);
+		expect(retryUpload(500)).toBe(true);
+		expect(retryUpload(409)).toBe(true);
+	});
+
+	it('tries a give-up again only while a PATCH writes, or without an answer', () => {
+		expect(retryCancel(409, 'upload_busy')).toBe(true);
+		expect(retryCancel(409, 'restore_running')).toBe(false);
+		expect(retryCancel(403, 'setup_code_invalid')).toBe(false);
+		expect(retryCancel(404, undefined)).toBe(false);
+		expect(retryCancel(0, undefined)).toBe(true);
+		expect(retryCancel(503, undefined)).toBe(true);
 	});
 
 	it('waits for /healthz, then for the setup to be done, and gives up', async () => {

@@ -75,6 +75,14 @@ func TestToRemove(t *testing.T) {
 	if got := ToRemove([]string{"notes.txt", n(1)}, 1, n(1)); len(got) != 0 {
 		t.Errorf("only the protected one: %v", got)
 	}
+	// An archive named by hand (orrby backup --out manuelle.orrby) is
+	// neither counted in keep nor removed.
+	if got, want := ToRemove([]string{"manuelle.orrby", n(1), n(2)}, 2, n(2)), []string(nil); !reflect.DeepEqual(got, want) {
+		t.Errorf("keep 2 with an archive named by hand: %v, want none", got)
+	}
+	if got, want := ToRemove([]string{"manuelle.orrby", n(1), n(2)}, 1, n(2)), []string{n(1)}; !reflect.DeepEqual(got, want) {
+		t.Errorf("keep 1 with an archive named by hand: %v, want %v", got, want)
+	}
 }
 
 // keyColumnPattern finds, in a migration of an addon, a column named as a

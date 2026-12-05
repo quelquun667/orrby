@@ -223,15 +223,21 @@
 
 	/*
 	 * Runs a setup call with the code. A refused code goes back to the code
-	 * screen; a setup finished elsewhere goes to the app. The error is
-	 * rethrown either way, for the caller's own message.
+	 * screen; a setup finished elsewhere goes to the app, unless the caller
+	 * expects it (`expectDone`: the restore, whose own restart ends the setup,
+	 * shows its end screen first). The error is rethrown either way, for the
+	 * caller's own message.
 	 */
-	async function withCode<T>(call: (code: string) => Promise<T>): Promise<T> {
+	async function withCode<T>(
+		call: (code: string) => Promise<T>,
+		options: { expectDone?: boolean } = {}
+	): Promise<T> {
 		try {
 			return await call(normalizeSetupCode(code));
 		} catch (error) {
 			if (error instanceof ApiError && error.code === 'setup_code_invalid') codeLost();
-			if (error instanceof ApiError && error.code === 'setup_done') void alreadyDone();
+			if (error instanceof ApiError && error.code === 'setup_done' && !options.expectDone)
+				void alreadyDone();
 			throw error;
 		}
 	}

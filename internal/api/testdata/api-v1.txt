@@ -1004,6 +1004,7 @@ GET /api/v1/setup/restore response .job.state string
 GET /api/v1/setup/restore response .job.step string
 GET /api/v1/setup/restore response .upload object nullable
 GET /api/v1/setup/restore response .upload.id string
+GET /api/v1/setup/restore response .upload.name string
 GET /api/v1/setup/restore response .upload.received number
 GET /api/v1/setup/restore response .upload.size number
 GET /api/v1/setup/status response . object
@@ -2643,6 +2644,7 @@ error too_large
 error too_many_tasks
 error unauthenticated
 error unavailable
+error upload_busy
 error user_deletion_running
 error validation
 error validation_failed
@@ -2729,6 +2731,8 @@ route DELETE /api/v1/admin/tokens/{id}
 route DELETE /api/v1/admin/users/{id}
 route DELETE /api/v1/favorites/{nodeId}
 route DELETE /api/v1/nodes/{id}
+route DELETE /api/v1/setup/restore/upload
+route DELETE /api/v1/setup/restore/upload/*
 route DELETE /api/v1/trash
 route DELETE /api/v1/trash/{id}
 route GET /api/v1/account/export
@@ -2802,6 +2806,8 @@ route GET /api/v1/trash
 route GET /api/v1/zip/{token}
 route HEAD /api/v1/setup/restore/upload
 route HEAD /api/v1/setup/restore/upload/*
+route OPTIONS /api/v1/setup/restore/upload
+route OPTIONS /api/v1/setup/restore/upload/*
 route PATCH /api/v1/admin/audit/settings
 route PATCH /api/v1/admin/groups/{id}
 route PATCH /api/v1/admin/password-rules
