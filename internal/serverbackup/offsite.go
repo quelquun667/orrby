@@ -48,6 +48,16 @@ type OffsitePlan struct {
 // only while it is in Target; one the folder does not have is kept as it
 // is (the right size is not known). Pure.
 func PlanOffsite(folder, bucket []ArchiveEntry, keep int) OffsitePlan {
+	return PlanOffsiteWith(folder, bucket, keep, "")
+}
+
+// PlanOffsiteWith is PlanOffsite that also keeps written, the archive a
+// backup just wrote to the folder, in Target (when the folder has it),
+// where it takes one of the keep places too. After a clock that went back,
+// the folder may hold a name "from the future" that sorts first: without
+// this, a keep of 1 would send nothing new while the copy stays ok. Both
+// protected names may then leave keep+1 archives in Target. Pure.
+func PlanOffsiteWith(folder, bucket []ArchiveEntry, keep int, written string) OffsitePlan {
 	keep = max(keep, 1)
 	folderSize := parsedSizes(folder)
 	bucketSize := parsedSizes(bucket)
@@ -78,15 +88,20 @@ func PlanOffsite(folder, bucket []ArchiveEntry, keep int) OffsitePlan {
 			break
 		}
 	}
+	if _, ok := folderSize[written]; !ok || written == protect {
+		written = ""
+	}
 	places := keep
-	if protect != "" {
-		places--
+	for _, p := range []string{protect, written} {
+		if p != "" {
+			places--
+		}
 	}
 	inTarget := map[string]bool{}
 	var plan OffsitePlan
 	for _, d := range all {
 		switch {
-		case d.name == protect:
+		case d.name == protect, d.name == written:
 		case places > 0:
 			places--
 		default:

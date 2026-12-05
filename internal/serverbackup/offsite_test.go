@@ -208,3 +208,36 @@ func newestOf(list []ArchiveEntry) string {
 	}
 	return newest
 }
+
+// TestPlanOffsiteWrittenFromThePast: the clock went back, so the folder
+// holds a name "from the future" beside the backup just written. With keep
+// 1, the one just written is still in Target and sent; the future one is
+// not removed from the bucket, and nothing is sent and removed at once.
+func TestPlanOffsiteWrittenFromThePast(t *testing.T) {
+	t.Parallel()
+	future, today := nameOn(400), nameOn(3)
+	folder := []ArchiveEntry{{future, 99}, {today, 10}}
+	bucket := []ArchiveEntry{{future, 99}, {nameOn(2), 9}}
+	p := PlanOffsiteWith(folder, bucket, 1, today)
+	if !slices.Equal(p.Target, []string{future, today}) || !slices.Equal(p.Send, []string{today}) ||
+		!slices.Equal(p.Remove, []string{nameOn(2)}) {
+		t.Errorf("plan = %+v; want %s sent, %s kept", p, today, future)
+	}
+	// Without the name written, the future one alone is kept: what the
+	// copies of the other triggers do.
+	if p := PlanOffsite(folder, bucket, 1); len(p.Send) != 0 {
+		t.Errorf("plan without written = %+v", p)
+	}
+	// A name written that the folder no longer has, or the newest itself,
+	// changes nothing.
+	for _, w := range []string{nameOn(1), future} {
+		if p := PlanOffsiteWith(folder, bucket, 1, w); !slices.Equal(p.Target, []string{future}) {
+			t.Errorf("written %s: plan = %+v", w, p)
+		}
+	}
+	// keep 3: the protected names take their places, one more goes in.
+	folder = append(folder, ArchiveEntry{nameOn(1), 8})
+	if p := PlanOffsiteWith(folder, bucket, 3, today); !slices.Equal(p.Target, []string{future, today, nameOn(2)}) {
+		t.Errorf("keep 3: plan = %+v", p)
+	}
+}

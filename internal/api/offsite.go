@@ -63,6 +63,9 @@ type offsiteRunner struct {
 	job *offsiteJob
 	// pending is the trigger of a copy asked while a backup or a copy ran.
 	pending string
+	// written is the archive the last backup to the folder wrote, kept in
+	// the target of the next copy (serverbackup.PlanOffsiteWith).
+	written string
 	// catchUpAt is when a copy that the last run of Orrby left failed or
 	// stopped starts again (zero: none, or done).
 	catchUpAt time.Time
@@ -72,6 +75,8 @@ type offsiteRunner struct {
 type offsiteJob struct {
 	startedAt time.Time
 	trigger   string
+	// written is the runner's written when the copy started.
+	written string
 
 	mu                    sync.Mutex
 	name                  string
@@ -218,6 +223,15 @@ func (s *Server) askOffsite(ctx context.Context, trigger string) bool {
 	if trigger != "" && r.pending == "" {
 		r.pending = trigger
 	}
+	if trigger == offsiteAfterBackup {
+		// The archive that backup wrote: its outcome is recorded before it
+		// asks the copy.
+		var done backupLastJSON
+		if ok, err := s.backupSettingJSON(ctx, backupLastKey, &done); err == nil && ok && done.OK &&
+			done.Kind == backupKindFolder && done.Name != "" {
+			r.written = done.Name
+		}
+	}
 	var last offsiteLastJSON
 	hasLast, err := s.backupSettingJSON(ctx, offsiteLastKey, &last)
 	if err != nil {
@@ -234,8 +248,8 @@ func (s *Server) askOffsite(ctx context.Context, trigger string) bool {
 	if !ok {
 		return false
 	}
-	job := &offsiteJob{startedAt: s.now(), trigger: due}
-	r.job, r.pending, r.catchUpAt = job, "", time.Time{}
+	job := &offsiteJob{startedAt: s.now(), trigger: due, written: r.written}
+	r.job, r.pending, r.catchUpAt, r.written = job, "", time.Time{}, ""
 	go func() {
 		defer leave()
 		defer r.finish(job)
@@ -413,7 +427,7 @@ func (s *Server) copyOffsite(ctx context.Context, job *offsiteJob, set offsiteSe
 		listed[o.Name] = true
 		inBucket = append(inBucket, serverbackup.ArchiveEntry{Name: o.Name, Size: o.Size})
 	}
-	plan := serverbackup.PlanOffsite(folder, inBucket, set.Keep)
+	plan := serverbackup.PlanOffsiteWith(folder, inBucket, set.Keep, job.written)
 	total := int64(0)
 	for _, name := range plan.Send {
 		total += sizes[name]
