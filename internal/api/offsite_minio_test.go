@@ -91,6 +91,7 @@ func TestOffsiteCopyRestorePausedMinio(t *testing.T) {
 		t.Fatalf("the restored server has no keys of the copy (%v): the pause would prove nothing", err)
 	}
 	wantPaused(t, e, logs, &opened)
+	wantKeysBoundToPlace(t, e)
 	if got := inBucket(); !slices.Equal(got, []string{goodBackup}) {
 		t.Errorf("the restored server sent to the old server's prefix: %v", got)
 	}

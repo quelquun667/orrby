@@ -115,7 +115,8 @@ export type OffsiteErrorCode =
 	| 'offsite_overlaps_storage'
 	| 'offsite_keys_missing'
 	| 'offsite_folder_unreadable'
-	// Orrby stopped during the copy: not a failure, no alert; it starts again.
+	// The copy stopped before its end, as Orrby was stopping or a PUT changed
+	// its settings: not a failure, no alert; it starts again if it is on.
 	| 'offsite_stopped'
 	| 'offsite_failed';
 
