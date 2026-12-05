@@ -508,6 +508,9 @@ func (s *Server) runDownload(ctx context.Context, leave func(), d *s3Download, b
 		ae = errRestoreNoSpace
 	}
 	d.state, d.err = downloadFailed, &errorDetail{Code: ae.code, Message: ae.message}
+	if ae.code == "restore_s3_unreachable" {
+		d.err.Reason = storage.S3Reason(err)
+	}
 	s.logger.Warn("restore: the download from the bucket failed", "upload", d.id, "code", ae.code, "reason", storage.S3Reason(err))
 }
 

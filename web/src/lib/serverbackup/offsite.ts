@@ -187,7 +187,7 @@ export function offsiteProblemText(field: OffsiteField, problem: string): string
 	if (field === 'endpoint') return m.err_s3_endpoint_invalid();
 	if (field === 'bucket') return m.err_s3_bucket_invalid();
 	if (field === 'prefix') return m.err_s3_prefix_invalid();
-	return m.err_required();
+	return m.err_invalid();
 }
 
 export interface OffsiteSaveFailure {

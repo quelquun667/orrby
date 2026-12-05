@@ -913,7 +913,7 @@
 	"err_zip_too_large": "Cette sélection est trop grande pour un seul zip (50 000 éléments et 100 Go au plus). Téléchargez-en moins à la fois.",
 	"err_required": "Ce champ est obligatoire.",
 	"err_s3_bucket_invalid": "3 à 63 caractères : minuscules, chiffres, points et tirets.",
-	"err_s3_endpoint_invalid": "Saisissez une adresse complète, par exemple https://s3.example.org ou http://minio:9000, sans chemin. Le réseau local est accepté ; seules les adresses de métadonnées du cloud (comme 169.254.169.254) sont refusées.",
+	"err_s3_endpoint_invalid": "Saisissez une adresse complète, par exemple https://s3.example.org ou http://minio:9000, sans chemin. Le réseau local est accepté ; seules les adresses de métadonnées du cloud (comme 169.254.169.254) sont refusées. Un nom avec des accents ou d’autres lettres non ASCII s’écrit sous sa forme punycode (xn--…).",
 	"err_s3_prefix_invalid": "Utilisez des lettres, des chiffres et les signes - _ . / (pas de « .. »).",
 	"err_setup_code_invalid": "Le code fait 12 lettres et chiffres, sous la forme XXXX-XXXX-XXXX.",
 	"err_setup_code_required": "Saisissez le code d’installation.",

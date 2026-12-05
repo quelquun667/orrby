@@ -50,6 +50,8 @@ export interface BackupRunning extends BackupProgress {
 export interface BackupErrorBody {
 	code: string;
 	message: string;
+	/** A download from a bucket that failed with `restore_s3_unreachable`: the S3Reason word, when known. */
+	reason?: string;
 }
 
 /** The last backup written in the folder (a download does not count). */
