@@ -140,6 +140,30 @@ func readRestoreLedgerS3(path string) (id storage.S3Identity, keys []string, fou
 	return id, keys, true, sc.Err()
 }
 
+// ledgerS3KeysAnyway are the keys of the S3 ledger at path read without its
+// identity line (a ledger readRestoreLedgerS3 refuses): only to count them
+// in the WARN of a list left, never to remove anything. Nil for a file
+// that is not regular.
+func ledgerS3KeysAnyway(path string) []string {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0) //nolint:gosec // G304: a fixed name in the data folder
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = f.Close() }()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	var keys []string
+	seen := map[string]bool{}
+	for sc := bufio.NewScanner(f); sc.Scan(); {
+		if k := sc.Text(); storage.ValidKey(k) && !seen[k] {
+			seen[k] = true
+			keys = append(keys, k)
+		}
+	}
+	return keys
+}
+
 // writeRestoreLedgerS3 replaces the S3 ledger at path with id and keys, by a
 // temporary file renamed into place; no key removes it.
 func writeRestoreLedgerS3(path string, id storage.S3Identity, keys []string) error {
@@ -343,7 +367,7 @@ func (s *Server) startRestoreLedgerS3(ctx context.Context, st storage.Storage, c
 		// note what it writes next to it. Moved aside as a list left, so the
 		// new ledger can start.
 		s.logger.WarnContext(ctx, "restore: the S3 ledger cannot be read: nothing is removed", "error", err.Error())
-		s.leaveRestoreLedgerS3(ctx, storage.S3Identity{}, nil)
+		s.leaveRestoreLedgerS3(ctx, storage.S3Identity{}, ledgerS3KeysAnyway(path))
 	case id != cur:
 		s.leaveRestoreLedgerS3(ctx, id, keys)
 	default:
