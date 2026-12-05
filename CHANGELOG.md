@@ -26,7 +26,9 @@ one.
   number you choose. On a new
   server, the setup assistant offers "Restore a backup": send the file, or
   pick any `.orrby` file from that folder (whatever its name), and Orrby
-  comes back with its accounts, files, history and settings.
+  comes back with its accounts, files, history and settings. An upload of the
+  file cut by a restart of Orrby goes on where it stopped when you choose the
+  same file again, and "Give up the upload" removes it from the server.
 
 ## [1.3.0] - 2026-12-04
 
