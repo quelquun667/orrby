@@ -4615,7 +4615,9 @@ export type AuditAction =
 	| 'backup.folder'
 	| 'backup.schedule'
 	| 'backup.archive_download'
-	| 'backup.restore';
+	| 'backup.restore'
+	| 'backup.offsite_settings'
+	| 'backup.offsite_copy';
 
 /** The "Kind of action" filter: the part of the action before the dot. */
 export type AuditArea =
@@ -4728,7 +4730,17 @@ export type AuditDetailKey =
 	| 'weekday'
 	| 'time'
 	| 'keep'
-	| 'passphrase_changed';
+	| 'passphrase_changed'
+	| 'endpoint'
+	| 'bucket'
+	| 'prefix'
+	| 'path_style'
+	| 'keys_changed'
+	| 'trigger'
+	| 'ok'
+	| 'sent'
+	| 'removed'
+	| 'warnings';
 
 export interface AuditResponse {
 	events: AuditEvent[];
