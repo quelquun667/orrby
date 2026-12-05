@@ -6,17 +6,16 @@
 // size and Limits, offsets are added in int64 and checked for overflow, and
 // a 3MF is decompressed in a stream behind a shared counter.
 //
-// This file is the skeleton shared by the builders of the 1.5.0 (issue #55):
-// its exported names are the contract; the bodies are filled in by the
-// readers' builder.
+// The readers are stl.go, obj.go, threemf.go and gltf.go; the framing, the
+// raster and the memory bound are frame.go, render.go and memory.go.
 package model3d
 
 import (
-	"context"
 	"errors"
-	"image"
+	"fmt"
 	"image/color"
 	"io"
+	"math"
 )
 
 // Format is a 3D file format.
@@ -62,7 +61,48 @@ func (m *Mesh) Triangles() int { return len(m.Indices) / 3 }
 // Bounds is the box of the finite triangles of m; ErrCorrupt when there is
 // none.
 func (m *Mesh) Bounds() (Box, error) {
-	return Box{}, ErrUnsupported
+	b := Box{
+		Min: [3]float64{math.Inf(1), math.Inf(1), math.Inf(1)},
+		Max: [3]float64{math.Inf(-1), math.Inf(-1), math.Inf(-1)},
+	}
+	found := false
+	var v [3][3]float64
+	for t := 0; t+2 < len(m.Indices); t += 3 {
+		if !m.triangle(t, &v) {
+			continue
+		}
+		found = true
+		for _, p := range v {
+			for k := range 3 {
+				b.Min[k] = min(b.Min[k], p[k])
+				b.Max[k] = max(b.Max[k], p[k])
+			}
+		}
+	}
+	if !found {
+		return Box{}, corrupt("no finite triangle")
+	}
+	return b, nil
+}
+
+// triangle reads the vertices of the triangle whose first index is at t; it
+// is false when an index is out of range or a coordinate is not finite.
+func (m *Mesh) triangle(t int, v *[3][3]float64) bool {
+	n := uint64(len(m.Positions) / 3)
+	for i := range 3 {
+		j := uint64(m.Indices[t+i])
+		if j >= n {
+			return false
+		}
+		for k := range 3 {
+			c := float64(m.Positions[3*j+uint64(k)])
+			if math.IsNaN(c) || math.IsInf(c, 0) {
+				return false
+			}
+			v[i][k] = c
+		}
+	}
+	return true
 }
 
 // Box is an axis-aligned box in model space.
@@ -90,14 +130,40 @@ var (
 
 // Read reads the geometry of a file of size bytes. Positions only: no
 // normals, colours, textures or materials.
+//
+// An error is one of ErrCorrupt, ErrTooLarge and ErrUnsupported or, when r
+// itself fails (other than at its end), that failure wrapped.
 func Read(r io.ReaderAt, size int64, f Format, lim Limits) (*Mesh, error) {
-	return nil, ErrUnsupported
-}
-
-// MemoryNeed is the most memory Read and Render take for such a file, for
-// the shared budget, before anything is read.
-func MemoryNeed(f Format, size int64, lim Limits) int64 {
-	return 48 << 20
+	if size < 0 {
+		return nil, corrupt("negative size")
+	}
+	rec := &recorder{r: r}
+	var (
+		m   *Mesh
+		err error
+	)
+	switch f {
+	case STL:
+		m, err = readSTL(rec, size, lim)
+	case OBJ:
+		m, err = readOBJ(rec, size, lim)
+	case ThreeMF:
+		m, err = read3MF(rec, size, lim)
+	case GLB, GLTF:
+		m, err = readGLTF(rec, size, f, lim)
+	default:
+		return nil, unsupported("format %d", f)
+	}
+	if rec.err != nil {
+		return nil, fmt.Errorf("model3d: read: %w", rec.err)
+	}
+	if err != nil {
+		if !errors.Is(err, ErrCorrupt) && !errors.Is(err, ErrTooLarge) && !errors.Is(err, ErrUnsupported) {
+			err = fmt.Errorf("%w: %v", ErrCorrupt, err) //nolint:errorlint // any other failure is the file's
+		}
+		return nil, err
+	}
+	return m, nil
 }
 
 // Camera is an orthographic camera that looks at the model.
@@ -108,12 +174,6 @@ type Camera struct {
 	Size              int
 }
 
-// Frame is the pure framing: an orthographic camera, isometric, that fits b
-// into a square of size pixels with a margin (a fraction of size).
-func Frame(b Box, size int, margin float64) (Camera, error) {
-	return Camera{}, ErrUnsupported
-}
-
 // Style is the colours of a thumbnail.
 type Style struct{ Accent, Background color.NRGBA }
 
@@ -121,9 +181,4 @@ type Style struct{ Accent, Background color.NRGBA }
 var DefaultStyle = Style{
 	Accent:     color.NRGBA{0x0e, 0x74, 0x90, 0xff}, // --primary
 	Background: color.NRGBA{0xee, 0xf1, 0xf5, 0xff}, // --muted
-}
-
-// Render draws m: z-buffer, flat shading, opaque.
-func Render(ctx context.Context, m *Mesh, cam Camera, st Style) (*image.NRGBA, error) {
-	return nil, ErrUnsupported
 }
