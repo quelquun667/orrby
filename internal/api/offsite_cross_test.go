@@ -14,6 +14,10 @@ import (
 // it ends as stopped, without an alert, and neither sends nor removes.
 func TestOffsitePutStopsTheCopyDuringItsListing(t *testing.T) {
 	o := newOffsiteEnv(t)
+	// Without the stop, the listing ends by its time limit: short, so that
+	// the test fails in seconds, not in the limit's 5 minutes.
+	defer func(d time.Duration) { offsiteListTimeout = d }(offsiteListTimeout)
+	offsiteListTimeout = 2 * time.Second
 	o.archive(0, 10)
 	o.archive(1, 11)
 	o.bucket.objs[serverbackup.FileName(o.clock.AddDate(0, 0, -60))] = 5
@@ -65,9 +69,15 @@ func wantKeysBoundToPlace(t *testing.T, e *testEnv) {
 // Two PUTs that cross, the first one held in its storage test: the second
 // waits for it (putMu). Without the lock, the first one, which keeps the
 // keys it read for its place, would write its place over the second one's
-// keys, and the copy would send the second bucket's keys to the first.
+// keys, and the copy would send the second bucket's keys to the first. The
+// two come from two administrators' sessions: the guard of one session
+// already queues its own requests, and would hide the lock.
 func TestOffsitePutsThatCrossKeepThePlaceWithItsKeys(t *testing.T) {
 	o := newOffsiteEnv(t)
+	o.createUser(o.admin, "boss", true)
+	rec := o.login("boss", userPassword, false)
+	wantStatus(t, rec, http.StatusOK)
+	boss := sessionCookieOf(t, rec)
 	o.archive(0, 10)
 	wantStatus(t, o.put(offsiteBody(false, 2, "orrby-backups/")), http.StatusOK)
 
@@ -98,16 +108,20 @@ func TestOffsitePutsThatCrossKeepThePlaceWithItsKeys(t *testing.T) {
 	other["s3"].(map[string]any)["accessKey"] = "AKOTHERBUCKET0099"
 	doneB := make(chan *httptestRecorder, 1)
 	go func() {
-		doneB <- o.do(http.MethodPut, "/api/v1/admin/backup/offsite", other, withCookie(o.admin))
+		doneB <- o.do(http.MethodPut, "/api/v1/admin/backup/offsite", other, withCookie(boss))
 	}()
+	var recB *httptestRecorder
 	select {
-	case <-doneB:
+	case recB = <-doneB:
 		t.Error("the second PUT ended while the first one was held")
 	case <-time.After(300 * time.Millisecond):
 	}
 	close(release)
 	wantStatus(t, <-doneA, http.StatusOK)
-	wantStatus(t, <-doneB, http.StatusOK)
+	if recB == nil {
+		recB = <-doneB
+	}
+	wantStatus(t, recB, http.StatusOK)
 	settle(o.srv)
 
 	set, _, err := o.srv.offsiteSettingsOf(t.Context())
