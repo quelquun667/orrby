@@ -6,6 +6,7 @@ package preview
 
 import (
 	"bytes"
+	"encoding/binary"
 	"io"
 	"mime"
 	"net/http"
@@ -58,7 +59,24 @@ const (
 	FLAC      = "audio/flac"
 	WAV       = "audio/wav"
 	AAC       = "audio/aac"
+
+	// 3D models: the thumbnails of internal/model3d, the viewer's 3D view.
+	STL     = "model/stl"
+	OBJ     = "model/obj"
+	ThreeMF = "model/3mf"
+	GLTF    = "model/gltf+json"
+	GLB     = "model/gltf-binary"
 )
+
+// modelByExt names the 3D models by their extension.
+var modelByExt = map[string]string{".stl": STL, ".obj": OBJ, ".3mf": ThreeMF, ".gltf": GLTF, ".glb": GLB}
+
+// IsModelName reports whether name has the extension of a 3D model (any
+// case): a file stored before 1.5.0 under another type is one to read again.
+func IsModelName(name string) bool {
+	_, ok := modelByExt[strings.ToLower(path.Ext(name))]
+	return ok
+}
 
 // textByExt names text files by their extension, once the content is known
 // to be text: code, Markdown, data formats.
@@ -111,6 +129,9 @@ func Detect(name string, head []byte) string {
 		if t, ok := textByExt[ext]; ok {
 			return t
 		}
+		if t, ok := modelByExt[ext]; ok {
+			return t
+		}
 		return byExtension(ext)
 	}
 	if t := magic(head); t != "" {
@@ -135,11 +156,26 @@ func Detect(name string, head []byte) string {
 		if t == HTML || t == "text/xml" {
 			return t
 		}
+		// The 3D formats written as text (an ASCII STL, an OBJ, a glTF's
+		// JSON) are named by their extension: their content alone says
+		// "text" (owner's decision, 2026-12-05).
+		if mt := modelByExt[ext]; mt == STL || mt == OBJ || mt == GLTF {
+			return mt
+		}
 		if et, ok := textByExt[ext]; ok && et != HTML && et != SVG {
 			return et
 		}
 		return Text
 	case Octet, "application/zip":
+		// A 3D extension names only the content it fits: bytes for an STL
+		// (binary), a zip for a 3MF. An OBJ or a glTF is text, and a GLB is
+		// known by its own first bytes (magic), whatever its name.
+		if mt, ok := modelByExt[ext]; ok {
+			if (mt == STL && t == Octet) || (mt == ThreeMF && t == "application/zip") {
+				return mt
+			}
+			return t
+		}
 		// Content that only says "bytes" or "a zip": an office document, an
 		// archive... the extension names it better, unless it names
 		// something the viewer would show inline, which the content would
@@ -157,6 +193,9 @@ func magic(h []byte) string {
 	switch {
 	case bytes.HasPrefix(h, []byte("%PDF-")):
 		return PDF
+	case len(h) >= 8 && bytes.HasPrefix(h, []byte("glTF")) && binary.LittleEndian.Uint32(h[4:8]) == 2:
+		// A binary glTF of version 2: its magic, then its version.
+		return GLB
 	case len(h) >= 12 && bytes.Equal(h[:4], []byte("RIFF")) && bytes.Equal(h[8:12], []byte("WEBP")):
 		return WebP
 	case len(h) >= 12 && bytes.Equal(h[4:8], []byte("ftyp")):

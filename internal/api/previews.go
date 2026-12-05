@@ -126,6 +126,7 @@ type previewState struct {
 func newPreviewState(dataDir string, memTotal int64) *previewState {
 	limits := preview.DefaultLimits
 	limits.MaxPixels = sysmem.MaxPixels(memTotal)
+	limits.MaxTriangles = sysmem.MaxTriangles(memTotal)
 	p := &previewState{
 		wake:    make(chan struct{}, 1),
 		limits:  limits,
@@ -561,11 +562,23 @@ func (s *Server) previewJob(ctx context.Context, job store.PreviewJob) error {
 	return s.commitPreview(ctx, job, n, res)
 }
 
+// makeThumbs makes the thumbnails of a file (preview.MakeWith); a variable
+// so that tests can stand in the drawing of a 3D model.
+var makeThumbs = preview.MakeWith
+
 // typeIsSure reports whether a stored file of type mime needs no reading
-// to know what it is: anything but an image (whose thumbnails need its
-// content) and an unknown type.
+// to know what it is: anything but an image or a 3D model (whose
+// thumbnails need its content) and an unknown type.
 func typeIsSure(mime string) bool {
-	return !strings.HasPrefix(mime, "image/") && mime != preview.Octet && mime != ""
+	return !strings.HasPrefix(mime, "image/") && !preview.Thumbable(mime) && mime != preview.Octet && mime != ""
+}
+
+// storedTypeIsSure is typeIsSure for the file name stored as mime: never
+// for a name with a 3D extension, whatever its type. A file stored before
+// 1.5.0 (text/plain, application/octet-stream...) is read again, and
+// SetNodePreview gives it its 3D type and its thumbnails.
+func storedTypeIsSure(name, mime string) bool {
+	return typeIsSure(mime) && !preview.IsModelName(name)
 }
 
 // givenUp is the state of a file the worker gave up on.
@@ -585,7 +598,7 @@ func (s *Server) makePreview(ctx context.Context, n store.Node) (previewResult, 
 		err error
 	)
 	mounted := n.RelPath.Valid && !n.ObjectKey.Valid
-	if !mounted && typeIsSure(n.Mime) {
+	if !mounted && storedTypeIsSure(n.Name, n.Mime) {
 		// Its type was read at the end of its upload, or is one its content
 		// would not change into an image: not read (on S3, a GET).
 		return previewResult{mime: n.Mime, state: preview.InitialState(n.Mime)}, nil
@@ -624,7 +637,7 @@ func (s *Server) makePreview(ctx context.Context, n store.Node) (previewResult, 
 	if res.state == preview.StatePending {
 		res.state = preview.StateFailed
 		if n.Size <= s.previews.limits.MaxSourceBytes {
-			thumbs, err := preview.MakeWith(ctx, obj, res.mime, s.previews.limits, s.previews.budget)
+			thumbs, err := makeThumbs(ctx, obj, res.mime, s.previews.limits, s.previews.budget)
 			switch {
 			case err == nil:
 				res.thumbs, res.state = thumbs, preview.StateReady

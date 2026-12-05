@@ -620,6 +620,7 @@ func (s *Server) routes(r chi.Router) {
 		r.Use(s.requireUser)
 		r.Use(s.requireStorage)
 		s.filesRoutes(r)
+		r.Get("/nodes/{id}/related", s.nodeRelated)
 		r.Get("/nodes/{id}/archive", s.nodeArchive)
 		r.Post("/zip", s.zipPrepare)
 	})

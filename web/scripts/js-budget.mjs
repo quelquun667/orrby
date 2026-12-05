@@ -28,6 +28,16 @@ export const BUDGET_BYTES = 204_800;
 /** 32 KiB: what the app fetches by itself once the first screen is idle. */
 export const IDLE_BUDGET_BYTES = 32_768;
 
+/**
+ * Lazy chunks with a budget of their own (manifest key: the source file the
+ * app loads with import()), counted with their static imports that the
+ * opening does not already load, and the workers they start (gzip -9 each).
+ * The script also fails when one of them is reached at opening. The 3D
+ * viewer: load.ts imports engine.ts (three.js, its controls and glTF loader,
+ * the worker of the STL, OBJ and 3MF readers).
+ */
+export const LAZY_BUDGETS = { 'src/lib/preview/model3d/engine.ts': 256_000 };
+
 /** The route whose page is the first screen of a signed-in user. */
 export const HOME_ROUTE = '/(app)';
 
@@ -154,6 +164,38 @@ export function measureSplit(manifest, routes, read, route = HOME_ROUTE, idle = 
 	return { opening, idle: { files, total: files.reduce((sum, f) => sum + f.bytes, 0) } };
 }
 
+/**
+ * A lazy chunk: what it adds to the opening (its static imports not loaded
+ * at opening, and the workers whose file its chunks name), and whether the
+ * opening reaches it.
+ * @param {Record<string, { file: string, imports?: string[], isEntry?: boolean }>} manifest
+ * @param {Map<string, number[]>} routes
+ * @param {(file: string) => Buffer | string} read
+ * @param {string} key
+ * @param {string} [route]
+ */
+export function measureLazy(manifest, routes, read, key, route = HOME_ROUTE) {
+	if (!manifest[key])
+		throw new Error(`lazy chunk ${key} is not in the manifest: was it renamed?`);
+	const opening = new Set(closure(manifest, startKeys(manifest, routes, route, IDLE_IMPORTS)));
+	const chunks = closure(manifest, [key])
+		.filter((k) => !opening.has(k))
+		.map((k) => manifest[k].file)
+		.filter((f) => f.endsWith('.js'));
+	const text = chunks.map((f) => read(f).toString()).join('\n');
+	const workers = Object.values(manifest)
+		.map((entry) => entry.file)
+		.filter((f) => f.includes('/workers/') && text.includes(f.slice(f.lastIndexOf('/') + 1)));
+	const files = [...new Set([...chunks, ...workers])]
+		.map((file) => ({ file, bytes: gzipSize(read(file)) }))
+		.sort((a, b) => b.bytes - a.bytes || a.file.localeCompare(b.file));
+	return {
+		files,
+		total: files.reduce((sum, f) => sum + f.bytes, 0),
+		atOpening: opening.has(key)
+	};
+}
+
 /** @param {number} n */
 const kib = (n) => (n / 1024).toFixed(1);
 
@@ -200,6 +242,27 @@ function main(argv) {
 	console.log(report(opening, limit));
 	console.log('\nFetched by the app once the first screen is idle (IDLE_IMPORTS):');
 	console.log(report(idle, idleLimit, 'when idle', 'idle budget'));
+	for (const [key, budget] of Object.entries(LAZY_BUDGETS)) {
+		// A build without the chunk (the command's own tests) is told, not failed: the
+		// test "the real build" fails when the real manifest loses it.
+		if (!manifest[key]) {
+			console.warn(`\nLazy chunk ${key} is not in this build: not measured.`);
+			continue;
+		}
+		const lazy = measureLazy(manifest, routes, (file) => readFileSync(join(client, file)), key);
+		console.log(`\nLoaded lazily by ${key}:`);
+		console.log(report(lazy, budget, 'when opened', 'lazy budget'));
+		if (lazy.total > budget) {
+			console.error(
+				`\n${key} is over its budget: load a part of it apart, when it is needed.`
+			);
+			process.exitCode = 1;
+		}
+		if (lazy.atOpening) {
+			console.error(`\n${key} is loaded at opening: import it with import() only.`);
+			process.exitCode = 1;
+		}
+	}
 	if (opening.total > limit) {
 		console.error(
 			'\nThe JS loaded at opening is over the budget. Load new screens and heavy ' +

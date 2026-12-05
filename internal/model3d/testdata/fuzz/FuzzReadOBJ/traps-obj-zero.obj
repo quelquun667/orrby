@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 0 1 2\n")

@@ -37,6 +37,7 @@
 	import ImageView from './ImageView.svelte';
 	import MarkdownView from './MarkdownView.svelte';
 	import MediaView from './MediaView.svelte';
+	import ModelView from './ModelView.svelte';
 	import PdfView from './PdfView.svelte';
 	import SvgView from './SvgView.svelte';
 	import TextView from './TextView.svelte';
@@ -222,6 +223,15 @@
 								<PdfView {entry} />
 							{:else if reader === 'archive'}
 								<ArchiveView {entry} />
+							{:else if reader === 'model'}
+								<ModelView
+									name={entry.name}
+									mime={entry.mime}
+									size={entry.bytes}
+									contentUrl={explorer.api.contentUrl(entry.id)}
+									relatedUrl={(path) => explorer.api.relatedUrl(entry.id, path)}
+									downloadUrl={explorer.api.downloadUrl(entry.id)}
+								/>
 							{:else if reader === 'markdown'}
 								<MarkdownView {entry} />
 							{:else if reader === 'text'}

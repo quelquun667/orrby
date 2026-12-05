@@ -4237,5 +4237,19 @@
 	"restore_err_upload_busy": "Another upload is still being written. Wait for it to finish, or try again in a minute.",
 	"restore_err_storage": "The backup’s S3 bucket does not answer. Check the network and the rights, then try again.",
 	"restore_err_generic": "The restore failed. The server’s log gives the reason.",
-	"restore_err_internal": "The restore failed unexpectedly. Try again; if it keeps happening, look at the server’s log."
+	"restore_err_internal": "The restore failed unexpectedly. Try again; if it keeps happening, look at the server’s log.",
+	"file_type_model": "3D model ({format})",
+	"model_view_label": "3D view of {name}",
+	"model_size": "{x} × {y} × {z} (file units) · {triangles} triangles",
+	"model_reset": "Reset view",
+	"model_zoom_in": "Zoom in",
+	"model_zoom_out": "Zoom out",
+	"model_loading": "Loading the model…",
+	"model_too_large": "This model is too large to preview here. Download it to open it in a 3D app.",
+	"model_unreadable": "This file cannot be read as a 3D model.",
+	"model_unsupported": "This model uses a compression or a feature the preview does not support.",
+	"model_no_webgl": "Your browser cannot show 3D here. Download the file to open it in a 3D app.",
+	"model_missing_parts": "Some files this model uses were not found or are not shared: it is shown without them.",
+	"model_needs_files": "This model needs other files, which are not available here. Download it to open it in a 3D app.",
+	"model_context_lost": "The 3D view stopped."
 }
