@@ -1574,6 +1574,9 @@ export function createMockApi(options: MockOptions = {}): Api {
 				read().files.nodes.find((n) => n.id === id),
 				as === 'svg' ? 'svg' : 'content'
 			),
+		// The demo has no file next to a model: the viewer shows it without its textures.
+		relatedUrl: (id: string, path: string) =>
+			`#mock-related-${id}-${encodeURIComponent(path)}`,
 
 		async adminAddons() {
 			await delay();
@@ -1881,6 +1884,8 @@ export function createMockApi(options: MockOptions = {}): Api {
 		publicThumbnailUrl: (token: string, node: string, size: ThumbnailSize) =>
 			`#mock-public-thumbnail-${token}-${node}-${size}`,
 		publicContentUrl: (token: string, node: string) => `#mock-public-content-${token}-${node}`,
+		publicRelatedUrl: (token: string, node: string, path: string) =>
+			`#mock-public-related-${token}-${node}-${encodeURIComponent(path)}`,
 		publicUploadEndpoint: (token: string) => `#mock-public-upload-${token}`,
 
 		async saveHomeLayout(request: HomeLayoutRequest) {

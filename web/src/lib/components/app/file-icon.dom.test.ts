@@ -1,5 +1,6 @@
 import { flushSync, mount, unmount, type Component } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
+import BoxIcon from '@lucide/svelte/icons/box';
 import FileArchiveIcon from '@lucide/svelte/icons/file-archive';
 import FileCodeIcon from '@lucide/svelte/icons/file-code';
 import FileSpreadsheetIcon from '@lucide/svelte/icons/file-spreadsheet';
@@ -24,7 +25,8 @@ const LUCIDE: Record<string, Component<Record<string, unknown>>> = {
 	video: VideoIcon,
 	'file-code': FileCodeIcon,
 	'file-spreadsheet': FileSpreadsheetIcon,
-	'file-archive': FileArchiveIcon
+	'file-archive': FileArchiveIcon,
+	box: BoxIcon
 };
 
 let mounted: object[] = [];

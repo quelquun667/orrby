@@ -5,7 +5,16 @@
 
 import type { FileNode, PassageNode, PathItem, ThumbnailState } from '#lib/api/types.ts';
 
-export type FileKind = 'folder' | 'pdf' | 'doc' | 'image' | 'video' | 'code' | 'sheet' | 'archive';
+export type FileKind =
+	| 'folder'
+	| 'pdf'
+	| 'doc'
+	| 'image'
+	| 'video'
+	| 'code'
+	| 'sheet'
+	| 'archive'
+	| 'model';
 
 export interface FileEntry {
 	id: string;
@@ -289,11 +298,16 @@ const KIND_BY_EXTENSION: Record<string, FileKind> = {
 	gz: 'archive',
 	tgz: 'archive',
 	'7z': 'archive',
-	rar: 'archive'
+	rar: 'archive',
+	stl: 'model',
+	obj: 'model',
+	'3mf': 'model',
+	gltf: 'model',
+	glb: 'model'
 };
 
 /** Names of formats people do not write in capitals. */
-const FORMAT_NAMES: Record<string, string> = { md: 'Markdown', go: 'Go', txt: 'Text' };
+const FORMAT_NAMES: Record<string, string> = { md: 'Markdown', go: 'Go', txt: 'Text', gltf: 'glTF' };
 
 /** The lower-case extension of a file name; "" when there is none ("Makefile", ".bashrc"). */
 export function extensionOf(name: string): string {
@@ -308,6 +322,7 @@ export function kindOf(name: string, mime: string): FileKind {
 	if (mime === 'application/pdf') return 'pdf';
 	if (mime.startsWith('image/')) return 'image';
 	if (mime.startsWith('video/')) return 'video';
+	if (mime.startsWith('model/')) return 'model';
 	return 'doc';
 }
 
