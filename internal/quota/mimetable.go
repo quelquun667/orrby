@@ -50,6 +50,9 @@ var mimeTable = map[string]string{
 	".odt":  "application/vnd.oasis.opendocument.text", ".ods": "application/vnd.oasis.opendocument.spreadsheet",
 	".odp": "application/vnd.oasis.opendocument.presentation", ".rtf": "application/rtf",
 	".epub": "application/epub+zip", ".txt": "text/plain", ".md": "text/markdown", ".csv": "text/csv",
+	// 3D models.
+	".stl": "model/stl", ".obj": "model/obj", ".3mf": "model/3mf", ".gltf": "model/gltf+json",
+	".glb": "model/gltf-binary",
 }
 
 // RegisterMimeTypes adds the built-in table to Go's (mime.AddExtensionType),

@@ -41,6 +41,8 @@ var v02Filled = map[string]bool{
 	"/links/{id}/received": true, "/public/{token}/upload": true, "/public/{token}/upload/*": true,
 	"/links": true, "/links/{id}": true, "/links/{id}/disable": true, "/links/{id}/url": true,
 	"/admin/links": true, "/admin/links/{id}/disable": true,
+	// 1.5.0: the files next to a glTF, model_related_test.go.
+	"/nodes/{id}/related": true,
 }
 
 var v02Routes = []v02Route{
@@ -50,6 +52,8 @@ var v02Routes = []v02Route{
 	{http.MethodGet, "/search", "/api/v1/search?q=fact", false, false},
 	{http.MethodGet, "/nodes/{id}/links", "/api/v1/nodes/n1/links", false, false},
 	{http.MethodGet, "/nodes/{id}/archive", "/api/v1/nodes/n1/archive", false, true},
+	// 1.5.0: the files next to a glTF model, beside /nodes/{id}/content.
+	{http.MethodGet, "/nodes/{id}/related", "/api/v1/nodes/n1/related?path=a.bin", false, true},
 	// Second wave (#133): they read the database only, like the home page.
 	{http.MethodGet, "/storage/report", "/api/v1/storage/report?space=1&olderThan=2y", false, false},
 	{http.MethodGet, "/storage/folders/{id}", "/api/v1/storage/folders/n1", false, false},
@@ -86,6 +90,7 @@ var v05PublicRoutes = []v02Route{
 	{http.MethodGet, "/public/{token}/zip", "/api/v1/public/AAAAAAAAAAAAAAAAAAAAAA/zip", false, true},
 	{http.MethodGet, "/public/{token}/thumbnail", "/api/v1/public/AAAAAAAAAAAAAAAAAAAAAA/thumbnail?node=n1&size=256", false, true},
 	{http.MethodGet, "/public/{token}/content", "/api/v1/public/AAAAAAAAAAAAAAAAAAAAAA/content?node=n1", false, true},
+	{http.MethodGet, "/public/{token}/related", "/api/v1/public/AAAAAAAAAAAAAAAAAAAAAA/related?node=n1&path=a.bin", false, true},
 	{http.MethodPost, "/public/{token}/upload", "/api/v1/public/AAAAAAAAAAAAAAAAAAAAAA/upload", false, true},
 	{http.MethodPatch, "/public/{token}/upload/*", "/api/v1/public/AAAAAAAAAAAAAAAAAAAAAA/upload/u1", false, true},
 	{http.MethodHead, "/public/{token}/upload/*", "/api/v1/public/AAAAAAAAAAAAAAAAAAAAAA/upload/u1", false, true},

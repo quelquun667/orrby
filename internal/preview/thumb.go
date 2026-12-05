@@ -16,6 +16,8 @@ import (
 	"github.com/disintegration/imaging"
 	_ "golang.org/x/image/webp" // registers WebP for image.Decode
 	"golang.org/x/sync/semaphore"
+
+	"github.com/quelquun667/orrby/internal/model3d"
 )
 
 // Thumbnail states, as nodes.thumb_state stores them and the JSON of a node
@@ -30,8 +32,9 @@ const (
 // Sizes are the thumbnail sizes, the longest side in pixels.
 var Sizes = []int{256, 1024}
 
-// thumbable are the types Make reads.
-var thumbable = map[string]bool{PNG: true, JPEG: true, GIF: true, WebP: true}
+// thumbable are the types Make reads: images, and 3D models (model.go).
+var thumbable = map[string]bool{PNG: true, JPEG: true, GIF: true, WebP: true,
+	STL: true, OBJ: true, ThreeMF: true, GLTF: true, GLB: true}
 
 // Thumbable reports whether Make reads files of type t.
 func Thumbable(t string) bool { return thumbable[bare(t)] }
@@ -82,6 +85,9 @@ type Limits struct {
 	// Timeout bounds the decoding of one image (0: none). Past it, the
 	// image is given up on (ErrTimeout) and its decoding left to end alone.
 	Timeout time.Duration
+	// MaxTriangles is the most triangles a 3D model may have to be drawn,
+	// every instance expanded (0: model3d.DefaultLimits).
+	MaxTriangles int
 }
 
 // DefaultMaxScans is libjpeg's max_scans: a JPEG with more scans is refused
@@ -89,9 +95,11 @@ type Limits struct {
 const DefaultMaxScans = 64
 
 // DefaultLimits suit a machine of more than 2 GiB: 50 megapixels (an
-// 8192 × 6144 photo), 200 MiB of file, 64 scans, 30 seconds. On a smaller
-// machine, MaxPixels is 25 megapixels (internal/sysmem).
-var DefaultLimits = Limits{MaxPixels: 50_000_000, MaxSourceBytes: 200 << 20, MaxScans: DefaultMaxScans, Timeout: 30 * time.Second}
+// 8192 × 6144 photo), 200 MiB of file, 64 scans, 30 seconds, 2 000 000
+// triangles. On a smaller machine, MaxPixels is 25 megapixels and
+// MaxTriangles 1 000 000 (internal/sysmem).
+var DefaultLimits = Limits{MaxPixels: 50_000_000, MaxSourceBytes: 200 << 20, MaxScans: DefaultMaxScans,
+	Timeout: 30 * time.Second, MaxTriangles: 2_000_000}
 
 // BytesPerPixel is the memory one pixel of an 8-bit PNG that is not
 // interlaced takes while its thumbnails are made. Other formats cost what
@@ -147,6 +155,9 @@ func MakeWith(ctx context.Context, src io.ReadSeeker, t string, lim Limits, b *B
 	if !thumbable[t] {
 		return nil, ErrUnsupported
 	}
+	if f, ok := model3d.FormatOf(t); ok {
+		return makeModel(ctx, src, f, lim, b)
+	}
 	if lim.MaxScans <= 0 {
 		lim.MaxScans = DefaultMaxScans
 	}
@@ -171,6 +182,24 @@ func MakeWith(ctx context.Context, src io.ReadSeeker, t string, lim Limits, b *B
 		scans = &jpegScanner{r: g, maxScans: lim.MaxScans}
 		in = scans
 	}
+	return run(ctx, lim.Timeout, release, g.close, func() ([]Thumb, error) {
+		img, err := decode(in)
+		switch {
+		case err != nil && scans != nil && scans.tooMany:
+			return nil, fmt.Errorf("%w: more than %d scans", ErrTooLarge, lim.MaxScans)
+		case err != nil:
+			return nil, fmt.Errorf("%w: %w", ErrCorrupt, err)
+		}
+		return encodeAll(img)
+	})
+}
+
+// run runs work in a goroutine of its own and waits for it, at most
+// timeout (0: no limit) and while ctx lasts. A panic of work is ErrCorrupt.
+// release gives back the share of the budget work holds: it is called when
+// work ends, given up on or not. stop is called when work is given up on,
+// so that it reads nothing more.
+func run(ctx context.Context, timeout time.Duration, release, stop func(), work func() ([]Thumb, error)) ([]Thumb, error) {
 	type result struct {
 		thumbs []Thumb
 		err    error
@@ -183,36 +212,28 @@ func MakeWith(ctx context.Context, src io.ReadSeeker, t string, lim Limits, b *B
 					r = result{err: fmt.Errorf("%w: the decoder failed: %v", ErrCorrupt, p)}
 				}
 			}()
-			img, err := decode(in)
-			switch {
-			case err != nil && scans != nil && scans.tooMany:
-				return result{err: fmt.Errorf("%w: more than %d scans", ErrTooLarge, lim.MaxScans)}
-			case err != nil:
-				return result{err: fmt.Errorf("%w: %w", ErrCorrupt, err)}
-			default:
-				th, err := encodeAll(img)
-				return result{th, err}
-			}
+			th, err := work()
+			return result{th, err}
 		}()
 		// Given back before the result is sent: once MakeWith returned it,
 		// the budget is free again for the next image.
 		release()
 		done <- r
 	}()
-	var timeout <-chan time.Time
-	if lim.Timeout > 0 {
-		tm := time.NewTimer(lim.Timeout)
+	var expired <-chan time.Time
+	if timeout > 0 {
+		tm := time.NewTimer(timeout)
 		defer tm.Stop()
-		timeout = tm.C
+		expired = tm.C
 	}
 	select {
 	case r := <-done:
 		return r.thumbs, r.err
-	case <-timeout:
-		g.close()
-		return nil, fmt.Errorf("%w: still decoding after %v", ErrTimeout, lim.Timeout)
+	case <-expired:
+		stop()
+		return nil, fmt.Errorf("%w: still decoding after %v", ErrTimeout, timeout)
 	case <-ctx.Done():
-		g.close()
+		stop()
 		return nil, ctx.Err()
 	}
 }
