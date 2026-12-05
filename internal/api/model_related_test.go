@@ -282,3 +282,55 @@ func TestPublicRelated(t *testing.T) {
 	f.clock = f.clock.Add(2 * time.Hour)
 	wantError(t, rel(exp.token, "g", "model.bin", expTicket), http.StatusNotFound, "link_unavailable")
 }
+
+// A file next to a model that has no stored object yet (an upload in
+// progress) is not there: checkPreview on the file found, as /content.
+func TestNodeRelatedNoObject(t *testing.T) {
+	f := newFilesTest(t)
+	addModel(f)
+	f.addNode("pending", f.alexSpace, "m", "pending.bin", false)
+	c := withCookie(f.alexC)
+	wantStatus(t, f.do(http.MethodGet, relatedPathOf("g", "model.bin"), nil, c), http.StatusOK)
+	wantError(t, f.do(http.MethodGet, "/api/v1/nodes/pending/content", nil, c), http.StatusNotFound, "not_found")
+	wantError(t, f.do(http.MethodGet, relatedPathOf("g", "pending.bin"), nil, c), http.StatusNotFound, "not_found")
+}
+
+// A hidden folder next to a model: with the read it inherits, its listing,
+// the parent's listing of it, its file's /content and related all answer;
+// with the inheritance cut, none does. related never gives more than
+// /content.
+func TestNodeRelatedHiddenFolderInherited(t *testing.T) {
+	f := newFilesTest(t)
+	f.newTeamSpace()
+	f.addNode("m", 200, "", "M", true)
+	f.addFile("g", 200, "m", "model.gltf", "{}")
+	f.exec(`UPDATE nodes SET mime = ? WHERE id = 'g'`, preview.GLTF)
+	f.addNode("tex", 200, "m", "textures", true)
+	f.exec(`UPDATE nodes SET hidden_without_access = 1 WHERE id = 'tex'`)
+	f.addFile("x", 200, "tex", "x.png", "X")
+	c := withCookie(f.alexC)
+	check := func(want int) {
+		t.Helper()
+		parent := f.do(http.MethodGet, "/api/v1/nodes/m/entries", nil, c)
+		wantStatus(t, parent, http.StatusOK)
+		if listed := strings.Contains(parent.Body.String(), `"textures"`); listed != (want == http.StatusOK) {
+			t.Errorf("the parent lists textures: %v, want %v", listed, want == http.StatusOK)
+		}
+		content := f.do(http.MethodGet, "/api/v1/nodes/x/content", nil, c)
+		related := f.do(http.MethodGet, relatedPathOf("g", "textures/x.png"), nil, c)
+		for name, rec := range map[string]*httptest.ResponseRecorder{
+			"entries of textures": f.do(http.MethodGet, "/api/v1/nodes/tex/entries", nil, c),
+			"content":             content, "related": related,
+		} {
+			if rec.Code != want {
+				t.Errorf("%s: %d, want %d", name, rec.Code, want)
+			}
+		}
+		if related.Code == http.StatusOK && (content.Code != http.StatusOK || related.Body.String() != content.Body.String()) {
+			t.Errorf("related %d %q gives more than content %d %q", related.Code, related.Body.String(), content.Code, content.Body.String())
+		}
+	}
+	check(http.StatusOK)
+	f.cutInheritance("tex")
+	check(http.StatusNotFound)
+}
