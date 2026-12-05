@@ -138,7 +138,7 @@ func TestWebShapes(t *testing.T) {
 		webShape(t, "backup-offsite-failed", get(), http.StatusOK)
 		o.bucket.listErr = nil
 
-		if err := PauseOffsiteAfterRestore(t.Context(), o.srv.db, o.srv.logger); err != nil {
+		if _, err := PauseOffsiteAfterRestore(t.Context(), o.srv.db, o.srv.logger, ""); err != nil {
 			t.Fatal(err)
 		}
 		webShape(t, "backup-offsite-paused", get(), http.StatusOK)

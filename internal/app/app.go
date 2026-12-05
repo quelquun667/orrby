@@ -446,31 +446,42 @@ func prepareServerBackupDir(dir, dataDir string, logger *slog.Logger) {
 	}
 }
 
+// clearPausePending removes the mark of the pause; tests replace it.
+var clearPausePending = serverbackup.ClearPausePending
+
 // pauseRestoredOffsite pauses the off-site copy of a restored server
 // before it serves, so that no copy leaves under the old server's prefix
 // (api.PauseOffsiteAfterRestore), and writes "restore done" in the audit
 // log in the same transaction: at the start that put the restore in place,
 // or at a later one while the mark Recover wrote is there (the start that
 // put it in place stopped before the pause). The mark goes once the pause
-// is committed, so the audit line is written once.
+// is committed, so the audit line is written once. The pause records the
+// id the mark holds: a mark that cannot be removed is found again at the
+// next starts with that id, which then pauses and notes nothing, and only
+// tries to remove it.
 func pauseRestoredOffsite(ctx context.Context, database *sql.DB, dataDir string, restored bool, logger *slog.Logger) error {
-	pending, err := serverbackup.PausePending(dataDir)
+	id, pending, err := serverbackup.PausePendingID(dataDir)
 	if err != nil {
 		return err
 	}
 	if !restored && !pending {
 		return nil
 	}
-	logger.Info("restored server opened: the backup restored at setup is in place")
 	done := audit.Event{At: time.Now(), Action: audit.BackupRestore}
-	if err := api.PauseOffsiteAfterRestore(ctx, database, logger, done); err != nil {
+	applied, err := api.PauseOffsiteAfterRestore(ctx, database, logger, id, done)
+	if err != nil {
 		return fmt.Errorf("pause the off-site copy of the restored server: %w", err)
 	}
-	if err := serverbackup.ClearPausePending(dataDir); err != nil {
-		// The copy is paused: the next start pauses it again, which only
-		// turns off a copy an administrator turned on meanwhile, and writes
-		// "restore done" once more.
-		logger.Error("remove the mark of the pause after a restore: the next start pauses the off-site copy again",
+	if applied {
+		logger.Info("restored server opened: the backup restored at setup is in place")
+	}
+	if !pending {
+		return nil
+	}
+	if err := clearPausePending(dataDir); err != nil {
+		// The pause is recorded with the id of the mark: the next starts
+		// see it and only try to remove the mark again.
+		logger.Warn("remove the mark of the pause after a restore: it will be tried again at the next start",
 			"file", filepath.Join(dataDir, serverbackup.PausePendingFile), "error", err.Error())
 	}
 	return nil

@@ -2,6 +2,8 @@ package serverbackup
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -149,14 +151,20 @@ func Recover(dataDir string, logger *slog.Logger) (restored bool, err error) {
 // writes it before removing the staging folder; the start that paused the
 // copy removes it (ClearPausePending). A start that stops in between (a
 // failed migration, a stop of the process) leaves it, and the next start
-// pauses the copy.
+// pauses the copy. The mark holds a random id of this restore: the pause
+// records it in the database, so that a mark which cannot be removed does
+// not pause the copy again at every start (PausePendingID).
 const PausePendingFile = "restored-pause-pending"
 
-// markPausePending writes PausePendingFile, flushed with its folder. One
-// already there (a Recover stopped after it) is kept.
+// markPausePending writes PausePendingFile with a new id, flushed with its
+// folder. One already there (a Recover stopped after it) is kept.
 func markPausePending(dataDir string) error {
 	path := filepath.Join(dataDir, PausePendingFile)
-	err := writeFile(path, strings.NewReader("the off-site copy of the restored server is to be paused\n"))
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return fmt.Errorf("serverbackup: %w", err)
+	}
+	err := writeFile(path, strings.NewReader(hex.EncodeToString(raw[:])+"\n"))
 	if err != nil && !errors.Is(err, fs.ErrExist) {
 		return fmt.Errorf("serverbackup: %w", err)
 	}
@@ -176,6 +184,21 @@ func PausePending(dataDir string) (bool, error) {
 		return false, nil
 	default:
 		return false, fmt.Errorf("serverbackup: %w", err)
+	}
+}
+
+// PausePendingID returns the id in PausePendingFile; pending is false when
+// there is no mark. A mark with no id (a stop while it was written) gives
+// an empty id.
+func PausePendingID(dataDir string) (id string, pending bool, err error) {
+	b, err := os.ReadFile(filepath.Join(dataDir, PausePendingFile)) //nolint:gosec // G304: a fixed name in the data folder
+	switch {
+	case err == nil:
+		return string(bytes.TrimSpace(b)), true, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return "", false, nil
+	default:
+		return "", false, fmt.Errorf("serverbackup: %w", err)
 	}
 }
 

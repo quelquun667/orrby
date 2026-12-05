@@ -146,11 +146,29 @@ func TestRecoverMarksThePausePending(t *testing.T) {
 			t.Fatalf("the mark went with the staging folder: %v, %v", pending, err)
 		}
 	}
+	// The mark holds an id, the same at every start, another for another restore.
+	id, pending, err := PausePendingID(dir)
+	if err != nil || !pending || len(id) != 32 {
+		t.Fatalf("PausePendingID() = %q, %v, %v", id, pending, err)
+	}
+	if again, _, _ := PausePendingID(dir); again != id {
+		t.Errorf("id %q then %q", id, again)
+	}
 	if err := ClearPausePending(dir); err != nil {
 		t.Fatal(err)
 	}
 	if pending, err := PausePending(dir); err != nil || pending {
 		t.Errorf("after clearing: %v, %v", pending, err)
+	}
+	if id, pending, err := PausePendingID(dir); err != nil || pending || id != "" {
+		t.Errorf("PausePendingID() with no mark = %q, %v, %v", id, pending, err)
+	}
+	other := stage(t)
+	if _, err := Recover(other, nil); err != nil {
+		t.Fatal(err)
+	}
+	if again, _, _ := PausePendingID(other); again == id {
+		t.Errorf("two restores, the same id %q", id)
 	}
 	if err := ClearPausePending(dir); err != nil {
 		t.Errorf("clearing twice: %v", err)

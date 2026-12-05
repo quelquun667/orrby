@@ -141,7 +141,7 @@ func restoredServer(t *testing.T, re *restoreEnv, body map[string]any,
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	if err := PauseOffsiteAfterRestore(ctx, conn, logger); err != nil {
+	if _, err := PauseOffsiteAfterRestore(ctx, conn, logger, ""); err != nil {
 		t.Fatal(err)
 	}
 	vault, err := secrets.Open(ctx, conn, logger, filepath.Join(re.data, "secret.key"))
