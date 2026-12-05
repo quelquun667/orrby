@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/quelquun667/orrby/internal/db"
 	"github.com/quelquun667/orrby/internal/serverbackup"
@@ -302,5 +304,33 @@ func TestWriteAndReadRestoreLedger(t *testing.T) {
 	}
 	if keys, err := readRestoreLedger(path); err != nil || keys != nil {
 		t.Errorf("no ledger: %v, %v", keys, err)
+	}
+}
+
+// A ledger that is not a regular file (a FIFO left in the data folder) is
+// refused at once: the restore must not wait on it for good.
+func TestRestoreLedgerRefusesAFIFOAtOnce(t *testing.T) {
+	for _, name := range []string{"restore-written", "restore-written.tmp"} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "restore-written")
+		if err := syscall.Mkfifo(filepath.Join(dir, name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			if name == "restore-written" {
+				done <- appendRestoreLedger(path, ledgerKeyX)
+			} else {
+				done <- writeRestoreLedger(path, []string{ledgerKeyX})
+			}
+		}()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Errorf("%s: a FIFO taken as the ledger", name)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: the ledger waits on a FIFO", name)
+		}
 	}
 }

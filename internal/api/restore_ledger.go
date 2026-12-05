@@ -79,7 +79,7 @@ func appendRestoreLedger(path, key string) error {
 	if !storage.ValidKey(key) {
 		return storage.ErrInvalidKey
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE|syscall.O_NOFOLLOW, 0o600) //nolint:gosec // G304: a fixed name in the data folder
+	f, err := openLedgerFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE)
 	if err != nil {
 		return fmt.Errorf("restore: write the ledger: %w", err)
 	}
@@ -94,6 +94,21 @@ func appendRestoreLedger(path, key string) error {
 		return fmt.Errorf("restore: write the ledger: %w", err)
 	}
 	return nil
+}
+
+// openLedgerFile opens a file of the ledger for writing; anything but a
+// regular file (a FIFO would block the restore for good, a link would write
+// elsewhere) is refused without waiting.
+func openLedgerFile(path string, flag int) (*os.File, error) {
+	f, err := os.OpenFile(path, flag|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600) //nolint:gosec // G304: a fixed name in the data folder
+	if err != nil {
+		return nil, err
+	}
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, fmt.Errorf("restore: the ledger %s is not a regular file", path)
+	}
+	return f, nil
 }
 
 // readRestoreLedger returns the keys of the ledger at path, each once, in
@@ -134,7 +149,7 @@ func writeRestoreLedger(path string, keys []string) error {
 		return nil
 	}
 	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, 0o600) //nolint:gosec // G304: a fixed name in the data folder
+	f, err := openLedgerFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
 	if err != nil {
 		return err
 	}
