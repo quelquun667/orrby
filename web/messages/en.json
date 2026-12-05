@@ -4249,7 +4249,7 @@
 	"offsite_err_keep": "Enter a number from 1 to 365.",
 	"offsite_prefix_label": "Folder of the copies in the bucket",
 	"offsite_prefix_hint": "Required. The copies go in this folder, and only they are removed there. One folder per server: two servers in the same folder would remove each other's copies.",
-	"offsite_paused_after_restore": "The off-site copy was paused when this server was restored. If the old server still sends its copies to this bucket, choose another prefix before turning it back on.",
+	"offsite_paused_after_restore": "This server was restored, and its off-site copy stays off until it is saved again. If the old server still sends its copies to this bucket, choose another prefix before turning it on.",
 	"offsite_same_bucket": "This bucket also holds the server's files, under another folder. If the bucket is lost or emptied, the files and their copies go together: prefer another bucket.",
 	"offsite_err_overlap": "The copies must go elsewhere than the server's files: choose another bucket, or a folder outside theirs.",
 	"offsite_err_test_failed": "Orrby could not write to this bucket with these settings: nothing is saved.",

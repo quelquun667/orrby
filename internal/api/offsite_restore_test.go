@@ -22,18 +22,24 @@ import (
 	"github.com/quelquun667/orrby/internal/storage"
 )
 
-// TestOffsitePauseAfterRestoreRule: a copy that was on is turned off and
-// flagged; one that was off is left as it is.
+// TestOffsitePauseAfterRestoreRule: a copy that was on, or off with a
+// bucket set (one click turns it on), is turned off and flagged; one that
+// was never set up, or is already paused, is left as it is.
 func TestOffsitePauseAfterRestoreRule(t *testing.T) {
 	on := offsiteSettings{Enabled: true, Endpoint: "https://s3.example.org", Bucket: "b", Prefix: "orrby-backups/", Keep: 3}
-	next, changed := offsitePauseAfterRestore(on)
-	if !changed || next.Enabled || !next.PausedAfterRestore {
-		t.Errorf("on: %+v, changed %v; want off and flagged", next, changed)
+	setUpOff := offsiteSettings{Endpoint: "https://s3.example.org", Bucket: "b", Prefix: "p/", Keep: 2}
+	for name, set := range map[string]offsiteSettings{"on": on, "off with a bucket": setUpOff} {
+		next, changed := offsitePauseAfterRestore(set)
+		if !changed || next.Enabled || !next.PausedAfterRestore {
+			t.Errorf("%s: %+v, changed %v; want off and flagged", name, next, changed)
+		}
+		if next.Bucket != set.Bucket || next.Prefix != set.Prefix || next.Keep != set.Keep || next.Endpoint != set.Endpoint {
+			t.Errorf("%s: the pause changed where the copies go: %+v", name, next)
+		}
 	}
-	if next.Bucket != on.Bucket || next.Prefix != on.Prefix || next.Keep != on.Keep || next.Endpoint != on.Endpoint {
-		t.Errorf("the pause changed where the copies go: %+v", next)
-	}
-	for _, off := range []offsiteSettings{defaultOffsiteSettings, {Bucket: "b", Prefix: "p/", Keep: 2}} {
+	paused := setUpOff
+	paused.PausedAfterRestore = true
+	for _, off := range []offsiteSettings{defaultOffsiteSettings, {Prefix: "p/", Keep: 2}, paused} {
 		if next, changed := offsitePauseAfterRestore(off); changed || next != off {
 			t.Errorf("off %+v became %+v (changed %v)", off, next, changed)
 		}
@@ -71,7 +77,11 @@ func oldServerArchive(t *testing.T, path string, set offsiteSettings, access, se
 	}
 	q := store.New(conn)
 	for k, v := range map[string]string{settingSetupDone: "true", offsiteKey: raw,
-		offsiteAlertKey: `{"at":"2026-12-05T03:00:00Z","error":{"code":"offsite_unreachable","message":"x"}}`} {
+		offsiteAlertKey: `{"at":"2026-12-05T03:00:00Z","error":{"code":"offsite_unreachable","message":"x"}}`,
+		offsiteLastKey: `{"at":"2026-12-05T03:00:00Z","trigger":"retry","ok":false,"duration_ms":10,"sent":[],` +
+			`"removed":[],"warnings":[],"error":{"code":"offsite_unreachable","message":"x"}}`,
+		offsiteBucketKey: `{"seen_at":"2026-12-04T03:00:00Z","archives":[{"name":"orrby-backup-20261204T030000Z.orrby",` +
+			`"size":3,"created_at":"2026-12-04T03:00:00Z"}]}`} {
 		if err := q.SetSetting(ctx, store.SetSettingParams{Key: k, Value: v}); err != nil {
 			t.Fatal(err)
 		}
@@ -158,8 +168,14 @@ func wantPaused(t *testing.T, e *testEnv, logs *bytes.Buffer, opened *atomic.Int
 	if !strings.Contains(string(raw), `"paused_after_restore":true`) {
 		t.Errorf("GET /admin/backup offsite = %s", raw)
 	}
-	if _, err := store.New(e.db).GetSetting(ctx, offsiteAlertKey); !errors.Is(err, sql.ErrNoRows) {
-		t.Errorf("the old server's alert of the copy stays: %v", err)
+	for _, key := range []string{offsiteAlertKey, offsiteLastKey, offsiteBucketKey} {
+		if _, err := e.srv.q.GetSetting(ctx, key); !errors.Is(err, sql.ErrNoRows) {
+			t.Errorf("the old server's %s stays: %v", key, err)
+		}
+	}
+	if st.Last != nil || st.Bucket != nil || st.NextRetryAt != nil {
+		t.Errorf("GET /admin/backup shows the old server's copies: last %v, bucket %v, next_retry_at %v",
+			st.Last, st.Bucket, st.NextRetryAt)
 	}
 	if !strings.Contains(logs.String(), "off-site copy paused after a restore") {
 		t.Errorf("no log line of the pause:\n%s", logs.String())
@@ -182,6 +198,24 @@ func TestOffsitePausedAfterARestore(t *testing.T) {
 	rs.readManifest, rs.restore, rs.parseName = serverbackup.ReadManifest, serverbackup.Restore, serverbackup.ParseName
 	set := offsiteSettings{Enabled: true, Endpoint: "https://s3.example.org", Region: "us-east-1",
 		Bucket: "alex-copies", Prefix: "orrby-backups/", Keep: 2}
+	oldServerArchive(t, filepath.Join(re.backups, goodBackup), set, "AKIAOLDSERVER", "the old server's secret")
+	var opened atomic.Int32
+	e, logs := restoredServer(t, re, folderSource(goodBackup), func(storage.S3Config) (offsiteBucket, error) {
+		opened.Add(1)
+		return nil, errors.New("no bucket in this test")
+	})
+	wantPaused(t, e, logs, &opened)
+}
+
+// TestOffsiteSetUpButOffPausedAfterARestore: a copy off in the backup but
+// set up (its bucket, prefix and keys) is flagged too on the restored
+// server, and the old server's facts go the same way.
+func TestOffsiteSetUpButOffPausedAfterARestore(t *testing.T) {
+	re := newRestoreEnv(t)
+	rs := &re.srv.restore
+	rs.readManifest, rs.restore, rs.parseName = serverbackup.ReadManifest, serverbackup.Restore, serverbackup.ParseName
+	set := offsiteSettings{Endpoint: "https://s3.example.org", Region: "us-east-1",
+		Bucket: "alex-copies", Prefix: "orrby-backups/", Keep: 1}
 	oldServerArchive(t, filepath.Join(re.backups, goodBackup), set, "AKIAOLDSERVER", "the old server's secret")
 	var opened atomic.Int32
 	e, logs := restoredServer(t, re, folderSource(goodBackup), func(storage.S3Config) (offsiteBucket, error) {

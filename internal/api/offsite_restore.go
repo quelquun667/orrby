@@ -6,7 +6,9 @@ package api
 // same prefix, and its rotation would remove the old server's. The copy
 // stays off, flagged (paused_after_restore in GET /admin/backup), until an
 // administrator saves it again (PUT /admin/backup/offsite), maybe with
-// another prefix.
+// another prefix. A copy that was off but set up is flagged too: the form
+// shows the old server's bucket and prefix, and one click on "turn on"
+// would send there.
 
 import (
 	"context"
@@ -20,20 +22,28 @@ import (
 )
 
 // offsitePauseAfterRestore is the setting at the first start of a restored
-// server: a copy that was on is turned off and flagged; changed false when
-// it was already off. Pure.
+// server: a copy that was on, or off with a bucket set, is turned off and
+// flagged; changed false when there is nothing to pause (no bucket) or it
+// is already paused. Pure.
 func offsitePauseAfterRestore(set offsiteSettings) (next offsiteSettings, changed bool) {
-	if !set.Enabled {
+	if !set.Enabled && (set.Bucket == "" || set.PausedAfterRestore) {
 		return set, false
 	}
 	set.Enabled, set.PausedAfterRestore = false, true
 	return set, true
 }
 
+// offsiteOldServerFacts are the settings of the copy that tell what the
+// old server's copies did: its last copy (with the retry it schedules), the
+// bucket as that copy saw it, and its alert. A restored server has done no
+// copy yet.
+var offsiteOldServerFacts = []string{offsiteLastKey, offsiteBucketKey, offsiteAlertKey}
+
 // PauseOffsiteAfterRestore runs at the first start of a restored server,
-// before it serves: the off-site copy the restored database turns on is
-// turned off and flagged, and its alert goes (a setting turned off clears
-// it, as PUT does). A copy that was off is left as it is.
+// before it serves: the off-site copy the restored database sets up is
+// turned off and flagged (offsitePauseAfterRestore), and the facts of the
+// old server's copies go (offsiteOldServerFacts). Running it again changes
+// nothing.
 func PauseOffsiteAfterRestore(ctx context.Context, conn *sql.DB, logger *slog.Logger) error {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
@@ -41,35 +51,39 @@ func PauseOffsiteAfterRestore(ctx context.Context, conn *sql.DB, logger *slog.Lo
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := store.New(tx)
+	var next offsiteSettings
+	changed := false
 	raw, err := q.GetSetting(ctx, offsiteKey)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
 		return err
+	default:
+		set := defaultOffsiteSettings
+		if err := json.Unmarshal([]byte(raw), &set); err != nil {
+			return fmt.Errorf("setting %s: %w", offsiteKey, err)
+		}
+		if next, changed = offsitePauseAfterRestore(set); changed {
+			out, err := jsonString(next)
+			if err != nil {
+				return err
+			}
+			if err := q.SetSetting(ctx, store.SetSettingParams{Key: offsiteKey, Value: out}); err != nil {
+				return err
+			}
+		}
 	}
-	set := defaultOffsiteSettings
-	if err := json.Unmarshal([]byte(raw), &set); err != nil {
-		return fmt.Errorf("setting %s: %w", offsiteKey, err)
-	}
-	next, changed := offsitePauseAfterRestore(set)
-	if !changed {
-		return nil
-	}
-	out, err := jsonString(next)
-	if err != nil {
-		return err
-	}
-	if err := q.SetSetting(ctx, store.SetSettingParams{Key: offsiteKey, Value: out}); err != nil {
-		return err
-	}
-	if _, err := q.DeleteSetting(ctx, offsiteAlertKey); err != nil {
-		return err
+	for _, key := range offsiteOldServerFacts {
+		if _, err := q.DeleteSetting(ctx, key); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	logger.Warn("off-site copy paused after a restore",
-		"endpoint", next.Endpoint, "bucket", next.Bucket, "prefix", next.Prefix)
+	if changed {
+		logger.Warn("off-site copy paused after a restore",
+			"endpoint", next.Endpoint, "bucket", next.Bucket, "prefix", next.Prefix)
+	}
 	return nil
 }

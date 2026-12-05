@@ -4307,7 +4307,7 @@
 	"offsite_err_keep": "Indiquez un nombre de 1 à 365.",
 	"offsite_prefix_label": "Dossier des copies dans le compartiment",
 	"offsite_prefix_hint": "Obligatoire. Les copies vont dans ce dossier, et seules elles y sont effacées. Un dossier par serveur : deux serveurs dans le même dossier effaceraient leurs copies l’un de l’autre.",
-	"offsite_paused_after_restore": "La copie hors du serveur a été mise en pause à la restauration de ce serveur. Si l’ancien serveur envoie encore ses copies dans ce compartiment, choisissez un autre préfixe avant de la rallumer.",
+	"offsite_paused_after_restore": "Ce serveur a été restauré, et sa copie hors du serveur reste éteinte jusqu’au prochain enregistrement. Si l’ancien serveur envoie encore ses copies dans ce compartiment, choisissez un autre préfixe avant de l’allumer.",
 	"offsite_same_bucket": "Ce compartiment est aussi celui des fichiers du serveur, sous un autre dossier. Si le compartiment est perdu ou vidé, les fichiers et leurs copies disparaissent ensemble : préférez un autre compartiment.",
 	"offsite_err_overlap": "Les copies doivent aller ailleurs que dans les fichiers du serveur : choisissez un autre compartiment, ou un dossier hors du leur.",
 	"offsite_err_test_failed": "Orrby n’a pas pu écrire dans ce compartiment avec ces réglages : rien n’est enregistré.",
