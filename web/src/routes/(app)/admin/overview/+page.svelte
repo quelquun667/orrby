@@ -13,6 +13,7 @@
 	import { formatExactDate } from '#lib/i18n/format.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
+	import { offsiteErrorText } from '#lib/serverbackup/offsite.ts';
 	import { backupErrorText } from '#lib/serverbackup/rules.ts';
 
 	/*
@@ -72,11 +73,17 @@
 				/>
 				<p class="min-w-0 flex-1">
 					<span class="font-semibold">
-						{m.admin_overview_backup_alert({
-							date: formatExactDate(new Date(overview.backup_alert.at), getLocale())
-						})}
+						{overview.backup_alert.kind === 'offsite'
+							? m.admin_overview_offsite_alert({
+									date: formatExactDate(new Date(overview.backup_alert.at), getLocale())
+								})
+							: m.admin_overview_backup_alert({
+									date: formatExactDate(new Date(overview.backup_alert.at), getLocale())
+								})}
 					</span>
-					{backupErrorText(overview.backup_alert.error.code)}
+					{overview.backup_alert.kind === 'offsite'
+						? offsiteErrorText(overview.backup_alert.error.code)
+						: backupErrorText(overview.backup_alert.error.code)}
 				</p>
 				<a
 					href={resolve('/(app)/admin/backup')}

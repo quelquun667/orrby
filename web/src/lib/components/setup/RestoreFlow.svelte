@@ -9,12 +9,14 @@
 	import Field from '#lib/components/auth/Field.svelte';
 	import ProgressPanel from '#lib/components/backup/ProgressPanel.svelte';
 	import RestoreConfirmDialog from '#lib/components/setup/RestoreConfirmDialog.svelte';
+	import RestoreFromBucket from '#lib/components/setup/RestoreFromBucket.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Progress } from '#lib/components/ui/progress/index.ts';
 	import { formatBytes, formatExactDate } from '#lib/i18n/format.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
 	import {
+		bucketView,
 		JOB_POLL_MS,
 		resumable,
 		sourceOf,
@@ -31,7 +33,8 @@
 
 	/*
 	 * The restore at setup, in the wizard's own style: the source (a file of
-	 * the server's folder, or one sent from this device by tus, resumable),
+	 * the server's folder, one sent from this device by tus, resumable, or one
+	 * the server downloads from an S3 bucket: RestoreFromBucket),
 	 * the passphrase, the summary of what the archive holds, then the restore
 	 * with its progress. When the job is done the server restarts by itself:
 	 * the screen says the restore is done, waits for `/healthz`, then for the
@@ -100,6 +103,9 @@
 	const stageIndex = $derived(
 		STAGES.indexOf(stage === 'done' || stage === 'failed' ? 'running' : stage)
 	);
+	/** A download from a bucket running on the server: the restore waits for it. */
+	const bucket = $derived(bucketView(info));
+	const bucketRunning = $derived(bucket.kind === 'running');
 	const pickedName = $derived(pick?.kind === 'folder' ? pick.name : (pick?.name ?? ''));
 
 	/** Focus goes to the first control of the stage, or to its title. */
@@ -516,7 +522,7 @@
 						</div>
 					</div>
 				{:else}
-					{#if pick?.kind === 'upload'}
+					{#if pick?.kind === 'upload' && bucket.kind !== 'done'}
 						<p class="mt-2 flex items-center gap-2 text-sm" data-restore-uploaded>
 							<CircleCheckIcon class="size-4 text-success" aria-hidden="true" />
 							{m.restore_source_upload_done({ name: pick.name })}
@@ -556,12 +562,23 @@
 					</p>
 				{/if}
 			</section>
+
+			<RestoreFromBucket
+				{run}
+				{info}
+				onstate={(state) => (info = state)}
+				onpick={(upload) => {
+					// The archive is whole on the server: it is what the restore reads. Abandoned: nothing is picked.
+					if (upload) pick = { kind: 'upload', id: upload.id, name: upload.name };
+					else if (pick?.kind === 'upload') pick = null;
+				}}
+			/>
 		{/if}
 		<div class="mt-8 flex items-center justify-between gap-3">
 			<Button type="button" variant="ghost" onclick={onback}>{m.action_back()}</Button>
 			<Button
 				type="button"
-				disabled={pick === null || uploading !== null}
+				disabled={pick === null || uploading !== null || bucketRunning}
 				onclick={() => go('passphrase')}
 				data-restore-continue
 			>

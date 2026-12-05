@@ -1,5 +1,5 @@
 import type { MyDataApi } from '#lib/account/data/types.ts';
-import type { BackupAlert, ServerBackupApi } from '#lib/serverbackup/types.ts';
+import type { BackupAlert, OffsiteApi, ServerBackupApi } from '#lib/serverbackup/types.ts';
 /*
  * The Orrby HTTP API contract, version 1. The backend implements exactly
  * this; the mock (mock.ts) and the real client (client.ts) both satisfy the
@@ -5127,5 +5127,5 @@ export interface Api {
 	/** 1.3 (#8, #22): the section "My data" of My account, see account/data/types.ts. */
 	myData: MyDataApi;
 	/** 1.4 (#23): the backup of the whole server and its restore at setup, see serverbackup/types.ts. */
-	serverBackup: ServerBackupApi;
+	serverBackup: ServerBackupApi & OffsiteApi;
 }

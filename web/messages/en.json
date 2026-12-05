@@ -4237,5 +4237,140 @@
 	"restore_err_upload_busy": "Another upload is still being written. Wait for it to finish, or try again in a minute.",
 	"restore_err_storage": "The backup’s S3 bucket does not answer. Check the network and the rights, then try again.",
 	"restore_err_generic": "The restore failed. The server’s log gives the reason.",
-	"restore_err_internal": "The restore failed unexpectedly. Try again; if it keeps happening, look at the server’s log."
+	"restore_err_internal": "The restore failed unexpectedly. Try again; if it keeps happening, look at the server’s log.",
+	"field_s3_key_saved_placeholder": "•••••• saved",
+	"field_s3_key_saved_hint": "Saved. Leave empty to keep it, or type both keys to replace them.",
+	"offsite_title": "Off-site copy",
+	"offsite_text": "After each backup written in the folder, Orrby sends a copy to an S3 bucket, then removes the oldest ones from the bucket. A backup that stays on the server is lost with it: the copy survives. Only the automatic backups and \"Run now\" are copied. Off by default.",
+	"offsite_lost_warning": "Write down the passphrase and the keys somewhere other than this server: without them, the copy is of no use.",
+	"offsite_switch": "Copy the backups to an S3 bucket",
+	"offsite_keep": "Archives kept in the bucket",
+	"offsite_keep_hint": "From 1 to 365. After each copy, the oldest ones beyond this number are removed from the bucket.",
+	"offsite_err_keep": "Enter a number from 1 to 365.",
+	"offsite_prefix_label": "Folder of the copies in the bucket",
+	"offsite_prefix_hint": "Required. The copies go in this folder, and only they are removed there. One folder per server: two servers in the same folder would remove each other's copies.",
+	"offsite_same_bucket": "This bucket also holds the server's files, under another folder. If the bucket is lost or emptied, the files and their copies go together: prefer another bucket.",
+	"offsite_err_overlap": "The copies must go elsewhere than the server's files: choose another bucket, or a folder outside theirs.",
+	"offsite_err_test_failed": "Orrby could not write to this bucket with these settings: nothing is saved.",
+	"offsite_err_fields": "Check the fields marked.",
+	"offsite_err_vault_locked": "The secrets vault is locked: the keys can be neither kept nor read.",
+	"offsite_err_busy": "Orrby is busy with other tries to reach a bucket. Try again in a moment.",
+	"offsite_saved": "The off-site copy is saved.",
+	"offsite_run": "Copy now",
+	"offsite_run_busy": "Starting…",
+	"offsite_run_started": "The copy has started.",
+	"offsite_run_needs_save": "Save the changes first.",
+	"offsite_run_needs_on": "Turn the copy on and save it first.",
+	"offsite_run_running": "A copy is already running.",
+	"offsite_err_off": "The copy is off: turn it on and save first.",
+	"offsite_err_running": "A copy is already running.",
+	"offsite_err_backup_running": "A backup is running: the copy will start right after it.",
+	"offsite_running_title": "A copy is running",
+	"offsite_running_sending": "Sending {name}",
+	"offsite_running_listing": "Reading the bucket",
+	"offsite_running_counts": "Sent: {sent}, removed: {removed}",
+	"offsite_trigger_after_backup": "after a backup",
+	"offsite_trigger_retry": "retry",
+	"offsite_trigger_enabled": "when turned on",
+	"offsite_trigger_now": "on request",
+	"offsite_last_title": "Last copy",
+	"offsite_last_none": "No copy has been made yet.",
+	"offsite_last_ok": "Done",
+	"offsite_last_failed": "Failed",
+	"offsite_last_stopped": "Interrupted",
+	"offsite_last_stopped_text": "Orrby stopped during the copy: it starts again at the next start.",
+	"offsite_last_summary": "Started {trigger}, in {seconds} s.",
+	"offsite_last_sent": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 archive sent",
+				"countPlural=other": "{count} archives sent"
+			}
+		}
+	],
+	"offsite_last_removed": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 archive removed from the bucket",
+				"countPlural=other": "{count} archives removed from the bucket"
+			}
+		}
+	],
+	"offsite_warning_title": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "The provider refused to remove 1 old archive",
+				"countPlural=other": "The provider refused to remove {count} old archives"
+			}
+		}
+	],
+	"offsite_warning_text": "They stay in the bucket, and the copy still counts as done. Check object locking and the key's rights, or add a lifecycle rule at the provider that removes the old ones.",
+	"offsite_next_retry": "Next automatic try around {date}.",
+	"offsite_error_unreachable": "The bucket did not answer: address, network or certificate. Check the service's address and that Orrby can reach it.",
+	"offsite_error_denied": "The service refused the keys or the operation. Check the keys, their rights on the folder of the copies, and this server's clock.",
+	"offsite_error_no_bucket": "The bucket does not exist, or it is in another region. Check its name and the region.",
+	"offsite_error_size_mismatch": "The archive sent does not have the right size in the bucket: it was removed. The copy will try again.",
+	"offsite_error_overlaps": "The storage of the files changed and now overlaps the folder of the copies. Choose another bucket or another folder.",
+	"offsite_error_keys_missing": "The keys of the copy cannot be read: the vault is locked, or they are missing. Type them again.",
+	"offsite_error_folder": "Orrby cannot read the backup folder.",
+	"offsite_error_failed": "The copy failed. The server's log gives the reason.",
+	"offsite_bucket_title": "In the bucket",
+	"offsite_bucket_seen": "Seen at the end of the last copy, on {date}.",
+	"offsite_bucket_empty": "No backup in the bucket when it was read.",
+	"offsite_bucket_none": "The bucket has not been read yet: it will be at the first copy.",
+	"offsite_bucket_label": "Backups of the bucket, newest first",
+	"restore_source_bucket": "From an S3 bucket",
+	"restore_bucket_text": "Orrby downloads the backup itself from the bucket where it was copied. The keys are used for this download only and are kept nowhere: a read-only key is enough.",
+	"restore_bucket_open": "Pick a backup in a bucket",
+	"restore_bucket_prefix_label": "Folder of the copies in the bucket",
+	"restore_bucket_prefix_hint": "The one the copies were put in, for example orrby-backups/.",
+	"restore_bucket_list": "Show the backups",
+	"restore_bucket_list_busy": "Reading the bucket…",
+	"restore_bucket_found_label": "Backups of the bucket, newest first",
+	"restore_bucket_empty": "No backup (.orrby file) at this place of the bucket. Check the folder.",
+	"restore_bucket_truncated": "Only the 100 newest are shown.",
+	"restore_bucket_download": "Download the chosen backup",
+	"restore_bucket_download_busy": "Starting…",
+	"restore_bucket_downloading": "Downloading {name}",
+	"restore_bucket_done": "{name} is downloaded to the server.",
+	"restore_bucket_resume_title": "A download was left half-way",
+	"restore_bucket_resume_text": "{name}: {received} of {size}. Type the access keys again, the rest is already filled in: the download will go on where it stopped.",
+	"restore_bucket_failed_title": "The download stopped",
+	"restore_bucket_resume": "Resume the download",
+	"restore_bucket_resume_busy": "Resuming…",
+	"restore_bucket_abandon": "Abandon the download",
+	"restore_bucket_abandon_failed": "The download was not abandoned: Orrby keeps it. {reason}",
+	"restore_bucket_fields": "Check the fields marked.",
+	"restore_err_s3_changed": "The backup changed in the bucket during the download. Start again: it will begin from zero.",
+	"journal_backup_offsite_settings": "{actor} changed the off-site copy{detail}",
+	"journal_backup_offsite_copy_ok": "The off-site copy succeeded{detail}",
+	"journal_backup_offsite_copy_failed": "The off-site copy failed{detail}",
+	"journal_backup_offsite_copy_stopped": "The off-site copy was interrupted by Orrby stopping",
+	"journal_backup_part_bucket": "bucket {bucket}",
+	"journal_backup_part_keys_changed": "keys changed",
+	"journal_backup_part_warnings": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 removal refused",
+				"countPlural=other": "{count} removals refused"
+			}
+		}
+	],
+	"journal_offsite_reason_unreachable": "bucket unreachable",
+	"journal_offsite_reason_denied": "access denied",
+	"journal_offsite_reason_no_bucket": "bucket not found",
+	"journal_offsite_reason_size_mismatch": "wrong size",
+	"journal_offsite_reason_overlaps": "overlaps the files",
+	"journal_offsite_reason_keys_missing": "keys missing",
+	"journal_offsite_reason_folder": "folder unreadable",
+	"journal_offsite_reason_failed": "server error",
+	"admin_overview_offsite_alert": "The last off-site copy failed on {date}."
 }

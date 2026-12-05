@@ -48,6 +48,29 @@ export function failureReason(reason: string, locale: Locale): string {
 	}
 }
 
+/** Why an off-site copy failed, in a few words, by the server's code. */
+export function offsiteReason(reason: string, locale: Locale): string {
+	const o = { locale };
+	switch (reason) {
+		case 'offsite_unreachable':
+			return m.journal_offsite_reason_unreachable({}, o);
+		case 'offsite_denied':
+			return m.journal_offsite_reason_denied({}, o);
+		case 'offsite_no_bucket':
+			return m.journal_offsite_reason_no_bucket({}, o);
+		case 'offsite_size_mismatch':
+			return m.journal_offsite_reason_size_mismatch({}, o);
+		case 'offsite_overlaps_storage':
+			return m.journal_offsite_reason_overlaps({}, o);
+		case 'offsite_keys_missing':
+			return m.journal_offsite_reason_keys_missing({}, o);
+		case 'offsite_folder_unreadable':
+			return m.journal_offsite_reason_folder({}, o);
+		default:
+			return m.journal_offsite_reason_failed({}, o);
+	}
+}
+
 const parens = (parts: string[], locale: Locale): string =>
 	parts.length > 0 ? m.journal_parens({ text: parts.join(', ') }, { locale }) : '';
 
@@ -108,6 +131,35 @@ export function describeBackupEvent(
 				parts.push(m.journal_backup_part_keep({ count: d.keep }, o));
 			if (d.passphrase_changed === true) parts.push(m.journal_backup_part_passphrase({}, o));
 			return m.journal_backup_schedule({ actor, detail: parens(parts, locale) }, o);
+		}
+		case 'backup.offsite_settings': {
+			const parts: string[] = [];
+			if (d.enabled === true) parts.push(m.journal_backup_part_on({}, o));
+			else if (d.enabled === false) parts.push(m.journal_backup_part_off({}, o));
+			const bucket = text(d.bucket);
+			if (bucket && d.enabled !== false) parts.push(m.journal_backup_part_bucket({ bucket }, o));
+			if (typeof d.keep === 'number' && d.enabled !== false)
+				parts.push(m.journal_backup_part_keep({ count: d.keep }, o));
+			if (d.keys_changed === true) parts.push(m.journal_backup_part_keys_changed({}, o));
+			return m.journal_backup_offsite_settings({ actor, detail: parens(parts, locale) }, o);
+		}
+		case 'backup.offsite_copy': {
+			const reason = text(d.reason);
+			// Stopped by Orrby stopping: not a failure.
+			if (reason === 'stopped') return m.journal_backup_offsite_copy_stopped({}, o);
+			if (d.ok === false || reason) {
+				return m.journal_backup_offsite_copy_failed(
+					{ detail: parens(reason ? [offsiteReason(reason, locale)] : [], locale) },
+					o
+				);
+			}
+			const parts = [
+				m.offsite_last_sent({ count: count(d.sent) }, o),
+				m.offsite_last_removed({ count: count(d.removed) }, o)
+			];
+			if (count(d.warnings) > 0)
+				parts.push(m.journal_backup_part_warnings({ count: count(d.warnings) }, o));
+			return m.journal_backup_offsite_copy_ok({ detail: parens(parts, locale) }, o);
 		}
 		case 'backup.archive_download':
 			return m.journal_backup_archive_download({ actor, name }, o);
