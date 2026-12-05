@@ -49,7 +49,7 @@ Orrby stops if the folder cannot be created, is not a folder, or is not writable
 ORRBY_BACKUP_DIR=/backups
 ```
 
-The folder of the automatic server backups ([Scheduled backups](backup-restore.md#scheduled-backups)) and the one the setup wizard lists to restore from. It must be an absolute path: `ORRBY_BACKUP_DIR must be an absolute path (/backups), got "backups"` stops Orrby. Without it, the folder is `server-backups` inside the data folder, which is on the same disk as the data: a backup there is lost with the disk, and **Administration** > **Backup** says so. Mount another disk at this path: [Put the folder on another disk](backup-restore.md#the-folder). A folder that does not exist is created when Orrby needs it.
+The folder of the automatic server backups ([Scheduled backups](backup-restore.md#scheduled-backups)) and the one the setup wizard lists to restore from. It must be an absolute path: `ORRBY_BACKUP_DIR must be an absolute path (/backups), got "backups"` stops Orrby. Without it, the folder is `server-backups` inside the data folder, which is on the same disk as the data: a backup there is lost with the disk, and **Administration** > **Backup** says so. Mount another disk at this path: [Put the folder on another disk](backup-restore.md#the-folder). Orrby creates the folder, readable by its owner only, at each start (an `orrby backup --out` into it works before any automatic backup); if it cannot, the log says so and Orrby starts anyway. Every regular `.orrby` file of the folder is listed and offered to the setup wizard, whatever its name; only the names `orrby-backup-<date>T<time>Z.orrby` count for the rotation of **Backups kept**.
 
 ## TZ
 
