@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/quelquun667/orrby/internal/audit"
 	"github.com/quelquun667/orrby/internal/db/store"
 )
 
@@ -42,9 +43,11 @@ var offsiteOldServerFacts = []string{offsiteLastKey, offsiteBucketKey, offsiteAl
 // PauseOffsiteAfterRestore runs at the first start of a restored server,
 // before it serves: the off-site copy the restored database sets up is
 // turned off and flagged (offsitePauseAfterRestore), and the facts of the
-// old server's copies go (offsiteOldServerFacts). Running it again changes
-// nothing.
-func PauseOffsiteAfterRestore(ctx context.Context, conn *sql.DB, logger *slog.Logger) error {
+// old server's copies go (offsiteOldServerFacts). The notes are audit events
+// written in the same transaction ("restore done" at the start of a
+// restored server): they are written with the pause, or not at all.
+// Running it again without notes changes nothing.
+func PauseOffsiteAfterRestore(ctx context.Context, conn *sql.DB, logger *slog.Logger, notes ...audit.Event) error {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -76,6 +79,11 @@ func PauseOffsiteAfterRestore(ctx context.Context, conn *sql.DB, logger *slog.Lo
 	for _, key := range offsiteOldServerFacts {
 		if _, err := q.DeleteSetting(ctx, key); err != nil {
 			return err
+		}
+	}
+	for _, ev := range notes {
+		if err := audit.Record(ctx, q, ev); err != nil {
+			return fmt.Errorf("audit: %w", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {

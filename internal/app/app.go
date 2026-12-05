@@ -169,9 +169,6 @@ func Run(ctx context.Context, o Options) (err error) {
 		return err
 	}
 	logger.Info("database ready", "path", cfg.DBPath(), "schema_version", schemaVersion, "boot_count", boots)
-	if restored {
-		noteRestored(ctx, database, logger)
-	}
 	if err := pauseRestoredOffsite(ctx, database, cfg.DataDir, restored, logger); err != nil {
 		return err
 	}
@@ -451,10 +448,11 @@ func prepareServerBackupDir(dir, dataDir string, logger *slog.Logger) {
 
 // pauseRestoredOffsite pauses the off-site copy of a restored server
 // before it serves, so that no copy leaves under the old server's prefix
-// (api.PauseOffsiteAfterRestore): at the start that put the restore in
-// place, or at a later one while the mark Recover wrote is there (the
-// start that put it in place stopped before the pause). The mark goes once
-// the pause is committed.
+// (api.PauseOffsiteAfterRestore), and writes "restore done" in the audit
+// log in the same transaction: at the start that put the restore in place,
+// or at a later one while the mark Recover wrote is there (the start that
+// put it in place stopped before the pause). The mark goes once the pause
+// is committed, so the audit line is written once.
 func pauseRestoredOffsite(ctx context.Context, database *sql.DB, dataDir string, restored bool, logger *slog.Logger) error {
 	pending, err := serverbackup.PausePending(dataDir)
 	if err != nil {
@@ -463,26 +461,19 @@ func pauseRestoredOffsite(ctx context.Context, database *sql.DB, dataDir string,
 	if !restored && !pending {
 		return nil
 	}
-	if err := api.PauseOffsiteAfterRestore(ctx, database, logger); err != nil {
+	logger.Info("restored server opened: the backup restored at setup is in place")
+	done := audit.Event{At: time.Now(), Action: audit.BackupRestore}
+	if err := api.PauseOffsiteAfterRestore(ctx, database, logger, done); err != nil {
 		return fmt.Errorf("pause the off-site copy of the restored server: %w", err)
 	}
 	if err := serverbackup.ClearPausePending(dataDir); err != nil {
 		// The copy is paused: the next start pauses it again, which only
-		// turns off a copy an administrator turned on meanwhile.
+		// turns off a copy an administrator turned on meanwhile, and writes
+		// "restore done" once more.
 		logger.Error("remove the mark of the pause after a restore: the next start pauses the off-site copy again",
 			"file", filepath.Join(dataDir, serverbackup.PausePendingFile), "error", err.Error())
 	}
 	return nil
-}
-
-// noteRestored writes "restore done" in the audit log, at the first start
-// of a restored server. A failure is logged: the server serves anyway.
-func noteRestored(ctx context.Context, database *sql.DB, logger *slog.Logger) {
-	logger.Info("restored server opened: the backup restored at setup is in place")
-	err := audit.Record(ctx, store.New(database), audit.Event{At: time.Now(), Action: audit.BackupRestore})
-	if err != nil {
-		logger.Warn("audit: note the restore", "error", err.Error())
-	}
 }
 
 // memoryLimit reads the memory of the machine or its container, sets the
