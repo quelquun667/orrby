@@ -6,6 +6,8 @@
 	import type { PublicItem } from '#lib/api/types.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as m from '#lib/paraglide/messages.js';
+	import ModelView from '#lib/components/preview/ModelView.svelte';
+	import { deviceViewLimits } from '#lib/preview/model3d/limits.ts';
 	import { previewKindOf } from '#lib/sharing/public.ts';
 
 	/*
@@ -31,7 +33,7 @@
 		limited?: boolean;
 	} = $props();
 
-	const kind = $derived(previewKindOf(item.mime, item.name, item.size));
+	const kind = $derived(previewKindOf(item.mime, item.name, item.size, deviceViewLimits()));
 	const content = $derived(api.publicContentUrl(token, node ?? item.id));
 	const download = $derived(api.publicDownloadUrl(token, node));
 	let askedFor = $state<string | null>(null);
@@ -122,6 +124,17 @@
 			class="m-6 w-full max-w-md"
 			onerror={() => (failed = true)}
 		></audio>
+	{:else if kind === 'model'}
+		<div class="relative h-[70dvh] w-full">
+			<ModelView
+				name={item.name}
+				mime={item.mime}
+				size={item.size}
+				contentUrl={content}
+				relatedUrl={(path) => api.publicRelatedUrl(token, node ?? item.id, path)}
+				downloadUrl={download}
+			/>
+		</div>
 	{:else if text !== null}
 		<pre
 			class="max-h-[70dvh] w-full overflow-auto p-4 text-sm leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap">{text}</pre>

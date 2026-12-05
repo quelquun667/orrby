@@ -3,14 +3,32 @@
  * it. Pure, so the choice is tested without a browser.
  */
 
-export type PreviewKind = 'image' | 'video' | 'audio' | 'text' | 'none';
+import {
+	DESKTOP_LIMITS,
+	modelFormat,
+	tooLargeToView,
+	type ViewLimits
+} from '#lib/preview/model3d/limits.ts';
+
+export type PreviewKind = 'image' | 'video' | 'audio' | 'text' | 'model' | 'none';
 
 /** A text bigger than this is not read into the page (the download is offered). */
 export const PUBLIC_TEXT_MAX = 1024 * 1024;
 
-/** What the browser can show for a file of this type; `none` offers the download. */
-export function previewKindOf(mime: string, name: string, size: number): PreviewKind {
+/**
+ * What the browser can show for a file of this type; `none` offers the download.
+ * A 3D model is shown within the device's limits (`viewLimits`).
+ */
+export function previewKindOf(
+	mime: string,
+	name: string,
+	size: number,
+	limits: ViewLimits = DESKTOP_LIMITS
+): PreviewKind {
 	const type = mime.toLowerCase();
+	// Before the text branch: a .stl, .obj or .gltf is often text.
+	const model = modelFormat(name, type);
+	if (model) return tooLargeToView(model, size, limits) ? 'none' : 'model';
 	// SVG can carry script: the visitor gets the download, never a page-embedded picture of it.
 	if (type === 'image/svg+xml' || name.toLowerCase().endsWith('.svg')) return 'none';
 	if (type.startsWith('image/')) return 'image';

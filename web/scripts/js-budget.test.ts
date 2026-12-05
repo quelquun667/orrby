@@ -17,9 +17,11 @@ import {
 	BUDGET_BYTES,
 	IDLE_BUDGET_BYTES,
 	IDLE_IMPORTS,
+	LAZY_BUDGETS,
 	closure,
 	gzipSize,
 	measure,
+	measureLazy,
 	measureSplit,
 	parseRoutes,
 	report,
@@ -322,8 +324,61 @@ describe.skipIf(!existsSync(join(realClient, '.vite/manifest.json')) || !existsS
 			}
 			expect(withIdle.total).toBeGreaterThan(without.total);
 		});
+
+		it('keeps the 3D viewer out of the opening, worker included, under its budget', () => {
+			const m = realManifest();
+			const key = 'src/lib/preview/model3d/engine.ts';
+			expect(LAZY_BUDGETS[key]).toBe(256_000);
+			const lazy = measureLazy(m, realRoutes(), realRead, key);
+			expect(lazy.atOpening).toBe(false);
+			expect(
+				lazy.files.some((f: { file: string }) => /\/workers\/mesh\.worker/.test(f.file))
+			).toBe(true);
+			// three.js alone is over 100 KiB: a measure below it missed the chunk.
+			expect(lazy.total).toBeGreaterThan(100_000);
+			expect(lazy.total).toBeLessThanOrEqual(LAZY_BUDGETS[key]);
+			const opening = measure(m, realRoutes(), realRead).files.map(
+				(f: { file: string }) => f.file
+			);
+			expect(opening).not.toContain(m[key].file);
+		});
 	}
 );
+
+describe('measureLazy', () => {
+	const lazyManifest = {
+		...manifest,
+		'src/viewer.ts': {
+			file: '_app/immutable/chunks/viewer.js',
+			imports: ['_shared.js', '_three.js']
+		},
+		'_three.js': { file: '_app/immutable/chunks/three.js' },
+		_worker_w: { file: '_app/immutable/workers/mesh.worker-X.js' }
+	};
+	const files: Record<string, string> = {
+		'_app/immutable/chunks/viewer.js': 'new Worker(new URL("../workers/mesh.worker-X.js"))',
+		'_app/immutable/chunks/three.js': 'x'.repeat(500),
+		'_app/immutable/workers/mesh.worker-X.js': 'worker'
+	};
+	const lazyRead = (file: string) => files[file] ?? read(file);
+
+	it('counts the chunk, its imports not loaded at opening, and the worker it starts', () => {
+		const lazy = measureLazy(lazyManifest, routes, lazyRead, 'src/viewer.ts');
+		expect(lazy.files.map((f: { file: string }) => f.file).sort()).toEqual([
+			'_app/immutable/chunks/three.js',
+			'_app/immutable/chunks/viewer.js',
+			'_app/immutable/workers/mesh.worker-X.js'
+		]);
+		expect(lazy.atOpening).toBe(false);
+	});
+
+	it('says when the opening reaches the chunk, and fails on a missing one', () => {
+		const reached = structuredClone(lazyManifest);
+		reached[`${N}/nodes/4.js`].imports = ['src/viewer.ts'];
+		expect(measureLazy(reached, routes, lazyRead, 'src/viewer.ts').atOpening).toBe(true);
+		expect(() => measureLazy(lazyManifest, routes, lazyRead, 'src/gone.ts')).toThrow(/renamed/);
+	});
+});
 
 describe('gzipSize', () => {
 	it('compresses at level 9, the strongest', () => {

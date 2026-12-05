@@ -251,7 +251,9 @@ func checkOrigin(baseURL string) func(http.Handler) http.Handler {
 }
 
 // contentSecurityPolicy only lets the page load its own scripts, styles,
-// fonts and images. Inline scripts are refused unless their SHA-256 is listed
+// fonts and images. Its requests (connect-src) go to itself, or to blob:
+// URLs, data the page made itself: the 3D view loads the textures of a
+// glTF that way (owner's decision, 2026-12-05). Inline scripts are refused unless their SHA-256 is listed
 // (the app shell's bootstrap script). Inline style attributes are allowed
 // (the shell and the UI components set them; they cannot run code), style
 // elements are not.
@@ -261,7 +263,7 @@ func contentSecurityPolicy(scriptHashes []string) string {
 		script += " '" + h + "'"
 	}
 	return "default-src 'self'; " + script + "; style-src 'self'; style-src-attr 'unsafe-inline'; " +
-		"img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; object-src 'none'; " +
+		"img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob:; manifest-src 'self'; object-src 'none'; " +
 		"base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 }
 

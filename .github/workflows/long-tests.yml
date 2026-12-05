@@ -47,3 +47,5 @@ jobs:
         run: LIST=1 .github/scripts/long-tests.sh
       - name: Run the long tests
         run: .github/scripts/long-tests.sh -timeout 60m
+      - name: Fuzz the 3D readers
+        run: for f in FuzzReadSTL FuzzReadOBJ FuzzRead3MF FuzzRead3MFModel FuzzReadGLB; do go test -run '^$' -fuzz "^$f\$" -fuzztime 60s ./internal/model3d/ || exit 1; done

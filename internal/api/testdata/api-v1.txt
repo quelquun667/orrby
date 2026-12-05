@@ -3179,12 +3179,14 @@ route GET /api/v1/nodes/{id}/content
 route GET /api/v1/nodes/{id}/download
 route GET /api/v1/nodes/{id}/entries
 route GET /api/v1/nodes/{id}/links
+route GET /api/v1/nodes/{id}/related
 route GET /api/v1/nodes/{id}/thumbnail
 route GET /api/v1/principals
 route GET /api/v1/public/{token}/
 route GET /api/v1/public/{token}/children
 route GET /api/v1/public/{token}/content
 route GET /api/v1/public/{token}/download
+route GET /api/v1/public/{token}/related
 route GET /api/v1/public/{token}/thumbnail
 route GET /api/v1/public/{token}/zip
 route GET /api/v1/recent

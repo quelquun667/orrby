@@ -948,6 +948,56 @@ async function homeFlow(page, profile) {
 	});
 }
 
+/**
+ * The 3D viewer, no budget: opening sphere.glb, then sphere-1M.stl (from
+ * `go run ./internal/model3d/samples/cmd`, put in a folder "3d" of the
+ * space), until the first picture of the model (its canvas shown). The
+ * first repetition also loads the 3D chunk.
+ */
+async function model3dFlow(page, profile, folderId) {
+	if (!folderId) throw new Error('no folder 3d with sphere.glb and sphere-1M.stl');
+	await page.goto(`${BASE}/files/${folderId}`);
+	for (const [name, id] of [
+		['sphere.glb', 'viewer-3d-glb'],
+		['sphere-1M.stl', 'viewer-3d-stl-1m']
+	]) {
+		await waitList(page, name);
+		for (let i = 0; i < REPS; i++) {
+			const row = await rowOf(page, name);
+			if (profile.phone) {
+				await row.tap();
+				await page.getByRole('dialog').waitFor();
+			} else {
+				await row.click();
+			}
+			const open = profile.phone
+				? () =>
+						page
+							.getByRole('dialog')
+							.getByRole('button', { name: 'Open', exact: true })
+							.tap()
+				: () => row.dblclick();
+			await measure(
+				page,
+				profile.name,
+				id,
+				`Open the 3D viewer on ${name}, until the model is drawn`,
+				{
+					trigger: 'click',
+					feedback: { sel: '[aria-label="File viewer"]' },
+					done: {
+						sel: '[aria-label="File viewer"] [data-testid="model-view"] canvas:not(.invisible)'
+					}
+				},
+				open
+			);
+			await page.keyboard.press('Escape');
+			await page.waitForSelector('[aria-label="File viewer"]', { state: 'detached' });
+			await page.waitForTimeout(300);
+		}
+	}
+}
+
 // --------------------------------------------------------------------- main
 
 async function runProfile(browser, profile) {
@@ -1006,6 +1056,7 @@ async function runProfile(browser, profile) {
 			'a folder of 10,000 files'
 		)
 	);
+	await step(profile, 'viewer-3d', () => model3dFlow(page, profile, idByName('3d')));
 	await flatFlow(page, profile, context, flatId);
 	const all = scopes(opsId, flatId);
 	await changeFlow(page, profile, context, all.small);

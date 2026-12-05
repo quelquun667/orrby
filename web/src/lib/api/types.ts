@@ -4962,6 +4962,8 @@ export interface AdminOverview {
  *                                              503 busy past 1 zip per link or 2 for all
  *                                              links; 429 past 10 per address in 15 minutes)
  *  GET    /public/{token}/thumbnail?node=&size= publicThumbnailUrl (a link; never counts)
+ *  GET    /nodes/{id}/related?path= relatedUrl (1.5.0; a file next to a .gltf, 404 otherwise)
+ *  GET    /public/{token}/related?node=&path= publicRelatedUrl (1.5.0; inside the link; never counts)
  *  GET    /public/{token}/content?node=&as= publicContentUrl (a link; the rules of
  *                                              /nodes/{id}/content; counts as the download
  *                                              does, with the same ticket)
@@ -5051,6 +5053,12 @@ export interface Api {
 	thumbnailUrl(id: string, size: ThumbnailSize): string;
 	/** Phase 4: the link of a file's content to show in the page (GET, Range supported). */
 	contentUrl(id: string, as?: ContentAs): string;
+	/**
+	 * 1.5.0: the link of a file next to a .gltf (GET /nodes/{id}/related?path=): a
+	 * relative path of 1 to 4 segments from the folder of `id`; 404 for anything
+	 * the person cannot see, as for a path that does not exist.
+	 */
+	relatedUrl(id: string, path: string): string;
 	adminAddons(): Promise<AdminAddonsResponse>;
 	addonImpact(id: AddonId): Promise<AddonImpact>;
 	/** The settings of a configurable component; `{}` while never set. */
@@ -5118,6 +5126,11 @@ export interface Api {
 	publicZipUrl(token: string, folder?: string): string;
 	publicThumbnailUrl(token: string, node: string, size: ThumbnailSize): string;
 	publicContentUrl(token: string, node: string, as?: ContentAs): string;
+	/**
+	 * 1.5.0: a file next to the shared .gltf `node`, inside the link (GET
+	 * /public/{token}/related?node=&path=); never counts as an opening.
+	 */
+	publicRelatedUrl(token: string, node: string, path: string): string;
 	/** The tus endpoint of a drop link (web/src/lib/upload: the same client as /upload). */
 	publicUploadEndpoint(token: string): string;
 	/** v0.6 "Team": one part per issue, each in its own file (see "Teams (v0.6)" and teams/index.ts). */

@@ -29,7 +29,8 @@
 
 	// No request for a file without a thumbnail: the link exists only when it is ready.
 	const thumbUrl = $derived(
-		(entry.kind === 'image' || entry.kind === 'video') && entry.thumbnail === 'ready'
+		(entry.kind === 'image' || entry.kind === 'video' || entry.kind === 'model') &&
+			entry.thumbnail === 'ready'
 			? explorer.api.thumbnailUrl(entry.id, 1024)
 			: null
 	);

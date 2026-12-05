@@ -164,10 +164,12 @@ var tokenRouteDecisions = map[string]bool{
 	"GET /api/v1/nodes/{id}/entries":                true, // #279: the drive's lean listing and name lookup, the rules of children
 	"GET /api/v1/nodes/{id}/download":               true,
 	"GET /api/v1/nodes/{id}/links":                  true,
+	"GET /api/v1/nodes/{id}/related":                true, // 1.5.0: the files next to a glTF, the rules of /content
 	"GET /api/v1/nodes/{id}/thumbnail":              true,
 	"GET /api/v1/public/{token}/":                   true,
 	"GET /api/v1/public/{token}/children":           true,
 	"GET /api/v1/public/{token}/content":            true,
+	"GET /api/v1/public/{token}/related":            true, // 1.5.0: a visitor's route, the rules of /content
 	"GET /api/v1/public/{token}/download":           true,
 	"GET /api/v1/public/{token}/thumbnail":          true,
 	"GET /api/v1/public/{token}/upload":             true,

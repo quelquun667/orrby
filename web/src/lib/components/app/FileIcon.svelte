@@ -3,7 +3,7 @@
 
 	/*
 	 * The drawings of Lucide's folder, file-text, image, video, file-code,
-	 * file-spreadsheet and file-archive icons (@lucide/svelte). Every row of a
+	 * file-spreadsheet, file-archive and box icons (@lucide/svelte). Every row of a
 	 * list has one: Lucide's component builds its attributes and each shape at
 	 * run time, which was most of the time spent drawing a row (#199). Here the
 	 * <svg> is a string made once per kind and class. file-icon.dom.test.ts
@@ -54,6 +54,13 @@
 			path('M8 18v-2'),
 			path('M8 7V6'),
 			['circle', { cx: '8', cy: '20', r: '2' }]
+		],
+		box: [
+			path(
+				'M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z'
+			),
+			path('m3.3 7 8.7 5 8.7-5'),
+			path('M12 22V12')
 		]
 	};
 
@@ -66,7 +73,8 @@
 		video: 'video',
 		code: 'file-code',
 		sheet: 'file-spreadsheet',
-		archive: 'file-archive'
+		archive: 'file-archive',
+		model: 'box'
 	};
 
 	const escape = (value: string): string =>
@@ -113,7 +121,8 @@
 		video: 'bg-file-video-soft text-file-video',
 		code: 'bg-file-code-soft text-file-code',
 		sheet: 'bg-file-sheet-soft text-file-sheet',
-		archive: 'bg-file-archive-soft text-file-archive'
+		archive: 'bg-file-archive-soft text-file-archive',
+		model: 'bg-file-code-soft text-file-code'
 	};
 
 	let {

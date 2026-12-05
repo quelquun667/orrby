@@ -447,10 +447,11 @@ func (s *Server) publicChildren(w http.ResponseWriter, r *http.Request) {
 
 // ticketNode is the file a request of a public file route asks for (its
 // node=, else the link's item), or "" for any other route: only a file's
-// download and preview take a ticket.
+// download and preview take a ticket. The files next to a glTF model
+// (/related) ride on the model's ticket (model_related.go).
 func ticketNode(r *http.Request, token string, v linkView) string {
 	_, rest, _ := strings.Cut(r.URL.Path, "/public/"+token)
-	if r.Method != http.MethodGet || (rest != "/download" && rest != "/content") {
+	if r.Method != http.MethodGet || (rest != "/download" && rest != "/content" && rest != "/related") {
 		return ""
 	}
 	return cmp.Or(r.URL.Query().Get("node"), v.row.NodeID)
