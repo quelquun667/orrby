@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"unicode/utf8"
 
@@ -143,6 +144,10 @@ func TestRestoreUploadNotDeletedDuringARestore(t *testing.T) {
 	id := re.createUpload(4)
 	wantStatus(t, re.patch(id, 0, "good"), http.StatusNoContent)
 	started, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	letGo := func() { once.Do(func() { close(release) }) }
+	// A failed check still lets the restore end, before the server stops.
+	t.Cleanup(letGo)
 	re.restore = func(context.Context, io.Reader, string, serverbackup.Target, func(serverbackup.Progress)) (serverbackup.Manifest, serverbackup.End, error) {
 		close(started)
 		<-release
@@ -154,7 +159,7 @@ func TestRestoreUploadNotDeletedDuringARestore(t *testing.T) {
 	if ids := re.srv.restoreUploadIDs(); len(ids) != 1 || ids[0] != id {
 		t.Errorf("uploads during the restore = %v", ids)
 	}
-	close(release)
+	letGo()
 	if j := re.waitJob(); j.State != restoreDone {
 		t.Fatalf("job = %+v", j)
 	}
