@@ -39,7 +39,11 @@
 			draggable="false"
 			onload={() => (loaded = true)}
 			onerror={() => (failed = true)}
-			class="absolute inset-0 size-full bg-card object-cover opacity-0 transition-opacity duration-(--duration-base) ease-out data-[loaded=true]:opacity-100 motion-reduce:transition-none"
+			class={cn(
+				'absolute inset-0 size-full opacity-0 transition-opacity duration-(--duration-base) ease-out data-[loaded=true]:opacity-100 motion-reduce:transition-none',
+				// A 3D thumbnail is a square drawn on --muted with its own margin: the whole model, not a crop.
+				entry.kind === 'model' ? 'bg-muted object-contain' : 'bg-card object-cover'
+			)}
 			data-loaded={loaded}
 		/>
 	{/if}

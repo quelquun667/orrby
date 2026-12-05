@@ -1,5 +1,6 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { model_needs_files, model_unreadable } from '#lib/paraglide/messages.js';
 import { cube, objText } from '#lib/preview/model3d/fixtures.ts';
 import { readMesh } from '#lib/preview/model3d/read.ts';
 import ModelView from './ModelView.svelte';
@@ -25,13 +26,21 @@ const engine = {
 	dispose: vi.fn()
 };
 
+// What the page gave the engine, to lose the context from a test.
+let options: { onContextLost: () => void } | null = null;
+class MissingParts extends Error {}
+
 vi.mock('#lib/preview/model3d/load.ts', () => ({
 	loadModelViewer: async () => ({
-		createEngine: () => engine,
+		createEngine: (_canvas: HTMLCanvasElement, given: { onContextLost: () => void }) => {
+			options = given;
+			return engine;
+		},
 		readInWorker: async (request: Parameters<typeof readMesh>[0]) => readMesh(request),
 		isGlb: () => false,
 		checkGltfBytes: () => ({ triangles: 0 }),
-		MeshError: class extends Error {}
+		MeshError: class extends Error {},
+		MissingParts
 	})
 }));
 
@@ -51,12 +60,12 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-function show(props: Partial<{ name: string; size: number }> = {}) {
+function show(props: Partial<{ name: string; mime: string; size: number }> = {}) {
 	const component = mount(ModelView, {
 		target: document.body,
 		props: {
 			name: props.name ?? 'part.obj',
-			mime: 'model/obj',
+			mime: props.mime ?? 'model/obj',
 			size: props.size ?? 300,
 			contentUrl: '/api/v1/nodes/n1/content',
 			relatedUrl: null,
@@ -148,5 +157,47 @@ describe('ModelView', () => {
 			expect(document.querySelector('[role="alert"]')).not.toBeNull();
 		});
 		expect(engine.showMesh).not.toHaveBeenCalled();
+	});
+
+	it('keeps the size line on a wrapping block, not cut with an ellipsis', async () => {
+		show();
+		await ready();
+		const line = document.getElementById(canvas().getAttribute('aria-describedby')!)!;
+		expect(line.classList.contains('truncate')).toBe(false);
+		expect(line.classList.contains('leading-snug')).toBe(true);
+	});
+
+	it('says the files are missing, with the download, when a glTF cannot be read for lack of them', async () => {
+		engine.showGltf.mockRejectedValueOnce(new MissingParts('missing files'));
+		fetches.mockImplementationOnce(async () => new Response('{"asset":{"version":"2.0"}}'));
+		show({ name: 'model.gltf', mime: 'model/gltf+json' });
+		await vi.waitFor(() => {
+			flushSync();
+			expect(document.querySelector('[role="alert"]')).not.toBeNull();
+		});
+		const alert = document.querySelector('[role="alert"]')!;
+		expect(alert.textContent).toContain(model_needs_files());
+		expect(alert.textContent).not.toContain(model_unreadable());
+		expect(document.querySelector('a[download]')?.getAttribute('href')).toBe(
+			'/api/v1/nodes/n1/download'
+		);
+	});
+
+	it('keeps "the view stopped" when the context is lost while the model is read', async () => {
+		engine.showMesh.mockImplementationOnce(() => {
+			options!.onContextLost();
+			return { box: { min: [-1, -1, -1], max: [1, 1, 1] }, triangles: 12, missing: 0 };
+		});
+		show();
+		await vi.waitFor(() => {
+			flushSync();
+			expect(document.querySelector('[role="alert"]')).not.toBeNull();
+		});
+		// Let the end of the reading run: it must not put the view back to "ready".
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		flushSync();
+		expect(document.querySelector('[role="alert"]')).not.toBeNull();
+		expect(document.querySelector('canvas')!.classList.contains('invisible')).toBe(true);
+		expect(document.querySelector('[role="alert"] button')).not.toBeNull();
 	});
 });

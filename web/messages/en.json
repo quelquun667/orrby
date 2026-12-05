@@ -4250,5 +4250,6 @@
 	"model_unsupported": "This model uses a compression or a feature the preview does not support.",
 	"model_no_webgl": "Your browser cannot show 3D here. Download the file to open it in a 3D app.",
 	"model_missing_parts": "Some files this model uses were not found or are not shared: it is shown without them.",
+	"model_needs_files": "This model needs other files, which are not available here. Download it to open it in a 3D app.",
 	"model_context_lost": "The 3D view stopped."
 }

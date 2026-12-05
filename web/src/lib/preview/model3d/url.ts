@@ -75,8 +75,11 @@ export function createUrlModifier(related: ((path: string) => string) | null): {
 } {
 	const made: string[] = [];
 	let refused = 0;
+	// Set by revoke(): a load still running after the view closed makes no blob: URL nobody revokes.
+	let closed = false;
 	return {
 		modify(url) {
+			if (closed) return REFUSED_URL;
 			const decision = decideUri(url);
 			switch (decision.kind) {
 				case 'blob':
@@ -99,6 +102,7 @@ export function createUrlModifier(related: ((path: string) => string) | null): {
 		},
 		refused: () => refused,
 		revoke() {
+			closed = true;
 			for (const url of made.splice(0)) URL.revokeObjectURL(url);
 		}
 	};

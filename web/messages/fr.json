@@ -4308,5 +4308,6 @@
 	"model_unsupported": "Ce modèle utilise une compression ou une fonction que l’aperçu ne prend pas en charge.",
 	"model_no_webgl": "Votre navigateur ne peut pas afficher la 3D ici. Téléchargez le fichier pour l’ouvrir dans une application 3D.",
 	"model_missing_parts": "Certains fichiers utilisés par ce modèle sont introuvables ou non partagés : il s’affiche sans eux.",
+	"model_needs_files": "Ce modèle a besoin d’autres fichiers, qui ne sont pas disponibles ici. Téléchargez-le pour l’ouvrir dans une application 3D.",
 	"model_context_lost": "L’affichage 3D s’est arrêté."
 }

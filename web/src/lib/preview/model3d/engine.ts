@@ -41,23 +41,43 @@ const FOV = 35;
 /** The browser gave no WebGL context. */
 export class NoWebGL extends Error {}
 
-/** Reads an STL, OBJ or 3MF in a worker of its own, ended when done or when `signal` aborts. */
-export function readInWorker(request: WorkerRequest, signal: AbortSignal): Promise<WorkerResponse> {
+/** A glTF that names files the view could not get (not shared, not found, or refused). */
+export class MissingParts extends Error {}
+
+/** As long as the server's own reading of a model (its 30 s `Timeout`). */
+export const WORKER_TIMEOUT_MS = 30_000;
+
+/**
+ * Reads an STL, OBJ or 3MF in a worker of its own, ended when done, when `signal`
+ * aborts or after `timeout` ms: a file that keeps the worker busy is "too large".
+ */
+export function readInWorker(
+	request: WorkerRequest,
+	signal: AbortSignal,
+	timeout: number = WORKER_TIMEOUT_MS
+): Promise<WorkerResponse> {
 	return new Promise((resolve, reject) => {
 		const worker = new Worker(new URL('./mesh.worker.ts', import.meta.url), { type: 'module' });
-		const stop = () => {
+		const done = () => {
+			signal.removeEventListener('abort', stop);
+			clearTimeout(timer);
 			worker.terminate();
+		};
+		const stop = () => {
+			done();
 			reject(new DOMException('aborted', 'AbortError'));
 		};
+		const timer = setTimeout(() => {
+			done();
+			resolve({ error: 'too_large' });
+		}, timeout);
 		signal.addEventListener('abort', stop, { once: true });
 		worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
-			signal.removeEventListener('abort', stop);
-			worker.terminate();
+			done();
 			resolve(event.data);
 		};
 		worker.onerror = () => {
-			signal.removeEventListener('abort', stop);
-			worker.terminate();
+			done();
 			resolve({ error: 'corrupt' });
 		};
 		worker.postMessage(request, [request.bytes]);
@@ -148,9 +168,30 @@ export function createEngine(canvas: HTMLCanvasElement, options: EngineOptions):
 	let disposed = false;
 	let revoke: () => void = () => {};
 
+	// near and far follow the zoom: the ones set by reset() cut the model off once a pinch,
+	// a zoom button or the wheel moves the camera (phone: 1.6x out or 2x in, and it is gone).
+	function clip() {
+		if (!framed) return;
+		const [lo, hi] = [framed.min, framed.max];
+		const radius = Math.max(Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2, 1e-6);
+		const distance = Math.hypot(
+			camera.position.x - (lo[0] + hi[0]) / 2,
+			camera.position.y - (lo[1] + hi[1]) / 2,
+			camera.position.z - (lo[2] + hi[2]) / 2
+		);
+		const near = Math.max((distance - radius) * 0.9, radius / 1000);
+		const far = distance + radius * 1.1;
+		if (near === camera.near && far === camera.far) return;
+		camera.near = near;
+		camera.far = far;
+		camera.updateProjectionMatrix();
+	}
+
 	const draw = () => {
 		frame = 0;
-		if (!disposed) renderer.render(scene, camera);
+		if (disposed) return;
+		clip();
+		renderer.render(scene, camera);
 	};
 	const request = () => {
 		if (!frame && !disposed) frame = requestAnimationFrame(draw);
@@ -164,6 +205,11 @@ export function createEngine(canvas: HTMLCanvasElement, options: EngineOptions):
 	canvas.addEventListener('webglcontextlost', lost);
 
 	function place(object: Object3D, box: Box) {
+		if (disposed) {
+			// A glTF that finished after the view closed: nothing owns it any more.
+			disposeObject(object);
+			return;
+		}
 		if (model) {
 			scene.remove(model);
 			disposeObject(model);
@@ -216,8 +262,20 @@ export function createEngine(canvas: HTMLCanvasElement, options: EngineOptions):
 			let failed = 0;
 			manager.setURLModifier(urls.modify);
 			manager.onError = () => failed++;
-			const gltf = await new GLTFLoader(manager).parseAsync(bytes, '');
+			let gltf;
+			try {
+				gltf = await new GLTFLoader(manager).parseAsync(bytes, '');
+			} catch (error) {
+				// A buffer or a picture that is not there is not a corrupt file.
+				if (!disposed && urls.refused() + failed > 0)
+					throw new MissingParts('missing files');
+				throw error;
+			}
 			const root = gltf.scene;
+			if (disposed) {
+				disposeObject(root);
+				throw new DOMException('closed', 'AbortError');
+			}
 			const box3 = new Box3().setFromObject(root);
 			if (box3.isEmpty()) {
 				disposeObject(root);

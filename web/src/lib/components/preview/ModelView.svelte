@@ -13,6 +13,7 @@
 		model_context_lost,
 		model_loading,
 		model_missing_parts,
+		model_needs_files,
 		model_no_webgl,
 		model_reset,
 		model_size,
@@ -62,7 +63,13 @@
 	} = $props();
 
 	type Failure =
-		'too_large' | 'corrupt' | 'unsupported' | 'no_webgl' | 'context_lost' | 'network';
+		| 'too_large'
+		| 'corrupt'
+		| 'unsupported'
+		| 'no_webgl'
+		| 'context_lost'
+		| 'network'
+		| 'needs_files';
 
 	const MESSAGES: Record<Failure, () => string> = {
 		too_large: model_too_large,
@@ -70,7 +77,8 @@
 		unsupported: model_unsupported,
 		no_webgl: model_no_webgl,
 		context_lost: model_context_lost,
-		network: viewer_load_failed
+		network: viewer_load_failed,
+		needs_files: model_needs_files
 	};
 
 	const sizeId = $props.id();
@@ -94,6 +102,8 @@
 		const controller = new AbortController();
 		let current: ModelEngine | null = null;
 		let observer: ResizeObserver | null = null;
+		// Set when the browser took the context back: nothing later may show the view as ready.
+		let lost = false;
 		status = 'loading';
 		missing = false;
 		(async () => {
@@ -119,7 +129,10 @@
 			if (bytes.byteLength > limits.maxBytes) return fail('too_large');
 			try {
 				current = module.createEngine(target, {
-					onContextLost: () => fail('context_lost')
+					onContextLost: () => {
+						lost = true;
+						fail('context_lost');
+					}
 				});
 			} catch {
 				return fail('no_webgl');
@@ -145,18 +158,25 @@
 						{ format: kind, bytes, limits: meshLimits },
 						controller.signal
 					);
+					if (lost) return;
 					if ('error' in answer) return fail(answer.error);
 					shown = current.showMesh(answer.positions, answer.indices);
 				}
-				if (controller.signal.aborted) return;
+				if (controller.signal.aborted || lost) return;
 				sizeLine = model_size(
 					sizeFigures(fileAxesSize(shown.box, kind), shown.triangles, getLocale())
 				);
 				missing = shown.missing > 0;
 				status = 'ready';
 			} catch (error) {
-				if (controller.signal.aborted) return;
-				fail(error instanceof module.MeshError ? error.code : 'corrupt');
+				if (controller.signal.aborted || lost) return;
+				fail(
+					error instanceof module.MeshError
+						? error.code
+						: error instanceof module.MissingParts
+							? 'needs_files'
+							: 'corrupt'
+				);
 			}
 		})();
 		return () => {
@@ -239,7 +259,7 @@
 				<div
 					class="pointer-events-auto flex items-center gap-1 self-stretch rounded-lg bg-black/75 ps-3 pe-1 text-white"
 				>
-					<p id={sizeId} class="min-w-0 flex-1 truncate text-xs tabular-nums">
+					<p id={sizeId} class="min-w-0 flex-1 py-1.5 text-xs leading-snug tabular-nums">
 						{sizeLine}
 					</p>
 					<button
