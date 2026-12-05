@@ -10,6 +10,9 @@ import { MeshError, type MeshLimits } from './mesh.ts';
 /** Each of `meshes`, `nodes` and `accessors` is read up to this many. */
 export const MAX_GLTF_OBJECTS = 100_000;
 
+/** Node visits of a scene walk, every instance counted: the server's `maxVisits`. */
+export const MAX_GLTF_VISITS = 1_000_000;
+
 /** The required extensions the viewer can do without: materials and texture transforms. */
 function allowedExtension(name: string): boolean {
 	return name.startsWith('KHR_materials_') || name === 'KHR_texture_transform';
@@ -110,13 +113,15 @@ export function checkGltf(doc: unknown, limits: MeshLimits): { triangles: number
 	};
 
 	// The triangles under a node, its children included. A node met again on its own
-	// path is a cycle; the depth stops at the limit.
-	const nodeTriangles = new Map<number, number>();
+	// path is a cycle; the depth stops at the limit. Every visit counts, as on the
+	// server (internal/model3d/gltf.go): nothing is remembered from one visit of a
+	// node to the next, so empty nodes shared at every level (2^32 paths in a few
+	// bytes) stop at the visit limit, before the loader walks them.
 	const onPath = new Set<number>();
+	let visits = 0;
 	const trianglesOfNode = (at: number, depth: number): number => {
 		if (depth > limits.maxDepth || onPath.has(at)) throw new MeshError('corrupt');
-		const known = nodeTriangles.get(at);
-		if (known !== undefined) return known;
+		if (++visits > MAX_GLTF_VISITS) throw new MeshError('too_large');
 		const node = nodes[at];
 		if (!isObject(node)) throw new MeshError('corrupt');
 		onPath.add(at);
@@ -128,7 +133,6 @@ export function checkGltf(doc: unknown, limits: MeshLimits): { triangles: number
 			if (sum > limits.maxTriangles) throw new MeshError('too_large');
 		}
 		onPath.delete(at);
-		nodeTriangles.set(at, sum);
 		return sum;
 	};
 
