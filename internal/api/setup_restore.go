@@ -24,6 +24,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/tus/tusd/v2/pkg/filestore"
@@ -51,8 +53,15 @@ const (
 	maxRestoreArchives = 100
 	// restoreProbeTimeout bounds the call that checks a bucket answers.
 	restoreProbeTimeout = 30 * time.Second
-	// restoreProbeKey is a key no object has: Stat must answer "not found".
-	restoreProbeKey = "orrby-restore-probe"
+	// restoreProbeKey is the key Stat asks for to check that a bucket
+	// answers. It must be a key the storage accepts (storage.ValidKey: any
+	// other is refused with ErrInvalidKey before the bucket is asked, and
+	// every restore to a bucket failed) and never the key of a file. The
+	// sweep marker's key is both: the nil UUID, which no random (version 4)
+	// key of a file can be, and an object Orrby already reads in its bucket.
+	// Stat only reads: "not found" (no marker yet) and an answer (the
+	// marker of the backed up server) both mean the bucket answers.
+	restoreProbeKey = sweepMarkerKey
 
 	// The states of a restore job.
 	restoreRunning = "running"
@@ -143,6 +152,9 @@ func (s *Server) initRestore(o RestoreOptions, setupDone bool) {
 		if err := os.RemoveAll(dir); err != nil {
 			s.logger.Warn("restore: remove the uploads left", "error", err.Error())
 		}
+		// A restore that succeeded, or a setup, then a crash before the
+		// ledger went: the objects the database does not name go.
+		s.settleRestoreLedger(context.Background(), namedBy(s.q))
 		return
 	}
 	s.sweepRestoreUploads(time.Now())
@@ -183,9 +195,10 @@ func (s *Server) setupRestoreRoutes(r chi.Router) {
 	} else {
 		h = http.StripPrefix(strings.TrimSuffix(restoreUploadBase, "/"), s.serveRestoreUpload(h))
 	}
-	// Creation, HEAD and PATCH only (tus core): chi answers the others 405.
+	// Creation, HEAD and PATCH (tus core), DELETE (termination) and OPTIONS
+	// (what the server offers): chi answers the others 405.
 	for _, p := range []string{"/setup/restore/upload", "/setup/restore/upload/*"} {
-		for _, m := range []string{http.MethodPost, http.MethodHead, http.MethodPatch} {
+		for _, m := range []string{http.MethodPost, http.MethodHead, http.MethodPatch, http.MethodDelete, http.MethodOptions} {
 			r.Method(m, p, h)
 		}
 	}
@@ -286,6 +299,34 @@ type restoreUpload struct {
 	ID       string `json:"id"`
 	Size     int64  `json:"size"`
 	Received int64  `json:"received"`
+	// Name is the tus metadata "filename" sent with the creation, cleaned
+	// (restoreUploadName); "" without one. The wizard resumes an upload only
+	// for a file of that name and size.
+	Name string `json:"name"`
+}
+
+// maxRestoreUploadName bounds the name an upload keeps, in bytes.
+const maxRestoreUploadName = 255
+
+// restoreUploadName cleans the name a client gives an upload: valid UTF-8,
+// no control character, maxRestoreUploadName bytes at most (cut between two
+// characters). Pure.
+func restoreUploadName(name string) string {
+	name = strings.ToValidUTF8(name, "")
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, name)
+	if len(name) > maxRestoreUploadName {
+		cut := maxRestoreUploadName
+		for cut > 0 && !utf8.RuneStart(name[cut]) {
+			cut--
+		}
+		name = name[:cut]
+	}
+	return name
 }
 
 func (s *Server) setupRestoreStatus(w http.ResponseWriter, r *http.Request) {
@@ -313,9 +354,10 @@ func (s *Server) setupRestoreStatus(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// listRestoreArchives lists the backups of dir: regular files whose name
-// parseName takes, newest first, maxRestoreArchives at most. A folder that
-// cannot be read lists none.
+// listRestoreArchives lists the archives of dir: regular files whose name
+// folderArchiveTime takes (a backup parseName takes, or any other name in
+// .orrby), newest first, maxRestoreArchives at most. A folder that cannot be
+// read lists none.
 func listRestoreArchives(dir string, parseName func(string) (time.Time, bool)) []restoreArchive {
 	out := []restoreArchive{}
 	if dir == "" {
@@ -326,12 +368,15 @@ func listRestoreArchives(dir string, parseName func(string) (time.Time, bool)) [
 		return out
 	}
 	for _, e := range entries {
-		at, ok := parseName(e.Name())
-		if !ok || !e.Type().IsRegular() {
+		if !e.Type().IsRegular() {
 			continue
 		}
 		info, err := e.Info()
 		if err != nil {
+			continue
+		}
+		at, ok := folderArchiveTime(e.Name(), info.ModTime(), parseName)
+		if !ok {
 			continue
 		}
 		out = append(out, restoreArchive{Name: e.Name(), Size: info.Size(), CreatedAt: at.UTC()})
@@ -361,14 +406,15 @@ type restoreRequest struct {
 var errBackupNotFound = &apiError{status: http.StatusNotFound, code: "backup_not_found", message: "No such backup."}
 
 // restoreSourcePath is the file a request names: a backup of the folder
-// (a name parseName takes, never a path) or a finished upload. 404
+// (a name folderArchiveName takes, never a path) or a finished upload. 404
 // backup_not_found for anything else.
 func (s *Server) restoreSourcePath(ctx context.Context, req restoreRequest) (path, upload string, ae *apiError) {
 	src := req.Source
 	switch {
 	case src.Folder != nil && src.Upload == nil:
 		name, dir := *src.Folder, s.restoreBackupDir()
-		if _, ok := s.restore.parseName(name); !ok || dir == "" || name != filepath.Base(name) {
+		// folderArchiveName takes a single name only, never a path.
+		if !folderArchiveName(name, s.restore.parseName) || dir == "" {
 			return "", "", errBackupNotFound
 		}
 		path = filepath.Join(dir, name)
@@ -397,9 +443,37 @@ func (s *Server) restoreSourcePath(ctx context.Context, req restoreRequest) (pat
 	return path, upload, nil
 }
 
-// openRestoreSource opens path without following a link.
+// openRestoreSource opens the archive at path (openArchiveFile).
 func openRestoreSource(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0) //nolint:gosec // G304: a checked name in a known folder
+	f, _, err := openArchiveFile(path)
+	return f, err
+}
+
+// errNotArchiveFile: what openArchiveFile opened is not a regular file.
+var errNotArchiveFile = errors.New("not a regular file")
+
+// openArchiveFile opens an archive of the backup folder, or an upload, for
+// reading, and returns what it is. A link is never followed (O_NOFOLLOW),
+// and the open never waits (O_NONBLOCK): a named pipe called x.orrby would
+// block a plain open until something writes to it, holding the request for
+// good. The type is checked on the opened file, not on the name, so a file
+// swapped after a check of its name is caught too: anything but a regular
+// file is errNotArchiveFile. O_NONBLOCK changes nothing to the reads of a
+// regular file.
+func openArchiveFile(path string) (*os.File, os.FileInfo, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0) //nolint:gosec // G304: a checked name in a known folder
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = fmt.Errorf("%s: %w", path, errNotArchiveFile)
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, nil, err
+	}
+	return f, info, nil
 }
 
 // restoreErrorOf maps an error of the core to the error of the contract;
@@ -703,6 +777,11 @@ func (s *Server) runRestore(ctx context.Context, leave func(), path, upload, pas
 	if upload != "" {
 		s.removeRestoreUpload(upload)
 	}
+	// The restored database names what the restore wrote: the ledger is of
+	// no more use (a crash before this line: the next start removes it).
+	if err := writeRestoreLedger(s.restoreLedgerPath(), nil); err != nil {
+		s.logger.Warn("restore: remove the ledger", "error", err.Error())
+	}
 	s.logger.Info("restore finished: Orrby restarts to open the restored server")
 	done = true
 }
@@ -744,14 +823,25 @@ func (s *Server) openRestoredStorage(ctx context.Context, dbPath string, key []b
 	if status.State != storage.StateReady {
 		return nil, fmt.Errorf("%w: %s", errStorageUnreachable, status.State)
 	}
+	q := store.New(conn)
 	if status.Kind != storage.KindS3 {
-		s.adoptOwnSweepMarker(ctx, conn, st)
-		return st, nil
+		// The objects an earlier try left that this archive does not name go
+		// (restore_ledger.go); the others are kept for the resume.
+		mine := s.startRestoreLedger(ctx, st, q, false)
+		s.adoptOwnSweepMarker(ctx, conn, st, mine)
+		return ledgerStorage{Storage: st, path: s.restoreLedgerPath()}, nil
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, restoreProbeTimeout)
 	defer cancel()
 	if _, err := st.Stat(probeCtx, restoreProbeKey); err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return nil, fmt.Errorf("%w: %w", errStorageUnreachable, err)
+	}
+	// The restored server stores in its bucket: what an earlier try left in
+	// the local storage is of no use. The bucket gets no ledger.
+	if local, err := s.localRestoreStorage(); err != nil {
+		s.logger.Warn("restore: open the local storage to remove what an earlier restore left", "error", err.Error())
+	} else {
+		s.startRestoreLedger(ctx, local, q, true)
 	}
 	return unreachableOnError{st}, nil
 }
@@ -767,13 +857,15 @@ func (s *Server) openRestoredStorage(ctx context.Context, dbPath string, key []b
 // start rolls the marker, as after a crash between two steps of
 // rollSweepMarker. The storage is not written, so a restore that fails
 // leaves this installation's sweep as it was, and a new try decides again.
+// The objects of the ledger (mine) are this installation's: an earlier try
+// of a restore wrote them, and they are not counted as another server's.
 // Anything else (another database's marker, an object the restored database
 // does not name, an error) changes nothing: the restored server's sweep
 // holds until an administrator removes the marker. A bucket is not
 // concerned: a new installation stores in its local folder until its setup
 // ends, so its marker is never in one.
-func (s *Server) adoptOwnSweepMarker(ctx context.Context, conn *sql.DB, st storage.Storage) {
-	mark, err := s.ownSweepMarkerAlone(ctx, store.New(conn), st)
+func (s *Server) adoptOwnSweepMarker(ctx context.Context, conn *sql.DB, st storage.Storage, mine map[string]bool) {
+	mark, err := s.ownSweepMarkerAlone(ctx, store.New(conn), st, mine)
 	if err == nil && mark != "" {
 		_, err = conn.ExecContext(ctx, `UPDATE settings SET value = ? WHERE key = ?`, mark, sweepNextTokenSetting)
 	}
@@ -787,9 +879,10 @@ func (s *Server) adoptOwnSweepMarker(ctx context.Context, conn *sql.DB, st stora
 var errForeignObject = errors.New("an object the restored database does not name")
 
 // ownSweepMarkerAlone returns the token of st's marker when this
-// installation left it and the restored database (q) names every other
-// object of st (in use or queued, as the sweep reads it); "" otherwise.
-func (s *Server) ownSweepMarkerAlone(ctx context.Context, q *store.Queries, st storage.Storage) (string, error) {
+// installation left it and every other object of st is named by the
+// restored database (q: in use or queued, as the sweep reads it) or is in
+// mine, the restore ledger; "" otherwise.
+func (s *Server) ownSweepMarkerAlone(ctx context.Context, q *store.Queries, st storage.Storage, mine map[string]bool) (string, error) {
 	l, ok := st.(storage.Lister)
 	if !ok {
 		return "", nil
@@ -810,7 +903,7 @@ func (s *Server) ownSweepMarkerAlone(ctx context.Context, q *store.Queries, st s
 		return "", nil
 	}
 	err = l.List(ctx, func(o storage.Listed) error {
-		if o.Key == sweepMarkerKey {
+		if o.Key == sweepMarkerKey || mine[o.Key] {
 			return nil
 		}
 		refs, err := q.BlobKeyRefs(ctx, sql.NullString{String: o.Key, Valid: true})
@@ -910,6 +1003,15 @@ func (d restoreStore) GetUpload(ctx context.Context, id string) (tusd.Upload, er
 	return restoreUploadFile{u}, nil
 }
 
+// AsTerminatableUpload lets tusd remove an upload (DELETE): the files of
+// the upload under the wrapper.
+func (d restoreStore) AsTerminatableUpload(u tusd.Upload) tusd.TerminatableUpload {
+	if f, ok := u.(restoreUploadFile); ok {
+		u = f.Upload
+	}
+	return d.FileStore.AsTerminatableUpload(u)
+}
+
 type restoreUploadFile struct{ tusd.Upload }
 
 func (u restoreUploadFile) WriteChunk(ctx context.Context, offset int64, src io.Reader) (int64, error) {
@@ -933,7 +1035,9 @@ func (s *Server) newRestoreTus() (http.Handler, error) {
 		return nil, fmt.Errorf("create the restore upload folder: %w", err)
 	}
 	composer := tusd.NewStoreComposer()
-	composer.UseCore(restoreStore{restoreUploadStore(dir)})
+	up := restoreStore{restoreUploadStore(dir)}
+	composer.UseCore(up)
+	composer.UseTerminater(up)
 	memorylocker.New().UseIn(composer)
 	return tusd.NewHandler(tusd.Config{
 		StoreComposer:           composer,
@@ -954,7 +1058,8 @@ func restoreUploadFits(free uint64, size int64) bool {
 }
 
 // beforeRestoreUpload checks a new upload's size against the free space,
-// drops the client's metadata, and removes the upload made before: one at a
+// keeps of the client's metadata only its cleaned "filename"
+// (restoreUploadName), and removes the upload made before: one at a
 // time. serveRestoreUpload holds createMu and patchMu: no PATCH writes to the
 // uploads removed here, so their bytes are free once they are removed, and
 // after this check only the new upload's declared size can be written.
@@ -975,12 +1080,17 @@ func (s *Server) beforeRestoreUpload(ev tusd.HookEvent) (tusd.HTTPResponse, tusd
 	for _, id := range s.restoreUploadIDs() {
 		s.removeRestoreUpload(id)
 	}
-	return none, tusd.FileInfoChanges{MetaData: tusd.MetaData{}}, nil
+	return none, tusd.FileInfoChanges{MetaData: tusd.MetaData{
+		"filename": restoreUploadName(ev.Upload.MetaData["filename"]),
+	}}, nil
 }
 
 // serveRestoreUpload checks a tus request of the restore before tusd runs:
 // the setup guard and code on every request, creation (POST, without
-// bytes), HEAD and PATCH only, and no new bytes while a restore runs.
+// bytes), HEAD, PATCH, DELETE and OPTIONS only, and no new bytes while a
+// restore runs. A DELETE (tus termination) has the creation's guards: not
+// while a restore runs (409 restore_running) nor while a PATCH writes (409
+// upload_busy), and not while a restore picks its archive (createMu).
 func (s *Server) serveRestoreUpload(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if m := r.Header.Get("X-HTTP-Method-Override"); r.Method == http.MethodPost && m != "" {
@@ -1013,6 +1123,25 @@ func (s *Server) serveRestoreUpload(next http.Handler) http.Handler {
 				return
 			}
 			defer s.restore.patchMu.Unlock()
+		case id != "" && r.Method == http.MethodDelete:
+			s.restore.createMu.Lock()
+			defer s.restore.createMu.Unlock()
+			if s.restoreBusy() {
+				writeRestoreRunning(w)
+				return
+			}
+			if !s.restore.patchMu.TryLock() {
+				writeError(w, http.StatusConflict, "upload_busy",
+					"The upload is being received: wait for it to end, then try again.")
+				return
+			}
+			defer s.restore.patchMu.Unlock()
+			if !uploadIDPattern.MatchString(id) || !slices.Contains(s.restoreUploadIDs(), id) {
+				writeError(w, http.StatusNotFound, "not_found", "No such upload.")
+				return
+			}
+		case r.Method == http.MethodOptions:
+			// What the server offers (Tus-Extension), and nothing else.
 		case id != "" && (r.Method == http.MethodHead || r.Method == http.MethodPatch):
 			if r.Method == http.MethodPatch {
 				// Held until tusd has written the bytes; the id is looked up
@@ -1095,7 +1224,8 @@ func (s *Server) currentRestoreUpload(ctx context.Context) (*restoreUpload, erro
 		if err != nil {
 			return nil, err
 		}
-		return &restoreUpload{ID: id, Size: info.Size, Received: info.Offset}, nil
+		return &restoreUpload{ID: id, Size: info.Size, Received: info.Offset,
+			Name: restoreUploadName(info.MetaData["filename"])}, nil
 	}
 	return nil, nil
 }

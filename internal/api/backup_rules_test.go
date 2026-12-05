@@ -222,6 +222,30 @@ func TestBackupArchiveName(t *testing.T) {
 	}
 }
 
+func TestFolderArchiveTime(t *testing.T) {
+	parse := (&fakeBackup{}).core().parseName
+	mod := time.Date(2026, 12, 4, 23, 23, 31, 0, time.UTC)
+	good := "orrby-backup-20261205T030000Z.orrby"
+	if at, ok := folderArchiveTime(good, mod, parse); !ok || !at.Equal(time.Date(2026, 12, 5, 3, 0, 0, 0, time.UTC)) {
+		t.Errorf("%s: %v %v, want the date of its name", good, at, ok)
+	}
+	for _, free := range []string{"manuelle.orrby", "orrby-backup-bad.orrby", "Sauvegarde du 4 décembre.orrby", "a.orrby"} {
+		if at, ok := folderArchiveTime(free, mod, parse); !ok || !at.Equal(mod) {
+			t.Errorf("%q: %v %v, want its modification time", free, at, ok)
+		}
+		if !folderArchiveName(free, parse) || backupArchiveName(free, parse) {
+			t.Errorf("%q: offered, but never rotated", free)
+		}
+	}
+	for _, bad := range []string{"", ".", "..", ".orrby", ".manuelle.orrby", "../manuelle.orrby", "a/manuelle.orrby",
+		`a\manuelle.orrby`, "manuelle.orrby/", "manuelle.orrby.tmp", good + ".tmp", "manuelle.ORRBY", "secret.key",
+		"orrby.db", "manuelle\x00.orrby", "manu\nelle.orrby", "manu\x7felle.orrby", "manu\xffelle.orrby"} {
+		if folderArchiveName(bad, parse) {
+			t.Errorf("%q passed", bad)
+		}
+	}
+}
+
 func TestDeleteHold(t *testing.T) {
 	var h deleteHold
 	end, ok := h.begin()
