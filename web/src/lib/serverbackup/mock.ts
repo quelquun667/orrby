@@ -31,7 +31,7 @@ import type {
 
 export type BackupDemo =
 	'set' | 'failed' | 'running' | 'samedisk' | 'offsite' | 'offsitefailed' | 'offsitepaused';
-export type RestoreDemo = 'empty' | 'running' | 'failed' | 'done' | 's3stopped';
+export type RestoreDemo = 'empty' | 'running' | 'failed' | 'done' | 's3stopped' | 's3failed';
 
 export interface MockServerBackupContext {
 	delay(): Promise<void>;
@@ -168,7 +168,8 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			bucket: null,
 			paused_after_restore: paused
 		};
-		if (!on) return offsite;
+		// The pause drops the old server's last copy and bucket list.
+		if (!on || paused) return offsite;
 		offsite.bucket = { seen_at: at(DAY), archives: archives.slice() };
 		offsite.last = {
 			at: at(DAY),
@@ -396,6 +397,20 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 	let bucketDownload: { startedAt: number; from: number; upload: RestoreUpload } | null = null;
 	function bucketState(): Pick<RestoreState, 'upload' | 'download'> {
 		if (!bucketDownload) {
+			if (restoreDemo === 's3failed') {
+				return {
+					upload: stoppedUpload(),
+					download: {
+						upload_id: 'mock-s3-download',
+						state: 'failed',
+						error: {
+							code: 'restore_s3_unreachable',
+							message: 'The bucket cannot be read.',
+							reason: 'refused'
+						}
+					}
+				};
+			}
 			return restoreDemo === 's3stopped'
 				? {
 						upload: stoppedUpload(),
