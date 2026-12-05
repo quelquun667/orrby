@@ -376,7 +376,9 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	// An archive sent to restore is of no use once setup is done; the next
 	// start would remove it too (initRestore). A PATCH still under way
 	// writes at most the size its creation checked, to a removed file. A
-	// download from a bucket is stopped first, and waited for.
+	// download from a bucket is stopped first, and waited for; one being
+	// set up sees the mark and does not start.
+	s.markSetupDone()
 	s.stopDownload("")
 	if dir := s.restoreUploadDir(); dir != "" {
 		if err := os.RemoveAll(dir); err != nil {

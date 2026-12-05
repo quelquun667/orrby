@@ -172,6 +172,16 @@ func (s *Server) downloading() string {
 	return ""
 }
 
+// markSetupDone marks setup as done, under restoreState.mu, before POST
+// /setup stops the download: a download whose start was past its first
+// checks (a slow Stat) reads the mark at its last check and does not start.
+func (s *Server) markSetupDone() {
+	rs := &s.restore
+	rs.mu.Lock()
+	rs.setupDone = true
+	rs.mu.Unlock()
+}
+
 // stopDownload stops the download of the upload id ("": any) and waits for
 // it to return; a failed one is forgotten.
 func (s *Server) stopDownload(id string) {
@@ -234,7 +244,11 @@ func (s *Server) setupRestoreS3List(w http.ResponseWriter, r *http.Request) {
 	// S3 lists by name: every archive is read, then the newest are kept.
 	objs, _, err := b.List(ctx, 0)
 	if err != nil {
-		s.logger.WarnContext(r.Context(), "restore: list a bucket", "reason", storage.S3Reason(err))
+		if errors.Is(err, storage.ErrListTooLong) {
+			s.logger.WarnContext(r.Context(), "restore: bucket listing too long", "error", err.Error())
+		} else {
+			s.logger.WarnContext(r.Context(), "restore: list a bucket", "reason", storage.S3Reason(err))
+		}
 		writeS3Unreachable(w, err)
 		return
 	}
@@ -309,13 +323,13 @@ func (s *Server) setupRestoreS3Download(w http.ResponseWriter, r *http.Request) 
 	rs.createMu.Lock()
 	defer rs.createMu.Unlock()
 	rs.mu.Lock()
-	busy, setups, cur := rs.busyLocked(), rs.setups, rs.download
+	busy, setup, cur := rs.busyLocked(), rs.setups > 0 || rs.setupDone, rs.download
 	rs.mu.Unlock()
 	switch {
 	case busy:
 		writeRestoreRunning(w)
 		return
-	case setups > 0:
+	case setup:
 		writeError(w, http.StatusConflict, "setup_done", "Setup is being done.")
 		return
 	}
@@ -397,10 +411,16 @@ func (s *Server) setupRestoreS3Download(w http.ResponseWriter, r *http.Request) 
 	dctx, stop := context.WithCancel(ctx)
 	d := &s3Download{id: id, ident: ident, name: obj.Name, cancel: stop, done: make(chan struct{}), state: downloadRunning}
 	rs.mu.Lock()
-	if rs.busyLocked() || rs.setups > 0 {
+	if rs.busyLocked() || rs.setups > 0 || rs.setupDone {
+		done := rs.setupDone
 		rs.mu.Unlock()
 		stop()
 		leave()
+		if done {
+			// POST /setup removed the uploads while the Stat ran: the
+			// one made since is of no use.
+			s.removeRestoreUpload(id)
+		}
 		writeError(w, http.StatusConflict, "setup_done", "Setup is being done.")
 		return
 	}

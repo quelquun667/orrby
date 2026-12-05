@@ -125,6 +125,9 @@ type restoreState struct {
 	starting bool
 	// setups counts the POST /setup under way.
 	setups int
+	// setupDone is set once a POST /setup committed (markSetupDone): a
+	// download being set up then never starts.
+	setupDone bool
 	// using is the upload a restore reads (never swept).
 	using string
 	// toBucket is the identity of the bucket the running restore writes to
