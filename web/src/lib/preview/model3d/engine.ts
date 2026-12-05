@@ -21,6 +21,10 @@ import { fitView, meshBounds, type Box } from './frame.ts';
 import type { WorkerRequest, WorkerResponse } from './read.ts';
 import { createUrlModifier } from './url.ts';
 
+// What the view needs besides the engine, kept in this lazy chunk.
+export { checkGltfBytes, isGlb } from './gltf-check.ts';
+export { MeshError } from './mesh.ts';
+
 /*
  * The 3D view itself: three.js, its orbit controls and its glTF loader. This
  * module is the lazy chunk (see load.ts): nothing of it is fetched until a 3D

@@ -281,7 +281,7 @@ describe('freeing the resources', () => {
 		root.add(new Mesh(geometry, new MeshStandardMaterial()), child);
 		const events: string[] = [];
 		for (const target of [geometry, child.geometry, material, texture]) {
-			target.addEventListener('dispose', () => events.push(target.type ?? 'texture'));
+			target.addEventListener('dispose', () => events.push(String(target.type)));
 		}
 		disposeObject(root);
 		expect(events).toHaveLength(4);
