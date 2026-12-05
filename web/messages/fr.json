@@ -4295,5 +4295,18 @@
 	"restore_err_upload_busy": "Un autre envoi est encore en cours d’écriture. Attendez qu’il finisse, ou réessayez dans une minute.",
 	"restore_err_storage": "Le compartiment S3 de la sauvegarde ne répond pas. Vérifiez le réseau et les droits, puis réessayez.",
 	"restore_err_generic": "La restauration a échoué. Le journal du serveur en donne la raison.",
-	"restore_err_internal": "La restauration a échoué de façon inattendue. Réessayez ; si cela continue, regardez le journal du serveur."
+	"restore_err_internal": "La restauration a échoué de façon inattendue. Réessayez ; si cela continue, regardez le journal du serveur.",
+	"file_type_model": "Modèle 3D ({format})",
+	"model_view_label": "Vue 3D de {name}",
+	"model_size": "{x} × {y} × {z} (unités du fichier) · {triangles} triangles",
+	"model_reset": "Recentrer",
+	"model_zoom_in": "Zoom avant",
+	"model_zoom_out": "Zoom arrière",
+	"model_loading": "Chargement du modèle…",
+	"model_too_large": "Ce modèle est trop grand pour l’aperçu. Téléchargez-le pour l’ouvrir dans une application 3D.",
+	"model_unreadable": "Ce fichier ne peut pas être lu comme un modèle 3D.",
+	"model_unsupported": "Ce modèle utilise une compression ou une fonction que l’aperçu ne prend pas en charge.",
+	"model_no_webgl": "Votre navigateur ne peut pas afficher la 3D ici. Téléchargez le fichier pour l’ouvrir dans une application 3D.",
+	"model_missing_parts": "Certains fichiers utilisés par ce modèle sont introuvables ou non partagés : il s’affiche sans eux.",
+	"model_context_lost": "L’affichage 3D s’est arrêté."
 }

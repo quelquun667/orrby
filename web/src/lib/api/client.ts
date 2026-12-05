@@ -347,6 +347,8 @@ export function createHttpApi(
 			`${base}/nodes/${encodeURIComponent(id)}/thumbnail?size=${size}`,
 		contentUrl: (id, as) =>
 			`${base}/nodes/${encodeURIComponent(id)}/content${as ? `?as=${as}` : ''}`,
+		relatedUrl: (id, path) =>
+			`${base}/nodes/${encodeURIComponent(id)}/related${query({ path })}`,
 		historyChildren: (spaceId, folderId, at) =>
 			request(
 				'GET',
@@ -408,6 +410,8 @@ export function createHttpApi(
 			`${base}${publicPath(token)}/thumbnail${query({ node, size })}`,
 		publicContentUrl: (token, node, as) =>
 			`${base}${publicPath(token)}/content${query({ node, as })}`,
+		publicRelatedUrl: (token, node, path) =>
+			`${base}${publicPath(token)}/related${query({ node, path })}`,
 		publicUploadEndpoint: (token) => `${base}${publicPath(token)}/upload`,
 		// v0.6: each issue writes its calls in its own file (teams/index.ts).
 		teams: createHttpTeams((method, path, body) => request(method, path, body)),

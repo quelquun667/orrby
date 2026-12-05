@@ -16,7 +16,11 @@ export type Reader =
 	| 'markdown'
 	// The list of what a ZIP, TAR or TAR.GZ holds (GET /nodes/{id}/archive).
 	| 'archive'
+	// A 3D model: STL, OBJ, 3MF, glTF (model3d/).
+	| 'model'
 	| 'fallback';
+
+import { modelFormat } from './model3d/format.ts';
 
 /** The images a browser shows as they are; HEIC and the rest go to the fallback. */
 const IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
@@ -159,6 +163,9 @@ export function readerFor(name: string, mime: string): Reader {
 	if (type === 'application/pdf') return 'pdf';
 	if (VIDEO_MIMES.has(type)) return 'video';
 	if (AUDIO_MIMES.has(type)) return 'audio';
+	// Before the archive and text branches: a 3MF is a zip, a .stl, .obj or .gltf is often
+	// text, and files stored before the server knew 3D carry those types.
+	if (modelFormat(name, type)) return 'model';
 	if (
 		ZIP_MIMES.has(type) ||
 		type === 'application/x-tar' ||

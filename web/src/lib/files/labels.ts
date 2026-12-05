@@ -6,6 +6,7 @@ import {
 	file_type_document,
 	file_type_folder,
 	file_type_image,
+	file_type_model,
 	file_type_sheet,
 	file_type_video,
 	items_count
@@ -31,6 +32,8 @@ export function typeLabel(entry: FileEntry): string {
 			return file_type_sheet(format);
 		case 'archive':
 			return file_type_archive(format);
+		case 'model':
+			return file_type_model(format);
 	}
 }
 
