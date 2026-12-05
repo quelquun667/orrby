@@ -4,6 +4,8 @@ import type {
 	BackupAlert,
 	BackupArchive,
 	BackupState,
+	OffsiteApi,
+	OffsiteState,
 	RestoreJob,
 	RestoreManifestResponse,
 	RestoreRequest,
@@ -18,12 +20,14 @@ import type {
  * time (409 `backup_running`), a folder that cannot be used (409
  * `backup_folder_unusable`), and for the restore the refusals of the
  * summary. `&backup=` opens a state: `set` (a schedule and its files),
- * `failed` (the last automatic backup failed), `running`, `samedisk`;
+ * `failed` (the last automatic backup failed), `running`, `samedisk`,
+ * `offsite` (an off-site copy on, its last copy done) and `offsitefailed`
+ * (its last copy failed: the overview's alert says so);
  * `&restore=` the restore at setup: `empty` (no file in the folder),
  * `running`, `failed`, `done`.
  */
 
-export type BackupDemo = 'set' | 'failed' | 'running' | 'samedisk';
+export type BackupDemo = 'set' | 'failed' | 'running' | 'samedisk' | 'offsite' | 'offsitefailed';
 export type RestoreDemo = 'empty' | 'running' | 'failed' | 'done';
 
 export interface MockServerBackupContext {
@@ -57,12 +61,13 @@ const nameAt = (ms: number): string => `orrby-backup-${stamp(ms)}.orrby`;
 /** How long the demo's backup and restore take to run. */
 const DEMO_RUN_MS = 12_000;
 
-export function mockServerBackup(context: MockServerBackupContext): ServerBackupApi & {
-	/** `backup_alert` of the overview. */
-	alert(): BackupAlert | null;
-	/** The restore ended: the server answers setup as done. */
-	restored(): boolean;
-} {
+export function mockServerBackup(context: MockServerBackupContext): ServerBackupApi &
+	OffsiteApi & {
+		/** `backup_alert` of the overview. */
+		alert(): BackupAlert | null;
+		/** The restore ended: the server answers setup as done. */
+		restored(): boolean;
+	} {
 	const { demo, restoreDemo } = context;
 	const at = (ms: number) => new Date(context.now() - ms).toISOString();
 	const set = demo !== undefined;
@@ -76,7 +81,7 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 		: [];
 	archives.reverse();
 
-	const state: BackupState = {
+	const state: BackupState & { offsite: OffsiteState } = {
 		estimate: { database_bytes: 38 * MIB, objects: 41_230, object_bytes: 1.4 * GIB },
 		running: null,
 		schedule: {
@@ -95,7 +100,8 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			problem: ''
 		},
 		last: null,
-		archives
+		archives,
+		offsite: offsiteDemo()
 	};
 	if (demo === 'set' || demo === 'samedisk' || demo === 'running') {
 		state.last = {
@@ -123,6 +129,53 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 				message: 'There is not enough room in the backup folder'
 			}
 		};
+	}
+	/** The off-site copy of the demo: off, or on with its last copy done or failed. */
+	function offsiteDemo(): OffsiteState {
+		const on = demo === 'offsite' || demo === 'offsitefailed';
+		const offsite: OffsiteState = {
+			enabled: on,
+			keep: 14,
+			s3: {
+				endpoint: on ? 'https://s3.eu-west-3.amazonaws.com' : '',
+				region: on ? 'eu-west-3' : '',
+				bucket: on ? 'alex-orrby-copies' : '',
+				prefix: 'orrby-backups/',
+				pathStyle: false,
+				accessKeySet: on,
+				secretKeySet: on
+			},
+			same_bucket_as_storage: false,
+			running: null,
+			last: null,
+			next_retry_at: null,
+			bucket: null
+		};
+		if (!on) return offsite;
+		offsite.bucket = { seen_at: at(DAY), archives: archives.slice() };
+		offsite.last = {
+			at: at(DAY),
+			trigger: 'after_backup',
+			ok: true,
+			duration_ms: 41_000,
+			sent: archives.length ? [archives[archives.length - 1].name] : [],
+			removed: [],
+			warnings: [],
+			error: null
+		};
+		if (demo === 'offsitefailed') {
+			offsite.last = {
+				...offsite.last,
+				at: at(2 * HOUR),
+				ok: false,
+				sent: [],
+				error: { code: 'offsite_unreachable', message: 'The bucket cannot be reached' }
+			};
+			offsite.next_retry_at = new Date(
+				context.now() - 2 * HOUR + HOUR + 60_000
+			).toISOString();
+		}
+		return offsite;
 	}
 	let runStartedAt: number | null = demo === 'running' ? context.now() - 3_000 : null;
 
@@ -268,7 +321,11 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 	return {
 		alert() {
 			if (state.last && !state.last.ok && state.last.error) {
-				return { at: state.last.at, error: state.last.error };
+				return { kind: 'backup', at: state.last.at, error: state.last.error };
+			}
+			const copy = state.offsite.last;
+			if (state.offsite.enabled && copy && !copy.ok && copy.error) {
+				return { kind: 'offsite', at: copy.at, error: copy.error };
 			}
 			return null;
 		},
@@ -342,6 +399,7 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			return {
 				folder: { path: '/data/server-backups', archives: folderArchives },
 				upload: null,
+				download: null,
 				job: job()
 			};
 		},
@@ -361,6 +419,101 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			restoreFails = name === MOCK_FAILING_ARCHIVE;
 			restoreStartedAt = context.now();
 		},
-		restoreUploadEndpoint: () => '/api/v1/setup/restore/upload/'
+		restoreUploadEndpoint: () => '/api/v1/setup/restore/upload/',
+		async saveOffsite(request) {
+			await context.delay();
+			context.requireAdmin();
+			if (!Number.isInteger(request.keep) || request.keep < 1 || request.keep > 365) {
+				throw new ApiError(
+					400,
+					'invalid_keep',
+					'Keep between 1 and 365 archives in the bucket.'
+				);
+			}
+			const s3 = request.s3;
+			const prefix = (s3.prefix ?? '').trim().replace(/^\/+|\/+$/g, '');
+			const keys = Boolean(s3.accessKey) || Boolean(s3.secretKey);
+			const sameTarget =
+				s3.endpoint === state.offsite.s3.endpoint && s3.bucket === state.offsite.s3.bucket;
+			if (!s3.endpoint || !s3.bucket || !prefix) {
+				throw new ApiError(422, 'validation', 'Some fields are not valid');
+			}
+			if (
+				keys
+					? !s3.accessKey || !s3.secretKey
+					: !(state.offsite.s3.accessKeySet && sameTarget)
+			) {
+				throw new ApiError(422, 'validation', 'Type the keys');
+			}
+			state.offsite = {
+				...state.offsite,
+				enabled: request.enabled,
+				keep: request.keep,
+				s3: {
+					endpoint: s3.endpoint,
+					region: s3.region,
+					bucket: s3.bucket,
+					prefix: `${prefix}/`,
+					pathStyle: s3.pathStyle,
+					accessKeySet: true,
+					secretKeySet: true
+				},
+				next_retry_at: request.enabled ? state.offsite.next_retry_at : null
+			};
+			return snapshot();
+		},
+		async runOffsite() {
+			await context.delay();
+			context.requireAdmin();
+			if (!state.offsite.enabled) throw new ApiError(409, 'offsite_off', 'The copy is off');
+			if (running()) throw new ApiError(409, 'backup_running', 'A backup is running');
+			state.offsite.last = {
+				at: new Date(context.now()).toISOString(),
+				trigger: 'now',
+				ok: true,
+				duration_ms: 2_000,
+				sent: [],
+				removed: [],
+				warnings: [],
+				error: null
+			};
+			state.offsite.next_retry_at = null;
+			state.offsite.bucket = {
+				seen_at: new Date(context.now()).toISOString(),
+				archives: state.archives.slice(0, state.offsite.keep)
+			};
+			return snapshot();
+		},
+		async restoreS3List(code, request) {
+			await context.delay();
+			context.checkSetupCode(code);
+			if (!request.s3.endpoint || !request.s3.bucket) {
+				throw new ApiError(422, 'validation', 'Some fields are not valid');
+			}
+			return { archives: folderArchives.slice(0, 1), truncated: false };
+		},
+		async restoreS3Download(code, request) {
+			await context.delay();
+			context.checkSetupCode(code);
+			const archive = folderArchives.find((a) => a.name === request.name);
+			if (!archive)
+				throw new ApiError(404, 'backup_not_found', 'That backup is not in the bucket');
+			return {
+				upload: {
+					id: 'mock-s3-download',
+					size: archive.size,
+					received: 0,
+					name: archive.name,
+					source: 's3',
+					s3: {
+						endpoint: request.s3.endpoint,
+						region: request.s3.region,
+						bucket: request.s3.bucket,
+						prefix: request.s3.prefix ?? '',
+						pathStyle: request.s3.pathStyle
+					}
+				}
+			};
+		}
 	};
 }
