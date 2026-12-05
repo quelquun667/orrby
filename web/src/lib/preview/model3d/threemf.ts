@@ -44,20 +44,34 @@ function inside(bytes: Uint8Array, at: number, length: number): void {
 	if (!(at >= 0 && length >= 0 && at + length <= bytes.length)) throw new MeshError('corrupt');
 }
 
+/** The central directory of a zip, checked: where it is and how many entries it lists. */
+export interface ZipDirectory {
+	bytes: Uint8Array;
+	view: DataView;
+	start: number;
+	size: number;
+	entries: number;
+}
+
 /**
- * Reads the end of the central directory (zip64 included) and refuses more
- * than `maxZipEntries` entries or a directory over 16 MiB, then lists it.
+ * Reads the end of the central directory (zip64 included) as the server does
+ * (internal/model3d/zip.go): one disk only, the directory before the end
+ * record, and no more than `maxZipEntries` entries or 16 MiB, before anything
+ * of it is read.
  */
-export function zipDirectory(bytes: Uint8Array, limits: MeshLimits): Map<string, Entry> {
+export function zipDirectory(bytes: Uint8Array, limits: MeshLimits): ZipDirectory {
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	if (bytes.length < 22) throw new MeshError('corrupt');
 	let end = -1;
 	for (let at = bytes.length - 22; at >= Math.max(0, bytes.length - 22 - 65535); at--) {
-		if (u32(view, at) === 0x06054b50) {
+		// The record and its comment end inside the file.
+		if (u32(view, at) === 0x06054b50 && at + 22 + u16(view, at + 20) <= bytes.length) {
 			end = at;
 			break;
 		}
 	}
 	if (end < 0) throw new MeshError('corrupt');
+	if (u16(view, end + 4) !== 0 || u16(view, end + 6) !== 0) throw new MeshError('corrupt');
 	let entries = u16(view, end + 10);
 	let size = u32(view, end + 12);
 	let start = u32(view, end + 16);
@@ -66,60 +80,84 @@ export function zipDirectory(bytes: Uint8Array, limits: MeshLimits): Map<string,
 		inside(bytes, locator, 20);
 		if (u32(view, locator) !== 0x07064b50) throw new MeshError('corrupt');
 		const at = u64(view, locator + 8);
-		inside(bytes, at, 56);
+		if (!(at <= locator && locator - at >= 56)) throw new MeshError('corrupt');
 		if (u32(view, at) !== 0x06064b50) throw new MeshError('corrupt');
 		entries = u64(view, at + 32);
 		size = u64(view, at + 40);
 		start = u64(view, at + 48);
 	}
 	if (entries > limits.maxZipEntries || size > MAX_DIRECTORY) throw new MeshError('too_large');
-	inside(bytes, start, size);
+	if (!(start <= end && end - start >= size)) throw new MeshError('corrupt');
+	return { bytes, view, start, size, entries };
+}
 
-	const list = new Map<string, Entry>();
+/**
+ * The entry name of the directory, as the server finds it: the first whose
+ * name is the same but for the case, the directory read only as far as that
+ * entry; `undefined` when there is none.
+ */
+export function findEntry(dir: ZipDirectory, name: string): Entry | undefined {
+	const { bytes, view } = dir;
+	const want = name.replace(/^\//, '').toLowerCase();
 	const decoder = new TextDecoder();
-	let at = start;
-	for (let i = 0; i < entries; i++) {
-		inside(bytes, at, 46);
+	const stop = dir.start + dir.size;
+	const within = (at: number, length: number) => {
+		if (at + length > stop) throw new MeshError('corrupt');
+	};
+	let at = dir.start;
+	for (let i = 0; i < dir.entries; i++) {
+		within(at, 46);
 		if (u32(view, at) !== 0x02014b50) throw new MeshError('corrupt');
 		const nameLength = u16(view, at + 28);
 		const extraLength = u16(view, at + 30);
 		const commentLength = u16(view, at + 32);
-		inside(bytes, at + 46, nameLength + extraLength + commentLength);
-		const name = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength));
-		let compressed = u32(view, at + 20);
-		let uncompressed = u32(view, at + 24);
-		let offset = u32(view, at + 42);
-		// The zip64 extra field holds the sizes and offset that did not fit, in this order.
-		let extra = at + 46 + nameLength;
-		const extraEnd = extra + extraLength;
-		while (extra + 4 <= extraEnd) {
-			const id = u16(view, extra);
-			const length = u16(view, extra + 2);
-			if (extra + 4 + length > extraEnd) throw new MeshError('corrupt');
-			if (id === 0x0001) {
-				let field = extra + 4;
-				const next = () => {
-					if (field + 8 > extra + 4 + length) throw new MeshError('corrupt');
-					const value = u64(view, field);
-					field += 8;
-					return value;
-				};
-				if (uncompressed === 0xffffffff) uncompressed = next();
-				if (compressed === 0xffffffff) compressed = next();
-				if (offset === 0xffffffff) offset = next();
-			}
-			extra += 4 + length;
+		within(at + 46, nameLength + extraLength + commentLength);
+		const entryName = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength));
+		const next = at + 46 + nameLength + extraLength + commentLength;
+		if (entryName.toLowerCase() !== want) {
+			at = next;
+			continue;
 		}
-		list.set(name, {
-			name,
+		let compressed = u32(view, at + 20);
+		let offset = u32(view, at + 42);
+		const big = u32(view, at + 24) === 0xffffffff;
+		if (big || compressed === 0xffffffff || offset === 0xffffffff) {
+			// The zip64 extra field holds the sizes and offset that did not fit, in this order.
+			let extra = at + 46 + nameLength;
+			const extraEnd = extra + extraLength;
+			let found = false;
+			while (extra + 4 <= extraEnd) {
+				const id = u16(view, extra);
+				const length = u16(view, extra + 2);
+				if (extra + 4 + length > extraEnd) break;
+				if (id === 0x0001) {
+					let field = extra + 4;
+					const value = () => {
+						if (field + 8 > extra + 4 + length) throw new MeshError('corrupt');
+						const v = u64(view, field);
+						if (v > 2 ** 62) throw new MeshError('corrupt');
+						field += 8;
+						return v;
+					};
+					if (big) value();
+					if (compressed === 0xffffffff) compressed = value();
+					if (offset === 0xffffffff) offset = value();
+					found = true;
+					break;
+				}
+				extra += 4 + length;
+			}
+			if (!found) throw new MeshError('corrupt');
+		}
+		return {
+			name: entryName,
 			method: u16(view, at + 10),
 			flags: u16(view, at + 8),
 			compressed,
 			offset
-		});
-		at = extraEnd + commentLength;
+		};
 	}
-	return list;
+	return undefined;
 }
 
 /** Counts every byte inflated from the file, all parts together. */
@@ -294,20 +332,26 @@ interface ModelObject {
  * extension) are left out and counted.
  */
 export function read3MF(bytes: Uint8Array, limits: MeshLimits): Mesh {
-	const entries = zipDirectory(bytes, limits);
+	const dir = zipDirectory(bytes, limits);
 	const counter = new Counter(limits.maxInflated);
-	let target = '3D/3dmodel.model';
-	const rels = entries.get('_rels/.rels');
-	if (rels) {
-		const reader = new XmlStream((tag) => {
-			if (tag.name === 'Relationship' && tag.attrs.Type === MODEL_REL && tag.attrs.Target) {
-				target = tag.attrs.Target.replace(/^\//, '');
-			}
-		});
-		inflateEntry(bytes, rels, counter, MAX_RELS, (piece) => reader.push(piece));
-		reader.push(new Uint8Array(0), true);
-	}
-	const part = entries.get(target);
+	// As the server: _rels/.rels is required, its first 3D model
+	// relationship names the part, and a key store (Secure Content) makes
+	// the file unsupported.
+	const rels = findEntry(dir, '_rels/.rels');
+	if (!rels) throw new MeshError('corrupt');
+	let target = '';
+	let secure = false;
+	const relsReader = new XmlStream((tag) => {
+		if (tag.name !== 'Relationship' || tag.close) return;
+		const type = tag.attrs.Type ?? '';
+		if (type === MODEL_REL && target === '') target = tag.attrs.Target ?? '';
+		else if (type.endsWith('/keystore')) secure = true;
+	});
+	inflateEntry(bytes, rels, counter, MAX_RELS, (piece) => relsReader.push(piece));
+	relsReader.push(new Uint8Array(0), true);
+	if (secure) throw new MeshError('unsupported');
+	if (target === '') throw new MeshError('corrupt');
+	const part = findEntry(dir, target);
 	if (!part) throw new MeshError('corrupt');
 
 	const objects = new Map<string, ModelObject>();

@@ -139,6 +139,22 @@ describe('OBJ', () => {
 		expect(read('obj', objText(CUBE, ['1 2 9']))).toEqual({ error: 'corrupt' });
 		expect(read('obj', objText(CUBE, ['0 1 2']))).toEqual({ error: 'corrupt' });
 		expect(read('obj', objText(CUBE, ['-9 1 2']))).toEqual({ error: 'corrupt' });
+		expect(read('obj', objText(CUBE, ['-0 1 2']))).toEqual({ error: 'corrupt' });
+	});
+
+	// As the server (internal/model3d/obj.go): a positive index is checked
+	// against every vertex of the file, so a face may come before its
+	// vertices; a "+" sign is read as the server's reader reads it.
+	it('accepts a face before its vertices, and a + sign, as the server does', () => {
+		const m = mesh(read('obj', strToU8('f 1 2 +3\nv 0 0 0\nv 1 0 0\nv 0 1 0\n')));
+		expect([...m.indices]).toEqual([0, 1, 2]);
+		expect(read('obj', strToU8('f 1 2 4\nv 0 0 0\nv 1 0 0\nv 0 1 0\n'))).toEqual({
+			error: 'corrupt'
+		});
+		// A negative index counts back from the vertices read so far.
+		expect(read('obj', strToU8('f -1 -2 -3\nv 0 0 0\nv 1 0 0\nv 0 1 0\n'))).toEqual({
+			error: 'corrupt'
+		});
 	});
 
 	it('caps the vertices at 3 x the triangles allowed', () => {
@@ -278,9 +294,74 @@ describe('3MF', () => {
 		});
 	});
 
+	// As the server (internal/model3d/threemf.go and zip.go): _rels/.rels is
+	// required, its first 3D model relationship wins, a key store is not
+	// supported, part names are found whatever their case, and the central
+	// directory is read only as far as the part.
+	it('reads the parts as the server finds them', () => {
+		const model = strToU8(modelXml(CUBE));
+		const rel = (target: string, more = '') =>
+			strToU8(
+				`<Relationships>${more}<Relationship Target="${target}" Id="r" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`
+			);
+		expect(read('3mf', zipSync({ '3D/3dmodel.model': model }))).toEqual({ error: 'corrupt' });
+		expect(
+			read(
+				'3mf',
+				zipSync({ '_rels/.rels': strToU8('<Relationships/>'), '3D/3dmodel.model': model })
+			)
+		).toEqual({
+			error: 'corrupt'
+		});
+		const twice = zipSync({
+			'_rels/.rels': strToU8(
+				'<Relationships><Relationship Target="/3D/a.model" Id="a" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>' +
+					'<Relationship Target="/3D/b.model" Id="b" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'
+			),
+			'3D/a.model': model,
+			'3D/b.model': strToU8('not xml <<<')
+		});
+		expect(mesh(read('3mf', twice)).indices.length).toBe(36);
+		const keystore =
+			'<Relationship Target="/Secure/keystore.xml" Id="k" Type="http://schemas.microsoft.com/3dmanufacturing/2017/01/keystore"/>';
+		expect(
+			read(
+				'3mf',
+				zipSync({
+					'_rels/.rels': rel('/3D/3dmodel.model', keystore),
+					'3D/3dmodel.model': model
+				})
+			)
+		).toEqual({
+			error: 'unsupported'
+		});
+		expect(
+			mesh(
+				read(
+					'3mf',
+					zipSync({ '_rels/.rels': rel('/3D/3DModel.model'), '3D/3dmodel.model': model })
+				)
+			).indices.length
+		).toBe(36);
+	});
+
+	it('refuses an end record that names several disks, and a directory past it', () => {
+		const bytes = threeMf(modelXml(CUBE), 0);
+		const view = new DataView(bytes.buffer);
+		const end = bytes.length - 22;
+		expect(view.getUint32(end, true)).toBe(0x06054b50);
+		const disks = bytes.slice();
+		new DataView(disks.buffer).setUint16(end + 4, 1, true);
+		expect(read('3mf', disks)).toEqual({ error: 'corrupt' });
+		const past = bytes.slice();
+		const pv = new DataView(past.buffer);
+		pv.setUint32(end + 12, pv.getUint32(end + 12, true) + 1, true);
+		expect(read('3mf', past)).toEqual({ error: 'corrupt' });
+	});
+
 	it('refuses a tag longer than 64 KiB', () => {
 		const model = modelXml(CUBE).replace('<build>', `<build note="${'x'.repeat(70_000)}">`);
-		expect(read('3mf', zipSync({ '3D/3dmodel.model': strToU8(model) }))).toEqual({
+		expect(read('3mf', threeMf(model))).toEqual({
 			error: 'corrupt'
 		});
 	});
