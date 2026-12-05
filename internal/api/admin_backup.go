@@ -17,7 +17,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"syscall"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -447,17 +446,13 @@ func (s *Server) adminBackupArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := filepath.Join(s.backupDir, name)
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0) //nolint:gosec // G304: a name folderArchiveName took, in the backup folder
+	// Never blocks on a named pipe; a regular file only (openArchiveFile).
+	f, info, err := openArchiveFile(path)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "No such backup.")
 		return
 	}
 	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		writeError(w, http.StatusNotFound, "not_found", "No such backup.")
-		return
-	}
 	h := w.Header()
 	h.Set("Content-Type", "application/octet-stream")
 	h.Set("Content-Disposition", contentDisposition(name))

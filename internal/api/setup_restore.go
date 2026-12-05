@@ -442,9 +442,37 @@ func (s *Server) restoreSourcePath(ctx context.Context, req restoreRequest) (pat
 	return path, upload, nil
 }
 
-// openRestoreSource opens path without following a link.
+// openRestoreSource opens the archive at path (openArchiveFile).
 func openRestoreSource(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0) //nolint:gosec // G304: a checked name in a known folder
+	f, _, err := openArchiveFile(path)
+	return f, err
+}
+
+// errNotArchiveFile: what openArchiveFile opened is not a regular file.
+var errNotArchiveFile = errors.New("not a regular file")
+
+// openArchiveFile opens an archive of the backup folder, or an upload, for
+// reading, and returns what it is. A link is never followed (O_NOFOLLOW),
+// and the open never waits (O_NONBLOCK): a named pipe called x.orrby would
+// block a plain open until something writes to it, holding the request for
+// good. The type is checked on the opened file, not on the name, so a file
+// swapped after a check of its name is caught too: anything but a regular
+// file is errNotArchiveFile. O_NONBLOCK changes nothing to the reads of a
+// regular file.
+func openArchiveFile(path string) (*os.File, os.FileInfo, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0) //nolint:gosec // G304: a checked name in a known folder
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = fmt.Errorf("%s: %w", path, errNotArchiveFile)
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, nil, err
+	}
+	return f, info, nil
 }
 
 // restoreErrorOf maps an error of the core to the error of the contract;
