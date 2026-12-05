@@ -688,6 +688,9 @@ func (s *Server) setupRestoreStart(w http.ResponseWriter, r *http.Request) {
 	if s.setupDoneSince(w, r) {
 		return
 	}
+	// A download from a bucket stops: the room checked below is the
+	// restore's alone. The bytes it wrote stay, for a resume.
+	s.stopDownload("")
 
 	if s.dataDir == "" {
 		s.internalError(w, r, errors.New("restore: no data folder"))

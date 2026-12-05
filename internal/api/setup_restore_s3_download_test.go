@@ -22,7 +22,7 @@ import (
 	"github.com/quelquun667/orrby/internal/storage"
 )
 
-const fakeSecretKey = "a-secret-key-never-on-disk-7Q2"
+const fakeSecretKey = "a-secret-key-never-on-disk-7Q2" //nolint:gosec // G101: a fake key, looked for on the disk
 
 func fakeS3Input() map[string]any {
 	return map[string]any{"endpoint": "https://s3.example.test", "region": "us-east-1", "bucket": "backups",
@@ -233,17 +233,38 @@ func TestRestoreS3ResumeRule(t *testing.T) {
 		return restoreS3Resume(m2, size, off, id2, obj2)
 	}
 	for name, change := range map[string]func(*storage.S3Identity, *storage.ArchiveObject, tusd.MetaData) (int64, int64){
-		"another bucket":   func(i *storage.S3Identity, _ *storage.ArchiveObject, _ tusd.MetaData) (int64, int64) { i.Bucket = "c"; return 10, 4 },
-		"another endpoint": func(i *storage.S3Identity, _ *storage.ArchiveObject, _ tusd.MetaData) (int64, int64) { i.Endpoint = "https://x"; return 10, 4 },
-		"another prefix":   func(i *storage.S3Identity, _ *storage.ArchiveObject, _ tusd.MetaData) (int64, int64) { i.Prefix = "q/"; return 10, 4 },
+		"another bucket": func(i *storage.S3Identity, _ *storage.ArchiveObject, _ tusd.MetaData) (int64, int64) {
+			i.Bucket = "c"
+			return 10, 4
+		},
+		"another endpoint": func(i *storage.S3Identity, _ *storage.ArchiveObject, _ tusd.MetaData) (int64, int64) {
+			i.Endpoint = "https://x"
+			return 10, 4
+		},
+		"another prefix": func(i *storage.S3Identity, _ *storage.ArchiveObject, _ tusd.MetaData) (int64, int64) {
+			i.Prefix = "q/"
+			return 10, 4
+		},
 		"another name": func(_ *storage.S3Identity, o *storage.ArchiveObject, _ tusd.MetaData) (int64, int64) {
 			o.Name = "other.orrby"
 			return 10, 4
 		},
-		"another size":  func(_ *storage.S3Identity, o *storage.ArchiveObject, _ tusd.MetaData) (int64, int64) { o.Size = 11; return 10, 4 },
-		"another ETag":  func(_ *storage.S3Identity, o *storage.ArchiveObject, _ tusd.MetaData) (int64, int64) { o.ETag = "e2"; return 10, 4 },
-		"no ETag":       func(_ *storage.S3Identity, o *storage.ArchiveObject, m tusd.MetaData) (int64, int64) { o.ETag, m[metaETag] = "", ""; return 10, 4 },
-		"a file upload": func(_ *storage.S3Identity, _ *storage.ArchiveObject, m tusd.MetaData) (int64, int64) { m[metaSource] = ""; return 10, 4 },
+		"another size": func(_ *storage.S3Identity, o *storage.ArchiveObject, _ tusd.MetaData) (int64, int64) {
+			o.Size = 11
+			return 10, 4
+		},
+		"another ETag": func(_ *storage.S3Identity, o *storage.ArchiveObject, _ tusd.MetaData) (int64, int64) {
+			o.ETag = "e2"
+			return 10, 4
+		},
+		"no ETag": func(_ *storage.S3Identity, o *storage.ArchiveObject, m tusd.MetaData) (int64, int64) {
+			o.ETag, m[metaETag] = "", ""
+			return 10, 4
+		},
+		"a file upload": func(_ *storage.S3Identity, _ *storage.ArchiveObject, m tusd.MetaData) (int64, int64) {
+			m[metaSource] = ""
+			return 10, 4
+		},
 		"past its size": func(*storage.S3Identity, *storage.ArchiveObject, tusd.MetaData) (int64, int64) { return 10, 11 },
 	} {
 		if other(change) {
