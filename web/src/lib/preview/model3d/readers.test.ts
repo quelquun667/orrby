@@ -252,8 +252,9 @@ describe('3MF', () => {
 	});
 
 	it('stops a zip bomb at the inflated limit, all parts together', () => {
-		// 8 MiB of spaces after the model: about 8 KiB once compressed.
-		const model = strToU8(modelXml(CUBE) + ' '.repeat(8 * 2 ** 20));
+		// 8 MiB of spaces after the model, in runs under the 64 KiB of one XML
+		// token: a few KiB once compressed.
+		const model = strToU8(modelXml(CUBE) + ('<!---->' + ' '.repeat(60_000)).repeat(140));
 		const bytes = threeMf(model, 9);
 		expect(bytes.length).toBeLessThan(64 * 1024);
 		const limits: MeshLimits = { ...DEFAULT_MESH_LIMITS, maxInflated: 2 ** 20 };

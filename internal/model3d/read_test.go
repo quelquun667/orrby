@@ -158,7 +158,7 @@ func errorsIs(err, want error) bool { return errors.Is(err, want) }
 
 func TestDroppedNonFinite(t *testing.T) {
 	text := "solid x\nfacet\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendfacet\n" +
-		"facet\nvertex nan 0 0\nvertex 1 0 0\nvertex 0 1 0\nendfacet\n" +
+		"facet\nvertex -1e999 0 0\nvertex 1 0 0\nvertex 0 1 0\nendfacet\n" +
 		"facet\nvertex 1e39 0 0\nvertex 1 0 0\nvertex 0 1 0\nendfacet\n"
 	m := mustRead(t, []byte(text), STL, DefaultLimits)
 	if m.Triangles() != 1 || m.Dropped != 2 {
@@ -260,12 +260,12 @@ func Test3MF(t *testing.T) {
 			DefaultLimits, ErrCorrupt},
 		"too deep":       {model3MF(t, chain, `<item objectid="40"/>`), DefaultLimits, ErrCorrupt},
 		"deep XML":       {model3MF(t, tri3MF+deep, `<item objectid="1"/>`), DefaultLimits, ErrCorrupt},
-		"long attribute": {model3MF(t, tri3MF+`<x a="`+strings.Repeat("a", 2<<20)+`"/>`, `<item objectid="1"/>`), DefaultLimits, ErrTooLarge},
+		"long attribute": {model3MF(t, tri3MF+`<x a="`+strings.Repeat("a", 2<<20)+`"/>`, `<item objectid="1"/>`), DefaultLimits, ErrCorrupt},
 		"entity":         {model3MF(t, tri3MF+`<x a="&ent;"/>`, `<item objectid="1"/>`), DefaultLimits, ErrCorrupt},
 		"entries":        {model3MF(t, tri3MF, `<item objectid="1"/>`), lim, ErrTooLarge},
-		// Few tokens, each under 1 MiB, 5.4 MiB in all: only the shared
+		// Few tokens, each under 64 KiB, 5.4 MiB in all: only the shared
 		// counter of decompressed bytes stops it.
-		"inflated": {model3MF(t, tri3MF+strings.Repeat(`<x a="`+strings.Repeat("a", 900<<10)+`"/>`, 6), `<item objectid="1"/>`),
+		"inflated": {model3MF(t, tri3MF+strings.Repeat(`<x a="`+strings.Repeat("a", 60<<10)+`"/>`, 90), `<item objectid="1"/>`),
 			small, ErrTooLarge},
 		"no build":  {model3MF(t, tri3MF, ``), DefaultLimits, ErrCorrupt},
 		"not a zip": {[]byte("PK not really"), DefaultLimits, ErrCorrupt},

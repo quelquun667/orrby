@@ -158,21 +158,26 @@ export function eachLine(bytes: Uint8Array, line: (text: string) => void): void 
 	}
 }
 
-const SPECIAL = /^([+-]?)(nan|inf|infinity)$/i;
-const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
 /**
- * A number of a text format, as Go's strconv.ParseFloat reads it: "NaN" and
- * "Inf" are numbers (their triangles are dropped later); anything else that
- * is not a decimal number makes the file corrupt.
+ * A number of a text format, the server's grammar (internal/model3d,
+ * `number`): a decimal number only. Hexadecimal, digit separators, NaN and
+ * infinities make the file corrupt; a decimal number out of range ("1e999")
+ * is an infinity, and its triangle is dropped later.
  */
 export function num(text: string | undefined): number {
-	if (text === undefined) throw new MeshError('corrupt');
-	const special = SPECIAL.exec(text);
-	if (special) {
-		if (special[2].toLowerCase() === 'nan') return NaN;
-		return special[1] === '-' ? -Infinity : Infinity;
-	}
-	if (!DECIMAL.test(text)) throw new MeshError('corrupt');
+	if (text === undefined || !DECIMAL.test(text)) throw new MeshError('corrupt');
 	return Number(text);
+}
+
+/** The blanks of the text formats, the server's: space, tab, CR, VT, FF; never U+00A0. */
+export const BLANKS = /[ \t\r\v\f]+/;
+
+/** The words of a line, split at the blanks of the text formats. */
+export function words(line: string): string[] {
+	const out = line.split(BLANKS);
+	if (out.length > 0 && out[0] === '') out.shift();
+	if (out.length > 0 && out[out.length - 1] === '') out.pop();
+	return out;
 }

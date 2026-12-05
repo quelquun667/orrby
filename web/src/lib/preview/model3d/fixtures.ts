@@ -72,11 +72,20 @@ export function sphere(segments = 64, rings = 32): Shape {
 	return { vertices, triangles };
 }
 
+/**
+ * A coordinate as the text formats write it. Their grammar has no NaN nor
+ * infinity: a value that is not finite is written 1e999, a decimal number
+ * out of range, read as an infinity.
+ */
+function numText(v: number): string {
+	return Number.isFinite(v) ? String(v) : v < 0 ? '-1e999' : '1e999';
+}
+
 export function stlText(shape: Shape, name = 'shape'): Uint8Array {
 	const lines = [`solid ${name}`];
 	for (const t of shape.triangles) {
 		lines.push('  facet normal 0 0 0', '    outer loop');
-		for (const v of t) lines.push(`      vertex ${shape.vertices[v].join(' ')}`);
+		for (const v of t) lines.push(`      vertex ${shape.vertices[v].map(numText).join(' ')}`);
 		lines.push('    endloop', '  endfacet');
 	}
 	lines.push(`endsolid ${name}`);
@@ -102,7 +111,8 @@ export function stlBinary(shape: Shape, count?: number): Uint8Array {
 /** An OBJ, Y-up as OBJ is: (x, y, z) of the shape is written (x, z, -y). */
 export function objText(shape: Shape, faces?: string[]): Uint8Array {
 	const lines = ['# test', 'o shape'];
-	for (const [x, y, z] of shape.vertices) lines.push(`v ${x} ${z} ${-y}`);
+	for (const [x, y, z] of shape.vertices)
+		lines.push(`v ${numText(x)} ${numText(z)} ${numText(-y)}`);
 	lines.push('vn 0 0 1', 'vt 0 0', 'usemtl none', 's off');
 	for (const f of faces ?? shape.triangles.map((t) => t.map((v) => `${v + 1}//1`).join(' '))) {
 		lines.push(`f ${f}`);
@@ -116,7 +126,7 @@ const RELS = `<?xml version="1.0" encoding="UTF-8"?>
 /** The 3D/3dmodel.model of a shape: one object, one build item. */
 export function modelXml(shape: Shape, extra = '', items = '<item objectid="1"/>'): string {
 	const vertices = shape.vertices
-		.map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`)
+		.map(([x, y, z]) => `<vertex x="${numText(x)}" y="${numText(y)}" z="${numText(z)}"/>`)
 		.join('');
 	const triangles = shape.triangles
 		.map(([a, b, c]) => `<triangle v1="${a}" v2="${b}" v3="${c}"/>`)

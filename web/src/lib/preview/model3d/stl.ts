@@ -4,12 +4,14 @@ import {
 	finish,
 	floats,
 	num,
+	words,
 	zUpToYUp,
 	type Mesh,
 	type MeshLimits
 } from './mesh.ts';
 
-const SOLID = /^\s*solid/;
+// The blanks of the server (internal/model3d/stl.go) before "solid", in any case.
+const SOLID = /^[ \t\r\n\v\f]*solid/i;
 
 /**
  * Reads an STL, binary or text, as the server does: binary when the size is
@@ -48,18 +50,18 @@ function readText(bytes: Uint8Array, limits: MeshLimits): Mesh {
 	let corners = 0;
 	let triangles = 0;
 	eachLine(bytes, (line) => {
-		const words = line.trim().split(/\s+/);
-		switch (words[0].toLowerCase()) {
+		const w = words(line);
+		switch ((w[0] ?? '').toLowerCase()) {
 			case 'facet':
 				if (inFacet) throw new MeshError('corrupt');
 				inFacet = true;
 				corners = 0;
 				break;
 			case 'vertex':
-				if (!inFacet || corners === 3 || words.length < 4) throw new MeshError('corrupt');
-				positions.push(num(words[1]));
-				positions.push(num(words[2]));
-				positions.push(num(words[3]));
+				if (!inFacet || corners === 3 || w.length < 4) throw new MeshError('corrupt');
+				positions.push(num(w[1]));
+				positions.push(num(w[2]));
+				positions.push(num(w[3]));
 				corners++;
 				break;
 			case 'endfacet':

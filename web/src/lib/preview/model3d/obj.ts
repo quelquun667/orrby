@@ -4,6 +4,7 @@ import {
 	finish,
 	floats,
 	num,
+	words,
 	uints,
 	type Mesh,
 	type MeshLimits
@@ -41,16 +42,16 @@ export function readOBJ(bytes: Uint8Array, limits: MeshLimits): Mesh {
 	let triangles = 0;
 	let top = 0; // one past the largest index of a face, checked at the end
 	eachLine(bytes, (line) => {
-		const words = line.trim().split(/\s+/);
-		if (words[0] === 'v') {
-			if (words.length < 4) throw new MeshError('corrupt');
+		const w = words(line);
+		if (w[0] === 'v') {
+			if (w.length < 4) throw new MeshError('corrupt');
 			if (++vertices > maxVertices) throw new MeshError('too_large');
-			positions.push(num(words[1]));
-			positions.push(num(words[2]));
-			positions.push(num(words[3]));
-		} else if (words[0] === 'f') {
-			if (words.length < 4) throw new MeshError('corrupt');
-			const corners = words.slice(1).map((w) => vertexIndex(w, vertices));
+			positions.push(num(w[1]));
+			positions.push(num(w[2]));
+			positions.push(num(w[3]));
+		} else if (w[0] === 'f') {
+			if (w.length < 4) throw new MeshError('corrupt');
+			const corners = w.slice(1).map((word) => vertexIndex(word, vertices));
 			for (const c of corners) top = Math.max(top, c + 1);
 			triangles += corners.length - 2;
 			if (triangles > limits.maxTriangles) throw new MeshError('too_large');

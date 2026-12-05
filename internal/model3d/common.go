@@ -149,6 +149,9 @@ func (l *lines) next() ([]byte, error) {
 	return line, nil
 }
 
+// isSpace is the blank of the text formats, the same in the viewer's
+// readers (web/src/lib/preview/model3d/mesh.ts): space, tab, CR, VT, FF.
+// Byte 0xA0 is not one.
 func isSpace(c byte) bool {
 	return c == ' ' || c == '\t' || c == '\r' || c == '\v' || c == '\f'
 }
@@ -166,14 +169,53 @@ func field(b []byte) (tok, rest []byte) {
 	return b[i:j], b[j:]
 }
 
-// number reads a number; out of range is an infinity (dropped later), any
-// other error is corrupt.
+// number reads a decimal number, [+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?,
+// the grammar the viewer's readers share: hexadecimal, digit separators,
+// NaN and infinities make the file corrupt. A well-formed number out of
+// range is an infinity, and its triangle is dropped later.
 func number(tok []byte) (float64, error) {
+	if !isDecimal(tok) {
+		return 0, corrupt("bad number")
+	}
 	v, err := strconv.ParseFloat(string(tok), 64)
 	if err != nil && !errors.Is(err, strconv.ErrRange) {
 		return 0, corrupt("bad number")
 	}
 	return v, nil
+}
+
+// isDecimal tells whether b is a whole decimal number (see number).
+func isDecimal(b []byte) bool {
+	i := 0
+	digits := func() int {
+		n := 0
+		for i < len(b) && b[i] >= '0' && b[i] <= '9' {
+			i++
+			n++
+		}
+		return n
+	}
+	if i < len(b) && (b[i] == '+' || b[i] == '-') {
+		i++
+	}
+	whole, frac := digits(), 0
+	if i < len(b) && b[i] == '.' {
+		i++
+		frac = digits()
+	}
+	if whole == 0 && frac == 0 {
+		return false
+	}
+	if i < len(b) && (b[i] == 'e' || b[i] == 'E') {
+		i++
+		if i < len(b) && (b[i] == '+' || b[i] == '-') {
+			i++
+		}
+		if digits() == 0 {
+			return false
+		}
+	}
+	return i == len(b)
 }
 
 // numbers3 reads three numbers off b.

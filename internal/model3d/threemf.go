@@ -1,6 +1,7 @@
 package model3d
 
 import (
+	"bufio"
 	"encoding/xml"
 	"errors"
 	"io"
@@ -12,8 +13,8 @@ import (
 const (
 	ns3MF       = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
 	relModel    = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"
-	maxRels     = 1 << 20 // _rels/.rels
-	maxToken    = 1 << 20 // one XML token: encoding/xml has no bound of its own
+	maxRels     = 1 << 20  // _rels/.rels
+	maxToken    = 64 << 10 // one XML token: encoding/xml has no bound of its own
 	maxXMLDepth = 64
 	maxObjects  = 100_000 // objects, components and build items, each
 	maxInstance = 1_000_000
@@ -112,15 +113,19 @@ func modelPart(z *zipDir) (string, error) {
 	if len(data) > maxRels {
 		return "", tooLarge("3mf: _rels/.rels larger than 1 MiB")
 	}
-	d := xml.NewDecoder(strings.NewReader(string(data)))
+	tl := newTokenLimit(strings.NewReader(string(data)))
+	d := xml.NewDecoder(tl)
 	d.Strict = true
 	target, secure := "", false
 	for {
-		tok, err := d.Token()
+		tok, err := tl.next(d)
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
+			if tl.hit {
+				return "", err
+			}
 			return "", corrupt("3mf: _rels/.rels: %v", err)
 		}
 		s, ok := tok.(xml.StartElement)
@@ -153,23 +158,50 @@ func attr(s xml.StartElement, name string) string {
 	return ""
 }
 
-// tokenLimit bounds the bytes encoding/xml reads for one token (its buffer
-// read-ahead included): a token of a gigabyte would otherwise be buffered
-// whole.
+// tokenLimit bounds the bytes encoding/xml reads for one token: a token of a
+// gigabyte would otherwise be buffered whole. It is an io.ByteReader, so the
+// decoder reads it byte by byte, without a buffer of its own: what one token
+// reads is that token, within a byte (the one the decoder reads ahead and
+// keeps for the next). The viewer refuses the same tokens (XmlStream).
 type tokenLimit struct {
-	r    io.Reader
+	r    *bufio.Reader
 	left int
 	hit  bool
+}
+
+func newTokenLimit(r io.Reader) *tokenLimit { return &tokenLimit{r: bufio.NewReader(r)} }
+
+func (t *tokenLimit) ReadByte() (byte, error) {
+	if t.left <= 0 {
+		t.hit = true
+		return 0, errLongToken
+	}
+	t.left--
+	return t.r.ReadByte()
 }
 
 func (t *tokenLimit) Read(p []byte) (int, error) {
 	if t.left <= 0 {
 		t.hit = true
-		return 0, tooLarge("3mf: XML token longer than 1 MiB")
+		return 0, errLongToken
 	}
 	n, err := t.r.Read(p[:min(len(p), t.left)])
 	t.left -= n
 	return n, err
+}
+
+// errLongToken is a token of more than 64 KiB: corrupt, as a line of more
+// than 64 KiB of the other text formats.
+var errLongToken = corrupt("3mf: XML token longer than 64 KiB")
+
+// next is the next token of d, at most maxToken bytes long.
+func (t *tokenLimit) next(d *xml.Decoder) (xml.Token, error) {
+	t.left = maxToken + 1 // the byte read ahead for this token by the last one
+	tok, err := d.Token()
+	if err != nil && t.hit {
+		return nil, errLongToken
+	}
+	return tok, err
 }
 
 type parse3MF struct {
@@ -184,22 +216,21 @@ type parse3MF struct {
 }
 
 func (p *parse3MF) run(rd io.Reader, z *zipDir) error {
-	tl := &tokenLimit{r: rd}
+	tl := newTokenLimit(rd)
 	d := xml.NewDecoder(tl)
 	d.Strict = true
 	var cur *object3
 	depth := 0
 	tokens, maxTokens := int64(0), 16*int64(p.lim.MaxTriangles)+1<<20
 	for {
-		tl.left = maxToken
-		tok, err := d.Token()
+		tok, err := tl.next(d)
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
 			switch {
 			case tl.hit:
-				return tooLarge("3mf: XML token longer than 1 MiB")
+				return err
 			case z.inflatedLeft <= 0:
 				return errInflated
 			}

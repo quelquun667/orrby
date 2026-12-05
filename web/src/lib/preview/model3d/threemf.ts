@@ -6,6 +6,7 @@ import {
 	floats,
 	num,
 	uints,
+	words,
 	zUpToYUp,
 	type Grow,
 	type Mesh,
@@ -218,7 +219,9 @@ export interface Tag {
 	attrs: Record<string, string>;
 }
 
-const ATTR = /([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+// The blanks of XML: space, tab, CR and LF (not U+00A0), as encoding/xml.
+const ATTR = /([^ \t\r\n=]+)[ \t\r\n]*=[ \t\r\n]*(?:"([^"]*)"|'([^']*)')/g;
+const NAME = /^[^ \t\r\n/>]+/;
 
 function localName(name: string): string {
 	const colon = name.indexOf(':');
@@ -228,12 +231,40 @@ function localName(name: string): string {
 /**
  * A minimal XML reader, fed in pieces: it gives the tags and skips text,
  * comments, processing instructions and declarations. It knows no entity
- * (nothing is expanded) and refuses a tag longer than 64 KiB.
+ * (nothing is expanded). As the server's (internal/model3d/threemf.go):
+ * - a token (a tag, a comment, a run of text) longer than 64 KiB is corrupt,
+ *   as a line of the other text formats; the server counts bytes, this
+ *   counts the characters of the decoded text, the same for ASCII;
+ * - the tokens are counted as encoding/xml gives them (a start or an end tag
+ *   1, an empty tag 2, a run of text between two tags 1), and more than
+ *   `maxTokens` is too large: a zip bomb of empty tags stops there.
  */
 export class XmlStream {
 	private carry = '';
+	private textRun = 0;
+	private tokens = 0;
 	private readonly decoder = new TextDecoder();
-	constructor(private readonly tag: (tag: Tag) => void) {}
+	constructor(
+		private readonly tag: (tag: Tag) => void,
+		private readonly maxTokens = Infinity
+	) {}
+
+	private count(n: number): void {
+		this.tokens += n;
+		if (this.tokens > this.maxTokens) throw new MeshError('too_large');
+	}
+
+	/** Adds `n` characters to the run of text in progress. */
+	private text(n: number): void {
+		this.textRun += n;
+		if (this.textRun > MAX_LINE) throw new MeshError('corrupt');
+	}
+
+	/** Ends the run of text in progress, a token when it is not empty. */
+	private endText(): void {
+		if (this.textRun > 0) this.count(1);
+		this.textRun = 0;
+	}
 
 	push(bytes: Uint8Array, final = false): void {
 		let text = this.carry + this.decoder.decode(bytes, { stream: !final });
@@ -241,9 +272,12 @@ export class XmlStream {
 		for (;;) {
 			const open = text.indexOf('<', at);
 			if (open === -1) {
+				this.text(text.length - at);
 				at = text.length;
 				break;
 			}
+			this.text(open - at);
+			this.endText();
 			const end = this.tagEnd(text, open);
 			if (end === -1) {
 				at = open;
@@ -255,7 +289,10 @@ export class XmlStream {
 		text = text.slice(at);
 		if (text.length > MAX_LINE) throw new MeshError('corrupt');
 		this.carry = text;
-		if (final && this.carry.trim() !== '') throw new MeshError('corrupt');
+		if (final) {
+			if (this.carry !== '') throw new MeshError('corrupt');
+			this.endText();
+		}
 	}
 
 	/** Where the markup that starts at `open` ends ('>'), or -1 when it is not all here yet. */
@@ -281,11 +318,15 @@ export class XmlStream {
 
 	private emit(markup: string): void {
 		if (markup.length > MAX_LINE) throw new MeshError('corrupt');
-		if (markup.startsWith('<?') || markup.startsWith('<!')) return;
+		if (markup.startsWith('<?') || markup.startsWith('<!')) {
+			this.count(1);
+			return;
+		}
 		const close = markup.startsWith('</');
 		const empty = markup.endsWith('/>');
+		this.count(empty ? 2 : 1);
 		const body = markup.slice(close ? 2 : 1, empty ? -2 : -1);
-		const name = /^[^\s/>]+/.exec(body)?.[0];
+		const name = NAME.exec(body)?.[0];
 		if (!name) throw new MeshError('corrupt');
 		const attrs: Record<string, string> = {};
 		for (const m of body.slice(name.length).matchAll(ATTR)) {
@@ -295,13 +336,27 @@ export class XmlStream {
 	}
 }
 
+/** Objects of a model part, and components and build items each twice that, as the server. */
+const MAX_OBJECTS = 100_000;
+
+/**
+ * An object id or a vertex index: a decimal uint32, as the server's
+ * strconv.ParseUint, given back in a single spelling ("01" is "1").
+ */
+function uint32(text: string | undefined): string {
+	if (text === undefined || !/^\d+$/.test(text)) throw new MeshError('corrupt');
+	const n = Number(text);
+	if (n > 0xffffffff) throw new MeshError('corrupt');
+	return String(n);
+}
+
 /** A 3MF transform: 3x3 rows then the translation (row vectors: p' = p M + t). */
 type Matrix = Float64Array;
 const IDENTITY: Matrix = Float64Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0);
 
 function parseMatrix(text: string | undefined): Matrix {
-	if (text === undefined) return IDENTITY;
-	const parts = text.trim().split(/\s+/);
+	if (text === undefined || text === '') return IDENTITY;
+	const parts = words(text);
 	if (parts.length !== 12) throw new MeshError('corrupt');
 	return Float64Array.from(parts, num);
 }
@@ -360,48 +415,53 @@ export function read3MF(bytes: Uint8Array, limits: MeshLimits): Mesh {
 	let dropped = 0;
 	let vertices = 0;
 	let triangles = 0;
-	const reader = new XmlStream((tag) => {
-		if (tag.name === 'object') {
-			if (tag.close) current = null;
-			else {
-				const id = tag.attrs.id;
-				if (!id) throw new MeshError('corrupt');
-				current = { vertices: floats(), triangles: uints(), components: [] };
-				objects.set(id, current);
-				if (tag.empty) current = null;
+	let references = 0;
+	const reader = new XmlStream(
+		(tag) => {
+			if (tag.name === 'object') {
+				if (tag.close) current = null;
+				else {
+					const id = uint32(tag.attrs.id);
+					if (objects.has(id)) throw new MeshError('corrupt');
+					if (objects.size >= MAX_OBJECTS) throw new MeshError('too_large');
+					current = { vertices: floats(), triangles: uints(), components: [] };
+					objects.set(id, current);
+					if (tag.empty) current = null;
+				}
+				return;
 			}
-			return;
-		}
-		if (tag.close) return;
-		if (tag.name === 'vertex' && current) {
-			if (++vertices > 3 * limits.maxTriangles) throw new MeshError('too_large');
-			current.vertices.push(num(tag.attrs.x));
-			current.vertices.push(num(tag.attrs.y));
-			current.vertices.push(num(tag.attrs.z));
-		} else if (tag.name === 'triangle' && current) {
-			if (++triangles > limits.maxTriangles) throw new MeshError('too_large');
-			for (const key of ['v1', 'v2', 'v3']) {
-				const v = tag.attrs[key];
-				if (v === undefined || !/^\d+$/.test(v)) throw new MeshError('corrupt');
-				current.triangles.push(Number(v));
-			}
-		} else if (tag.name === 'component' && current) {
-			if (tag.attrs.path !== undefined) dropped++;
-			else {
-				if (!tag.attrs.objectid) throw new MeshError('corrupt');
-				current.components.push({
-					id: tag.attrs.objectid,
+			if (tag.close) return;
+			if (tag.name === 'vertex') {
+				if (!current) throw new MeshError('corrupt');
+				const x = num(tag.attrs.x);
+				const y = num(tag.attrs.y);
+				const z = num(tag.attrs.z);
+				if (++vertices > 3 * limits.maxTriangles) throw new MeshError('too_large');
+				current.vertices.push(x);
+				current.vertices.push(y);
+				current.vertices.push(z);
+			} else if (tag.name === 'triangle') {
+				if (!current) throw new MeshError('corrupt');
+				const corners = ['v1', 'v2', 'v3'].map((key) => Number(uint32(tag.attrs[key])));
+				if (++triangles > limits.maxTriangles) throw new MeshError('too_large');
+				for (const v of corners) current.triangles.push(v);
+			} else if (tag.name === 'component' || tag.name === 'item') {
+				if (tag.name === 'component' && !current) throw new MeshError('corrupt');
+				if (tag.attrs.path !== undefined) {
+					dropped++;
+					return;
+				}
+				const ref = {
+					id: uint32(tag.attrs.objectid),
 					transform: parseMatrix(tag.attrs.transform)
-				});
+				};
+				if (++references > 2 * MAX_OBJECTS) throw new MeshError('too_large');
+				if (tag.name === 'item') items.push(ref);
+				else current!.components.push(ref);
 			}
-		} else if (tag.name === 'item') {
-			if (tag.attrs.path !== undefined) dropped++;
-			else {
-				if (!tag.attrs.objectid) throw new MeshError('corrupt');
-				items.push({ id: tag.attrs.objectid, transform: parseMatrix(tag.attrs.transform) });
-			}
-		}
-	});
+		},
+		16 * limits.maxTriangles + 2 ** 20
+	);
 	inflateEntry(bytes, part, counter, limits.maxInflated, (piece) => reader.push(piece));
 	reader.push(new Uint8Array(0), true);
 
