@@ -56,6 +56,27 @@
 		"triangles": 0
 	},
 	{
+		"name": "obj hexadecimal integer",
+		"format": "obj",
+		"data": "diAweDEwIDAgMAp2IDEgMCAwCnYgMCAxIDAKZiAxIDIgMwo=",
+		"want": "corrupt",
+		"triangles": 0
+	},
+	{
+		"name": "obj binary literal",
+		"format": "obj",
+		"data": "diAwYjExIDAgMAp2IDEgMCAwCnYgMCAxIDAKZiAxIDIgMwo=",
+		"want": "corrupt",
+		"triangles": 0
+	},
+	{
+		"name": "obj Infinity",
+		"format": "obj",
+		"data": "diBJbmZpbml0eSAwIDAKdiAwIDAgMAp2IDEgMCAwCnYgMCAxIDAKZiAxIDIgMwo=",
+		"want": "corrupt",
+		"triangles": 0
+	},
+	{
 		"name": "obj +nan",
 		"format": "obj",
 		"data": "diArbmFuIDAgMAp2IDAgMCAwCnYgMSAwIDAKdiAwIDEgMApmIDEgMiAzCg==",

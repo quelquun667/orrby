@@ -104,6 +104,10 @@ func crossCases(t *testing.T) []crossCase {
 		{Name: "obj blanks tab VT FF CR", Format: "obj", Data: []byte("v\t0\v0\f0\r\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"), Want: "ok", Triangles: 1},
 		{Name: "obj hexadecimal number", Format: "obj", Data: []byte("v 0x1p0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"), Want: "corrupt"},
 		{Name: "obj digit separator", Format: "obj", Data: []byte("v 1_0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"), Want: "corrupt"},
+		// Numbers JavaScript's Number() reads and a decimal grammar does not.
+		{Name: "obj hexadecimal integer", Format: "obj", Data: []byte("v 0x10 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"), Want: "corrupt"},
+		{Name: "obj binary literal", Format: "obj", Data: []byte("v 0b11 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"), Want: "corrupt"},
+		{Name: "obj Infinity", Format: "obj", Data: []byte("v Infinity 0 0\n" + crossTri), Want: "corrupt"},
 		{Name: "obj +nan", Format: "obj", Data: []byte("v +nan 0 0\n" + crossTri), Want: "corrupt"},
 		{Name: "obj NaN", Format: "obj", Data: []byte("v NaN 0 0\n" + crossTri), Want: "corrupt"},
 		{Name: "obj inf", Format: "obj", Data: []byte("v inf 0 0\n" + crossTri), Want: "corrupt"},
