@@ -52,7 +52,7 @@ func TestRestoreUploadListsItsName(t *testing.T) {
 		t.Fatalf("upload = %+v", up)
 	}
 	info, err := os.ReadFile(filepath.Join(re.srv.restoreUploadDir(), up.ID+".info")) //nolint:gosec // G304: the test's folder
-	if err != nil || strings.Contains(string(info), "dropped") {
+	if err != nil || strings.Contains(string(info), "dropped") || strings.Contains(string(info), `\u001b`) {
 		t.Errorf("the .info keeps other metadata: %s, %v", info, err)
 	}
 	// The raw JSON carries "name", even empty.
