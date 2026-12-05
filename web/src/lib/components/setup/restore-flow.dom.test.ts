@@ -10,8 +10,21 @@ import RestoreFlow from './RestoreFlow.svelte';
  * one that fails as the real one does once its retries are spent (the real
  * delays add up to about a minute, and shouldRetry covers 409 and 5xx).
  */
-type Events = { onError: (failure: { status: number; code?: string }) => void };
-const started: { events: Events | null } = { events: null };
+type Events = {
+	onError: (failure: { status: number; code?: string }) => void;
+	onDone: (id: string) => void;
+	onProgress: (received: number, total: number) => void;
+};
+type Failure = { status: number; code?: string } | null;
+const started: {
+	events: Events | null;
+	cancel: ReturnType<typeof vi.fn<() => Promise<Failure>>>;
+	stop: ReturnType<typeof vi.fn<() => Promise<void>>>;
+} = {
+	events: null,
+	cancel: vi.fn(async (): Promise<Failure> => null),
+	stop: vi.fn(async () => {})
+};
 
 vi.mock('#lib/serverbackup/restore.ts', async (importOriginal) => {
 	const original = await importOriginal<typeof import('#lib/serverbackup/restore.ts')>();
@@ -19,7 +32,7 @@ vi.mock('#lib/serverbackup/restore.ts', async (importOriginal) => {
 		...original,
 		startRestoreUpload: (_file: File, _options: unknown, events: Events) => {
 			started.events = events;
-			return { start: () => {}, cancel: async () => {} };
+			return { start: () => {}, cancel: () => started.cancel(), stop: () => started.stop() };
 		}
 	};
 });
@@ -34,10 +47,13 @@ async function settle() {
 	}
 }
 
-async function chooseFileThenFail(failure: { status: number; code?: string }) {
-	vi.spyOn(api.serverBackup, 'restoreState').mockResolvedValue({
+const PARTIAL = { id: 'u1', size: 10, received: 4, name: 'server.orrby' };
+
+/** The source stage, with `uploads` as the server reports them, and a file chosen. */
+async function chooseFile(uploads: (typeof PARTIAL)[] = []) {
+	const state = vi.spyOn(api.serverBackup, 'restoreState').mockResolvedValue({
 		folder: { path: '/data/backups', archives: [] },
-		upload: null,
+		uploads,
 		job: null
 	});
 	vi.spyOn(api.serverBackup, 'restoreUploadEndpoint').mockReturnValue(
@@ -58,6 +74,11 @@ async function chooseFileThenFail(failure: { status: number; code?: string }) {
 	input.dispatchEvent(new Event('change', { bubbles: true }));
 	await settle();
 	expect(started.events).not.toBeNull();
+	return state;
+}
+
+async function chooseFileThenFail(failure: { status: number; code?: string }) {
+	await chooseFile();
 	started.events!.onError(failure);
 	await settle();
 	return document.querySelector('[data-restore-upload-problem]')?.textContent?.trim();
@@ -67,6 +88,8 @@ afterEach(() => {
 	if (instance) void unmount(instance);
 	instance = null;
 	started.events = null;
+	started.cancel = vi.fn(async (): Promise<Failure> => null);
+	started.stop = vi.fn(async () => {});
 	document.body.innerHTML = '';
 	vi.restoreAllMocks();
 });
@@ -82,5 +105,51 @@ describe('Restore at setup: the upload from this device fails', () => {
 		const text = await chooseFileThenFail({ status: 500, code: 'internal' });
 		expect(text).toBe(m.restore_source_upload_failed());
 		expect(text).not.toBe(m.restore_err_upload_busy());
+	});
+});
+
+describe('Restore at setup: the upload from this device, given up or left', () => {
+	it('gives the upload up on the server, then reads the state again', async () => {
+		const state = await chooseFile();
+		const reads = state.mock.calls.length;
+		document.querySelector<HTMLButtonElement>('[data-restore-cancel]')!.click();
+		await settle();
+		expect(started.cancel).toHaveBeenCalledOnce();
+		expect(document.querySelector('[data-restore-uploading]')).toBeNull();
+		expect(document.querySelector('[data-restore-upload-problem]')).toBeNull();
+		expect(state.mock.calls.length).toBe(reads + 1);
+	});
+
+	it('says a refused give-up (409 upload_busy), keeps the panel, and tries again on a click', async () => {
+		await chooseFile();
+		started.cancel = vi.fn(async (): Promise<Failure> => ({
+			status: 409,
+			code: 'upload_busy'
+		}));
+		document.querySelector<HTMLButtonElement>('[data-restore-cancel]')!.click();
+		await settle();
+		const problem = document.querySelector('[data-restore-upload-problem]');
+		expect(problem?.getAttribute('role')).toBe('alert');
+		expect(problem?.textContent?.trim()).toBe(
+			m.restore_source_upload_cancel_failed({ reason: m.restore_err_upload_busy() })
+		);
+		expect(document.querySelector('[data-restore-uploading]')).not.toBeNull();
+
+		started.cancel = vi.fn(async (): Promise<Failure> => null);
+		document.querySelector<HTMLButtonElement>('[data-restore-cancel]')!.click();
+		await settle();
+		expect(started.cancel).toHaveBeenCalledOnce();
+		expect(document.querySelector('[data-restore-uploading]')).toBeNull();
+		expect(document.querySelector('[data-restore-upload-problem]')).toBeNull();
+	});
+
+	it('says a give-up without an answer as a network trouble', async () => {
+		await chooseFile();
+		started.cancel = vi.fn(async (): Promise<Failure> => ({ status: 0, code: undefined }));
+		document.querySelector<HTMLButtonElement>('[data-restore-cancel]')!.click();
+		await settle();
+		expect(document.querySelector('[data-restore-upload-problem]')?.textContent?.trim()).toBe(
+			m.restore_source_upload_cancel_failed({ reason: m.err_network() })
+		);
 	});
 });

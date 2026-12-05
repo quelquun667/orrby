@@ -96,6 +96,7 @@
 	let uploading = $state<{ name: string; received: number; total: number } | null>(null);
 	let uploadProblem = $state<string | null>(null);
 	let handle: RestoreUploadHandle | null = null;
+	let cancelling = $state(false);
 
 	const stageIndex = $derived(
 		STAGES.indexOf(stage === 'done' || stage === 'failed' ? 'running' : stage)
@@ -200,10 +201,27 @@
 		handle.start();
 	}
 
+	/**
+	 * Gives up the upload: the server deletes it (tus termination). A refusal
+	 * is said, and the panel stays so the person can try again; the upload
+	 * is stopped either way.
+	 */
 	async function cancelUpload() {
-		await handle?.cancel();
+		if (!handle || cancelling) return;
+		cancelling = true;
+		uploadProblem = null;
+		const failure = await handle.cancel();
+		cancelling = false;
+		if (failure) {
+			uploadProblem = m.restore_source_upload_cancel_failed({
+				reason:
+					failure.status === 0 ? m.err_network() : restoreErrorText(failure.code ?? '')
+			});
+			return;
+		}
 		handle = null;
 		uploading = null;
+		void load();
 	}
 
 	/* ---- The summary ---- */
@@ -479,7 +497,14 @@
 							)}
 						</p>
 						<div>
-							<Button type="button" variant="ghost" size="sm" onclick={cancelUpload}>
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								loading={cancelling}
+								onclick={cancelUpload}
+								data-restore-cancel
+							>
 								{m.restore_source_upload_cancel()}
 							</Button>
 						</div>

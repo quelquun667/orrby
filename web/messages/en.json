@@ -4193,6 +4193,7 @@
 	"restore_source_upload_resume": "An upload was interrupted ({received} of {size}). Choose the same file again to resume it.",
 	"restore_source_upload_failed": "The upload did not finish. Choose the file again to resume it where it stopped.",
 	"restore_source_upload_cancel": "Give up the upload",
+	"restore_source_upload_cancel_failed": "The upload was not given up: Orrby still holds it. {reason}",
 	"restore_passphrase_title": "Passphrase of the backup",
 	"restore_passphrase_intro": "It is the one typed when the backup was made. It is only read to open the archive.",
 	"restore_passphrase_label": "Passphrase",

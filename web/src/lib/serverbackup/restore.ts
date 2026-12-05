@@ -29,8 +29,14 @@ export interface RestoreUploadEvents {
 export interface RestoreUploadHandle {
 	/** Continues an interrupted upload of the same file, or starts it. */
 	start(): void;
-	/** Stops for good and asks the server to forget it. */
-	cancel(): Promise<void>;
+	/**
+	 * Stops sending and deletes the upload on the server (tus termination,
+	 * `DELETE`): null once the server no longer holds it (204, or 404 for an
+	 * upload already gone), and then the kept address is forgotten. A refusal
+	 * (409 `upload_busy` or `restore_running`, a lost code, no answer) is
+	 * returned: the upload stays on the server and its address stays kept.
+	 */
+	cancel(): Promise<UploadFailure | null>;
 	/**
 	 * Stops sending, and keeps the upload and its address: the screen is left
 	 * (a code lost to a restart, Back), and the same file chosen later continues.
@@ -152,6 +158,14 @@ export function resumeUrlFor(
 	return match ? `${endpoint.replace(/\/+$/, '')}/${encodeURIComponent(match.id)}` : null;
 }
 
+/** The waits between the tries of a cancel: a PATCH cut on this side may hold the server for a moment. */
+export const CANCEL_RETRY_DELAYS_MS: readonly number[] = [0, 1000, 2000];
+
+/** Whether a refused cancel may be tried again: the network, the server's trouble, a PATCH still writing. */
+export function retryCancel(status: number, code: string | undefined): boolean {
+	return status === 0 || status >= 500 || code === 'upload_busy';
+}
+
 /** Whether a failed request of the upload may be tried again. */
 export function retryUpload(status: number, code: string | undefined): boolean {
 	// A refused setup code (Orrby restarted with a new one) waits for the person: never again by itself.
@@ -193,6 +207,11 @@ export function startRestoreUpload(
 		options.serverUploads ?? [],
 		options.endpoint
 	);
+	// The address of this upload: tus forgets its own on a refused HEAD (403 after a restart).
+	let ownUrl = resumeUrl;
+	async function withCode(req: tus.HttpRequest) {
+		req.setHeader(SETUP_CODE_HEADER, await options.code());
+	}
 	const upload = new tus.Upload(file, {
 		endpoint: options.endpoint,
 		uploadUrl: resumeUrl,
@@ -202,11 +221,10 @@ export function startRestoreUpload(
 		// The address is kept here (`store`), not in tus's storage, which forgets it on a 403.
 		storeFingerprintForResuming: false,
 		...(options.httpStack ? { httpStack: options.httpStack } : {}),
-		async onBeforeRequest(req) {
-			req.setHeader(SETUP_CODE_HEADER, await options.code());
-		},
+		onBeforeRequest: withCode,
 		onUploadUrlAvailable() {
 			if (upload.url) {
+				ownUrl = upload.url;
 				store.set({
 					url: upload.url,
 					name: file.name,
@@ -237,8 +255,31 @@ export function startRestoreUpload(
 			upload.start();
 		},
 		async cancel() {
+			await upload.abort(false).catch(() => {});
+			const url = upload.url ?? ownUrl;
+			if (url) {
+				try {
+					await tus.Upload.terminate(url, {
+						retryDelays: [...CANCEL_RETRY_DELAYS_MS],
+						onBeforeRequest: withCode,
+						onShouldRetry(error) {
+							const response = (error as tus.DetailedError).originalResponse;
+							return retryCancel(
+								response?.getStatus() ?? 0,
+								codeFromBody(response?.getBody())
+							);
+						},
+						...(options.httpStack ? { httpStack: options.httpStack } : {})
+					});
+				} catch (error) {
+					const response = (error as tus.DetailedError).originalResponse;
+					const status = response?.getStatus() ?? 0;
+					// 404: the server no longer holds it (swept, already deleted): what was asked.
+					if (status !== 404) return { status, code: codeFromBody(response?.getBody()) };
+				}
+			}
 			store.clear();
-			await upload.abort(true).catch(() => {});
+			return null;
 		},
 		async stop() {
 			await upload.abort(false).catch(() => {});

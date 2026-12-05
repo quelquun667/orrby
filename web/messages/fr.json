@@ -4251,6 +4251,7 @@
 	"restore_source_upload_resume": "Un envoi a été interrompu ({received} sur {size}). Choisissez de nouveau le même fichier pour le reprendre.",
 	"restore_source_upload_failed": "L’envoi n’a pas abouti. Choisissez de nouveau le fichier pour le reprendre là où il s’est arrêté.",
 	"restore_source_upload_cancel": "Abandonner l’envoi",
+	"restore_source_upload_cancel_failed": "L’envoi n’a pas été abandonné : Orrby le garde. {reason}",
 	"restore_passphrase_title": "Phrase de passe de la sauvegarde",
 	"restore_passphrase_intro": "C’est celle qui a été saisie au moment de la sauvegarde. Elle n’est lue que pour ouvrir l’archive.",
 	"restore_passphrase_label": "Phrase de passe",

@@ -2,10 +2,12 @@ import type { HttpRequest, HttpResponse, HttpStack } from 'tus-js-client';
 import { describe, expect, it, vi } from 'vitest';
 import type { RestoreUpload } from './types.ts';
 import {
+	CANCEL_RETRY_DELAYS_MS,
 	resumeUrlFor,
 	sessionUploadStore,
 	startRestoreUpload,
 	type KeptUploadStore,
+	type RestoreUploadHandle,
 	type UploadFailure
 } from './restore.ts';
 
@@ -45,6 +47,10 @@ class FakeServer implements HttpStack {
 	/** Stops in the middle of the next PATCH after this many bytes of the upload, and takes a new code. */
 	cutAt: number | null = null;
 	nextCode = 'BBBB-BBBB-BBBB';
+	/** The DELETEs received, with the code and the tus version they carried. */
+	deletes: { id: string; code: string; tus: string }[] = [];
+	/** Refusals of the next DELETEs, in order: a 409 body of the contract each. */
+	deleteRefusals: string[] = [];
 
 	getName() {
 		return 'fake';
@@ -81,6 +87,12 @@ class FakeServer implements HttpStack {
 			const newId = `u${this.posts}`;
 			this.uploads.set(newId, { size, bytes: new Uint8Array(size), offset: 0 });
 			return reply(201, { Location: `/api/v1/setup/restore/upload/${newId}` });
+		}
+		if (method === 'DELETE') {
+			this.deletes.push({ id, code: headers['x-setup-code'], tus: headers['tus-resumable'] });
+			const refusal = this.deleteRefusals.shift();
+			if (refusal) return reply(409, {}, JSON.stringify({ error: { code: refusal } }));
+			return this.uploads.delete(id) ? reply(204, {}) : reply(404, {});
 		}
 		const stored = this.uploads.get(id);
 		if (!stored) return reply(404, {});
@@ -147,6 +159,29 @@ function run(
 			}
 		).start();
 	});
+}
+
+/**
+ * An upload cut at 400 bytes by a restart of Orrby: stopped on the refused
+ * code, its handle kept. The new code is typed afterwards: the handle's
+ * next requests carry it.
+ */
+async function interrupted(server: FakeServer, store: KeptUploadStore) {
+	server.cutAt = 400;
+	let typed = server.code;
+	const code = () => typed;
+	let handle: RestoreUploadHandle | null = null;
+	const ended = new Promise<UploadFailure>((resolve) => {
+		handle = startRestoreUpload(
+			archive(),
+			{ endpoint: ENDPOINT, code, store, httpStack: server },
+			{ onProgress: () => {}, onDone: () => {}, onError: resolve }
+		);
+		handle.start();
+	});
+	expect(await ended).toEqual({ status: 403, code: 'setup_code_invalid' });
+	typed = server.code;
+	return handle!;
 }
 
 function memoryStore(): KeptUploadStore {
@@ -275,5 +310,65 @@ describe('the upload of an archive after a restart of Orrby', () => {
 		const result = await run(other, server, () => server.code, store);
 		expect(result).toEqual({ done: 'u2' });
 		expect(server.posts).toBe(2);
+	});
+});
+
+describe('giving up the upload of an archive', () => {
+	it('deletes the upload on the server with the code of now, and forgets its address', async () => {
+		const server = new FakeServer();
+		const store = memoryStore();
+		const handle = await interrupted(server, store);
+		expect(server.uploads.has('u1')).toBe(true);
+		expect(sessionStorage.getItem('orrby.restore.upload')).not.toBeNull();
+
+		expect(await handle.cancel()).toBeNull();
+		expect(server.deletes).toEqual([{ id: 'u1', code: 'BBBB-BBBB-BBBB', tus: '1.0.0' }]);
+		expect(server.uploads.has('u1')).toBe(false);
+		expect(store.get()).toBeNull();
+		expect(sessionStorage.getItem('orrby.restore.upload')).toBeNull();
+
+		// The same file chosen again starts from the beginning.
+		server.patches = [];
+		expect(await run(archive(), server, () => server.code, sessionUploadStore())).toEqual({
+			done: 'u2'
+		});
+		expect(server.patches).toEqual([SIZE]);
+	});
+
+	it('tries again while a PATCH still writes (409 upload_busy), then deletes it', async () => {
+		const server = new FakeServer();
+		const store = memoryStore();
+		const handle = await interrupted(server, store);
+		server.deleteRefusals = ['upload_busy'];
+		expect(await handle.cancel()).toBeNull();
+		expect(server.deletes).toHaveLength(2);
+		expect(server.uploads.has('u1')).toBe(false);
+	});
+
+	it('returns a refusal that lasts, keeps the upload and its address (409 upload_busy, then restore_running)', async () => {
+		const server = new FakeServer();
+		const store = memoryStore();
+		const handle = await interrupted(server, store);
+		server.deleteRefusals = ['upload_busy', 'upload_busy', 'upload_busy', 'upload_busy'];
+		expect(await handle.cancel()).toEqual({ status: 409, code: 'upload_busy' });
+		expect(server.deletes).toHaveLength(1 + CANCEL_RETRY_DELAYS_MS.length);
+		expect(server.uploads.has('u1')).toBe(true);
+		expect(store.get()?.url).toContain('/u1');
+
+		// A restore under way is not tried again.
+		server.deletes = [];
+		server.deleteRefusals = ['restore_running'];
+		expect(await handle.cancel()).toEqual({ status: 409, code: 'restore_running' });
+		expect(server.deletes).toHaveLength(1);
+		expect(store.get()?.url).toContain('/u1');
+	}, 10_000);
+
+	it('takes an upload the server no longer holds (404) as given up', async () => {
+		const server = new FakeServer();
+		const store = memoryStore();
+		const handle = await interrupted(server, store);
+		server.uploads.clear();
+		expect(await handle.cancel()).toBeNull();
+		expect(store.get()).toBeNull();
 	});
 });
