@@ -26,12 +26,14 @@ import (
 // fake bucket, then its routes.
 
 const (
-	offsiteAccess = "AKOFFSITEACCESS0042"          //nolint:gosec // a test key
+	offsiteAccess = "AKOFFSITEACCESS0042"            //nolint:gosec // a test key
 	offsiteSecret = "offsite-secret-key-do-not-leak" //nolint:gosec // a test key
 )
 
 func TestOffsiteRules(t *testing.T) {
-	id := func(ep, b, p string) storage.S3Identity { return storage.S3Identity{Endpoint: ep, Bucket: b, Prefix: p} }
+	id := func(ep, b, p string) storage.S3Identity {
+		return storage.S3Identity{Endpoint: ep, Bucket: b, Prefix: p}
+	}
 	a := id("https://s3.example.com", "b", "orrby-backups/")
 
 	t.Run("keep", func(t *testing.T) {
@@ -138,13 +140,13 @@ func TestOffsiteRules(t *testing.T) {
 	})
 	t.Run("codes", func(t *testing.T) {
 		for err, want := range map[error]string{
-			&storage.S3Error{Reason: storage.S3ReasonRefused}:      offsiteUnreachable,
-			&storage.S3Error{Reason: storage.S3ReasonNotS3}:        offsiteUnreachable,
-			&storage.S3Error{Reason: storage.S3ReasonSignature}:    offsiteDenied,
-			&storage.S3Error{Reason: storage.S3ReasonWrongRegion}:  offsiteNoBucket,
-			fmt.Errorf("x: %w", storage.ErrArchiveSize):            offsiteSizeMismatch,
+			&storage.S3Error{Reason: storage.S3ReasonRefused}:                                                          offsiteUnreachable,
+			&storage.S3Error{Reason: storage.S3ReasonNotS3}:                                                            offsiteUnreachable,
+			&storage.S3Error{Reason: storage.S3ReasonSignature}:                                                        offsiteDenied,
+			&storage.S3Error{Reason: storage.S3ReasonWrongRegion}:                                                      offsiteNoBucket,
+			fmt.Errorf("x: %w", storage.ErrArchiveSize):                                                                offsiteSizeMismatch,
 			&storage.S3Error{Reason: storage.S3ReasonOther, Detail: netguard.ErrBlocked.Error() + ": 169.254.169.254"}: offsiteUnreachable,
-			errors.New("disk on fire"):                             offsiteFailed,
+			errors.New("disk on fire"):                                                                                 offsiteFailed,
 		} {
 			if got := offsiteCodeOf(err); got != want {
 				t.Errorf("%v: %s, want %s", err, got, want)
@@ -200,7 +202,7 @@ func (f *fakeOffsite) Put(ctx context.Context, name string, file *os.File, size 
 	}
 	info, err := file.Stat()
 	if err != nil || info.Size() != size {
-		return fmt.Errorf("fake put: size %d, file %v %v", size, info, err)
+		return fmt.Errorf("fake put: size %d, file %v: %w", size, info, err)
 	}
 	sent(size)
 	f.objs[name] = size

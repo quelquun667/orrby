@@ -138,7 +138,9 @@ type offsiteLastJSON struct {
 }
 
 // end is when the copy ended.
-func (l offsiteLastJSON) end() time.Time { return l.At.Add(time.Duration(l.DurationMS) * time.Millisecond) }
+func (l offsiteLastJSON) end() time.Time {
+	return l.At.Add(time.Duration(l.DurationMS) * time.Millisecond)
+}
 
 // offsiteBucketJSON is the bucket as the last copy that listed it saw it.
 type offsiteBucketJSON struct {
