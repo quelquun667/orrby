@@ -7,25 +7,31 @@
 	import ArchiveList from '#lib/components/backup/ArchiveList.svelte';
 	import BackupNow from '#lib/components/backup/BackupNow.svelte';
 	import ProgressPanel from '#lib/components/backup/ProgressPanel.svelte';
+	import OffsitePanel from '#lib/components/backup/OffsitePanel.svelte';
 	import SchedulePanel from '#lib/components/backup/SchedulePanel.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
 	import SaveBar from '#lib/forms/SaveBar.svelte';
+	import { pending } from '#lib/forms/pending.svelte.ts';
 	import * as m from '#lib/paraglide/messages.js';
 	import { POLL_MS, runningLabel, shouldPoll } from '#lib/serverbackup/rules.ts';
+	import { createPendingGroup } from '#lib/serverbackup/pending-group.svelte.ts';
 	import type { BackupState } from '#lib/serverbackup/types.ts';
 
 	/*
 	 * Administration > Backup (1.4, #23): "Back up now", the automatic backup
 	 * with its settings and its last result, the files of the folder, and the
 	 * progress of what runs. The page reads GET /admin/backup once, and again
-	 * every 2 seconds only while a backup runs (`shouldPoll`): it never turns
+	 * every 2 seconds only while a backup or an off-site copy runs (`shouldPoll`): it never turns
 	 * for nothing. The state is kept as the server gave it; the settings keep
 	 * their own draft until "Save".
 	 */
 	let status = $state<'loading' | 'ready' | 'error'>('loading');
 	let backup = $state<BackupState | null>(null);
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	// The automatic backup and the off-site copy are two forms under one "Save".
+	const group = createPendingGroup();
+	$effect(() => pending.register(group.source));
 
 	async function expired() {
 		session.expire();
@@ -99,8 +105,9 @@
 			running={backup.running !== null}
 			onstarted={() => void poll()}
 		/>
-		<SchedulePanel state={backup} onstate={keep} />
+		<SchedulePanel state={backup} onstate={keep} register={group.register} />
 		<ArchiveList archives={backup.archives} />
+		<OffsitePanel state={backup} onstate={keep} register={group.register} />
 	{/if}
 </section>
 

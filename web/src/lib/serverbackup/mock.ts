@@ -10,6 +10,7 @@ import type {
 	RestoreManifestResponse,
 	RestoreRequest,
 	RestoreState,
+	RestoreUpload,
 	ServerBackupApi
 } from './types.ts';
 
@@ -24,11 +25,12 @@ import type {
  * `offsite` (an off-site copy on, its last copy done) and `offsitefailed`
  * (its last copy failed: the overview's alert says so);
  * `&restore=` the restore at setup: `empty` (no file in the folder),
- * `running`, `failed`, `done`.
+ * `running`, `failed`, `done`, `s3stopped` (a download from a bucket left
+ * half-way by a restart: the keys are asked again).
  */
 
 export type BackupDemo = 'set' | 'failed' | 'running' | 'samedisk' | 'offsite' | 'offsitefailed';
-export type RestoreDemo = 'empty' | 'running' | 'failed' | 'done';
+export type RestoreDemo = 'empty' | 'running' | 'failed' | 'done' | 's3stopped';
 
 export interface MockServerBackupContext {
 	delay(): Promise<void>;
@@ -316,6 +318,41 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 		};
 	}
 
+	/* ---- The download from a bucket: 8 s for the whole archive, from where it was ---- */
+	const BUCKET_MS = 8_000;
+	const stoppedUpload = (): RestoreUpload => ({
+		id: 'mock-s3-download',
+		size: 1.4 * GIB,
+		received: Math.round(0.42 * 1.4 * GIB),
+		name: folderArchives[0]?.name ?? nameAt(context.now() - DAY),
+		source: 's3',
+		s3: {
+			endpoint: 'https://s3.eu-west-3.amazonaws.com',
+			region: 'eu-west-3',
+			bucket: 'alex-orrby-copies',
+			prefix: 'orrby-backups/',
+			pathStyle: false
+		}
+	});
+	let bucketDownload: { startedAt: number; from: number; upload: RestoreUpload } | null = null;
+	function bucketState(): Pick<RestoreState, 'upload' | 'download'> {
+		if (!bucketDownload) {
+			return restoreDemo === 's3stopped'
+				? {
+						upload: stoppedUpload(),
+						download: { upload_id: 'mock-s3-download', state: 'stopped', error: null }
+					}
+				: { upload: null, download: null };
+		}
+		const { upload, startedAt, from } = bucketDownload;
+		const share = Math.min(1, (context.now() - startedAt) / BUCKET_MS);
+		const received = Math.round(from + (upload.size - from) * share);
+		return {
+			upload: { ...upload, received },
+			download: share < 1 ? { upload_id: upload.id, state: 'running', error: null } : null
+		};
+	}
+
 	const validTime = (time: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
 
 	return {
@@ -398,8 +435,7 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			context.checkSetupCode(code);
 			return {
 				folder: { path: '/data/server-backups', archives: folderArchives },
-				upload: null,
-				download: null,
+				...bucketState(),
 				job: job()
 			};
 		},
@@ -490,7 +526,7 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			if (!request.s3.endpoint || !request.s3.bucket) {
 				throw new ApiError(422, 'validation', 'Some fields are not valid');
 			}
-			return { archives: folderArchives.slice(0, 1), truncated: false };
+			return { archives: folderArchives.slice(0, 3), truncated: false };
 		},
 		async restoreS3Download(code, request) {
 			await context.delay();
@@ -498,22 +534,23 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			const archive = folderArchives.find((a) => a.name === request.name);
 			if (!archive)
 				throw new ApiError(404, 'backup_not_found', 'That backup is not in the bucket');
-			return {
-				upload: {
-					id: 'mock-s3-download',
-					size: archive.size,
-					received: 0,
-					name: archive.name,
-					source: 's3',
-					s3: {
-						endpoint: request.s3.endpoint,
-						region: request.s3.region,
-						bucket: request.s3.bucket,
-						prefix: request.s3.prefix ?? '',
-						pathStyle: request.s3.pathStyle
-					}
+			const resumed = restoreDemo === 's3stopped' && archive.name === stoppedUpload().name;
+			const upload: RestoreUpload = {
+				id: 'mock-s3-download',
+				size: archive.size,
+				received: resumed ? stoppedUpload().received : 0,
+				name: archive.name,
+				source: 's3',
+				s3: {
+					endpoint: request.s3.endpoint,
+					region: request.s3.region,
+					bucket: request.s3.bucket,
+					prefix: request.s3.prefix ?? '',
+					pathStyle: request.s3.pathStyle
 				}
 			};
+			bucketDownload = { startedAt: context.now(), from: upload.received, upload };
+			return { upload };
 		}
 	};
 }

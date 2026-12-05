@@ -4295,5 +4295,140 @@
 	"restore_err_upload_busy": "Un autre envoi est encore en cours d’écriture. Attendez qu’il finisse, ou réessayez dans une minute.",
 	"restore_err_storage": "Le compartiment S3 de la sauvegarde ne répond pas. Vérifiez le réseau et les droits, puis réessayez.",
 	"restore_err_generic": "La restauration a échoué. Le journal du serveur en donne la raison.",
-	"restore_err_internal": "La restauration a échoué de façon inattendue. Réessayez ; si cela continue, regardez le journal du serveur."
+	"restore_err_internal": "La restauration a échoué de façon inattendue. Réessayez ; si cela continue, regardez le journal du serveur.",
+	"field_s3_key_saved_placeholder": "•••••• enregistrée",
+	"field_s3_key_saved_hint": "Enregistrée. Laissez vide pour la garder, ou saisissez les deux clés pour les remplacer.",
+	"offsite_title": "Copie hors du serveur",
+	"offsite_text": "Après chaque sauvegarde écrite dans le dossier, Orrby en envoie une copie dans un compartiment S3, puis efface du compartiment les plus anciennes. Une sauvegarde qui reste sur le serveur est perdue avec lui : la copie, elle, survit. Seules les sauvegardes automatiques et « Lancer maintenant » sont copiées. Éteinte par défaut.",
+	"offsite_lost_warning": "Notez la phrase de passe et les clés ailleurs que sur ce serveur : sans elles, la copie ne sert à rien.",
+	"offsite_switch": "Copier les sauvegardes dans un compartiment S3",
+	"offsite_keep": "Archives gardées dans le compartiment",
+	"offsite_keep_hint": "De 1 à 365. Après chaque copie, les plus anciennes au-delà de ce nombre sont effacées du compartiment.",
+	"offsite_err_keep": "Indiquez un nombre de 1 à 365.",
+	"offsite_prefix_label": "Dossier des copies dans le compartiment",
+	"offsite_prefix_hint": "Obligatoire. Les copies vont dans ce dossier, et seules elles y sont effacées. Un dossier par serveur : deux serveurs dans le même dossier effaceraient leurs copies l’un de l’autre.",
+	"offsite_same_bucket": "Ce compartiment est aussi celui des fichiers du serveur, sous un autre dossier. Si le compartiment est perdu ou vidé, les fichiers et leurs copies disparaissent ensemble : préférez un autre compartiment.",
+	"offsite_err_overlap": "Les copies doivent aller ailleurs que dans les fichiers du serveur : choisissez un autre compartiment, ou un dossier hors du leur.",
+	"offsite_err_test_failed": "Orrby n’a pas pu écrire dans ce compartiment avec ces réglages : rien n’est enregistré.",
+	"offsite_err_fields": "Vérifiez les champs signalés.",
+	"offsite_err_vault_locked": "Le coffre des secrets est verrouillé : les clés ne peuvent être ni gardées ni lues.",
+	"offsite_err_busy": "Orrby est occupé par d’autres essais de connexion à un compartiment. Réessayez dans un instant.",
+	"offsite_saved": "La copie hors du serveur est enregistrée.",
+	"offsite_run": "Copier maintenant",
+	"offsite_run_busy": "Lancement…",
+	"offsite_run_started": "La copie est lancée.",
+	"offsite_run_needs_save": "Enregistrez d’abord les modifications.",
+	"offsite_run_needs_on": "Activez et enregistrez d’abord la copie.",
+	"offsite_run_running": "Une copie est déjà en cours.",
+	"offsite_err_off": "La copie est éteinte : activez-la et enregistrez d’abord.",
+	"offsite_err_running": "Une copie est déjà en cours.",
+	"offsite_err_backup_running": "Une sauvegarde est en cours : la copie partira juste après elle.",
+	"offsite_running_title": "Une copie est en cours",
+	"offsite_running_sending": "Envoi de {name}",
+	"offsite_running_listing": "Lecture du compartiment",
+	"offsite_running_counts": "Envoyées : {sent}, effacées : {removed}",
+	"offsite_trigger_after_backup": "après une sauvegarde",
+	"offsite_trigger_retry": "nouvelle tentative",
+	"offsite_trigger_enabled": "à l’activation",
+	"offsite_trigger_now": "à la demande",
+	"offsite_last_title": "Dernière copie",
+	"offsite_last_none": "Aucune copie n’a encore été faite.",
+	"offsite_last_ok": "Réussie",
+	"offsite_last_failed": "Échouée",
+	"offsite_last_stopped": "Interrompue",
+	"offsite_error_stopped": "La copie s’est arrêtée parce qu’Orrby s’arrêtait. Elle reprendra d’elle-même.",
+	"offsite_last_summary": "Lancée {trigger}, en {seconds} s.",
+	"offsite_last_sent": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 archive envoyée",
+				"countPlural=other": "{count} archives envoyées"
+			}
+		}
+	],
+	"offsite_last_removed": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 archive effacée du compartiment",
+				"countPlural=other": "{count} archives effacées du compartiment"
+			}
+		}
+	],
+	"offsite_warning_title": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Le fournisseur a refusé d’effacer 1 ancienne archive",
+				"countPlural=other": "Le fournisseur a refusé d’effacer {count} anciennes archives"
+			}
+		}
+	],
+	"offsite_warning_text": "Elles restent dans le compartiment, et la copie reste réussie. Vérifiez le verrouillage d’objets et les droits de la clé, ou ajoutez chez le fournisseur une règle de cycle de vie qui efface les anciennes.",
+	"offsite_next_retry": "Nouvelle tentative automatique vers {date}.",
+	"offsite_error_unreachable": "Le compartiment n’a pas répondu : adresse, réseau ou certificat. Vérifiez l’adresse du service et qu’Orrby peut l’atteindre.",
+	"offsite_error_denied": "Le service a refusé les clés ou l’opération. Vérifiez les clés, leurs droits sur le dossier des copies, et l’heure de ce serveur.",
+	"offsite_error_no_bucket": "Le compartiment n’existe pas, ou il est dans une autre région. Vérifiez son nom et la région.",
+	"offsite_error_size_mismatch": "L’archive envoyée n’a pas la bonne taille dans le compartiment : elle a été effacée. La copie réessaiera.",
+	"offsite_error_overlaps": "Le stockage des fichiers a changé et recouvre maintenant le dossier des copies. Choisissez un autre compartiment ou un autre dossier.",
+	"offsite_error_keys_missing": "Les clés de la copie ne sont pas lisibles : le coffre est verrouillé, ou elles manquent. Saisissez-les de nouveau.",
+	"offsite_error_folder": "Orrby ne peut pas lire le dossier des sauvegardes.",
+	"offsite_error_failed": "La copie a échoué. Le journal du serveur en donne la raison.",
+	"offsite_bucket_title": "Dans le compartiment",
+	"offsite_bucket_seen": "Vu à la fin de la dernière copie, le {date}.",
+	"offsite_bucket_empty": "Aucune sauvegarde dans le compartiment au moment de cette lecture.",
+	"offsite_bucket_none": "Le compartiment n’a pas encore été lu : il le sera à la première copie.",
+	"offsite_bucket_label": "Sauvegardes du compartiment, de la plus récente à la plus ancienne",
+	"restore_source_bucket": "Depuis un compartiment S3",
+	"restore_bucket_text": "Orrby télécharge lui-même la sauvegarde depuis le compartiment où elle a été copiée. Les clés ne servent qu’à ce téléchargement et ne sont gardées nulle part : une clé en lecture seule suffit.",
+	"restore_bucket_open": "Choisir une sauvegarde dans un compartiment",
+	"restore_bucket_prefix_label": "Dossier des copies dans le compartiment",
+	"restore_bucket_prefix_hint": "Celui où les copies ont été rangées, par exemple orrby-backups/.",
+	"restore_bucket_list": "Voir les sauvegardes",
+	"restore_bucket_list_busy": "Lecture du compartiment…",
+	"restore_bucket_found_label": "Sauvegardes du compartiment, de la plus récente à la plus ancienne",
+	"restore_bucket_empty": "Aucune sauvegarde (fichier .orrby) à cet endroit du compartiment. Vérifiez le dossier.",
+	"restore_bucket_truncated": "Seules les 100 plus récentes sont montrées.",
+	"restore_bucket_download": "Télécharger la sauvegarde choisie",
+	"restore_bucket_download_busy": "Démarrage…",
+	"restore_bucket_downloading": "Téléchargement de {name}",
+	"restore_bucket_done": "{name} est téléchargée sur le serveur.",
+	"restore_bucket_resume_title": "Un téléchargement est resté en route",
+	"restore_bucket_resume_text": "{name} : {received} sur {size}. Saisissez de nouveau les clés d’accès, le reste est déjà rempli : le téléchargement reprendra là où il s’est arrêté.",
+	"restore_bucket_failed_title": "Le téléchargement s’est arrêté",
+	"restore_bucket_resume": "Reprendre le téléchargement",
+	"restore_bucket_resume_busy": "Reprise…",
+	"restore_bucket_abandon": "Abandonner le téléchargement",
+	"restore_bucket_abandon_failed": "Le téléchargement n’a pas été abandonné : Orrby le garde. {reason}",
+	"restore_bucket_fields": "Vérifiez les champs signalés.",
+	"restore_err_s3_changed": "La sauvegarde a changé dans le compartiment pendant le téléchargement. Recommencez : il repartira de zéro.",
+	"journal_backup_offsite_settings": "{actor} a changé la copie hors du serveur{detail}",
+	"journal_backup_offsite_copy_ok": "La copie hors du serveur a réussi{detail}",
+	"journal_backup_offsite_copy_failed": "La copie hors du serveur a échoué{detail}",
+	"journal_backup_offsite_copy_stopped": "La copie hors du serveur a été interrompue par l’arrêt d’Orrby",
+	"journal_backup_part_bucket": "compartiment {bucket}",
+	"journal_backup_part_keys_changed": "clés changées",
+	"journal_backup_part_warnings": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 effacement refusé",
+				"countPlural=other": "{count} effacements refusés"
+			}
+		}
+	],
+	"journal_offsite_reason_unreachable": "compartiment injoignable",
+	"journal_offsite_reason_denied": "accès refusé",
+	"journal_offsite_reason_no_bucket": "compartiment introuvable",
+	"journal_offsite_reason_size_mismatch": "taille incorrecte",
+	"journal_offsite_reason_overlaps": "recouvre les fichiers",
+	"journal_offsite_reason_keys_missing": "clés absentes",
+	"journal_offsite_reason_folder": "dossier illisible",
+	"journal_offsite_reason_failed": "erreur du serveur",
+	"admin_overview_offsite_alert": "La dernière copie hors du serveur a échoué le {date}."
 }

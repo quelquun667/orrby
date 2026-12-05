@@ -61,6 +61,8 @@ export function withConfirmDemo(
 			...api.serverBackup,
 			saveSchedule: guarded(api.serverBackup.saveSchedule),
 			run: guarded(api.serverBackup.run),
+			saveOffsite: guarded(api.serverBackup.saveOffsite),
+			runOffsite: guarded(api.serverBackup.runOffsite),
 			confirmDownload: guarded(api.serverBackup.confirmDownload),
 			confirmArchive: guarded(api.serverBackup.confirmArchive)
 		},
