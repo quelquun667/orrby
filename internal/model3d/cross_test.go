@@ -153,6 +153,12 @@ func crossCases(t *testing.T) []crossCase {
 		{Name: "3mf empty tags under the token limit", Format: "3mf", Data: model(tri3MF+strings.Repeat("<a/>", 500_000), item), Want: "ok", Triangles: 1, MaxTriangles: 1000},
 		// glTF: every node visit counts, shared or not.
 		{Name: "gltf 32 levels of shared empty nodes", Format: "gltf", Data: sharedNodes(32), Want: "too_large"},
+		// No triangle is corrupt, not an empty model: a scene of one empty node, and a
+		// mesh of lines only.
+		{Name: "gltf scene of one empty node", Format: "gltf", Data: sharedNodes(1), Want: "corrupt"},
+		{Name: "gltf mesh of lines only", Format: "gltf", Data: []byte(`{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],` +
+			`"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"mode":1}]}],` +
+			`"accessors":[{"count":8,"componentType":5126,"type":"VEC3"}]}`), Want: "corrupt"},
 	}
 	for _, name := range []string{"cube.stl", "cube-bin.stl", "cube.obj", "cube.3mf", "cube.glb", "cube.gltf"} {
 		f := name[strings.LastIndex(name, ".")+1:]

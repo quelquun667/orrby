@@ -159,6 +159,8 @@ export function checkGltf(doc: unknown, limits: MeshLimits): { triangles: number
 		triangles += trianglesOfNode(root, 1);
 		if (triangles > limits.maxTriangles) throw new MeshError('too_large');
 	}
+	// As the server (internal/model3d/gltf.go): a scene with no triangle is not a model.
+	if (triangles === 0) throw new MeshError('corrupt');
 	return { triangles };
 }
 

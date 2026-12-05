@@ -125,7 +125,8 @@ describe('checkGltf, every node visit counted', () => {
 			i + 1 < depth ? { children: [i + 1, i + 1] } : mesh ? { mesh: 0 } : {}
 		),
 		meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
-		accessors: [{ count: 0 }]
+		// A mesh of one triangle on the last level: a scene with none is corrupt.
+		accessors: [{ count: mesh ? 3 : 0 }]
 	});
 
 	it('refuses 32 levels of empty nodes, each holding the next twice, before the loader', () => {
@@ -136,7 +137,20 @@ describe('checkGltf, every node visit counted', () => {
 
 	it('walks 19 levels, under the 1 000 000 visits of the server, not 20', () => {
 		// 2^19 - 1 visits in all (524 287); 2^20 - 1 is over (1 048 575).
-		expect(checkGltf(shared(19), DEFAULT_MESH_LIMITS)).toEqual({ triangles: 0 });
-		expect(code(() => checkGltf(shared(20), DEFAULT_MESH_LIMITS))).toBe('too_large');
+		expect(checkGltf(shared(19, true), DEFAULT_MESH_LIMITS)).toEqual({ triangles: 2 ** 18 });
+		expect(code(() => checkGltf(shared(20, true), DEFAULT_MESH_LIMITS))).toBe('too_large');
+	});
+
+	it('refuses 22 levels (4 M visits) at the limit: by the answer, not by a hang', () => {
+		// Without the limit the walk ends (4 194 303 visits, some seconds) and answers
+		// "ok" or "corrupt": the assertion fails, where 32 levels (2^32) would never end.
+		const started = performance.now();
+		expect(code(() => checkGltf(shared(22, true), DEFAULT_MESH_LIMITS))).toBe('too_large');
+		expect(performance.now() - started).toBeLessThan(2_000);
+	});
+
+	it('refuses a scene with no triangle, as the server', () => {
+		expect(code(() => checkGltf(shared(1), DEFAULT_MESH_LIMITS))).toBe('corrupt');
+		expect(code(() => checkGltf(shared(3), DEFAULT_MESH_LIMITS))).toBe('corrupt');
 	});
 });
