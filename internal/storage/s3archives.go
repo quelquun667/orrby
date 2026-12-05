@@ -63,7 +63,14 @@ var (
 	// ErrArchiveSize: after a Put, the bucket holds another size than sent
 	// (the short object is removed).
 	ErrArchiveSize = errors.New("storage: the bucket holds another size than sent")
+	// ErrListTooLong: the listing of a bucket went past maxListEntries
+	// entries (a service that pages without end would fill the memory).
+	ErrListTooLong = errors.New("storage: bucket listing too long")
 )
+
+// maxListEntries bounds the entries List reads, refused names included:
+// far more archives than a server keeps (365 at most in a copy).
+const maxListEntries = 50_000
 
 // archiveExt ends every archive name (serverbackup.Ext, which storage
 // cannot import).
@@ -94,13 +101,18 @@ func (a *S3Archives) object(name string) (string, error) {
 // List lists the objects directly under the prefix (not recursive) whose
 // name ValidArchiveName takes. limit 0: all; otherwise at most limit, and
 // truncated says whether more were there. S3 lists in the order of the
-// names: a limit keeps the first names, not the newest.
+// names: a limit keeps the first names, not the newest. Past
+// maxListEntries entries read (any name), it stops with ErrListTooLong.
 func (a *S3Archives) List(ctx context.Context, limit int) (objs []ArchiveObject, truncated bool, err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel() // stops minio-go's listing when we stop early
+	read := 0
 	for obj := range a.client.ListObjects(ctx, a.cfg.Bucket, minio.ListObjectsOptions{Prefix: a.cfg.Prefix}) {
 		if obj.Err != nil {
 			return nil, false, wrapS3(ctx, "list", obj.Err)
+		}
+		if read++; read > maxListEntries {
+			return nil, false, fmt.Errorf("%w: over %d entries", ErrListTooLong, maxListEntries)
 		}
 		name, ok := strings.CutPrefix(obj.Key, a.cfg.Prefix)
 		if !ok || !ValidArchiveName(name) {
