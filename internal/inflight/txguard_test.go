@@ -25,7 +25,8 @@ var txExempt = map[string]string{ //nolint:gosec // function names and their rea
 	"internal/addonhost/apply.go:eraseLocked": "an administrator's plan",
 	"internal/secrets/secrets.go:eraseAll":    "the vault's reset",
 	// The server's start, before it serves: no request exists yet.
-	"internal/db/inspect.go:RecordBootOf": "the count of a start",
+	"internal/db/inspect.go:RecordBootOf":                      "the count of a start",
+	"internal/api/offsite_restore.go:PauseOffsiteAfterRestore": "the first start of a restored server",
 	// A device's sync: let in by its own device token, never a session.
 	"internal/addons/devices/store.go:inTx": "a device token",
 	// The components' handlers run on the request's own context, which a
