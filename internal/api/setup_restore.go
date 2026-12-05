@@ -413,7 +413,8 @@ func (s *Server) restoreSourcePath(ctx context.Context, req restoreRequest) (pat
 	switch {
 	case src.Folder != nil && src.Upload == nil:
 		name, dir := *src.Folder, s.restoreBackupDir()
-		if !folderArchiveName(name, s.restore.parseName) || dir == "" || name != filepath.Base(name) {
+		// folderArchiveName takes a single name only, never a path.
+		if !folderArchiveName(name, s.restore.parseName) || dir == "" {
 			return "", "", errBackupNotFound
 		}
 		path = filepath.Join(dir, name)

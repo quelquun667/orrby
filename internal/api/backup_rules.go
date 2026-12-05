@@ -266,8 +266,8 @@ func folderArchiveTime(name string, modTime time.Time, parse func(string) (time.
 	if at, ok := parse(name); ok {
 		return at, true
 	}
-	stem, ok := strings.CutSuffix(name, serverbackup.Ext)
-	if !ok || stem == "" {
+	// ".orrby" alone is hidden: plainBackupFolderName refused it above.
+	if !strings.HasSuffix(name, serverbackup.Ext) {
 		return time.Time{}, false
 	}
 	return modTime, true
