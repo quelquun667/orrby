@@ -510,8 +510,9 @@ func TestRestoreUploadCutThenResumed(t *testing.T) {
 	if ids := re.srv.restoreUploadIDs(); len(ids) != 1 {
 		t.Errorf("uploads = %v", ids)
 	}
-	// Only creation, HEAD and PATCH; no bytes with the creation.
-	wantError(t, re.tus(http.MethodDelete, restoreUploadBase+other, ""), http.StatusMethodNotAllowed, "method_not_allowed")
+	// No download nor PUT (DELETE: TestRestoreUploadDeleted); no bytes with
+	// the creation.
+	wantError(t, re.tus(http.MethodPut, restoreUploadBase+other, ""), http.StatusMethodNotAllowed, "method_not_allowed")
 	wantError(t, re.tus(http.MethodGet, restoreUploadBase+other, ""), http.StatusMethodNotAllowed, "method_not_allowed")
 	wantError(t, re.tus(http.MethodPost, "/api/v1/setup/restore/upload/", "good", "Upload-Length", "4",
 		"Content-Type", "application/offset+octet-stream"), http.StatusBadRequest, "bad_request")

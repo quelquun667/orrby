@@ -24,6 +24,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/tus/tusd/v2/pkg/filestore"
@@ -193,9 +195,10 @@ func (s *Server) setupRestoreRoutes(r chi.Router) {
 	} else {
 		h = http.StripPrefix(strings.TrimSuffix(restoreUploadBase, "/"), s.serveRestoreUpload(h))
 	}
-	// Creation, HEAD and PATCH only (tus core): chi answers the others 405.
+	// Creation, HEAD and PATCH (tus core), DELETE (termination) and OPTIONS
+	// (what the server offers): chi answers the others 405.
 	for _, p := range []string{"/setup/restore/upload", "/setup/restore/upload/*"} {
-		for _, m := range []string{http.MethodPost, http.MethodHead, http.MethodPatch} {
+		for _, m := range []string{http.MethodPost, http.MethodHead, http.MethodPatch, http.MethodDelete, http.MethodOptions} {
 			r.Method(m, p, h)
 		}
 	}
@@ -296,6 +299,34 @@ type restoreUpload struct {
 	ID       string `json:"id"`
 	Size     int64  `json:"size"`
 	Received int64  `json:"received"`
+	// Name is the tus metadata "filename" sent with the creation, cleaned
+	// (restoreUploadName); "" without one. The wizard resumes an upload only
+	// for a file of that name and size.
+	Name string `json:"name"`
+}
+
+// maxRestoreUploadName bounds the name an upload keeps, in bytes.
+const maxRestoreUploadName = 255
+
+// restoreUploadName cleans the name a client gives an upload: valid UTF-8,
+// no control character, maxRestoreUploadName bytes at most (cut between two
+// characters). Pure.
+func restoreUploadName(name string) string {
+	name = strings.ToValidUTF8(name, "")
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, name)
+	if len(name) > maxRestoreUploadName {
+		cut := maxRestoreUploadName
+		for cut > 0 && !utf8.RuneStart(name[cut]) {
+			cut--
+		}
+		name = name[:cut]
+	}
+	return name
 }
 
 func (s *Server) setupRestoreStatus(w http.ResponseWriter, r *http.Request) {
@@ -943,6 +974,15 @@ func (d restoreStore) GetUpload(ctx context.Context, id string) (tusd.Upload, er
 	return restoreUploadFile{u}, nil
 }
 
+// AsTerminatableUpload lets tusd remove an upload (DELETE): the files of
+// the upload under the wrapper.
+func (d restoreStore) AsTerminatableUpload(u tusd.Upload) tusd.TerminatableUpload {
+	if f, ok := u.(restoreUploadFile); ok {
+		u = f.Upload
+	}
+	return d.FileStore.AsTerminatableUpload(u)
+}
+
 type restoreUploadFile struct{ tusd.Upload }
 
 func (u restoreUploadFile) WriteChunk(ctx context.Context, offset int64, src io.Reader) (int64, error) {
@@ -966,7 +1006,9 @@ func (s *Server) newRestoreTus() (http.Handler, error) {
 		return nil, fmt.Errorf("create the restore upload folder: %w", err)
 	}
 	composer := tusd.NewStoreComposer()
-	composer.UseCore(restoreStore{restoreUploadStore(dir)})
+	up := restoreStore{restoreUploadStore(dir)}
+	composer.UseCore(up)
+	composer.UseTerminater(up)
 	memorylocker.New().UseIn(composer)
 	return tusd.NewHandler(tusd.Config{
 		StoreComposer:           composer,
@@ -987,7 +1029,8 @@ func restoreUploadFits(free uint64, size int64) bool {
 }
 
 // beforeRestoreUpload checks a new upload's size against the free space,
-// drops the client's metadata, and removes the upload made before: one at a
+// keeps of the client's metadata only its cleaned "filename"
+// (restoreUploadName), and removes the upload made before: one at a
 // time. serveRestoreUpload holds createMu and patchMu: no PATCH writes to the
 // uploads removed here, so their bytes are free once they are removed, and
 // after this check only the new upload's declared size can be written.
@@ -1008,12 +1051,17 @@ func (s *Server) beforeRestoreUpload(ev tusd.HookEvent) (tusd.HTTPResponse, tusd
 	for _, id := range s.restoreUploadIDs() {
 		s.removeRestoreUpload(id)
 	}
-	return none, tusd.FileInfoChanges{MetaData: tusd.MetaData{}}, nil
+	return none, tusd.FileInfoChanges{MetaData: tusd.MetaData{
+		"filename": restoreUploadName(ev.Upload.MetaData["filename"]),
+	}}, nil
 }
 
 // serveRestoreUpload checks a tus request of the restore before tusd runs:
 // the setup guard and code on every request, creation (POST, without
-// bytes), HEAD and PATCH only, and no new bytes while a restore runs.
+// bytes), HEAD, PATCH, DELETE and OPTIONS only, and no new bytes while a
+// restore runs. A DELETE (tus termination) has the creation's guards: not
+// while a restore runs (409 restore_running) nor while a PATCH writes (409
+// upload_busy), and not while a restore picks its archive (createMu).
 func (s *Server) serveRestoreUpload(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if m := r.Header.Get("X-HTTP-Method-Override"); r.Method == http.MethodPost && m != "" {
@@ -1046,6 +1094,25 @@ func (s *Server) serveRestoreUpload(next http.Handler) http.Handler {
 				return
 			}
 			defer s.restore.patchMu.Unlock()
+		case id != "" && r.Method == http.MethodDelete:
+			s.restore.createMu.Lock()
+			defer s.restore.createMu.Unlock()
+			if s.restoreBusy() {
+				writeRestoreRunning(w)
+				return
+			}
+			if !s.restore.patchMu.TryLock() {
+				writeError(w, http.StatusConflict, "upload_busy",
+					"The upload is being received: wait for it to end, then try again.")
+				return
+			}
+			defer s.restore.patchMu.Unlock()
+			if !uploadIDPattern.MatchString(id) || !slices.Contains(s.restoreUploadIDs(), id) {
+				writeError(w, http.StatusNotFound, "not_found", "No such upload.")
+				return
+			}
+		case r.Method == http.MethodOptions:
+			// What the server offers (Tus-Extension), and nothing else.
 		case id != "" && (r.Method == http.MethodHead || r.Method == http.MethodPatch):
 			if r.Method == http.MethodPatch {
 				// Held until tusd has written the bytes; the id is looked up
@@ -1128,7 +1195,8 @@ func (s *Server) currentRestoreUpload(ctx context.Context) (*restoreUpload, erro
 		if err != nil {
 			return nil, err
 		}
-		return &restoreUpload{ID: id, Size: info.Size, Received: info.Offset}, nil
+		return &restoreUpload{ID: id, Size: info.Size, Received: info.Offset,
+			Name: restoreUploadName(info.MetaData["filename"])}, nil
 	}
 	return nil, nil
 }
