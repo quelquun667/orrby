@@ -128,10 +128,24 @@ type gltfReader struct {
 	visits  int
 	onPath  []bool
 	buf     []byte
+	infos   map[int64]*meshInfo
+	rec     *recorder // its steps: the node visits, the blocks of a buffer
 }
 
-func readGLTF(r io.ReaderAt, size int64, f Format, lim Limits) (*Mesh, error) {
-	g := &gltfReader{lim: lim, b: newBudget(f, size, lim), glb: f == GLB, data: map[int64][]byte{}}
+// meshInfo is what one instance of a mesh adds, worked out at its first
+// visit: a node visit then costs the same whatever the number of
+// primitives of its mesh (100 000 primitives under 1 000 000 visits took
+// minutes). live is the primitives the second pass fills, those that have
+// vertices: each of their instances adds vertices, which are charged.
+type meshInfo struct {
+	tris, verts int64
+	dropped     int
+	live        []int
+}
+
+func readGLTF(r *recorder, size int64, f Format, lim Limits) (*Mesh, error) {
+	g := &gltfReader{lim: lim, b: newBudget(f, size, lim), glb: f == GLB, data: map[int64][]byte{},
+		infos: map[int64]*meshInfo{}, rec: r}
 	var js []byte
 	if g.glb {
 		var h [20]byte
@@ -307,14 +321,27 @@ func (g *gltfReader) walk(i int64, parent mat4, depth int, fill bool) error {
 	if g.visits++; g.visits > maxVisits {
 		return tooLarge("gltf: more than %d node visits", maxVisits)
 	}
+	if err := g.rec.step(); err != nil {
+		return err
+	}
 	n := &d.Nodes[i]
 	world := parent.mul(n.local())
 	if n.Mesh != nil {
 		if *n.Mesh < 0 || *n.Mesh >= int64(len(d.Meshes)) {
 			return corrupt("gltf: mesh %d", *n.Mesh)
 		}
-		for k := range d.Meshes[*n.Mesh].Primitives {
-			if err := g.primitive(&d.Meshes[*n.Mesh].Primitives[k], world, fill); err != nil {
+		mi, err := g.mesh(*n.Mesh)
+		if err != nil {
+			return err
+		}
+		if !fill {
+			g.tris, g.verts, g.dropped = sat(g.tris, mi.tris), sat(g.verts, mi.verts), g.dropped+mi.dropped
+		}
+		for _, k := range mi.live {
+			if !fill {
+				break
+			}
+			if err := g.primitive(&d.Meshes[*n.Mesh].Primitives[k], world); err != nil {
 				return err
 			}
 		}
@@ -329,45 +356,79 @@ func (g *gltfReader) walk(i int64, parent mat4, depth int, fill bool) error {
 	return nil
 }
 
-func (g *gltfReader) primitive(p *gltfPrim, world mat4, fill bool) error {
-	mode := int64(4)
+// mesh is the meshInfo of mesh i, worked out at its first visit: every
+// primitive is checked, its triangles and vertices counted.
+func (g *gltfReader) mesh(i int64) (*meshInfo, error) {
+	if mi := g.infos[i]; mi != nil {
+		return mi, nil
+	}
+	mi := &meshInfo{}
+	prims := g.doc.Meshes[i].Primitives
+	for k := range prims {
+		pc, err := g.check(&prims[k])
+		if err != nil {
+			return nil, err
+		}
+		if !pc.ok {
+			mi.dropped++
+			continue
+		}
+		mi.tris, mi.verts = sat(mi.tris, pc.tris), sat(mi.verts, pc.pos.count)
+		switch {
+		case pc.pos.count > 0:
+			mi.live = append(mi.live, k)
+		case pc.indexed && pc.idx.count > 0:
+			// Every index is out of a POSITION of no vertex.
+			return nil, corrupt("gltf: index out of 0 vertices")
+		}
+	}
+	g.infos[i] = mi
+	return mi, nil
+}
+
+// primCheck is a primitive checked: ok is false for one that is left out
+// (another mode, no POSITION, a sparse accessor or one without bufferView).
+type primCheck struct {
+	ok       bool
+	pos, idx view
+	indexed  bool
+	mode     int64
+	tris     int64
+}
+
+func (g *gltfReader) check(p *gltfPrim) (primCheck, error) {
+	c := primCheck{mode: 4, indexed: p.Indices != nil}
 	if p.Mode != nil {
-		mode = *p.Mode
+		c.mode = *p.Mode
 	}
-	if (mode != 4 && mode != 5 && mode != 6) || p.Attributes.Position == nil {
-		if !fill {
-			g.dropped++
-		}
-		return nil
+	if (c.mode != 4 && c.mode != 5 && c.mode != 6) || p.Attributes.Position == nil {
+		return c, nil
 	}
-	pos, ok, err := g.accessor(*p.Attributes.Position, true)
-	if err != nil || !ok {
-		if !fill && err == nil {
-			g.dropped++
+	var err error
+	if c.pos, c.ok, err = g.accessor(*p.Attributes.Position, true); err != nil || !c.ok {
+		return c, err
+	}
+	n := c.pos.count
+	if c.indexed {
+		if c.idx, c.ok, err = g.accessor(*p.Indices, false); err != nil || !c.ok {
+			return c, err
 		}
+		n = c.idx.count
+	}
+	c.tris = n / 3
+	if c.mode != 4 {
+		c.tris = max(n-2, 0)
+	}
+	return c, nil
+}
+
+// primitive fills one instance of a live primitive, checked by mesh.
+func (g *gltfReader) primitive(p *gltfPrim, world mat4) error {
+	c, err := g.check(p)
+	if err != nil {
 		return err
 	}
-	var idx view
-	n := pos.count
-	if p.Indices != nil {
-		idx, ok, err = g.accessor(*p.Indices, false)
-		if err != nil || !ok {
-			if !fill && err == nil {
-				g.dropped++
-			}
-			return err
-		}
-		n = idx.count
-	}
-	tris := n / 3
-	if mode != 4 {
-		tris = max(n-2, 0)
-	}
-	if !fill {
-		g.tris, g.verts = sat(g.tris, tris), sat(g.verts, pos.count)
-		return nil
-	}
-	return g.fill(pos, idx, p.Indices != nil, mode, world)
+	return g.fill(c.pos, c.idx, c.indexed, c.mode, world)
 }
 
 // accessor checks accessor i before any read: its type, its stride, and
@@ -471,6 +532,9 @@ func (g *gltfReader) each(v view, fn func(b []byte) error) error {
 	per := max(int64(len(g.buf))/v.stride, 1)
 	for i := int64(0); i < v.count; i += per {
 		k := min(per, v.count-i)
+		if err := g.rec.step(); err != nil {
+			return err
+		}
 		chunk := g.buf[:(k-1)*v.stride+v.elem]
 		if err := readFull(v.src, chunk, v.off+i*v.stride); err != nil {
 			return err

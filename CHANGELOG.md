@@ -10,6 +10,13 @@ published.
 
 ## [Unreleased]
 
+### Fixed
+
+- **3D thumbnails stay quick on hostile files**: a glTF whose nodes share a
+  mesh of many primitives is read in a fraction of a second, no longer in
+  minutes, and a 3D thumbnail that runs out of time stops reading its file
+  at once instead of keeping the processor busy.
+
 ## [1.4.0] - 2026-12-05
 
 You can now back up the whole server in one file, and bring it back on a new

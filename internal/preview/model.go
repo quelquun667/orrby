@@ -22,7 +22,7 @@ const (
 // drawModel reads and draws the 3D model r (size bytes, format f); a
 // variable so that tests can stand in a model without the readers.
 var drawModel = func(ctx context.Context, r io.ReaderAt, size int64, f model3d.Format, lim model3d.Limits) (*image.NRGBA, error) {
-	m, err := model3d.Read(r, size, f, lim)
+	m, err := model3d.ReadContext(ctx, r, size, f, lim)
 	if err != nil {
 		return nil, err
 	}

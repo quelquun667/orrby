@@ -291,3 +291,31 @@ func TestGateAtReadsWithinSize(t *testing.T) {
 		t.Errorf("ReadAt after close = %v", err)
 	}
 }
+
+// countingAt counts the reads of a model's source.
+type countingAt struct {
+	r     io.ReaderAt
+	reads int
+}
+
+func (c *countingAt) ReadAt(p []byte, off int64) (int, error) {
+	c.reads++
+	return c.r.ReadAt(p, off)
+}
+
+// drawModel hands its context to the reader: a drawing given up on stops
+// its reading too, even in a loop that no longer reads the file (the gate
+// stops only the reads).
+func TestDrawModelStopsTheReader(t *testing.T) {
+	stl := []byte("solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid t\n")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	src := &countingAt{r: bytes.NewReader(stl)}
+	_, err := drawModel(ctx, src, int64(len(stl)), model3d.STL, modelLimits(DefaultLimits))
+	if !errors.Is(err, context.Canceled) || src.reads != 0 {
+		t.Fatalf("drawModel = %v after %d reads, want context.Canceled before any", err, src.reads)
+	}
+	if _, err := drawModel(t.Context(), &countingAt{r: bytes.NewReader(stl)}, int64(len(stl)), model3d.STL, modelLimits(DefaultLimits)); err != nil {
+		t.Fatalf("drawModel of a live context = %v", err)
+	}
+}
