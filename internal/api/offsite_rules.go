@@ -36,7 +36,7 @@ const (
 	offsiteKeysMissing    = "offsite_keys_missing"
 	offsiteFolderBad      = "offsite_folder_unreadable"
 	offsiteFailed         = "offsite_failed"
-	offsiteStopped        = "offsite_stopped" // Orrby stopped during the copy: no alert
+	offsiteStopped        = "offsite_stopped" // Orrby stopped, or a PUT changed the settings: no alert
 	offsiteRemoveRefusedW = "offsite_remove_refused"
 )
 
@@ -52,7 +52,7 @@ var offsiteMessages = map[string]string{
 	offsiteKeysMissing: "The keys of the bucket cannot be read: the secret store is locked, or they are missing.",
 	offsiteFolderBad:   "The backup folder cannot be read.",
 	offsiteFailed:      "The copy failed: the server log says why.",
-	offsiteStopped:     "Orrby stopped during the copy: it starts again soon after Orrby does.",
+	offsiteStopped:     "The copy stopped before its end: Orrby was stopping, or its settings changed. It starts again if it is on.",
 }
 
 // offsiteErrorJSON is last.error for code.

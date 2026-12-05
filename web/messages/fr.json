@@ -4337,7 +4337,7 @@
 	"offsite_last_ok": "Réussie",
 	"offsite_last_failed": "Échouée",
 	"offsite_last_stopped": "Interrompue",
-	"offsite_error_stopped": "La copie s’est arrêtée parce qu’Orrby s’arrêtait. Elle reprendra d’elle-même.",
+	"offsite_error_stopped": "La copie s’est arrêtée avant la fin : Orrby s’arrêtait, ou ses réglages ont changé. Elle reprendra d’elle-même si elle est activée.",
 	"offsite_last_summary": "Lancée {trigger}, en {seconds} s.",
 	"offsite_last_sent": [
 		{
