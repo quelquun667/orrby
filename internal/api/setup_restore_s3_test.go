@@ -116,11 +116,17 @@ func TestRestoreIntoS3Bucket(t *testing.T) {
 	// The new installation restores it: the bucket answers the probe, and
 	// the objects are put in it.
 	re := newRestoreEnv(t)
+	// An earlier try of a local archive left an object: of no use to a
+	// server that stores in a bucket, it goes, and the bucket gets no ledger.
+	re.leaveEarlierTry(ledgerKeyX)
 	m, end, err := serverbackup.Restore(ctx, &archive, pass, serverbackup.Target{
 		DataDir: re.data, KnownSchema: re.srv.restore.known, Storage: re.srv.openRestoredStorage,
 	}, nil)
 	if err != nil {
 		t.Fatalf("restore to the bucket: %v", err)
+	}
+	if re.objectThere(ledgerKeyX) || !re.ledgerGone() {
+		t.Errorf("after a restore to a bucket: local object there %v, ledger %v", re.objectThere(ledgerKeyX), re.ledger())
 	}
 	if m.Storage.Kind != storage.KindS3 || len(end.Missing) != 0 {
 		t.Errorf("manifest storage %+v, missing %v", m.Storage, end.Missing)

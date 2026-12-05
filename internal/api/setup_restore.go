@@ -150,6 +150,9 @@ func (s *Server) initRestore(o RestoreOptions, setupDone bool) {
 		if err := os.RemoveAll(dir); err != nil {
 			s.logger.Warn("restore: remove the uploads left", "error", err.Error())
 		}
+		// A restore that succeeded, or a setup, then a crash before the
+		// ledger went: the objects the database does not name go.
+		s.settleRestoreLedger(context.Background(), namedBy(s.q))
 		return
 	}
 	s.sweepRestoreUploads(time.Now())
@@ -714,6 +717,11 @@ func (s *Server) runRestore(ctx context.Context, leave func(), path, upload, pas
 	if upload != "" {
 		s.removeRestoreUpload(upload)
 	}
+	// The restored database names what the restore wrote: the ledger is of
+	// no more use (a crash before this line: the next start removes it).
+	if err := writeRestoreLedger(s.restoreLedgerPath(), nil); err != nil {
+		s.logger.Warn("restore: remove the ledger", "error", err.Error())
+	}
 	s.logger.Info("restore finished: Orrby restarts to open the restored server")
 	done = true
 }
@@ -755,14 +763,25 @@ func (s *Server) openRestoredStorage(ctx context.Context, dbPath string, key []b
 	if status.State != storage.StateReady {
 		return nil, fmt.Errorf("%w: %s", errStorageUnreachable, status.State)
 	}
+	q := store.New(conn)
 	if status.Kind != storage.KindS3 {
-		s.adoptOwnSweepMarker(ctx, conn, st)
-		return st, nil
+		// The objects an earlier try left that this archive does not name go
+		// (restore_ledger.go); the others are kept for the resume.
+		mine := s.startRestoreLedger(ctx, st, q, false)
+		s.adoptOwnSweepMarker(ctx, conn, st, mine)
+		return ledgerStorage{Storage: st, path: s.restoreLedgerPath()}, nil
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, restoreProbeTimeout)
 	defer cancel()
 	if _, err := st.Stat(probeCtx, restoreProbeKey); err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return nil, fmt.Errorf("%w: %w", errStorageUnreachable, err)
+	}
+	// The restored server stores in its bucket: what an earlier try left in
+	// the local storage is of no use. The bucket gets no ledger.
+	if local, err := s.localRestoreStorage(); err != nil {
+		s.logger.Warn("restore: open the local storage to remove what an earlier restore left", "error", err.Error())
+	} else {
+		s.startRestoreLedger(ctx, local, q, true)
 	}
 	return unreachableOnError{st}, nil
 }
@@ -778,13 +797,15 @@ func (s *Server) openRestoredStorage(ctx context.Context, dbPath string, key []b
 // start rolls the marker, as after a crash between two steps of
 // rollSweepMarker. The storage is not written, so a restore that fails
 // leaves this installation's sweep as it was, and a new try decides again.
+// The objects of the ledger (mine) are this installation's: an earlier try
+// of a restore wrote them, and they are not counted as another server's.
 // Anything else (another database's marker, an object the restored database
 // does not name, an error) changes nothing: the restored server's sweep
 // holds until an administrator removes the marker. A bucket is not
 // concerned: a new installation stores in its local folder until its setup
 // ends, so its marker is never in one.
-func (s *Server) adoptOwnSweepMarker(ctx context.Context, conn *sql.DB, st storage.Storage) {
-	mark, err := s.ownSweepMarkerAlone(ctx, store.New(conn), st)
+func (s *Server) adoptOwnSweepMarker(ctx context.Context, conn *sql.DB, st storage.Storage, mine map[string]bool) {
+	mark, err := s.ownSweepMarkerAlone(ctx, store.New(conn), st, mine)
 	if err == nil && mark != "" {
 		_, err = conn.ExecContext(ctx, `UPDATE settings SET value = ? WHERE key = ?`, mark, sweepNextTokenSetting)
 	}
@@ -798,9 +819,10 @@ func (s *Server) adoptOwnSweepMarker(ctx context.Context, conn *sql.DB, st stora
 var errForeignObject = errors.New("an object the restored database does not name")
 
 // ownSweepMarkerAlone returns the token of st's marker when this
-// installation left it and the restored database (q) names every other
-// object of st (in use or queued, as the sweep reads it); "" otherwise.
-func (s *Server) ownSweepMarkerAlone(ctx context.Context, q *store.Queries, st storage.Storage) (string, error) {
+// installation left it and every other object of st is named by the
+// restored database (q: in use or queued, as the sweep reads it) or is in
+// mine, the restore ledger; "" otherwise.
+func (s *Server) ownSweepMarkerAlone(ctx context.Context, q *store.Queries, st storage.Storage, mine map[string]bool) (string, error) {
 	l, ok := st.(storage.Lister)
 	if !ok {
 		return "", nil
@@ -821,7 +843,7 @@ func (s *Server) ownSweepMarkerAlone(ctx context.Context, q *store.Queries, st s
 		return "", nil
 	}
 	err = l.List(ctx, func(o storage.Listed) error {
-		if o.Key == sweepMarkerKey {
+		if o.Key == sweepMarkerKey || mine[o.Key] {
 			return nil
 		}
 		refs, err := q.BlobKeyRefs(ctx, sql.NullString{String: o.Key, Valid: true})
