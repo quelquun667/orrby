@@ -146,6 +146,7 @@ GET /api/v1/admin/backup response .offsite.last.warnings[] object
 GET /api/v1/admin/backup response .offsite.last.warnings[].code string
 GET /api/v1/admin/backup response .offsite.last.warnings[].name string
 GET /api/v1/admin/backup response .offsite.next_retry_at string(time) nullable
+GET /api/v1/admin/backup response .offsite.paused_after_restore boolean
 GET /api/v1/admin/backup response .offsite.running object nullable
 GET /api/v1/admin/backup response .offsite.running.bytes_done number
 GET /api/v1/admin/backup response .offsite.running.bytes_total number
@@ -1034,6 +1035,7 @@ GET /api/v1/setup/restore response .download.error.findings[].params.* any
 GET /api/v1/setup/restore response .download.error.findings[].reason string optional
 GET /api/v1/setup/restore response .download.error.findings[].status string
 GET /api/v1/setup/restore response .download.error.message string
+GET /api/v1/setup/restore response .download.error.reason string optional
 GET /api/v1/setup/restore response .download.state string
 GET /api/v1/setup/restore response .download.upload_id string
 GET /api/v1/setup/restore response .folder object
@@ -1062,6 +1064,7 @@ GET /api/v1/setup/restore response .job.error.findings[].params.* any
 GET /api/v1/setup/restore response .job.error.findings[].reason string optional
 GET /api/v1/setup/restore response .job.error.findings[].status string
 GET /api/v1/setup/restore response .job.error.message string
+GET /api/v1/setup/restore response .job.error.reason string optional
 GET /api/v1/setup/restore response .job.objects_done number
 GET /api/v1/setup/restore response .job.objects_total number
 GET /api/v1/setup/restore response .job.state string
@@ -1800,6 +1803,7 @@ POST /api/v1/admin/backup/offsite/run response .offsite.last.warnings[] object
 POST /api/v1/admin/backup/offsite/run response .offsite.last.warnings[].code string
 POST /api/v1/admin/backup/offsite/run response .offsite.last.warnings[].name string
 POST /api/v1/admin/backup/offsite/run response .offsite.next_retry_at string(time) nullable
+POST /api/v1/admin/backup/offsite/run response .offsite.paused_after_restore boolean
 POST /api/v1/admin/backup/offsite/run response .offsite.running object nullable
 POST /api/v1/admin/backup/offsite/run response .offsite.running.bytes_done number
 POST /api/v1/admin/backup/offsite/run response .offsite.running.bytes_total number
@@ -1886,6 +1890,7 @@ POST /api/v1/admin/backup/run response .offsite.last.warnings[] object
 POST /api/v1/admin/backup/run response .offsite.last.warnings[].code string
 POST /api/v1/admin/backup/run response .offsite.last.warnings[].name string
 POST /api/v1/admin/backup/run response .offsite.next_retry_at string(time) nullable
+POST /api/v1/admin/backup/run response .offsite.paused_after_restore boolean
 POST /api/v1/admin/backup/run response .offsite.running object nullable
 POST /api/v1/admin/backup/run response .offsite.running.bytes_done number
 POST /api/v1/admin/backup/run response .offsite.running.bytes_total number
@@ -2638,6 +2643,7 @@ PUT /api/v1/admin/backup/offsite response .offsite.last.warnings[] object
 PUT /api/v1/admin/backup/offsite response .offsite.last.warnings[].code string
 PUT /api/v1/admin/backup/offsite response .offsite.last.warnings[].name string
 PUT /api/v1/admin/backup/offsite response .offsite.next_retry_at string(time) nullable
+PUT /api/v1/admin/backup/offsite response .offsite.paused_after_restore boolean
 PUT /api/v1/admin/backup/offsite response .offsite.running object nullable
 PUT /api/v1/admin/backup/offsite response .offsite.running.bytes_done number
 PUT /api/v1/admin/backup/offsite response .offsite.running.bytes_total number
@@ -2731,6 +2737,7 @@ PUT /api/v1/admin/backup/schedule response .offsite.last.warnings[] object
 PUT /api/v1/admin/backup/schedule response .offsite.last.warnings[].code string
 PUT /api/v1/admin/backup/schedule response .offsite.last.warnings[].name string
 PUT /api/v1/admin/backup/schedule response .offsite.next_retry_at string(time) nullable
+PUT /api/v1/admin/backup/schedule response .offsite.paused_after_restore boolean
 PUT /api/v1/admin/backup/schedule response .offsite.running object nullable
 PUT /api/v1/admin/backup/schedule response .offsite.running.bytes_done number
 PUT /api/v1/admin/backup/schedule response .offsite.running.bytes_total number
@@ -2940,6 +2947,7 @@ error body .error.findings[].params.* any
 error body .error.findings[].reason string optional
 error body .error.findings[].status string
 error body .error.message string
+error body .error.reason string optional
 error busy
 error challenge_expired
 error code_unavailable
@@ -3107,10 +3115,6 @@ map (*Server).writeDownloadStarted upload
 map (*Server).writeImportError error
 map (*Server).writeLinks cursor
 map (*Server).writeLinks links
-map writeS3Unreachable error
-map writeS3Unreachable error.code
-map writeS3Unreachable error.message
-map writeS3Unreachable error.reason
 route * /api/v1/addons/{id}/*
 route * /api/v1/public/{token}/upload
 route * /api/v1/public/{token}/upload/*
