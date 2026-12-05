@@ -30,8 +30,9 @@ package api
 // and before the ledger is removed leaves keys the restored database names,
 // which the next start keeps, then removes the ledger.
 //
-// A restore to a bucket (S3) writes no ledger: what it leaves in the bucket
-// is the bucket's, as the restored database names it.
+// A restore to a bucket (S3) has its own ledger, restore-written-s3, which
+// carries the bucket's identity and notes only the objects the restore
+// created where nothing was (restore_ledger_s3.go).
 
 import (
 	"bufio"
@@ -190,24 +191,7 @@ func (s *Server) pruneRestoreLedger(ctx context.Context, st storage.Storage,
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, k := range keys {
-		if keep != nil {
-			ok, err := keep(ctx, k)
-			if err != nil {
-				s.logger.Warn("restore: read whether an object of an earlier restore is named", "key", k, "error", err.Error())
-				failed = append(failed, k)
-				continue
-			}
-			if ok {
-				kept = append(kept, k)
-				continue
-			}
-		}
-		if err := st.Delete(ctx, k); err != nil {
-			s.logger.Warn("restore: remove an object of an earlier restore", "key", k, "error", err.Error())
-			failed = append(failed, k)
-		}
-	}
+	kept, failed = s.pruneKeys(ctx, st, keys, keep)
 	return kept, failed, nil
 }
 
