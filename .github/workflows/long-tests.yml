@@ -49,3 +49,5 @@ jobs:
         run: .github/scripts/long-tests.sh -timeout 60m
       - name: Fuzz the 3D readers
         run: for f in FuzzReadSTL FuzzReadOBJ FuzzRead3MF FuzzRead3MFModel FuzzReadGLB; do go test -run '^$' -fuzz "^$f\$" -fuzztime 60s -fuzzminimizetime 5s ./internal/model3d/ || exit 1; done
+      - name: Fuzz the calendar object reader
+        run: go test -run '^$' -fuzz '^FuzzParse$' -fuzztime 60s -fuzzminimizetime 5s ./internal/addon/calobj/

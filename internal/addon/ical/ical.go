@@ -56,6 +56,13 @@ type Prop struct {
 	Params map[string][]string
 	// Value is as written, unfolded: a TEXT value is still escaped (Text).
 	Value string
+	// Raw is the line as read: its bytes in the input, folds, line ends
+	// and the empty lines after it included; "" for a line built by the
+	// code. Encode writes Raw when set: clear it when you change the line.
+	Raw string
+
+	gap   int      // 1 + the children of its component read before it; 0 when built
+	order []string // the names of Params in the order read
 }
 
 // Param is the first value of the parameter name, "" when absent.
@@ -79,6 +86,8 @@ type Component struct {
 	// reader: it keeps only its first SUMMARY, to name it, and no child.
 	// The caller skips it (too_large).
 	TooLarge bool
+
+	begin, end string // the BEGIN and END lines as read
 }
 
 // Get returns the first property name.
@@ -142,7 +151,7 @@ func Decode(r io.Reader, fn func(cal, c *Component) error) (*Component, error) {
 	// VCALENDAR's own properties.
 	used, calUsed := 0, 0
 	for {
-		line, err := lr.next()
+		line, raw, err := lr.next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
@@ -168,6 +177,9 @@ func Decode(r io.Reader, fn func(cal, c *Component) error) (*Component, error) {
 				if name != "VCALENDAR" {
 					return nil, ErrInvalid
 				}
+				if !seen {
+					cal.begin = raw
+				}
 				seen = true
 				stack = append(stack, cal)
 				continue
@@ -178,12 +190,13 @@ func Decode(r io.Reader, fn func(cal, c *Component) error) (*Component, error) {
 			if used += cost; used > MaxComponent && len(stack) >= 2 {
 				stack[1].drop()
 			}
-			stack = append(stack, &Component{Name: name})
+			stack = append(stack, &Component{Name: name, begin: raw})
 		case "END":
 			if len(stack) == 0 || strings.ToUpper(p.Value) != stack[len(stack)-1].Name {
 				return nil, ErrInvalid
 			}
 			done := stack[len(stack)-1]
+			done.end = raw
 			stack = stack[:len(stack)-1]
 			switch len(stack) {
 			case 0: // the end of a VCALENDAR
@@ -219,6 +232,7 @@ func Decode(r io.Reader, fn func(cal, c *Component) error) (*Component, error) {
 			if len(top.Props) >= MaxProps {
 				return nil, ErrInvalid
 			}
+			p.Raw, p.gap = raw, len(top.Children)+1
 			top.Props = append(top.Props, p)
 		}
 	}
@@ -242,81 +256,104 @@ func (c *Component) drop() {
 }
 
 // lineReader reads unfolded lines: a line that starts with a space or a tab
-// goes on the one before it. CRLF and LF both end a line.
+// goes on the one before it. CRLF and LF both end a line. Each line comes
+// with its bytes as read: its folds and line ends, the empty lines after
+// it, and for the first one the empty lines and the byte order mark before
+// it, so that writing them back gives the input again.
 type lineReader struct {
 	r       *bufio.Reader
 	pending []byte
+	raw     []byte // the bytes of pending as read
+	lead    []byte // what was read before the first line
 	have    bool
 	eof     bool
 	first   bool
 }
 
-// physical reads one line as written, without its end, at most MaxLine
-// bytes.
-func (l *lineReader) physical() ([]byte, error) {
-	var out []byte
+// maxRaw bounds the bytes of one line as read: folds every few bytes or
+// empty lines after it cost more than the line itself.
+const maxRaw = 4 * MaxLine
+
+// physical reads one line as written, without its end and the byte order
+// mark of the file, at most MaxLine bytes; raw is it as read.
+func (l *lineReader) physical() (out, raw []byte, err error) {
 	for {
 		chunk, err := l.r.ReadSlice('\n')
-		if len(out)+len(chunk) > MaxLine+2 {
-			return nil, ErrInvalid
+		if len(raw)+len(chunk) > MaxLine+2 {
+			return nil, nil, ErrInvalid
 		}
-		out = append(out, chunk...)
+		raw = append(raw, chunk...)
 		if errors.Is(err, bufio.ErrBufferFull) {
 			continue
 		}
 		if err != nil && !errors.Is(err, io.EOF) {
-			return nil, err
+			return nil, nil, err
 		}
-		if errors.Is(err, io.EOF) && len(out) == 0 {
-			return nil, io.EOF
+		if errors.Is(err, io.EOF) && len(raw) == 0 {
+			return nil, nil, io.EOF
 		}
-		out = bytes.TrimSuffix(out, []byte("\n"))
+		out = bytes.TrimSuffix(raw, []byte("\n"))
 		out = bytes.TrimSuffix(out, []byte("\r"))
 		if !l.first {
 			l.first = true
 			out = bytes.TrimPrefix(out, []byte("\xEF\xBB\xBF"))
 		}
-		return out, nil
+		return out, raw, nil
 	}
 }
 
-// next returns the next unfolded line that is not empty.
-func (l *lineReader) next() (string, error) {
+// next returns the next unfolded line that is not empty, and its bytes as
+// read.
+func (l *lineReader) next() (line, raw string, err error) {
 	for {
 		if l.eof {
 			if l.have {
 				l.have = false
-				return string(l.pending), nil
+				return string(l.pending), string(l.raw), nil
 			}
-			return "", io.EOF
+			return "", "", io.EOF
 		}
-		b, err := l.physical()
+		b, r, err := l.physical()
 		if errors.Is(err, io.EOF) {
 			l.eof = true
 			continue
 		}
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		if len(b) > 0 && (b[0] == ' ' || b[0] == '\t') {
 			if !l.have {
-				return "", ErrInvalid
+				return "", "", ErrInvalid
 			}
-			if len(l.pending)+len(b)-1 > MaxLine {
-				return "", ErrInvalid
+			if len(l.pending)+len(b)-1 > MaxLine || len(l.raw)+len(r) > maxRaw {
+				return "", "", ErrInvalid
 			}
 			l.pending = append(l.pending, b[1:]...)
+			l.raw = append(l.raw, r...)
 			continue
 		}
 		if len(bytes.TrimSpace(b)) == 0 {
+			if !l.have {
+				l.lead = append(l.lead, r...)
+				if len(l.lead) > maxRaw {
+					return "", "", ErrInvalid
+				}
+				continue
+			}
+			if l.raw = append(l.raw, r...); len(l.raw) > maxRaw {
+				return "", "", ErrInvalid
+			}
 			continue
 		}
 		if l.have {
-			out := string(l.pending)
+			out, outRaw := string(l.pending), string(l.raw)
 			l.pending = append(l.pending[:0], b...)
-			return out, nil
+			l.raw = append(l.raw[:0], r...)
+			return out, outRaw, nil
 		}
 		l.pending, l.have = append(l.pending[:0], b...), true
+		l.raw = append(append(l.raw[:0], l.lead...), r...)
+		l.lead = nil
 	}
 }
 
@@ -384,6 +421,9 @@ func readLine(line string) (p Prop, values int, err error) {
 			}
 			if p.Params == nil {
 				p.Params = map[string][]string{}
+			}
+			if _, ok := p.Params[name]; !ok {
+				p.order = append(p.order, name)
 			}
 			p.Params[name] = append(p.Params[name], v)
 			values++

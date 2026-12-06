@@ -49,7 +49,7 @@ func (r Repeat) Valid() bool {
 // The years a date may fall in: they bound the work of NextAfter and
 // keep every date a plain four-digit year.
 const (
-	MinYear = 2000
+	MinYear = 1900 // birthdays from phones start the year of birth (#68)
 	MaxYear = 2999
 )
 
@@ -67,7 +67,7 @@ type Civil struct {
 var ErrCivil = errors.New("recur: invalid date or time")
 
 // ParseCivil reads a date "2006-01-02" and a time "15:04". The date must
-// exist (no 31 April) and its year be within 2000 to 2999.
+// exist (no 31 April) and its year be within 1900 to 2999.
 func ParseCivil(date, clock string) (Civil, error) {
 	if len(date) != 10 || len(clock) != 5 {
 		return Civil{}, ErrCivil
@@ -195,7 +195,7 @@ func NextAfter(c Civil, r Repeat, anchorDay int, anchorMonth time.Month, loc *ti
 			c = c.AddDays((days/step - 1) * step)
 		}
 	}
-	for range 13000 { // a monthly series over the 1000 years allowed
+	for range 14000 { // a monthly series over the 1100 years allowed
 		c = NextCivil(c, r, anchorDay, anchorMonth)
 		if c.Year > MaxYear {
 			return c, false
