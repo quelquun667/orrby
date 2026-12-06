@@ -146,7 +146,7 @@ func TestEncodePlaces(t *testing.T) {
 
 func TestParseRefuses(t *testing.T) {
 	ev := "BEGIN:VEVENT\r\nUID:a\r\nEND:VEVENT\r\n"
-	many := "BEGIN:VCALENDAR\r\n" + strings.Repeat(ev, maxChildren+1) + "END:VCALENDAR\r\n"
+	many := "BEGIN:VCALENDAR\r\n" + strings.Repeat(ev, MaxChildren+1) + "END:VCALENDAR\r\n"
 	for name, in := range map[string]string{
 		"empty":           "",
 		"not ical":        "hello\r\n",
@@ -166,8 +166,8 @@ func TestParseRefuses(t *testing.T) {
 			t.Errorf("%s: %v, want ErrInvalid", name, err)
 		}
 	}
-	if _, err := Parse(context.Background(), strings.NewReader("BEGIN:VCALENDAR\r\n"+strings.Repeat(ev, maxChildren)+"END:VCALENDAR\r\n")); err != nil {
-		t.Errorf("%d components: %v", maxChildren, err)
+	if _, err := Parse(context.Background(), strings.NewReader("BEGIN:VCALENDAR\r\n"+strings.Repeat(ev, MaxChildren)+"END:VCALENDAR\r\n")); err != nil {
+		t.Errorf("%d components: %v", MaxChildren, err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

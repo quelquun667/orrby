@@ -9,16 +9,16 @@ import (
 	"strings"
 )
 
-// maxChildren bounds the components directly under the VCALENDAR that
+// MaxChildren bounds the components directly under the VCALENDAR that
 // Parse reads: a calendar object holds one event or task, up to 1 000
-// occurrences changed, and its VTIMEZONEs.
-const maxChildren = 1001
+// occurrences changed and 20 VTIMEZONEs (calobj), and a few X- components.
+const MaxChildren = 1100
 
 // Parse reads one whole VCALENDAR, its components and theirs, keeping
 // every line as read (Prop.Raw), so that Encode gives the input back byte
 // for byte. Anything that is not exactly one VCALENDAR, or that passes the
 // limits of Decode (MaxLine, MaxDepth, MaxProps, MaxComponent, MaxParams,
-// MaxParamValues, MaxName), or holds more than 1 001 components under the
+// MaxParamValues, MaxName), or holds more than MaxChildren components under the
 // VCALENDAR, is ErrInvalid: nothing is dropped as Decode's TooLarge. The
 // caller bounds the size of r. ctx is looked at every 1 000 lines.
 func Parse(ctx context.Context, r io.Reader) (*Component, error) {
@@ -69,7 +69,7 @@ func Parse(ctx context.Context, r io.Reader) (*Component, error) {
 			}
 			parent := stack[len(stack)-1]
 			if len(stack) == 1 {
-				if len(parent.Children) >= maxChildren {
+				if len(parent.Children) >= MaxChildren {
 					return nil, ErrInvalid
 				}
 				used = cost
