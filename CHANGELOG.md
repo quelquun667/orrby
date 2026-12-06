@@ -12,10 +12,10 @@ published.
 
 ### Fixed
 
-- **A second restore into the same data folder** now always pauses the
-  off-site copy at its first start. Before, a pause mark that an earlier
-  restore could not remove was kept, and the copy could go on without its
-  pause.
+- **Restoring into a data folder where an earlier restore had left its
+  pause mark** (`restored-pause-pending`; the log said "remove the mark of
+  the pause after a restore") now pauses the off-site copy at the first
+  start too. Before, the copy could go on without its pause.
 
 ## [1.5.0] - 2026-12-06
 

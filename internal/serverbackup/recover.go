@@ -160,10 +160,13 @@ const PausePendingFile = "restored-pause-pending"
 // folder. A mark already there is replaced: one left by an earlier restore
 // that could not remove it holds an id the restored database may already
 // have recorded, and keeping it would skip the pause of this restore. A
-// Recover stopped after this step and run again writes yet another id, so
-// the copy is paused once more, which is harmless. The id is written to a
-// file aside and renamed over the mark: a stop leaves the old mark or the
-// new one, never a half-written id.
+// Recover stopped after this step and run again writes another id before
+// any pause: the copy is still paused once. The id is written to a file
+// aside and renamed over the mark: a stop leaves the old mark or the new
+// one, never a half-written id. A mark that cannot be removed at all (an
+// immutable file, another owner) cannot be renamed over either: the start
+// then fails here, rather than going on without the pause, until the file
+// is removed by hand (docs/backup-restore.md).
 func markPausePending(dataDir string) error {
 	path := filepath.Join(dataDir, PausePendingFile)
 	tmp := path + ".new"
