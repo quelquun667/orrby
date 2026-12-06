@@ -2,6 +2,26 @@
 
 Last checked: 2026-12-05, with Docker Compose and the `deploy/docker-compose.yml` of `main` at 413e6c8: the image of the tag `v1.3.0` (schema 38) updated to an image of 1.4.0 (schema 38 too), put back to 1.3.0 by changing the image only, then updated again; both images were built locally and tagged, so there was no `docker compose pull`. The trial used the project name `rel140a` (volume `rel140a_data`, where yours is `orrby_data`), the container name `rel140a-orrby` and port 18630 in place of `orrby` and 8080. "Without Docker" was not run. The sections "From X to Y" below keep the date and the trial of their own update: they were not run again.
 
+## From 1.4.0 to 1.5.0
+
+Last checked: 2026-12-06, against the migration `00039_previews_3d.sql`, the rules of [Compatibility](compatibility.md) and the pull requests of the off-site copy (#58) and of the 3D preview (#57), on a binary of those commits. **Not run on images**: no Docker update and no return to 1.4.0 were made for this section, so there is no measure of time or memory here. What was run, with a binary: the off-site copy and the restore from a bucket (see [Off-site copy](backup-restore.md#off-site-copy)).
+
+1. Back up first ([Back up and restore](backup-restore.md)) and note that you run 1.4.0.
+2. The Compose file has not changed since 1.4.0 (`deploy/` is identical in `main` and in the pull requests of this version): keep yours and your `docker-compose.override.yml`.
+3. Set `ORRBY_IMAGE_TAG=1.5.0`, then `docker compose pull` and `docker compose up -d` (with `--profile outils` when you run the Tools container).
+4. Read the log. The schema goes from 38 to 39, so **Orrby copies the database first** (`orrby-38-to-39-<date>.db` in `/data/backups`, UTC), then migrates. Wait for `database ready` with `schema_version` 39:
+
+   ```sh
+   docker logs orrby | grep -E 'copying|copied|database ready|listening'
+   ```
+
+   You should see `copying the database before migrating` (`from_schema` 38, `to_schema` 39), `database copied before migrating` with the path of the copy, `database ready` with `schema_version` 39, then `orrby listening` with `version` 1.5.0.
+5. **Thumbnails of 3D files.** The migration only adds: two triggers, and a line in the queue of previews for every STL, OBJ, 3MF, glTF and GLB file already in your spaces (by name: `.stl`, `.obj`, `.3mf`, `.gltf`, `.glb`). It changes no file and no row of `nodes`. After the start, Orrby reads each of these files **once, in the background**, to give it its type and its thumbnail ([3D files](configuration.md#3d-files)): one read per file, and on S3 one download of each. They wait for a free slot like every preview (`ORRBY_HEAVY_JOBS`), so a large collection fills in over a while. Nothing is wrong while a 3D file shows its icon; a file that cannot be drawn keeps it.
+6. **The off-site copy is off** after the update, and nothing is sent anywhere until an administrator turns it on ([Off-site copy](backup-restore.md#off-site-copy)). The setup wizard has a third way to restore, from a bucket.
+7. Nothing else changes for your data, accounts, links or tokens. The API only adds routes and fields (the off-site copy under `/api/v1/admin/backup/offsite`, the neighbours of a `.gltf` under `.../related`).
+
+To go back to 1.4.0: it refuses a database at schema 39 and changes nothing (exit code 1), **so you need the copy**. The message is `database schema 39 comes from a newer version of Orrby (this one knows up to 38): run that newer version, or restore a copy from /data/backups: see "Upgrade and roll back" in the README`. Follow [Roll back](#roll-back) with the copy `orrby-38-to-39-<date>.db`, which is the one dated just before the update. Without that copy (removed by hand), 1.4.0 cannot open the database: restore a backup of the volume or of the server taken with 1.4.0 or before ([Back up and restore](backup-restore.md)). What was done with 1.5 (the copies sent, the settings of the off-site copy) is lost with it; the archives already in the bucket stay there.
+
 ## From 1.3.0 to 1.4.0
 
 Last checked: 2026-12-05, on amd64, with Docker Compose: the 1.3.0 image (built from the tag `v1.3.0`) and the 1.4.0 image (built from `main` at 413e6c8), with the Compose file of `main`, which is identical to the one of 1.3.0. The backup and the restore were run again the same day with an image built from `main` at 73972fc, after the fixes of the restore; the update itself, the return to 1.3.0, the memory and the image size were not run again. The images were built locally and tagged, so there was no pull. One override file named the image and the container, and put the container on the host network (`network_mode: host`, `ORRBY_PORT=18630`, `ORRBY_BASE_URL=http://127.0.0.1:18630`, `ORRBY_TOOLS_LISTEN` empty, so no Tools container); the project name was `rel140a` (so its volume was `rel140a_data`, where yours is `orrby_data`).
