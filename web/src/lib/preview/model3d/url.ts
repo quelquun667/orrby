@@ -24,10 +24,13 @@ export function relatedPath(uri: string): string | null {
 		return null;
 	}
 	if (path === '' || path.startsWith('/') || /[\\:\0]/.test(path)) return null;
+	// "./textures/a.png" is the same file as "textures/a.png" (some exporters write it):
+	// the "." segments go, and the server's route never sees one.
+	const segments = path.split('/').filter((s) => s !== '.');
+	if (segments.length === 0 || segments.length > MAX_SEGMENTS) return null;
+	if (segments.some((s) => s === '' || s === '..')) return null;
+	path = segments.join('/');
 	if (new TextEncoder().encode(path).length > MAX_PATH_BYTES) return null;
-	const segments = path.split('/');
-	if (segments.length > MAX_SEGMENTS) return null;
-	if (segments.some((s) => s === '' || s === '.' || s === '..')) return null;
 	return path;
 }
 

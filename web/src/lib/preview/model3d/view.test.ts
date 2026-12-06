@@ -190,15 +190,27 @@ describe('the URL modifier of the glTF loader', () => {
 			'../secret.bin',
 			'a/../../b.bin',
 			'%2e%2e/secret.bin',
-			'./x.bin',
+			'./../secret.bin',
+			'.',
+			'./',
 			'/abs.bin',
 			'a\\b.bin',
 			'a/b/c/d/e.bin',
+			'./a/b/c/d/e.bin',
 			'a//b.bin'
 		]) {
 			expect(urls.modify(uri), uri).toBe(REFUSED_URL);
 		}
-		expect(urls.refused()).toBe(12);
+		expect(urls.refused()).toBe(15);
+	});
+
+	it('drops the "." segments of a relative path: the server never sees one', () => {
+		const urls = createUrlModifier((path) => `/related?path=${encodeURIComponent(path)}`);
+		expect(urls.modify('./x.bin')).toBe('/related?path=x.bin');
+		expect(urls.modify('./textures/./a.png')).toBe('/related?path=textures%2Fa.png');
+		expect(urls.modify('%2e/x.bin')).toBe('/related?path=x.bin');
+		expect(urls.modify('./a/b/c/d.bin')).toBe('/related?path=a%2Fb%2Fc%2Fd.bin');
+		expect(urls.refused()).toBe(0);
 	});
 
 	it('lets the blob: URLs of the loader itself through, and counts a relative path with no route', () => {
