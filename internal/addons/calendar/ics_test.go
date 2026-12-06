@@ -242,7 +242,7 @@ func TestICSSkips(t *testing.T) {
 	data := "BEGIN:VCALENDAR\r\n" +
 		ev("SUMMARY:\r\nDTSTART:20261204T090000Z\r\n") +
 		ev("SUMMARY:x\r\n") +
-		ev("SUMMARY:old\r\nDTSTART:19991204T090000Z\r\n") +
+		ev("SUMMARY:old\r\nDTSTART:18991204T090000Z\r\n") + // adapted (#68): MinYear is 1900
 		ev("SUMMARY:long\r\nDTSTART:20261204\r\nDTEND:20281204\r\n") +
 		ev("SUMMARY:big\r\nDTSTART:20261204\r\nDESCRIPTION:"+strings.Repeat("a", MaxDescription+1)+"\r\n") +
 		ev("SUMMARY:"+strings.Repeat("t", maxTitle+1)+"\r\nDTSTART:20261204\r\n") +
