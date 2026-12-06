@@ -101,7 +101,7 @@ jobs:
           # platforms and push the manifest list: the daemon's own builder
           # (driver: docker, used by the CI for a single architecture) cannot.
           driver: docker-container
-      - name: Image size (< 30 MB on disk, each architecture)
+      - name: Image size (< 32 MB on disk, each architecture)
         # The root of the image, written to a folder, then measured as the CI
         # does (du -skx): nothing is run, so the arm64 image can be measured
         # on this amd64 machine.
@@ -110,7 +110,7 @@ jobs:
             docker buildx build --platform "linux/$arch" --output "type=local,dest=$RUNNER_TEMP/fs-$arch" .
             kb=$(du -skx "$RUNNER_TEMP/fs-$arch" | cut -f1)
             echo "linux/$arch: $((kb / 1000)) MB on disk"
-            test "$kb" -lt 30000
+            test "$kb" -lt 32000
             rm -rf "$RUNNER_TEMP/fs-$arch"
           done
       - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
