@@ -8,6 +8,9 @@ coverage.out
 web/node_modules/
 web/build/
 web/.svelte-kit/
+# What a SvelteKit command run from the repository root leaves there.
+/.svelte-kit/
+/node_modules/
 
 # Runtime data
 /data/

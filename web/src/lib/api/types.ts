@@ -1,5 +1,5 @@
 import type { MyDataApi } from '#lib/account/data/types.ts';
-import type { BackupAlert, ServerBackupApi } from '#lib/serverbackup/types.ts';
+import type { BackupAlert, OffsiteApi, ServerBackupApi } from '#lib/serverbackup/types.ts';
 /*
  * The Orrby HTTP API contract, version 1. The backend implements exactly
  * this; the mock (mock.ts) and the real client (client.ts) both satisfy the
@@ -308,6 +308,11 @@ export type ServerErrorCode =
 	// GET /admin/backup/archives/{name} started from another site.
 	| 'cross_site'
 	| 'restore_running'
+	| 'offsite_off'
+	| 'offsite_running'
+	| 'offsite_overlaps_storage'
+	| 'restore_s3_unreachable'
+	| 'restore_s3_changed'
 	// A restore upload created while another one is still being written.
 	| 'upload_busy'
 	| 'restore_storage_unreachable'
@@ -4615,7 +4620,9 @@ export type AuditAction =
 	| 'backup.folder'
 	| 'backup.schedule'
 	| 'backup.archive_download'
-	| 'backup.restore';
+	| 'backup.restore'
+	| 'backup.offsite_settings'
+	| 'backup.offsite_copy';
 
 /** The "Kind of action" filter: the part of the action before the dot. */
 export type AuditArea =
@@ -4728,7 +4735,17 @@ export type AuditDetailKey =
 	| 'weekday'
 	| 'time'
 	| 'keep'
-	| 'passphrase_changed';
+	| 'passphrase_changed'
+	| 'endpoint'
+	| 'bucket'
+	| 'prefix'
+	| 'path_style'
+	| 'keys_changed'
+	| 'trigger'
+	| 'ok'
+	| 'sent'
+	| 'removed'
+	| 'warnings';
 
 export interface AuditResponse {
 	events: AuditEvent[];
@@ -5123,5 +5140,5 @@ export interface Api {
 	/** 1.3 (#8, #22): the section "My data" of My account, see account/data/types.ts. */
 	myData: MyDataApi;
 	/** 1.4 (#23): the backup of the whole server and its restore at setup, see serverbackup/types.ts. */
-	serverBackup: ServerBackupApi;
+	serverBackup: ServerBackupApi & OffsiteApi;
 }

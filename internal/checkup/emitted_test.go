@@ -107,6 +107,12 @@ func emitAll(t *testing.T) []emitted {
 			collect(set, S3Findings(rep)...)
 		}
 	}
+	// The off-site copy lists the bucket: keys that may not are a problem.
+	denied := storage.S3TestReport{ClockKnown: true, ListDenied: true}
+	for _, s := range steps {
+		denied.Steps = append(denied.Steps, storage.S3StepResult{Step: s, Outcome: storage.S3OK})
+	}
+	collect(set, OffsiteS3Findings(denied)...)
 	for _, skew := range []time.Duration{0, -2 * time.Minute, 11 * time.Minute} {
 		collect(set, S3Findings(storage.S3TestReport{ClockKnown: true, ClockSkew: skew,
 			Steps: []storage.S3StepResult{{Step: storage.S3StepClock, Outcome: storage.S3OK}}})...)

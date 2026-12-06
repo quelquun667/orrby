@@ -1,0 +1,16 @@
+{
+	"upload": {
+		"id": "64757e892924adcea4e3d79216ef4e6d",
+		"name": "orrby-backup-20261205T030000Z.orrby",
+		"received": 0,
+		"s3": {
+			"bucket": "backups",
+			"endpoint": "https://s3.example.test",
+			"pathStyle": true,
+			"prefix": "orrby-backups/",
+			"region": "us-east-1"
+		},
+		"size": 4,
+		"source": "s3"
+	}
+}

@@ -669,6 +669,8 @@ export function describeEvent(event: AuditEvent, locale: Locale = getLocale()): 
 		case 'backup.download':
 		case 'backup.folder':
 		case 'backup.schedule':
+		case 'backup.offsite_settings':
+		case 'backup.offsite_copy':
 		case 'backup.archive_download':
 		case 'backup.restore':
 			return describeBackupEvent(event, actor, locale) ?? generic();

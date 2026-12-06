@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/quelquun667/orrby/internal/secrets"
 )
@@ -70,7 +71,11 @@ func (c S3Config) Validate() map[string]string {
 	case strings.TrimSpace(c.Endpoint) == "":
 		fields["endpoint"] = fieldRequired
 	case err != nil, u.Scheme != "http" && u.Scheme != "https", u.Host == "", u.User != nil,
-		u.Path != "" && u.Path != "/", u.RawQuery != "", u.Fragment != "":
+		u.Path != "" && u.Path != "/", u.RawQuery != "", u.Fragment != "",
+		// A host beyond ASCII is written in its punycode form (xn--):
+		// Identity lowercases the host, and Unicode case folding would
+		// give two hosts one identity (the Kelvin sign U+212A and "k").
+		strings.ContainsFunc(u.Host, func(r rune) bool { return r > unicode.MaxASCII }):
 		fields["endpoint"] = fieldInvalid
 	}
 	if len(c.Region) > 64 || strings.ContainsAny(c.Region, " /\\") {
@@ -163,6 +168,10 @@ type S3TestReport struct {
 	// ClockKnown (the clock step is S3OK).
 	ClockSkew  time.Duration
 	ClockKnown bool
+	// ListDenied is true when the keys may not list the bucket. The storage
+	// does not need to list, so it is no failure here: callers that list
+	// (the off-site copy) make it one.
+	ListDenied bool
 }
 
 // S3TestTimeout bounds a whole TestS3.

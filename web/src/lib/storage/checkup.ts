@@ -76,7 +76,7 @@ export const KNOWN_REASONS: Record<CheckId, readonly string[]> = {
 	's3.reach': ['ok', 'dns', 'refused', 'timeout', 'tls', 'not_s3', 'other'],
 	's3.clock': ['ok', 'skewed', 'no_date'],
 	's3.credentials': ['ok', 'access_key', 'signature', 'time_skewed', 'denied', 'other'],
-	's3.bucket': ['ok', 'no_bucket', 'wrong_region', 'denied', 'other'],
+	's3.bucket': ['ok', 'no_bucket', 'wrong_region', 'denied', 'list_denied', 'other'],
 	's3.write': ['ok', 'denied', 'other'],
 	's3.read': ['ok', 'denied', 'mismatch', 'other'],
 	's3.delete': ['ok', 'denied', 'other'],

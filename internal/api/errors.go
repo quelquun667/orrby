@@ -26,6 +26,9 @@ type errorDetail struct {
 	AttemptsLeft *int `json:"attemptsLeft,omitempty"`
 	// Confirm says how to confirm, with 403 confirm_required (#329).
 	Confirm *confirmHow `json:"confirm,omitempty"`
+	// Reason comes with restore_s3_unreachable: a storage.S3Reason word,
+	// never the service's own message.
+	Reason string `json:"reason,omitempty"`
 }
 
 // maxBodyBytes caps JSON request bodies.

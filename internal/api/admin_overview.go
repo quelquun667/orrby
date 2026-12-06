@@ -63,8 +63,39 @@ type overviewJSON struct {
 	} `json:"refused30d"`
 	Findings []checkup.Finding `json:"findings"`
 	// BackupAlert: the last automatic backup of the server failed
-	// (issue #23); null otherwise.
-	BackupAlert *backupAlertJSON `json:"backup_alert"`
+	// (issue #23), or else the last off-site copy (kind, issue #54); null
+	// otherwise.
+	BackupAlert *overviewBackupAlertJSON `json:"backup_alert"`
+}
+
+// The kinds of backup_alert.
+const (
+	backupAlertBackup  = "backup"
+	backupAlertOffsite = "offsite"
+)
+
+// overviewBackupAlertJSON is backup_alert, with its kind.
+type overviewBackupAlertJSON struct {
+	Kind string `json:"kind"`
+	backupAlertJSON
+}
+
+// overviewBackupAlert is the backup's alert when there is one (without a
+// backup, no copy), else the off-site copy's; nil when neither.
+func (s *Server) overviewBackupAlert(ctx context.Context) (*overviewBackupAlertJSON, error) {
+	a, err := s.backupAlert(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if a != nil {
+		return &overviewBackupAlertJSON{Kind: backupAlertBackup, backupAlertJSON: *a}, nil
+	}
+	var copyAlert backupAlertJSON
+	ok, err := s.backupSettingJSON(ctx, offsiteAlertKey, &copyAlert)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return &overviewBackupAlertJSON{Kind: backupAlertOffsite, backupAlertJSON: copyAlert}, nil
 }
 
 func overviewEntries(list []quota.Entry) []overviewEntryJSON {
@@ -124,7 +155,7 @@ func (s *Server) adminOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Refused30d.Quota, out.Refused30d.FileType = int(quotaN), int(fileTypeN)
-	alert, err := s.backupAlert(ctx)
+	alert, err := s.overviewBackupAlert(ctx)
 	if err != nil {
 		s.internalError(w, r, fmt.Errorf("overview: backup alert: %w", err))
 		return
