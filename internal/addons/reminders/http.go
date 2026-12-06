@@ -591,6 +591,9 @@ func (a *Addon) createRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		if rem, err = writeItem(r.Context(), tx, h, caller.ID, nil, nil, d.reminder); err != nil {
 			return err
 		}
+		if err := purgeGone(r.Context(), tx, caller.ID, h.Now()); err != nil {
+			return err
+		}
 		if p.loc != nil {
 			return setHome(r.Context(), tx, caller.ID, p.loc.String())
 		}
@@ -686,6 +689,9 @@ func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		if rem, err = change(r.Context(), tx, h, rem, &in, p); err != nil {
 			return err
 		}
+		if err := purgeGone(r.Context(), tx, caller.ID, h.Now()); err != nil {
+			return err
+		}
 		if p.loc != nil {
 			return setHome(r.Context(), tx, caller.ID, p.loc.String())
 		}
@@ -706,7 +712,10 @@ func (a *Addon) deleteRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		}
 		// The links go with the reminder, in the same transaction; a trace
 		// of its name stays for the devices.
-		return deleteItem(r.Context(), tx, h, caller.ID, rem)
+		if err := deleteItem(r.Context(), tx, h, caller.ID, rem); err != nil {
+			return err
+		}
+		return purgeGone(r.Context(), tx, caller.ID, h.Now())
 	})
 	if err != nil {
 		fail(w, h, err)

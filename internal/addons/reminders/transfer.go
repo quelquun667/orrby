@@ -317,6 +317,9 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 	if err != nil {
 		return nil, err
 	}
+	if err := purgeGone(ctx, tx, owner, h.Now()); err != nil {
+		return nil, err
+	}
 	count, bytes, err := totals(ctx, tx, owner)
 	if err != nil {
 		return nil, err

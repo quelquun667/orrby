@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/quelquun667/orrby/internal/addon"
@@ -94,7 +95,7 @@ func bump(ctx context.Context, q querier, owner addon.UserID) (int64, error) {
 // (cols.href, else calobj.DefaultHref), and clears a trace of that name.
 // The stamps the text does not give are taken: created from prev or now,
 // updated now, a done time now (or prev's). The caller checks the
-// ceilings.
+// ceilings, and purges the traces once its writes are done (purgeGone).
 func writeItem(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.UserID, prev *reminder, text []byte, cols reminder) (reminder, error) {
 	seq, err := bump(ctx, tx, owner)
 	if err != nil {
@@ -139,7 +140,7 @@ func writeItem(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.UserID
 			append(args, r.id, int64(owner))...); err != nil {
 			return reminder{}, err
 		}
-		return r, purgeGone(ctx, tx, owner, h.Now())
+		return r, nil
 	}
 	for range 8 {
 		r.id = newReminderID()
@@ -156,7 +157,7 @@ func writeItem(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.UserID
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
 			append(args, r.id, int64(owner), r.uid, r.href)...)
 		if err != nil {
-			return reminder{}, err
+			return reminder{}, uniqueRefusal(err)
 		}
 		if k, err := res.RowsAffected(); err != nil {
 			return reminder{}, err
@@ -167,13 +168,14 @@ func writeItem(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.UserID
 			int64(owner), r.href); err != nil {
 			return reminder{}, err
 		}
-		return r, purgeGone(ctx, tx, owner, h.Now())
+		return r, nil
 	}
 	return reminder{}, errors.New("reminders: no free id")
 }
 
 // deleteItem deletes r and its links (as the web does), and leaves the
-// trace of its name for the clients that synchronise.
+// trace of its name for the clients that synchronise. The caller purges
+// the traces once its writes are done (purgeGone).
 func deleteItem(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.UserID, r reminder) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM a_reminders_reminders WHERE id = ? AND owner_id = ?`,
 		r.id, int64(owner)); err != nil {
@@ -193,7 +195,23 @@ func deleteItem(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.UserI
 			return err
 		}
 	}
-	return purgeGone(ctx, tx, owner, h.Now())
+	return nil
+}
+
+// uniqueRefusal is the refusal of a unique index met by two writes at once
+// (the second read before the first wrote), answered as the check before
+// it would have: another reminder's UID, or a name just taken (412).
+func uniqueRefusal(err error) error {
+	msg := err.Error()
+	switch {
+	case !strings.Contains(msg, "UNIQUE"):
+		return err
+	case strings.Contains(msg, ".uid"):
+		return &calobj.Refusal{Status: 403, Code: "caldav_uid_conflict", Element: nsC + "no-uid-conflict"}
+	case strings.Contains(msg, ".href"):
+		return preconditionFailed()
+	}
+	return err
 }
 
 // purgeGone keeps the traces of 90 days, 10 000 at most (calobj.GonePurge),
@@ -344,7 +362,8 @@ func rowsWhere(ctx context.Context, h addon.Host, owner addon.UserID, where stri
 		if s, err = readSync(ctx, tx, owner); err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT `+columns+` FROM a_reminders_reminders WHERE owner_id = ? AND `+
+		// where is one of the constant conditions of this file; the values are arguments.
+		rows, err := tx.QueryContext(ctx, `SELECT `+columns+` FROM a_reminders_reminders WHERE owner_id = ? AND `+ //nolint:gosec // G202: see above
 			where, append([]any{int64(owner)}, args...)...)
 		if err != nil {
 			return err
@@ -677,7 +696,7 @@ func (a *Addon) Put(ctx context.Context, owner addon.UserID, p addon.SyncPut) (a
 			return err
 		}
 		out = addon.SyncPutResult{ETag: calobj.ETag(gen, s.epoch, r.revision), Created: prev == nil}
-		return nil
+		return purgeGone(ctx, tx, owner, h.Now())
 	})
 	if err != nil {
 		return addon.SyncPutResult{}, syncError(err)
@@ -727,7 +746,10 @@ func (a *Addon) Delete(ctx context.Context, owner addon.UserID, href string, ifM
 		if !calobj.Conditions(calobj.ETag(gen, s.epoch, prev.revision), ifMatch, false) {
 			return preconditionFailed()
 		}
-		return deleteItem(ctx, tx, h, owner, *prev)
+		if err := deleteItem(ctx, tx, h, owner, *prev); err != nil {
+			return err
+		}
+		return purgeGone(ctx, tx, owner, h.Now())
 	})
 }
 

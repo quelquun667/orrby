@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"database/sql"
 	"errors"
+	"io/fs"
 	"net/http"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -85,7 +85,7 @@ func assertConsistent(t *testing.T, db *sql.DB, owner addon.UserID) {
 // readCorpus reads a file of the corpus.
 func readCorpus(t *testing.T, name string) []byte {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(corpus, name))
+	b, err := fs.ReadFile(os.DirFS(corpus), name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,15 +95,16 @@ func readCorpus(t *testing.T, name string) []byte {
 // todoCorpus lists the VTODO texts of the corpus a PUT accepts.
 func todoCorpus(t *testing.T) []string {
 	t.Helper()
-	names, err := filepath.Glob(filepath.Join(corpus, "*.ics"))
+	dir := os.DirFS(corpus)
+	names, err := fs.Glob(dir, "*.ics")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var out []string
 	for _, n := range names {
-		b, _ := os.ReadFile(n)
-		if bytes.Contains(b, []byte("BEGIN:VTODO")) && !strings.HasPrefix(filepath.Base(n), "refused-") {
-			out = append(out, filepath.Base(n))
+		b, _ := fs.ReadFile(dir, n)
+		if bytes.Contains(b, []byte("BEGIN:VTODO")) && !strings.HasPrefix(n, "refused-") {
+			out = append(out, n)
 		}
 	}
 	if len(out) < 5 {
@@ -377,7 +378,7 @@ func TestPutConditionsAndUID(t *testing.T) {
 	if got := syncCode(err); got != "412 caldav_precondition_failed  " {
 		t.Errorf("If-None-Match * = %s", got)
 	}
-	changed := bytes.Replace(body, []byte("SUMMARY:Arroser les plantes"), []byte("SUMMARY:Arroser"), 1)
+	changed := bytes.Replace(body, []byte("SUMMARY:Arroser les "), []byte("SUMMARY:Arroser des "), 1)
 	if _, err := e.put(alex, "plantes.ics", changed, []string{`"00000000.x.1"`}, false); syncCode(err) != "412 caldav_precondition_failed  " {
 		t.Errorf("If-Match of another = %s", syncCode(err))
 	}
@@ -674,4 +675,28 @@ func TestRuleColumnRoundTrip(t *testing.T) {
 	}
 }
 
-
+// TestUniqueIndexAnswersAsTheCheck: a second write of the same UID or name
+// that passed its check before the first one wrote (two PUTs at once)
+// meets the unique index, answered as the check would have.
+func TestUniqueIndexAnswersAsTheCheck(t *testing.T) {
+	e := newEnv(t)
+	body := readCorpus(t, "apple-reminder-advanced.ics")
+	e.mustPut(alex, "plantes.ics", body)
+	res, _ := calobj.Parse(t.Context(), body, kind)
+	d, _ := deriveTodo(res, time.UTC)
+	for href, want := range map[string]string{"autre.ics": "403 caldav_uid_conflict", "plantes.ics": "412 caldav_precondition_failed"} {
+		d.href = href
+		if href == "plantes.ics" {
+			d.uid = "another"
+		}
+		tx, err := e.db.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = writeItem(t.Context(), tx, e.h, alex, nil, body, d.reminder)
+		_ = tx.Rollback()
+		if got := syncCode(syncError(err)); !strings.HasPrefix(got, want) {
+			t.Errorf("%s = %s, want %s", href, got, want)
+		}
+	}
+}
