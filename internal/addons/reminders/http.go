@@ -306,9 +306,14 @@ func (in *input) check(w http.ResponseWriter, create bool) (parsed, bool) {
 		fields["title"] = "invalid"
 	}
 	if in.Note != nil {
-		if len(*in.Note) > MaxNote {
+		// A line break is "\n" in the text of a device (iCalendar has no
+		// other); any other control character would break the text.
+		*in.Note = strings.ReplaceAll(strings.ReplaceAll(*in.Note, "\r\n", "\n"), "\r", "\n")
+		switch {
+		case len(*in.Note) > MaxNote:
 			fields["note"] = "too_long"
-		} else if !utf8.ValidString(*in.Note) {
+		case !utf8.ValidString(*in.Note),
+			strings.ContainsFunc(*in.Note, func(r rune) bool { return r != '\n' && r != '\t' && unicode.IsControl(r) }):
 			fields["note"] = "invalid"
 		}
 	}

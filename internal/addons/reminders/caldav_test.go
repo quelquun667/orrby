@@ -701,3 +701,17 @@ func TestUniqueIndexAnswersAsTheCheck(t *testing.T) {
 		}
 	}
 }
+
+// TestNoteLineBreaks: a note's line breaks are kept as iCalendar has them
+// ("\r\n" becomes "\n"), and another control character, which would
+// break the text a device reads, is refused.
+func TestNoteLineBreaks(t *testing.T) {
+	e := newEnv(t)
+	var j reminderJSON
+	e.must(alex, http.MethodPost, "/reminders", `{"title":"a","note":"un\r\ndeux\rtrois"}`, http.StatusCreated, &j)
+	if *j.Note != "un\ndeux\ntrois" {
+		t.Errorf("note %q", *j.Note)
+	}
+	e.must(alex, http.MethodPatch, "/reminders/"+j.ID, `{"note":"a\u0007b"}`, http.StatusUnprocessableEntity, nil)
+	assertConsistent(t, e.db, alex)
+}
