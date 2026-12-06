@@ -6,6 +6,7 @@
 	import { session } from '#lib/auth/session.svelte.ts';
 	import AccountPassword from '#lib/components/account/AccountPassword.svelte';
 	import MyData from '#lib/account/data/MyData.svelte';
+	import AccountCalendarSync from '#lib/components/account/AccountCalendarSync.svelte';
 	import AccountDrive from '#lib/components/account/AccountDrive.svelte';
 	import AccountSso from '#lib/components/account/AccountSso.svelte';
 	import AccountTokens from '#lib/components/account/AccountTokens.svelte';
@@ -131,6 +132,8 @@
 	<AccountTokens />
 	<!-- #279: mounting Orrby as a drive, with a token. -->
 	<AccountDrive />
+	<!-- 1.6 (#68): the same for the calendar and the reminders (CalDAV). -->
+	<AccountCalendarSync />
 	<!-- 1.3 (#8, #22): export and import of one's data. -->
 	<MyData />
 </div>

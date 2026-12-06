@@ -13,7 +13,8 @@
 	import { errorMessage } from './errors.ts';
 	import type { RemindersFiles } from './files-port.ts';
 	import ReminderForm from './ReminderForm.svelte';
-	import type { Reminder, ReminderLink, RemindersApi, Repeat } from './types';
+	import { checkRule, ruleFromRepeat, ruleInput, type RepeatRule } from '../shared/repeat.ts';
+	import type { Reminder, ReminderLink, RemindersApi } from './types';
 	import { browserZone, defaultDue, MAX_NOTE_BYTES, noteBytes } from './view.ts';
 
 	/*
@@ -45,7 +46,8 @@
 	let hasDate = $state(false);
 	let date = $state('');
 	let time = $state('09:00');
-	let repeat = $state<Repeat>('none');
+	let rule = $state<RepeatRule | null>(null);
+	let replaceRule = $state(false);
 	let busy = $state(false);
 	let links = $state.raw<ReminderLink[]>([]);
 	let picking = $state(false);
@@ -58,7 +60,8 @@
 		const due = r.due ?? defaultDue(now());
 		date = due.date;
 		time = due.time;
-		repeat = r.repeat;
+		rule = r.rule !== undefined ? r.rule : ruleFromRepeat(r.repeat, null, due.date);
+		replaceRule = false;
 	}
 
 	async function loadLinks() {
@@ -101,7 +104,12 @@
 		if (due && (due.date !== current?.due?.date || due.time !== current?.due?.time)) {
 			due.tz = browserZone();
 		}
-		void write({ title, note, due, repeat: hasDate ? repeat : 'none' });
+		// A rule only the device understands is left alone until replaced.
+		const ruleFields =
+			current?.ruleForeign != null && !replaceRule
+				? {}
+				: ruleInput(hasDate ? rule : null, replaceRule);
+		void write({ title, note, due, ...ruleFields });
 	}
 
 	async function remove() {
@@ -198,13 +206,18 @@
 					bind:hasDate
 					bind:date
 					bind:time
-					bind:repeat
+					bind:rule
+					bind:replaceRule
+					device={current}
 					idPrefix="edit"
 				/>
 				<div>
 					<Button
 						type="submit"
-						disabled={busy || title.trim() === '' || noteBytes(note) > MAX_NOTE_BYTES}
+						disabled={busy ||
+							(title.trim() === '' && current?.untitled !== true) ||
+							noteBytes(note) > MAX_NOTE_BYTES ||
+							(hasDate && rule !== null && Object.keys(checkRule(rule, date)).length > 0)}
 					>
 						{m.action_save()}
 					</Button>

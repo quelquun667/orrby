@@ -6,7 +6,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { errorMessage } from './errors.ts';
 	import ReminderForm from './ReminderForm.svelte';
-	import type { Reminder, RemindersApi, Repeat } from './types';
+	import { checkRule, ruleInput, type RepeatRule } from '../shared/repeat.ts';
+	import type { Reminder, RemindersApi } from './types';
 	import { browserZone, defaultDue, MAX_NOTE_BYTES, noteBytes } from './view.ts';
 
 	/*
@@ -31,7 +32,8 @@
 	let hasDate = $state(true);
 	let date = $state('');
 	let time = $state('09:00');
-	let repeat = $state<Repeat>('none');
+	let rule = $state<RepeatRule | null>(null);
+	let replaceRule = $state(false);
 	let busy = $state(false);
 
 	// A fresh form each time the dialog opens.
@@ -43,7 +45,8 @@
 		hasDate = true;
 		date = due.date;
 		time = due.time;
-		repeat = 'none';
+		rule = null;
+		replaceRule = false;
 	});
 
 	async function submit(event: SubmitEvent) {
@@ -54,7 +57,7 @@
 				title,
 				note,
 				due: hasDate ? { date, time, tz: browserZone() } : null,
-				repeat: hasDate ? repeat : 'none'
+				...(hasDate && rule ? ruleInput(rule, false) : {})
 			});
 			open = false;
 			oncreated(created);
@@ -78,7 +81,8 @@
 				bind:hasDate
 				bind:date
 				bind:time
-				bind:repeat
+				bind:rule
+				bind:replaceRule
 				idPrefix="new"
 			/>
 			<Dialog.Footer>
@@ -87,7 +91,10 @@
 				</Dialog.Close>
 				<Button
 					type="submit"
-					disabled={busy || title.trim() === '' || noteBytes(note) > MAX_NOTE_BYTES}
+					disabled={busy ||
+						title.trim() === '' ||
+						noteBytes(note) > MAX_NOTE_BYTES ||
+						(hasDate && rule !== null && Object.keys(checkRule(rule, date)).length > 0)}
 				>
 					{m.reminders_create()}
 				</Button>
