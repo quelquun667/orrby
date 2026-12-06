@@ -79,16 +79,6 @@ func identity(e event, uid string) string {
 	return strconv.FormatInt(e.id, 10) + "@orrby"
 }
 
-// orrbyID reads "<id>@orrby".
-func orrbyID(uid string) (int64, bool) {
-	s, ok := strings.CutSuffix(uid, "@orrby")
-	if !ok {
-		return 0, false
-	}
-	id, err := strconv.ParseInt(s, 10, 64)
-	return id, err == nil && id > 0 && strconv.FormatInt(id, 10) == s
-}
-
 // value is c as a DATE (allDay) or a DATE-TIME on the wall clock of tz.
 func value(c recur.Civil, allDay bool, tz string) ical.DateTime {
 	if allDay {

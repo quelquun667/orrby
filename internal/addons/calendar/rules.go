@@ -199,13 +199,6 @@ func checkUntil(s series) (field, code string) {
 	return "", ""
 }
 
-// skipTo returns an occurrence of s on or before the first one that starts
-// on day d (a naive midnight), and never before the first occurrence, in
-// constant time (recur.Series.SkipTo).
-func (s series) skipTo(d time.Time) recur.Civil {
-	return s.rs().SkipTo(recur.Civil{Year: d.Year(), Month: d.Month(), Day: d.Day()})
-}
-
 // next is the occurrence after c, past MaxYear when there is none.
 func (s series) next(c recur.Civil) recur.Civil { return stepOf(s.rs(), c) }
 

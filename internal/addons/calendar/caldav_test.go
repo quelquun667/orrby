@@ -5,9 +5,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io/fs"
 	"net/http"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -29,13 +29,14 @@ var paris = func() *time.Location { l, _ := recur.LoadZone("Europe/Paris"); retu
 // corpus reads every resource of the corpus a PUT to events/ takes.
 func corpus(t *testing.T) map[string][]byte {
 	t.Helper()
-	names, err := filepath.Glob(filepath.Join(corpusDir, "*.ics"))
+	dir := os.DirFS(corpusDir)
+	names, err := fs.Glob(dir, "*.ics")
 	if err != nil || len(names) == 0 {
 		t.Fatalf("no corpus: %v", err)
 	}
 	out := map[string][]byte{}
 	for _, n := range names {
-		b, err := os.ReadFile(n)
+		b, err := fs.ReadFile(dir, n)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -46,7 +47,7 @@ func corpus(t *testing.T) map[string][]byte {
 		if _, err := deriveEvent(res, paris); err != nil {
 			continue
 		}
-		out[filepath.Base(n)] = b
+		out[n] = b
 	}
 	if len(out) < 12 {
 		t.Fatalf("only %d events in the corpus", len(out))
@@ -180,10 +181,7 @@ func TestMergeReadsBack(t *testing.T) {
 // A title changed on Outlook's text rewrites SUMMARY, DTSTAMP and
 // LAST-MODIFIED only: its Windows TZID, its folds and its SEQUENCE stay.
 func TestMergeTitleTouchesOnlyItsLines(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join(corpusDir, "outlook-windows-tz.ics"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := corpusFile(t, "outlook-windows-tz.ics")
 	before := mustDerive(t, b)
 	after := before
 	after.f.title = "Revue"
@@ -292,7 +290,7 @@ func (e *env) put(href string, body []byte, p addon.SyncPut) (addon.SyncPutResul
 
 func corpusFile(t *testing.T, name string) []byte {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(corpusDir, name))
+	b, err := fs.ReadFile(os.DirFS(corpusDir), name)
 	if err != nil {
 		t.Fatal(err)
 	}

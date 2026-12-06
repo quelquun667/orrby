@@ -904,7 +904,12 @@ func (a *Addon) SetProps(ctx context.Context, owner addon.UserID, p addon.SyncPr
 			return err
 		}
 		set := func(col string, v any) error {
-			_, err := tx.ExecContext(ctx, `UPDATE a_calendar_sync SET `+col+` = ? WHERE owner_id = ?`, v, int64(owner))
+			q := map[string]string{
+				"name":     `UPDATE a_calendar_sync SET name = ? WHERE owner_id = ?`,
+				"colour":   `UPDATE a_calendar_sync SET colour = ? WHERE owner_id = ?`,
+				"ordering": `UPDATE a_calendar_sync SET ordering = ? WHERE owner_id = ?`,
+			}[col]
+			_, err := tx.ExecContext(ctx, q, v, int64(owner))
 			return err
 		}
 		if p.Name != nil {

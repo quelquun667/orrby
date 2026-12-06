@@ -190,7 +190,6 @@ func storedRuleOf(e event) (recur.Rule, bool) {
 	return recur.Series{Start: e.start, Rule: recur.LegacyRule(e.repeat, e.until)}.Canon(), true
 }
 
-
 // withExceptions sets the number of exceptions of a repeating event e in j.
 func withExceptions(ctx context.Context, q querier, j *eventJSON, e event) error {
 	if !e.series().repeats() {
