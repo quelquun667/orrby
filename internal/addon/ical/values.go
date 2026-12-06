@@ -3,7 +3,6 @@ package ical
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -551,58 +550,4 @@ func (z *Zones) Resolve(tzid string) (*time.Location, bool) {
 	}
 	z.seen[strings.Clone(tzid)] = loc
 	return loc, ok
-}
-
-// windowsZones are the Windows names of the zones most met in Outlook
-// exports, with the IANA zone of their main region (CLDR windowsZones).
-var windowsZones = map[string]string{
-	"UTC":                             "UTC",
-	"GMT Standard Time":               "Europe/London",
-	"Greenwich Standard Time":         "Atlantic/Reykjavik",
-	"W. Europe Standard Time":         "Europe/Berlin",
-	"Romance Standard Time":           "Europe/Paris",
-	"Central Europe Standard Time":    "Europe/Budapest",
-	"Central European Standard Time":  "Europe/Warsaw",
-	"E. Europe Standard Time":         "Europe/Chisinau",
-	"FLE Standard Time":               "Europe/Kyiv",
-	"GTB Standard Time":               "Europe/Bucharest",
-	"Russian Standard Time":           "Europe/Moscow",
-	"Turkey Standard Time":            "Europe/Istanbul",
-	"Israel Standard Time":            "Asia/Jerusalem",
-	"South Africa Standard Time":      "Africa/Johannesburg",
-	"Morocco Standard Time":           "Africa/Casablanca",
-	"W. Central Africa Standard Time": "Africa/Lagos",
-	"Arabian Standard Time":           "Asia/Dubai",
-	"India Standard Time":             "Asia/Kolkata",
-	"China Standard Time":             "Asia/Shanghai",
-	"Singapore Standard Time":         "Asia/Singapore",
-	"Tokyo Standard Time":             "Asia/Tokyo",
-	"Korea Standard Time":             "Asia/Seoul",
-	"AUS Eastern Standard Time":       "Australia/Sydney",
-	"New Zealand Standard Time":       "Pacific/Auckland",
-	"Eastern Standard Time":           "America/New_York",
-	"Central Standard Time":           "America/Chicago",
-	"Mountain Standard Time":          "America/Denver",
-	"US Mountain Standard Time":       "America/Phoenix",
-	"Pacific Standard Time":           "America/Los_Angeles",
-	"Alaskan Standard Time":           "America/Anchorage",
-	"Hawaiian Standard Time":          "Pacific/Honolulu",
-	"Atlantic Standard Time":          "America/Halifax",
-	"Canada Central Standard Time":    "America/Regina",
-	"E. South America Standard Time":  "America/Sao_Paulo",
-	"Argentina Standard Time":         "America/Argentina/Buenos_Aires",
-	"SA Pacific Standard Time":        "America/Bogota",
-	"Central Standard Time (Mexico)":  "America/Mexico_City",
-	"Mauritius Standard Time":         "Indian/Mauritius",
-	"West Pacific Standard Time":      "Pacific/Port_Moresby",
-}
-
-// windowsNames returns the Windows names known, sorted: for a test.
-func windowsNames() []string {
-	out := make([]string, 0, len(windowsZones))
-	for k := range windowsZones {
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out
 }

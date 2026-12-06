@@ -1,0 +1,25 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Example//Test corpus//EN
+BEGIN:VEVENT
+UID:params-quoted@example.com
+DTSTAMP:20260301T100000Z
+DTSTART:20260325T150000Z
+DTEND:20260325T160000Z
+SUMMARY:Réunion \\ bilan\; suite\, fin\Nsuite
+ATTENDEE;CN="Martin, Alex";X-NUM-GUESTS=0;PARTSTAT=TENTATIVE:mailto:alex@ex
+ ample.com
+ORGANIZER;CN="Dupont: Sam";SENT-BY="mailto:assistant@example.com":mailto:sa
+ m@example.com
+CONFERENCE;VALUE=URI;FEATURE=AUDIO,VIDEO;LABEL="Join: room 4":https://meet.
+ example.com/abc-defg-hij
+x-custom-prop;x-param="a:b;c";other=plain:value with : colon
+X-EMPTY-PARAM;X-A=;X-B="":value
+CATEGORIES:Travail,
+	Bilan
+STYLED-DESCRIPTION;VALUE=TEXT;FMTTYPE=text/plain:texte
+COLOR:steelblue
+IMAGE;VALUE=URI;DISPLAY=BADGE;FMTTYPE=image/png:https://example.com/badge.p
+ ng
+END:VEVENT
+END:VCALENDAR
