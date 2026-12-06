@@ -91,14 +91,32 @@ type SyncProps struct {
 // SyncSource is a collection served over CalDAV: implemented by the
 // Calendar and Reminders addons, reached through Host.CalendarSync.
 type SyncSource interface {
+	// SyncKind says which collection the source serves: events or
+	// reminders.
 	SyncKind() SyncKind
+	// Collection returns the owner's collection: its name, colour, order,
+	// sync token and ctag.
 	Collection(ctx context.Context, owner UserID) (SyncCollection, error)
+	// Items calls fn for every item of the owner's collection, with its
+	// text when withData is set (PROPFIND at depth 1).
 	Items(ctx context.Context, owner UserID, withData bool, fn func(SyncItem) error) error
+	// Get calls fn for each of hrefs that names an item of the owner
+	// (calendar-multiget); a name that names none is left out.
 	Get(ctx context.Context, owner UserID, hrefs []string, withData bool, fn func(SyncItem) error) error
+	// Query calls fn for the owner's items that meet q (calendar-query).
 	Query(ctx context.Context, owner UserID, q SyncQuery, withData bool, fn func(SyncItem) error) error
+	// Changes calls fn for every item changed or deleted since token
+	// ("" lists them all), and returns the new token (sync-collection). A
+	// token it cannot honour is a *SyncError with valid-sync-token.
 	Changes(ctx context.Context, owner UserID, token string, withData bool, fn func(SyncChange) error) (string, error)
+	// Put creates or replaces one resource of the owner, under its
+	// conditions; a refusal is a *SyncError.
 	Put(ctx context.Context, owner UserID, p SyncPut) (SyncPutResult, error)
+	// Delete removes one resource of the owner, as a deletion in the web
+	// app does, under the ETags of If-Match when there are some.
 	Delete(ctx context.Context, owner UserID, href string, ifMatch []string) error
+	// SetProps keeps the collection's properties a device sets
+	// (PROPPATCH).
 	SetProps(ctx context.Context, owner UserID, p SyncProps) error
 }
 
