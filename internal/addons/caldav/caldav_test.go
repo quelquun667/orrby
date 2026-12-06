@@ -47,7 +47,7 @@ func newEnv(t *testing.T) *env {
 // do serves one request; hdr is pairs of a header and its value.
 func (e *env) do(method, p, body string, hdr ...string) *httptest.ResponseRecorder {
 	e.t.Helper()
-	r := httptest.NewRequest(method, p, strings.NewReader(body))
+	r := httptest.NewRequestWithContext(e.t.Context(), method, p, strings.NewReader(body))
 	for i := 0; i+1 < len(hdr); i += 2 {
 		r.Header.Set(hdr[i], hdr[i+1])
 	}
@@ -267,7 +267,7 @@ func TestProppatch(t *testing.T) {
 
 	// One refused property: 403 for it, 424 for the others, nothing kept.
 	for _, bad := range []string{`<X:other xmlns:X="urn:x">1</X:other>`, `<A:calendar-color>red</A:calendar-color>`,
-		"<D:displayname>a\tb</D:displayname>", "<D:displayname>a‎b</D:displayname>", `<D:displayname></D:displayname>`,
+		"<D:displayname>a\tb</D:displayname>", "<D:displayname>a\u200eb</D:displayname>", `<D:displayname></D:displayname>`,
 		"<D:displayname>" + strings.Repeat("é", 101) + "</D:displayname>", `<A:calendar-order>1000001</A:calendar-order>`,
 		`<A:calendar-order>-1</A:calendar-order>`, `<D:displayname><D:x/></D:displayname>`} {
 		calls := len(e.ev.Calls())
@@ -480,6 +480,7 @@ func TestHostileXML(t *testing.T) {
 	calls := len(e.ev.Calls())
 	for body, want := range map[string]*davError{
 		`<?xml version="1.0"?><!DOCTYPE D:propfind [<!ENTITY a "b">]><D:propfind xmlns:D="DAV:"><D:prop>&a;</D:prop></D:propfind>`: errBadXML,
+		`<?xml version="1.0"?><!DOCTYPE D:propfind><D:propfind xmlns:D="DAV:"><D:prop><D:getetag/></D:prop></D:propfind>`:          errBadXML,
 		`<D:propfind xmlns:D="DAV:"><D:prop>&undefined;</D:prop></D:propfind>`:                                                     errBadXML,
 		`<D:propfind xmlns:D="DAV:"><D:prop>`:                                                         errBadXML,
 		`<D:propfind xmlns:D="DAV:"/><D:propfind xmlns:D="DAV:"/>`:                                    errBadXML,

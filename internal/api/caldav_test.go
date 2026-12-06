@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -81,21 +82,21 @@ func newCalDAVEnv(t *testing.T, state AddonState, extra map[string]http.Handler)
 		rw: e.newToken(alex, "read_write").Secret, ro: e.newToken(alex, "read").Secret}
 }
 
-func (c *calDAVEnv) cal(method, p, body string, opts ...reqOpt) *http.Response {
+func (c *calDAVEnv) cal(method, p, body string, opts ...reqOpt) *httptest.ResponseRecorder {
 	c.t.Helper()
 	var b any
 	if body != "" {
 		b = body
 	}
-	return c.do(method, calDAVAddonPath+p, b, opts...).Result()
+	return c.do(method, calDAVAddonPath+p, b, opts...)
 }
 
 // The calendar sync's sign-in is the drive's: the username and a token in
 // Basic, never the account's password, a session or a bearer token.
 func TestCalDAVSignIn(t *testing.T) {
 	c := newCalDAVEnv(t, AddonRunning, nil)
-	if r := c.cal("PROPFIND", "/", "", davAuth("alex", c.rw), withHeader("Depth", "0")); r.StatusCode != http.StatusMultiStatus {
-		t.Fatalf("PROPFIND with a token: %d", r.StatusCode)
+	if r := c.cal("PROPFIND", "/", "", davAuth("alex", c.rw), withHeader("Depth", "0")); r.Code != http.StatusMultiStatus {
+		t.Fatalf("PROPFIND with a token: %d", r.Code)
 	}
 	for name, opts := range map[string][]reqOpt{
 		"nothing":        nil,
@@ -105,8 +106,8 @@ func TestCalDAVSignIn(t *testing.T) {
 		"the password":   {davAuth("alex", userPassword)},
 	} {
 		r := c.cal("PROPFIND", "/", "", opts...)
-		if r.StatusCode != http.StatusUnauthorized || r.Header.Get("WWW-Authenticate") != davRealm {
-			t.Errorf("%s: %d %q, want 401 with the Basic challenge", name, r.StatusCode, r.Header.Get("WWW-Authenticate"))
+		if r.Code != http.StatusUnauthorized || r.Header().Get("WWW-Authenticate") != davRealm {
+			t.Errorf("%s: %d %q, want 401 with the Basic challenge", name, r.Code, r.Header().Get("WWW-Authenticate"))
 		}
 	}
 }
@@ -116,8 +117,8 @@ func TestCalDAVSignIn(t *testing.T) {
 func TestCalDAVReadOnlyToken(t *testing.T) {
 	c := newCalDAVEnv(t, AddonRunning, nil)
 	sync := `<?xml version="1.0"?><D:sync-collection xmlns:D="DAV:"><D:sync-token/><D:sync-level>1</D:sync-level><D:prop><D:getetag/></D:prop></D:sync-collection>`
-	if r := c.cal("REPORT", c.events, sync, davAuth("alex", c.ro)); r.StatusCode != http.StatusMultiStatus {
-		t.Fatalf("REPORT with a read token: %d", r.StatusCode)
+	if r := c.cal("REPORT", c.events, sync, davAuth("alex", c.ro)); r.Code != http.StatusMultiStatus {
+		t.Fatalf("REPORT with a read token: %d", r.Code)
 	}
 	calls := len(c.src.Calls())
 	for _, m := range []string{"PUT", "DELETE", "PROPPATCH", "MKCALENDAR"} {
@@ -142,16 +143,16 @@ func TestCalDAVLimiterPerToken(t *testing.T) {
 	c := newCalDAVEnv(t, AddonRunning, nil)
 	c.srv.calDAVByToken = auth.NewLimiter(3, time.Minute, 100)
 	for i := range 3 {
-		if r := c.cal(http.MethodOptions, "/", "", davAuth("alex", c.rw)); r.StatusCode != http.StatusOK {
-			t.Fatalf("request %d: %d", i, r.StatusCode)
+		if r := c.cal(http.MethodOptions, "/", "", davAuth("alex", c.rw)); r.Code != http.StatusOK {
+			t.Fatalf("request %d: %d", i, r.Code)
 		}
 	}
 	r := c.cal(http.MethodOptions, "/", "", davAuth("alex", c.rw))
-	if r.StatusCode != http.StatusTooManyRequests || r.Header.Get("Retry-After") == "" {
-		t.Fatalf("4th request: %d %q, want 429 with Retry-After", r.StatusCode, r.Header.Get("Retry-After"))
+	if r.Code != http.StatusTooManyRequests || r.Header().Get("Retry-After") == "" {
+		t.Fatalf("4th request: %d %q, want 429 with Retry-After", r.Code, r.Header().Get("Retry-After"))
 	}
-	if r := c.cal(http.MethodOptions, "/", "", davAuth("alex", c.ro)); r.StatusCode != http.StatusOK {
-		t.Errorf("another token: %d", r.StatusCode)
+	if r := c.cal(http.MethodOptions, "/", "", davAuth("alex", c.ro)); r.Code != http.StatusOK {
+		t.Errorf("another token: %d", r.Code)
 	}
 	for range 4 {
 		if w := c.do("PROPFIND", davAddonPath+"/", nil, davAuth("alex", c.rw)); w.Code == http.StatusTooManyRequests {
