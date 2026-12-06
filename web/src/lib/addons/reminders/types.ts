@@ -1,3 +1,5 @@
+import type { DeviceFields, RuleInput } from '../shared/repeat';
+
 /*
  * The API contract of the Reminders addon (internal/addons/reminders), served
  * under /api/v1/addons/reminders/ once an admin has added it, behind a session.
@@ -46,6 +48,13 @@
 /** A random integer below 2^53, as a string. */
 export type ReminderId = string;
 
+/**
+ * From 1.6.0 (#68): 409 `reminders_foreign_rule`, 409 `reminders_truncated`
+ * (`error.field`), and 422 `validation` on the fields of `RepeatField`; a
+ * `rule` needs a due date (`needs_date`).
+ */
+export type RemindersSyncErrorCode = 'reminders_foreign_rule' | 'reminders_truncated';
+
 export type Repeat = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
 
 export interface Due {
@@ -57,7 +66,7 @@ export interface Due {
 	tz: string;
 }
 
-export interface Reminder {
+export interface Reminder extends DeviceFields {
 	id: ReminderId;
 	title: string;
 	/** The whole note (plain text, at most 10,000 bytes), on a single reminder. */
@@ -79,7 +88,7 @@ export interface Reminder {
 }
 
 /** POST takes `title` (required) and any other; PATCH any of them. `due: null` removes the date. */
-export interface ReminderInput {
+export interface ReminderInput extends RuleInput {
 	title?: string;
 	note?: string;
 	due?: Due | null;

@@ -1,3 +1,5 @@
+import type { DeviceFields, RuleInput } from '../shared/repeat';
+
 /*
  * The API contract of the Calendar addon (internal/addons/calendar), served
  * under /api/v1/addons/calendar/ once an admin has added it, behind a session.
@@ -52,6 +54,15 @@
  *  GET    /search?q=&limit=               searchEvents  EventList
  */
 
+/**
+ * From 1.6.0 (#68): 409 `calendar_foreign_rule` (`rule` or `repeat` changed
+ * over a device's rule without `replaceRule`), 409 `calendar_truncated`
+ * (`error.field`: a field cut to its column changed), and 422 `validation`
+ * on the fields of `RepeatField` (`rule` and `repeat` together:
+ * `rule` `conflict`).
+ */
+export type CalendarSyncErrorCode = 'calendar_foreign_rule' | 'calendar_truncated';
+
 export type Repeat = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
 
 export type Colour = 'teal' | 'blue' | 'green' | 'amber' | 'red' | 'violet' | 'grey';
@@ -63,7 +74,7 @@ export interface WallClock {
 	time: string;
 }
 
-export interface CalendarEvent {
+export interface CalendarEvent extends DeviceFields {
 	/** A random integer below 2^53, as a string. */
 	id: string;
 	/** The key of one occurrence of a repeating event; null otherwise. */
@@ -104,7 +115,7 @@ export interface EventList {
 	events: CalendarEvent[];
 }
 
-export interface EventInput {
+export interface EventInput extends RuleInput {
 	title?: string;
 	place?: string;
 	description?: string;
