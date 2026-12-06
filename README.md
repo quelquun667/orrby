@@ -4,13 +4,13 @@ Lightweight self-hosted cloud: what most people use in Nextcloud, for a fraction
 
 https://github.com/user-attachments/assets/65468474-8a11-4220-a125-022d77e51f47
 
-**v1.4.0**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); from 1.4, one file protected by a passphrase holds the whole server, and a new server comes back from it. [What changed](CHANGELOG.md) · [Upgrade from 1.3.0](docs/upgrade.md#from-130-to-140)
+**v1.5.0**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); from 1.5, the server backups can be copied to an S3 bucket and a new server restored from it, and 3D files get a thumbnail and a viewer. [What changed](CHANGELOG.md) · [Upgrade from 1.4.0](docs/upgrade.md#from-140-to-150)
 
 ## What it does
 
 What Orrby does today:
 
-- Upload anything, resumable (an upload cut halfway goes on from where it stopped), a whole folder at once, and preview images, PDFs, text and Markdown in the browser (Markdown is rendered with its tables and task lists, shows no raw HTML, and never loads an image from another site: such an image is a link), play the video and sound that the browser plays (MP4 with H.264, WebM, Ogg, MP3, M4A, FLAC, WAV; anything else is a download), and see what a ZIP, TAR or TAR.GZ archive holds without extracting it (the first 10,000 entries)
+- Upload anything, resumable (an upload cut halfway goes on from where it stopped), a whole folder at once, and preview images, PDFs, text and Markdown in the browser (Markdown is rendered with its tables and task lists, shows no raw HTML, and never loads an image from another site: such an image is a link), play the video and sound that the browser plays (MP4 with H.264, WebM, Ogg, MP3, M4A, FLAC, WAV; anything else is a download), see what a ZIP, TAR or TAR.GZ archive holds without extracting it (the first 10,000 entries), and turn 3D models around in the browser (STL, OBJ, 3MF and glTF/GLB, with a thumbnail in the grid and a viewer that works with the mouse, the keyboard and the fingers; see [3D files](docs/configuration.md#3d-files))
 - Download one file, or a selection of files and folders (or one folder) as a single zip made while it is sent, with only what you may open in it
 - Store files on local disk or S3, and show existing folders (movies, music, NAS) as they are
 - Share a file or a folder with a link that works without an account (an end date, an optional password and an optional limit of downloads), and receive files with a drop link: anyone who has it sends files into one of your folders, without seeing what it holds. The Shared page lists your links, what was downloaded or received, and stops a link at once; an administrator chooses who may create links ([Share links and drop links](docs/links.md))

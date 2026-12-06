@@ -52,6 +52,13 @@ export function restoreErrorText(code: string): string {
 			return m.restore_err_running();
 		case 'upload_busy':
 			return m.restore_err_upload_busy();
+		case 'restore_s3_unreachable':
+			return m.restore_err_storage();
+		case 'restore_s3_changed':
+			return m.restore_err_s3_changed();
+		case 'rate_limited':
+		case 'busy':
+			return m.offsite_err_busy();
 		case 'restore_storage_unreachable':
 			return m.restore_err_storage();
 		case 'network':
@@ -168,8 +175,8 @@ export function scheduleRequest(draft: ScheduleDraft): ScheduleRequest {
 export const POLL_MS = 2000;
 
 /** The page asks the server again only while something runs. */
-export function shouldPoll(state: Pick<BackupState, 'running'> | null): boolean {
-	return state !== null && state.running !== null;
+export function shouldPoll(state: Pick<BackupState, 'running' | 'offsite'> | null): boolean {
+	return state !== null && (state.running !== null || (state.offsite?.running ?? null) !== null);
 }
 
 /** Whole percent of a progress, 0 when the total is not known yet. */

@@ -139,6 +139,10 @@ type backupRunner struct {
 
 	mu  sync.Mutex
 	job *backupJob
+
+	// offsite runs the off-site copies (offsite.go), apart from the
+	// backup's own lock.
+	offsite offsiteRunner
 }
 
 // backupJob is the backup being made.

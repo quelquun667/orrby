@@ -1,7 +1,14 @@
 import * as tus from 'tus-js-client';
 import { SETUP_CODE_HEADER } from '#lib/api/client.ts';
 import { codeFromBody, RETRY_DELAYS_MS, shouldRetry } from '#lib/upload/failure.ts';
-import type { RestoreJob, RestoreSource, RestoreState, RestoreUpload } from './types.ts';
+import type { S3Values } from '#lib/components/storage/S3Fields.svelte';
+import type {
+	BackupErrorBody,
+	RestoreJob,
+	RestoreSource,
+	RestoreState,
+	RestoreUpload
+} from './types.ts';
 
 /*
  * The restore at setup without Svelte: the tus upload of an archive, the
@@ -139,8 +146,10 @@ export function resumeUrlFor(
 			kept.lastModified === file.lastModified;
 		return same ? kept.url : null;
 	}
+	// An upload the server fills from a bucket is never continued by a file: its bytes are the bucket's.
 	const match =
 		server &&
+		server.source !== 's3' &&
 		server.received < server.size &&
 		server.size === file.size &&
 		server.name !== '' &&
@@ -286,10 +295,87 @@ export function sourceOf(
 	return pick.kind === 'folder' ? { folder: pick.name } : { upload: pick.id };
 }
 
-/** An upload the server still holds that a file chosen again would continue. */
+/** An upload the server still holds that a file chosen again would continue (never one filled from a bucket). */
 export function resumable(state: Pick<RestoreState, 'upload'>): RestoreUpload | null {
 	const upload = state.upload;
-	return upload && upload.received < upload.size ? upload : null;
+	return upload && upload.source !== 's3' && upload.received < upload.size ? upload : null;
+}
+
+/**
+ * What the restore from a bucket shows, from what the server says
+ * (GET /setup/restore): nothing under way, the download running, the
+ * download to resume (Orrby restarted, or it failed: the keys are gone and
+ * only they are typed again), or the archive fully there.
+ */
+export type BucketView =
+	| { kind: 'none' }
+	| { kind: 'running'; upload: RestoreUpload }
+	| {
+			kind: 'resume';
+			upload: RestoreUpload;
+			reason: 'stopped' | 'failed';
+			error: BackupErrorBody | null;
+	  }
+	| { kind: 'done'; upload: RestoreUpload };
+
+export function bucketView(state: Pick<RestoreState, 'upload' | 'download'> | null): BucketView {
+	const upload = state?.upload;
+	if (!upload || upload.source !== 's3') return { kind: 'none' };
+	if (upload.size > 0 && upload.received >= upload.size) return { kind: 'done', upload };
+	const download = state?.download ?? null;
+	if (download?.state === 'running') return { kind: 'running', upload };
+	return {
+		kind: 'resume',
+		upload,
+		reason: download?.state === 'failed' ? 'failed' : 'stopped',
+		error: download?.error ?? null
+	};
+}
+
+/** The fields of the bucket form from the upload's metadata: no key, the server never kept one. */
+export function bucketValuesOf(upload: RestoreUpload | null): S3Values {
+	const s3 = upload?.s3;
+	return {
+		endpoint: s3?.endpoint ?? '',
+		region: s3?.region ?? '',
+		prefix: s3?.prefix ?? '',
+		bucket: s3?.bucket ?? '',
+		pathStyle: s3?.pathStyle ?? false,
+		accessKey: '',
+		secretKey: ''
+	};
+}
+
+/**
+ * Deletes an upload of the server by its id (tus termination): the server
+ * stops a download that fills it first. Null once the server no longer holds
+ * it (204, or 404), a refusal otherwise, as `cancel` of an upload from a file.
+ */
+export async function terminateRestoreUpload(
+	endpoint: string,
+	id: string,
+	code: () => string | Promise<string>,
+	httpStack?: tus.HttpStack
+): Promise<UploadFailure | null> {
+	try {
+		await tus.Upload.terminate(`${endpoint.replace(/\/+$/, '')}/${encodeURIComponent(id)}`, {
+			retryDelays: [...CANCEL_RETRY_DELAYS_MS],
+			async onBeforeRequest(req) {
+				req.setHeader(SETUP_CODE_HEADER, await code());
+			},
+			onShouldRetry(error) {
+				const response = (error as tus.DetailedError).originalResponse;
+				return retryCancel(response?.getStatus() ?? 0, codeFromBody(response?.getBody()));
+			},
+			...(httpStack ? { httpStack } : {})
+		});
+		return null;
+	} catch (error) {
+		const response = (error as tus.DetailedError).originalResponse;
+		const status = response?.getStatus() ?? 0;
+		if (status === 404) return null;
+		return { status, code: codeFromBody(response?.getBody()) };
+	}
 }
 
 /** Whether the job is over, one way or the other. */

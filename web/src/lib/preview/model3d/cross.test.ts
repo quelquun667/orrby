@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { strToU8, zipSync } from 'three/examples/jsm/libs/fflate.module.js';
 import { describe, expect, it } from 'vitest';
-import { checkGltf, checkGltfBytes } from './gltf-check.ts';
+import { MAX_GLTF_PRIM_INSTANCES, checkGltf, checkGltfBytes } from './gltf-check.ts';
 import { DEFAULT_MESH_LIMITS, MeshError, type MeshLimits } from './mesh.ts';
 import { readMesh } from './read.ts';
 import { XmlStream } from './threemf.ts';
@@ -117,13 +117,19 @@ describe('XmlStream', () => {
 });
 
 describe('checkGltf, every node visit counted', () => {
-	const shared = (depth: number, mesh = false) => ({
+	// With `mesh`, a second root holds the mesh once: one triangle, so that the scene is
+	// not empty, whatever the levels (the primitive instances have their own limit).
+	// `instances` puts the mesh on the last level instead: one instance per path.
+	const shared = (depth: number, mesh = false, instances = false) => ({
 		asset: { version: '2.0' },
 		scene: 0,
-		scenes: [{ nodes: [0] }],
-		nodes: Array.from({ length: depth }, (_, i) =>
-			i + 1 < depth ? { children: [i + 1, i + 1] } : mesh ? { mesh: 0 } : {}
-		),
+		scenes: [{ nodes: mesh && !instances ? [0, depth] : [0] }],
+		nodes: [
+			...Array.from({ length: depth }, (_, i) =>
+				i + 1 < depth ? { children: [i + 1, i + 1] } : mesh && instances ? { mesh: 0 } : {}
+			),
+			...(mesh && !instances ? [{ mesh: 0 }] : [])
+		],
 		meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
 		// A mesh of one triangle on the last level: a scene with none is corrupt.
 		accessors: [{ count: mesh ? 3 : 0 }]
@@ -136,9 +142,17 @@ describe('checkGltf, every node visit counted', () => {
 	});
 
 	it('walks 19 levels, under the 1 000 000 visits of the server, not 20', () => {
-		// 2^19 - 1 visits in all (524 287); 2^20 - 1 is over (1 048 575).
-		expect(checkGltf(shared(19, true), DEFAULT_MESH_LIMITS)).toEqual({ triangles: 2 ** 18 });
+		// 2^19 - 1 visits in all (524 287, and one for the mesh); 2^20 - 1 is over (1 048 575).
+		expect(checkGltf(shared(19, true), DEFAULT_MESH_LIMITS)).toEqual({ triangles: 1 });
 		expect(code(() => checkGltf(shared(20, true), DEFAULT_MESH_LIMITS))).toBe('too_large');
+	});
+
+	it('refuses 262 144 primitive instances, a mesh on every path of 19 levels', () => {
+		// Under the 1 000 000 visits, over the 100 000 primitive instances.
+		expect(code(() => checkGltf(shared(19, true, true), DEFAULT_MESH_LIMITS))).toBe(
+			'too_large'
+		);
+		expect(MAX_GLTF_PRIM_INSTANCES).toBe(100_000);
 	});
 
 	it('refuses 22 levels (4 M visits) at the limit: by the answer, not by a hang', () => {

@@ -27,18 +27,36 @@ function presetFromUrl(): 'ready' | 'login' | undefined {
 	return value === 'ready' || value === 'login' ? value : undefined;
 }
 
-/** `&backup=set`, `failed`, `running` or `samedisk`: the server backup page (dev:mock only). */
-function demoBackupFromUrl(): 'set' | 'failed' | 'running' | 'samedisk' | undefined {
+/** `&backup=set`, `failed`, `running`, `samedisk`, `offsite`, `offsitefailed` or `offsitepaused`: the server backup page (dev:mock only). */
+function demoBackupFromUrl():
+	| 'set'
+	| 'failed'
+	| 'running'
+	| 'samedisk'
+	| 'offsite'
+	| 'offsitefailed'
+	| 'offsitepaused'
+	| undefined {
 	const value = new URLSearchParams(globalThis.location?.search).get('backup');
-	return value === 'set' || value === 'failed' || value === 'running' || value === 'samedisk'
+	return value === 'set' ||
+		value === 'failed' ||
+		value === 'running' ||
+		value === 'samedisk' ||
+		value === 'offsite' ||
+		value === 'offsitefailed' ||
+		value === 'offsitepaused'
 		? value
 		: undefined;
 }
 
-/** `&restore=empty`, `running`, `failed` or `done`: the restore at setup (dev:mock only). */
-function demoRestoreFromUrl(): 'empty' | 'running' | 'failed' | 'done' | undefined {
+/** `&restore=empty`, `running`, `failed`, `done` or `s3stopped`: the restore at setup (dev:mock only). */
+function demoRestoreFromUrl(): 'empty' | 'running' | 'failed' | 'done' | 's3stopped' | undefined {
 	const value = new URLSearchParams(globalThis.location?.search).get('restore');
-	return value === 'empty' || value === 'running' || value === 'failed' || value === 'done'
+	return value === 'empty' ||
+		value === 'running' ||
+		value === 'failed' ||
+		value === 'done' ||
+		value === 's3stopped'
 		? value
 		: undefined;
 }

@@ -73,6 +73,10 @@ var confirmedRoutes = map[string]bool{
 	"POST /admin/backup":         true,
 	"PUT /admin/backup/schedule": true,
 	"POST /admin/backup/run":     true,
+	// The off-site copy (issue #54): where the backups go, with keys, and
+	// a copy now.
+	"PUT /admin/backup/offsite":      true,
+	"POST /admin/backup/offsite/run": true,
 }
 
 // confirmedAddonSettings are the addons whose settings decide who signs

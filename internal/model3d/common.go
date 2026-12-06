@@ -2,6 +2,7 @@ package model3d
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -23,13 +24,32 @@ func unsupported(format string, a ...any) error {
 
 // recorder keeps the first failure of r other than its end: Read returns it
 // as is, so that an abandoned source (a cancelled thumbnail) is not taken
-// for a broken file.
+// for a broken file. It also stops the reader once ctx is done: at every
+// read, and at every haltEvery steps of a loop that does not read.
 type recorder struct {
-	r   io.ReaderAt
-	err error
+	r     io.ReaderAt
+	err   error
+	ctx   context.Context
+	steps int
+}
+
+// haltEvery is how many steps (an XML token, a node visit, an instance)
+// a reader takes between two looks at its context.
+const haltEvery = 1 << 10
+
+// step is one step of a loop; an error once the context is done.
+func (c *recorder) step() error {
+	if c.steps++; c.steps < haltEvery {
+		return nil
+	}
+	c.steps = 0
+	return c.ctx.Err()
 }
 
 func (c *recorder) ReadAt(p []byte, off int64) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
 	n, err := c.r.ReadAt(p, off)
 	if err != nil && !errors.Is(err, io.EOF) && c.err == nil {
 		c.err = err

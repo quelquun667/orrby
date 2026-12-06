@@ -13,6 +13,14 @@ export const MAX_GLTF_OBJECTS = 100_000;
 /** Node visits of a scene walk, every instance counted: the server's `maxVisits`. */
 export const MAX_GLTF_VISITS = 1_000_000;
 
+/**
+ * Primitives of the scene, every instance counted: for each node visit, the primitives
+ * of its mesh, those the viewer leaves out too. The loader makes one object per
+ * instance on the main thread, so it must not be asked for more: the server's
+ * `maxPrimInstances`.
+ */
+export const MAX_GLTF_PRIM_INSTANCES = 100_000;
+
 /** The required extensions the viewer can do without: materials and texture transforms. */
 function allowedExtension(name: string): boolean {
 	return name.startsWith('KHR_materials_') || name === 'KHR_texture_transform';
@@ -90,9 +98,10 @@ export function checkGltf(doc: unknown, limits: MeshLimits): { triangles: number
 		return count as number;
 	};
 
-	const meshTriangles = new Map<number, number>();
-	const trianglesOfMesh = (at: number): number => {
-		const known = meshTriangles.get(at);
+	// What one instance of a mesh adds, worked out at its first visit.
+	const meshInfo = new Map<number, { triangles: number; primitives: number }>();
+	const infoOfMesh = (at: number): { triangles: number; primitives: number } => {
+		const known = meshInfo.get(at);
 		if (known !== undefined) return known;
 		const mesh = meshes[at];
 		if (!isObject(mesh) || !Array.isArray(mesh.primitives)) throw new MeshError('corrupt');
@@ -101,6 +110,13 @@ export function checkGltf(doc: unknown, limits: MeshLimits): { triangles: number
 			if (!isObject(primitive) || !isObject(primitive.attributes))
 				throw new MeshError('corrupt');
 			const mode = primitive.mode ?? 4;
+			// As the server: another mode, or no POSITION, leaves the primitive out
+			// (counted as an instance, but nothing else of it is looked at).
+			if (
+				(mode !== 4 && mode !== 5 && mode !== 6) ||
+				primitive.attributes.POSITION === undefined
+			)
+				continue;
 			const corners =
 				primitive.indices !== undefined
 					? accessorCount(primitive.indices)
@@ -108,8 +124,9 @@ export function checkGltf(doc: unknown, limits: MeshLimits): { triangles: number
 			if (mode === 4) sum += Math.floor(corners / 3);
 			else if (mode === 5 || mode === 6) sum += Math.max(0, corners - 2);
 		}
-		meshTriangles.set(at, sum);
-		return sum;
+		const info = { triangles: sum, primitives: mesh.primitives.length };
+		meshInfo.set(at, info);
+		return info;
 	};
 
 	// The triangles under a node, its children included. A node met again on its own
@@ -119,13 +136,21 @@ export function checkGltf(doc: unknown, limits: MeshLimits): { triangles: number
 	// bytes) stop at the visit limit, before the loader walks them.
 	const onPath = new Set<number>();
 	let visits = 0;
+	let instances = 0;
 	const trianglesOfNode = (at: number, depth: number): number => {
 		if (depth > limits.maxDepth || onPath.has(at)) throw new MeshError('corrupt');
 		if (++visits > MAX_GLTF_VISITS) throw new MeshError('too_large');
 		const node = nodes[at];
 		if (!isObject(node)) throw new MeshError('corrupt');
 		onPath.add(at);
-		let sum = node.mesh === undefined ? 0 : trianglesOfMesh(index(node.mesh, meshes.length));
+		let sum = 0;
+		if (node.mesh !== undefined) {
+			// Checked as the server does, once the mesh is: a broken mesh is corrupt first.
+			const info = infoOfMesh(index(node.mesh, meshes.length));
+			sum = info.triangles;
+			instances += info.primitives;
+			if (instances > MAX_GLTF_PRIM_INSTANCES) throw new MeshError('too_large');
+		}
 		const children = node.children ?? [];
 		if (!Array.isArray(children)) throw new MeshError('corrupt');
 		for (const child of children) {

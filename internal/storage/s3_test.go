@@ -149,6 +149,10 @@ func TestS3ReportsWhichStepFails(t *testing.T) {
 			if got := stepsOf(rep); got != tc.want {
 				t.Errorf("steps\n got %s\nwant %s", got, tc.want)
 			}
+			// Only a refused listing says so.
+			if want := strings.HasPrefix(tc.name, "listing denied"); rep.ListDenied != want {
+				t.Errorf("ListDenied = %v, want %v", rep.ListDenied, want)
+			}
 			for _, s := range rep.Steps {
 				if strings.Contains(s.Detail, fakeSecret) || strings.Contains(s.Detail, fakeAccess) {
 					t.Errorf("step %s detail %q holds a key", s.Step, s.Detail)

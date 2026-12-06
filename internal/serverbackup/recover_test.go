@@ -41,11 +41,15 @@ func read(dir, name string) string {
 }
 
 // checkRestored fails unless dir holds the new database and key, and the
-// old files are all in one before-restore folder.
+// old files are all in one before-restore folder, with the mark of the
+// pause the restored server owes.
 func checkRestored(t *testing.T, dir string) {
 	t.Helper()
 	if db, key := read(dir, "orrby.db"), read(dir, "secret.key"); db != "new db" || key != "new key" {
 		t.Fatalf("database %q with key %q", db, key)
+	}
+	if pending, err := PausePending(dir); err != nil || !pending {
+		t.Errorf("the pause of the off-site copy is not marked: %v, %v", pending, err)
 	}
 	for _, gone := range []string{"orrby.db-wal", "orrby.db-shm", StagingDir} {
 		if _, err := os.Lstat(filepath.Join(dir, gone)); !errors.Is(err, os.ErrNotExist) {
@@ -73,7 +77,7 @@ func TestRecoverStoppedAtEachStep(t *testing.T) {
 	if restored, err := Recover(stage(t), nil); err != nil || !restored {
 		t.Fatal(restored, err)
 	}
-	if len(steps) != 8 {
+	if len(steps) != 9 {
 		t.Fatalf("steps: %v", steps)
 	}
 	for i, at := range steps {
@@ -123,6 +127,58 @@ func TestRecoverRemovesAnUnfinishedRestore(t *testing.T) {
 	noStaging(t, dir)
 	if restored, err := Recover(t.TempDir(), nil); err != nil || restored {
 		t.Errorf("nothing to do: %v, %v", restored, err)
+	}
+}
+
+// The mark of the pause outlives the staging folder: once the restore is
+// in place, Recover reports nothing more, and the mark stays until the
+// pause clears it. A server that restored nothing has none.
+func TestRecoverMarksThePausePending(t *testing.T) {
+	dir := stage(t)
+	if restored, err := Recover(dir, nil); err != nil || !restored {
+		t.Fatal(restored, err)
+	}
+	for range 2 {
+		if restored, err := Recover(dir, nil); err != nil || restored {
+			t.Fatalf("again: %v, %v", restored, err)
+		}
+		if pending, err := PausePending(dir); err != nil || !pending {
+			t.Fatalf("the mark went with the staging folder: %v, %v", pending, err)
+		}
+	}
+	// The mark holds an id, the same at every start, another for another restore.
+	id, pending, err := PausePendingID(dir)
+	if err != nil || !pending || len(id) != 32 {
+		t.Fatalf("PausePendingID() = %q, %v, %v", id, pending, err)
+	}
+	if again, _, _ := PausePendingID(dir); again != id {
+		t.Errorf("id %q then %q", id, again)
+	}
+	if err := ClearPausePending(dir); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := PausePending(dir); err != nil || pending {
+		t.Errorf("after clearing: %v, %v", pending, err)
+	}
+	if id, pending, err := PausePendingID(dir); err != nil || pending || id != "" {
+		t.Errorf("PausePendingID() with no mark = %q, %v, %v", id, pending, err)
+	}
+	other := stage(t)
+	if _, err := Recover(other, nil); err != nil {
+		t.Fatal(err)
+	}
+	if again, _, _ := PausePendingID(other); again == id {
+		t.Errorf("two restores, the same id %q", id)
+	}
+	if err := ClearPausePending(dir); err != nil {
+		t.Errorf("clearing twice: %v", err)
+	}
+	fresh := t.TempDir()
+	if _, err := Recover(fresh, nil); err != nil {
+		t.Fatal(err)
+	}
+	if pending, err := PausePending(fresh); err != nil || pending {
+		t.Errorf("no restore, yet a mark: %v, %v", pending, err)
 	}
 }
 

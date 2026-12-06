@@ -65,7 +65,7 @@ type ref3 struct {
 	m  affine
 }
 
-func read3MF(r io.ReaderAt, size int64, lim Limits) (*Mesh, error) {
+func read3MF(r *recorder, size int64, lim Limits) (*Mesh, error) {
 	z, err := openZip(r, size, lim)
 	if err != nil {
 		return nil, err
@@ -86,7 +86,7 @@ func read3MF(r io.ReaderAt, size int64, lim Limits) (*Mesh, error) {
 		return nil, err
 	}
 	b := newBudget(ThreeMF, size, lim)
-	p := &parse3MF{objs: map[uint32]*object3{}, lim: lim, b: b}
+	p := &parse3MF{objs: map[uint32]*object3{}, lim: lim, b: b, rec: r}
 	if err := p.run(rd, z); err != nil {
 		return nil, err
 	}
@@ -213,6 +213,7 @@ type parse3MF struct {
 	lim         Limits
 	b           *budget
 	m           *Mesh
+	rec         *recorder // its steps: the tokens, the instances
 }
 
 func (p *parse3MF) run(rd io.Reader, z *zipDir) error {
@@ -235,6 +236,9 @@ func (p *parse3MF) run(rd io.Reader, z *zipDir) error {
 				return errInflated
 			}
 			return corrupt("3mf: %v", err)
+		}
+		if err := p.rec.step(); err != nil {
+			return err
 		}
 		if tokens++; tokens > maxTokens {
 			return tooLarge("3mf: more than %d XML tokens", maxTokens)
@@ -473,12 +477,17 @@ func (p *parse3MF) expand() (*Mesh, error) {
 	}
 	p.m = &Mesh{Positions: make([]float32, 0, 3*verts), Indices: make([]uint32, 0, 3*tris), Dropped: p.dropped}
 	for _, it := range p.items {
-		p.emit(p.objs[it.id], it.m)
+		if err := p.emit(p.objs[it.id], it.m); err != nil {
+			return nil, err
+		}
 	}
 	return p.m.finish()
 }
 
-func (p *parse3MF) emit(o *object3, m affine) {
+func (p *parse3MF) emit(o *object3, m affine) error {
+	if err := p.rec.step(); err != nil {
+		return err
+	}
 	if len(o.tris) > 0 {
 		base := uint32(len(p.m.Positions) / 3) //nolint:gosec // verts ≤ MaxUint32, checked
 		for v := 0; v+2 < len(o.verts); v += 3 {
@@ -490,6 +499,9 @@ func (p *parse3MF) emit(o *object3, m affine) {
 		}
 	}
 	for _, c := range o.comps {
-		p.emit(p.objs[c.id], c.m.then(m))
+		if err := p.emit(p.objs[c.id], c.m.then(m)); err != nil {
+			return err
+		}
 	}
+	return nil
 }

@@ -119,6 +119,51 @@ GET /api/v1/admin/backup response .last.missing number
 GET /api/v1/admin/backup response .last.name string
 GET /api/v1/admin/backup response .last.ok boolean
 GET /api/v1/admin/backup response .last.size number
+GET /api/v1/admin/backup response .offsite object
+GET /api/v1/admin/backup response .offsite.bucket object nullable
+GET /api/v1/admin/backup response .offsite.bucket.archives array
+GET /api/v1/admin/backup response .offsite.bucket.archives[] object
+GET /api/v1/admin/backup response .offsite.bucket.archives[].created_at string(time)
+GET /api/v1/admin/backup response .offsite.bucket.archives[].name string
+GET /api/v1/admin/backup response .offsite.bucket.archives[].size number
+GET /api/v1/admin/backup response .offsite.bucket.seen_at string(time)
+GET /api/v1/admin/backup response .offsite.enabled boolean
+GET /api/v1/admin/backup response .offsite.keep number
+GET /api/v1/admin/backup response .offsite.last object nullable
+GET /api/v1/admin/backup response .offsite.last.at string(time)
+GET /api/v1/admin/backup response .offsite.last.duration_ms number
+GET /api/v1/admin/backup response .offsite.last.error object nullable
+GET /api/v1/admin/backup response .offsite.last.error.code string
+GET /api/v1/admin/backup response .offsite.last.error.message string
+GET /api/v1/admin/backup response .offsite.last.ok boolean
+GET /api/v1/admin/backup response .offsite.last.removed array
+GET /api/v1/admin/backup response .offsite.last.removed[] string
+GET /api/v1/admin/backup response .offsite.last.sent array
+GET /api/v1/admin/backup response .offsite.last.sent[] string
+GET /api/v1/admin/backup response .offsite.last.trigger string
+GET /api/v1/admin/backup response .offsite.last.warnings array
+GET /api/v1/admin/backup response .offsite.last.warnings[] object
+GET /api/v1/admin/backup response .offsite.last.warnings[].code string
+GET /api/v1/admin/backup response .offsite.last.warnings[].name string
+GET /api/v1/admin/backup response .offsite.next_retry_at string(time) nullable
+GET /api/v1/admin/backup response .offsite.paused_after_restore boolean
+GET /api/v1/admin/backup response .offsite.running object nullable
+GET /api/v1/admin/backup response .offsite.running.bytes_done number
+GET /api/v1/admin/backup response .offsite.running.bytes_total number
+GET /api/v1/admin/backup response .offsite.running.name string
+GET /api/v1/admin/backup response .offsite.running.removed number
+GET /api/v1/admin/backup response .offsite.running.sent number
+GET /api/v1/admin/backup response .offsite.running.started_at string(time)
+GET /api/v1/admin/backup response .offsite.running.trigger string
+GET /api/v1/admin/backup response .offsite.s3 object
+GET /api/v1/admin/backup response .offsite.s3.accessKeySet boolean
+GET /api/v1/admin/backup response .offsite.s3.bucket string
+GET /api/v1/admin/backup response .offsite.s3.endpoint string
+GET /api/v1/admin/backup response .offsite.s3.pathStyle boolean
+GET /api/v1/admin/backup response .offsite.s3.prefix string
+GET /api/v1/admin/backup response .offsite.s3.region string
+GET /api/v1/admin/backup response .offsite.s3.secretKeySet boolean
+GET /api/v1/admin/backup response .offsite.same_bucket_as_storage boolean
 GET /api/v1/admin/backup response .running object nullable
 GET /api/v1/admin/backup response .running.bytes_done number
 GET /api/v1/admin/backup response .running.bytes_total number
@@ -259,6 +304,7 @@ GET /api/v1/admin/overview response .backup_alert.at string(time)
 GET /api/v1/admin/overview response .backup_alert.error object
 GET /api/v1/admin/overview response .backup_alert.error.code string
 GET /api/v1/admin/overview response .backup_alert.error.message string
+GET /api/v1/admin/overview response .backup_alert.kind string
 GET /api/v1/admin/overview response .disk object
 GET /api/v1/admin/overview response .disk.freeBytes number
 GET /api/v1/admin/overview response .disk.growth30dBytes number nullable
@@ -972,6 +1018,26 @@ GET /api/v1/setup/mounts response .mounts[].path string
 GET /api/v1/setup/mounts response .mounts[].problem string optional
 GET /api/v1/setup/mounts response .mounts[].readOnlyFs boolean
 GET /api/v1/setup/restore response . object
+GET /api/v1/setup/restore response .download object nullable
+GET /api/v1/setup/restore response .download.error object nullable
+GET /api/v1/setup/restore response .download.error.attemptsLeft number nullable optional
+GET /api/v1/setup/restore response .download.error.code string
+GET /api/v1/setup/restore response .download.error.confirm object nullable optional
+GET /api/v1/setup/restore response .download.error.confirm.method string
+GET /api/v1/setup/restore response .download.error.confirm.needsCode boolean
+GET /api/v1/setup/restore response .download.error.fields object optional
+GET /api/v1/setup/restore response .download.error.fields.* string
+GET /api/v1/setup/restore response .download.error.findings array optional
+GET /api/v1/setup/restore response .download.error.findings[] object
+GET /api/v1/setup/restore response .download.error.findings[].id string
+GET /api/v1/setup/restore response .download.error.findings[].params object optional
+GET /api/v1/setup/restore response .download.error.findings[].params.* any
+GET /api/v1/setup/restore response .download.error.findings[].reason string optional
+GET /api/v1/setup/restore response .download.error.findings[].status string
+GET /api/v1/setup/restore response .download.error.message string
+GET /api/v1/setup/restore response .download.error.reason string optional
+GET /api/v1/setup/restore response .download.state string
+GET /api/v1/setup/restore response .download.upload_id string
 GET /api/v1/setup/restore response .folder object
 GET /api/v1/setup/restore response .folder.archives array
 GET /api/v1/setup/restore response .folder.archives[] object
@@ -998,6 +1064,7 @@ GET /api/v1/setup/restore response .job.error.findings[].params.* any
 GET /api/v1/setup/restore response .job.error.findings[].reason string optional
 GET /api/v1/setup/restore response .job.error.findings[].status string
 GET /api/v1/setup/restore response .job.error.message string
+GET /api/v1/setup/restore response .job.error.reason string optional
 GET /api/v1/setup/restore response .job.objects_done number
 GET /api/v1/setup/restore response .job.objects_total number
 GET /api/v1/setup/restore response .job.state string
@@ -1006,7 +1073,14 @@ GET /api/v1/setup/restore response .upload object nullable
 GET /api/v1/setup/restore response .upload.id string
 GET /api/v1/setup/restore response .upload.name string
 GET /api/v1/setup/restore response .upload.received number
+GET /api/v1/setup/restore response .upload.s3 object nullable
+GET /api/v1/setup/restore response .upload.s3.bucket string
+GET /api/v1/setup/restore response .upload.s3.endpoint string
+GET /api/v1/setup/restore response .upload.s3.pathStyle boolean
+GET /api/v1/setup/restore response .upload.s3.prefix string
+GET /api/v1/setup/restore response .upload.s3.region string
 GET /api/v1/setup/restore response .upload.size number
+GET /api/v1/setup/restore response .upload.source string
 GET /api/v1/setup/status response . object
 GET /api/v1/setup/status response .done boolean
 GET /api/v1/spaces response . object
@@ -1676,6 +1750,93 @@ POST /api/v1/admin/addons/apply response .toolsChecking boolean
 POST /api/v1/admin/addons/apply response .toolsUnneeded boolean
 POST /api/v1/admin/backup request . object
 POST /api/v1/admin/backup request .passphrase string
+POST /api/v1/admin/backup/offsite/run response . object
+POST /api/v1/admin/backup/offsite/run response .archives array
+POST /api/v1/admin/backup/offsite/run response .archives[] object
+POST /api/v1/admin/backup/offsite/run response .archives[].created_at string(time)
+POST /api/v1/admin/backup/offsite/run response .archives[].name string
+POST /api/v1/admin/backup/offsite/run response .archives[].size number
+POST /api/v1/admin/backup/offsite/run response .estimate object
+POST /api/v1/admin/backup/offsite/run response .estimate.database_bytes number
+POST /api/v1/admin/backup/offsite/run response .estimate.object_bytes number
+POST /api/v1/admin/backup/offsite/run response .estimate.objects number
+POST /api/v1/admin/backup/offsite/run response .folder object
+POST /api/v1/admin/backup/offsite/run response .folder.free_bytes number
+POST /api/v1/admin/backup/offsite/run response .folder.path string
+POST /api/v1/admin/backup/offsite/run response .folder.problem string
+POST /api/v1/admin/backup/offsite/run response .folder.same_disk_as_data boolean
+POST /api/v1/admin/backup/offsite/run response .last object nullable
+POST /api/v1/admin/backup/offsite/run response .last.at string(time)
+POST /api/v1/admin/backup/offsite/run response .last.duration_ms number
+POST /api/v1/admin/backup/offsite/run response .last.error object nullable
+POST /api/v1/admin/backup/offsite/run response .last.error.code string
+POST /api/v1/admin/backup/offsite/run response .last.error.message string
+POST /api/v1/admin/backup/offsite/run response .last.kind string
+POST /api/v1/admin/backup/offsite/run response .last.missing number
+POST /api/v1/admin/backup/offsite/run response .last.name string
+POST /api/v1/admin/backup/offsite/run response .last.ok boolean
+POST /api/v1/admin/backup/offsite/run response .last.size number
+POST /api/v1/admin/backup/offsite/run response .offsite object
+POST /api/v1/admin/backup/offsite/run response .offsite.bucket object nullable
+POST /api/v1/admin/backup/offsite/run response .offsite.bucket.archives array
+POST /api/v1/admin/backup/offsite/run response .offsite.bucket.archives[] object
+POST /api/v1/admin/backup/offsite/run response .offsite.bucket.archives[].created_at string(time)
+POST /api/v1/admin/backup/offsite/run response .offsite.bucket.archives[].name string
+POST /api/v1/admin/backup/offsite/run response .offsite.bucket.archives[].size number
+POST /api/v1/admin/backup/offsite/run response .offsite.bucket.seen_at string(time)
+POST /api/v1/admin/backup/offsite/run response .offsite.enabled boolean
+POST /api/v1/admin/backup/offsite/run response .offsite.keep number
+POST /api/v1/admin/backup/offsite/run response .offsite.last object nullable
+POST /api/v1/admin/backup/offsite/run response .offsite.last.at string(time)
+POST /api/v1/admin/backup/offsite/run response .offsite.last.duration_ms number
+POST /api/v1/admin/backup/offsite/run response .offsite.last.error object nullable
+POST /api/v1/admin/backup/offsite/run response .offsite.last.error.code string
+POST /api/v1/admin/backup/offsite/run response .offsite.last.error.message string
+POST /api/v1/admin/backup/offsite/run response .offsite.last.ok boolean
+POST /api/v1/admin/backup/offsite/run response .offsite.last.removed array
+POST /api/v1/admin/backup/offsite/run response .offsite.last.removed[] string
+POST /api/v1/admin/backup/offsite/run response .offsite.last.sent array
+POST /api/v1/admin/backup/offsite/run response .offsite.last.sent[] string
+POST /api/v1/admin/backup/offsite/run response .offsite.last.trigger string
+POST /api/v1/admin/backup/offsite/run response .offsite.last.warnings array
+POST /api/v1/admin/backup/offsite/run response .offsite.last.warnings[] object
+POST /api/v1/admin/backup/offsite/run response .offsite.last.warnings[].code string
+POST /api/v1/admin/backup/offsite/run response .offsite.last.warnings[].name string
+POST /api/v1/admin/backup/offsite/run response .offsite.next_retry_at string(time) nullable
+POST /api/v1/admin/backup/offsite/run response .offsite.paused_after_restore boolean
+POST /api/v1/admin/backup/offsite/run response .offsite.running object nullable
+POST /api/v1/admin/backup/offsite/run response .offsite.running.bytes_done number
+POST /api/v1/admin/backup/offsite/run response .offsite.running.bytes_total number
+POST /api/v1/admin/backup/offsite/run response .offsite.running.name string
+POST /api/v1/admin/backup/offsite/run response .offsite.running.removed number
+POST /api/v1/admin/backup/offsite/run response .offsite.running.sent number
+POST /api/v1/admin/backup/offsite/run response .offsite.running.started_at string(time)
+POST /api/v1/admin/backup/offsite/run response .offsite.running.trigger string
+POST /api/v1/admin/backup/offsite/run response .offsite.s3 object
+POST /api/v1/admin/backup/offsite/run response .offsite.s3.accessKeySet boolean
+POST /api/v1/admin/backup/offsite/run response .offsite.s3.bucket string
+POST /api/v1/admin/backup/offsite/run response .offsite.s3.endpoint string
+POST /api/v1/admin/backup/offsite/run response .offsite.s3.pathStyle boolean
+POST /api/v1/admin/backup/offsite/run response .offsite.s3.prefix string
+POST /api/v1/admin/backup/offsite/run response .offsite.s3.region string
+POST /api/v1/admin/backup/offsite/run response .offsite.s3.secretKeySet boolean
+POST /api/v1/admin/backup/offsite/run response .offsite.same_bucket_as_storage boolean
+POST /api/v1/admin/backup/offsite/run response .running object nullable
+POST /api/v1/admin/backup/offsite/run response .running.bytes_done number
+POST /api/v1/admin/backup/offsite/run response .running.bytes_total number
+POST /api/v1/admin/backup/offsite/run response .running.kind string
+POST /api/v1/admin/backup/offsite/run response .running.objects_done number
+POST /api/v1/admin/backup/offsite/run response .running.objects_total number
+POST /api/v1/admin/backup/offsite/run response .running.started_at string(time)
+POST /api/v1/admin/backup/offsite/run response .running.step string
+POST /api/v1/admin/backup/offsite/run response .schedule object
+POST /api/v1/admin/backup/offsite/run response .schedule.enabled boolean
+POST /api/v1/admin/backup/offsite/run response .schedule.frequency string
+POST /api/v1/admin/backup/offsite/run response .schedule.keep number
+POST /api/v1/admin/backup/offsite/run response .schedule.passphrase_set boolean
+POST /api/v1/admin/backup/offsite/run response .schedule.time string
+POST /api/v1/admin/backup/offsite/run response .schedule.time_zone string
+POST /api/v1/admin/backup/offsite/run response .schedule.weekday number
 POST /api/v1/admin/backup/run response . object
 POST /api/v1/admin/backup/run response .archives array
 POST /api/v1/admin/backup/run response .archives[] object
@@ -1702,6 +1863,51 @@ POST /api/v1/admin/backup/run response .last.missing number
 POST /api/v1/admin/backup/run response .last.name string
 POST /api/v1/admin/backup/run response .last.ok boolean
 POST /api/v1/admin/backup/run response .last.size number
+POST /api/v1/admin/backup/run response .offsite object
+POST /api/v1/admin/backup/run response .offsite.bucket object nullable
+POST /api/v1/admin/backup/run response .offsite.bucket.archives array
+POST /api/v1/admin/backup/run response .offsite.bucket.archives[] object
+POST /api/v1/admin/backup/run response .offsite.bucket.archives[].created_at string(time)
+POST /api/v1/admin/backup/run response .offsite.bucket.archives[].name string
+POST /api/v1/admin/backup/run response .offsite.bucket.archives[].size number
+POST /api/v1/admin/backup/run response .offsite.bucket.seen_at string(time)
+POST /api/v1/admin/backup/run response .offsite.enabled boolean
+POST /api/v1/admin/backup/run response .offsite.keep number
+POST /api/v1/admin/backup/run response .offsite.last object nullable
+POST /api/v1/admin/backup/run response .offsite.last.at string(time)
+POST /api/v1/admin/backup/run response .offsite.last.duration_ms number
+POST /api/v1/admin/backup/run response .offsite.last.error object nullable
+POST /api/v1/admin/backup/run response .offsite.last.error.code string
+POST /api/v1/admin/backup/run response .offsite.last.error.message string
+POST /api/v1/admin/backup/run response .offsite.last.ok boolean
+POST /api/v1/admin/backup/run response .offsite.last.removed array
+POST /api/v1/admin/backup/run response .offsite.last.removed[] string
+POST /api/v1/admin/backup/run response .offsite.last.sent array
+POST /api/v1/admin/backup/run response .offsite.last.sent[] string
+POST /api/v1/admin/backup/run response .offsite.last.trigger string
+POST /api/v1/admin/backup/run response .offsite.last.warnings array
+POST /api/v1/admin/backup/run response .offsite.last.warnings[] object
+POST /api/v1/admin/backup/run response .offsite.last.warnings[].code string
+POST /api/v1/admin/backup/run response .offsite.last.warnings[].name string
+POST /api/v1/admin/backup/run response .offsite.next_retry_at string(time) nullable
+POST /api/v1/admin/backup/run response .offsite.paused_after_restore boolean
+POST /api/v1/admin/backup/run response .offsite.running object nullable
+POST /api/v1/admin/backup/run response .offsite.running.bytes_done number
+POST /api/v1/admin/backup/run response .offsite.running.bytes_total number
+POST /api/v1/admin/backup/run response .offsite.running.name string
+POST /api/v1/admin/backup/run response .offsite.running.removed number
+POST /api/v1/admin/backup/run response .offsite.running.sent number
+POST /api/v1/admin/backup/run response .offsite.running.started_at string(time)
+POST /api/v1/admin/backup/run response .offsite.running.trigger string
+POST /api/v1/admin/backup/run response .offsite.s3 object
+POST /api/v1/admin/backup/run response .offsite.s3.accessKeySet boolean
+POST /api/v1/admin/backup/run response .offsite.s3.bucket string
+POST /api/v1/admin/backup/run response .offsite.s3.endpoint string
+POST /api/v1/admin/backup/run response .offsite.s3.pathStyle boolean
+POST /api/v1/admin/backup/run response .offsite.s3.prefix string
+POST /api/v1/admin/backup/run response .offsite.s3.region string
+POST /api/v1/admin/backup/run response .offsite.s3.secretKeySet boolean
+POST /api/v1/admin/backup/run response .offsite.same_bucket_as_storage boolean
 POST /api/v1/admin/backup/run response .running object nullable
 POST /api/v1/admin/backup/run response .running.bytes_done number
 POST /api/v1/admin/backup/run response .running.bytes_total number
@@ -2284,6 +2490,45 @@ POST /api/v1/setup/restore/manifest response .mounts[].name string
 POST /api/v1/setup/restore/manifest response .mounts[].path string
 POST /api/v1/setup/restore/manifest response .mounts[].present boolean
 POST /api/v1/setup/restore/manifest response .will_migrate boolean
+POST /api/v1/setup/restore/s3/download request . object
+POST /api/v1/setup/restore/s3/download request .name string
+POST /api/v1/setup/restore/s3/download request .s3 object
+POST /api/v1/setup/restore/s3/download request .s3.accessKey string
+POST /api/v1/setup/restore/s3/download request .s3.bucket string
+POST /api/v1/setup/restore/s3/download request .s3.endpoint string
+POST /api/v1/setup/restore/s3/download request .s3.pathStyle boolean
+POST /api/v1/setup/restore/s3/download request .s3.prefix string
+POST /api/v1/setup/restore/s3/download request .s3.region string
+POST /api/v1/setup/restore/s3/download request .s3.secretKey string
+POST /api/v1/setup/restore/s3/download response . object
+POST /api/v1/setup/restore/s3/download response .upload object nullable
+POST /api/v1/setup/restore/s3/download response .upload.id string
+POST /api/v1/setup/restore/s3/download response .upload.name string
+POST /api/v1/setup/restore/s3/download response .upload.received number
+POST /api/v1/setup/restore/s3/download response .upload.s3 object nullable
+POST /api/v1/setup/restore/s3/download response .upload.s3.bucket string
+POST /api/v1/setup/restore/s3/download response .upload.s3.endpoint string
+POST /api/v1/setup/restore/s3/download response .upload.s3.pathStyle boolean
+POST /api/v1/setup/restore/s3/download response .upload.s3.prefix string
+POST /api/v1/setup/restore/s3/download response .upload.s3.region string
+POST /api/v1/setup/restore/s3/download response .upload.size number
+POST /api/v1/setup/restore/s3/download response .upload.source string
+POST /api/v1/setup/restore/s3/list request . object
+POST /api/v1/setup/restore/s3/list request .s3 object
+POST /api/v1/setup/restore/s3/list request .s3.accessKey string
+POST /api/v1/setup/restore/s3/list request .s3.bucket string
+POST /api/v1/setup/restore/s3/list request .s3.endpoint string
+POST /api/v1/setup/restore/s3/list request .s3.pathStyle boolean
+POST /api/v1/setup/restore/s3/list request .s3.prefix string
+POST /api/v1/setup/restore/s3/list request .s3.region string
+POST /api/v1/setup/restore/s3/list request .s3.secretKey string
+POST /api/v1/setup/restore/s3/list response . object
+POST /api/v1/setup/restore/s3/list response .archives array
+POST /api/v1/setup/restore/s3/list response .archives[] object
+POST /api/v1/setup/restore/s3/list response .archives[].created_at string(time)
+POST /api/v1/setup/restore/s3/list response .archives[].name string
+POST /api/v1/setup/restore/s3/list response .archives[].size number
+POST /api/v1/setup/restore/s3/list response .truncated boolean
 POST /api/v1/setup/test-storage request . object
 POST /api/v1/setup/test-storage request .s3 object
 POST /api/v1/setup/test-storage request .s3.accessKey string
@@ -2334,6 +2579,104 @@ POST /api/v1/zip response .token string
 PUT /api/v1/admin/addons/{id}/settings response . object
 PUT /api/v1/admin/addons/{id}/settings response .id string
 PUT /api/v1/admin/addons/{id}/settings response .settings any
+PUT /api/v1/admin/backup/offsite request . object
+PUT /api/v1/admin/backup/offsite request .enabled boolean
+PUT /api/v1/admin/backup/offsite request .keep number
+PUT /api/v1/admin/backup/offsite request .s3 object
+PUT /api/v1/admin/backup/offsite request .s3.accessKey string
+PUT /api/v1/admin/backup/offsite request .s3.bucket string
+PUT /api/v1/admin/backup/offsite request .s3.endpoint string
+PUT /api/v1/admin/backup/offsite request .s3.pathStyle boolean
+PUT /api/v1/admin/backup/offsite request .s3.prefix string
+PUT /api/v1/admin/backup/offsite request .s3.region string
+PUT /api/v1/admin/backup/offsite request .s3.secretKey string
+PUT /api/v1/admin/backup/offsite response . object
+PUT /api/v1/admin/backup/offsite response .archives array
+PUT /api/v1/admin/backup/offsite response .archives[] object
+PUT /api/v1/admin/backup/offsite response .archives[].created_at string(time)
+PUT /api/v1/admin/backup/offsite response .archives[].name string
+PUT /api/v1/admin/backup/offsite response .archives[].size number
+PUT /api/v1/admin/backup/offsite response .estimate object
+PUT /api/v1/admin/backup/offsite response .estimate.database_bytes number
+PUT /api/v1/admin/backup/offsite response .estimate.object_bytes number
+PUT /api/v1/admin/backup/offsite response .estimate.objects number
+PUT /api/v1/admin/backup/offsite response .folder object
+PUT /api/v1/admin/backup/offsite response .folder.free_bytes number
+PUT /api/v1/admin/backup/offsite response .folder.path string
+PUT /api/v1/admin/backup/offsite response .folder.problem string
+PUT /api/v1/admin/backup/offsite response .folder.same_disk_as_data boolean
+PUT /api/v1/admin/backup/offsite response .last object nullable
+PUT /api/v1/admin/backup/offsite response .last.at string(time)
+PUT /api/v1/admin/backup/offsite response .last.duration_ms number
+PUT /api/v1/admin/backup/offsite response .last.error object nullable
+PUT /api/v1/admin/backup/offsite response .last.error.code string
+PUT /api/v1/admin/backup/offsite response .last.error.message string
+PUT /api/v1/admin/backup/offsite response .last.kind string
+PUT /api/v1/admin/backup/offsite response .last.missing number
+PUT /api/v1/admin/backup/offsite response .last.name string
+PUT /api/v1/admin/backup/offsite response .last.ok boolean
+PUT /api/v1/admin/backup/offsite response .last.size number
+PUT /api/v1/admin/backup/offsite response .offsite object
+PUT /api/v1/admin/backup/offsite response .offsite.bucket object nullable
+PUT /api/v1/admin/backup/offsite response .offsite.bucket.archives array
+PUT /api/v1/admin/backup/offsite response .offsite.bucket.archives[] object
+PUT /api/v1/admin/backup/offsite response .offsite.bucket.archives[].created_at string(time)
+PUT /api/v1/admin/backup/offsite response .offsite.bucket.archives[].name string
+PUT /api/v1/admin/backup/offsite response .offsite.bucket.archives[].size number
+PUT /api/v1/admin/backup/offsite response .offsite.bucket.seen_at string(time)
+PUT /api/v1/admin/backup/offsite response .offsite.enabled boolean
+PUT /api/v1/admin/backup/offsite response .offsite.keep number
+PUT /api/v1/admin/backup/offsite response .offsite.last object nullable
+PUT /api/v1/admin/backup/offsite response .offsite.last.at string(time)
+PUT /api/v1/admin/backup/offsite response .offsite.last.duration_ms number
+PUT /api/v1/admin/backup/offsite response .offsite.last.error object nullable
+PUT /api/v1/admin/backup/offsite response .offsite.last.error.code string
+PUT /api/v1/admin/backup/offsite response .offsite.last.error.message string
+PUT /api/v1/admin/backup/offsite response .offsite.last.ok boolean
+PUT /api/v1/admin/backup/offsite response .offsite.last.removed array
+PUT /api/v1/admin/backup/offsite response .offsite.last.removed[] string
+PUT /api/v1/admin/backup/offsite response .offsite.last.sent array
+PUT /api/v1/admin/backup/offsite response .offsite.last.sent[] string
+PUT /api/v1/admin/backup/offsite response .offsite.last.trigger string
+PUT /api/v1/admin/backup/offsite response .offsite.last.warnings array
+PUT /api/v1/admin/backup/offsite response .offsite.last.warnings[] object
+PUT /api/v1/admin/backup/offsite response .offsite.last.warnings[].code string
+PUT /api/v1/admin/backup/offsite response .offsite.last.warnings[].name string
+PUT /api/v1/admin/backup/offsite response .offsite.next_retry_at string(time) nullable
+PUT /api/v1/admin/backup/offsite response .offsite.paused_after_restore boolean
+PUT /api/v1/admin/backup/offsite response .offsite.running object nullable
+PUT /api/v1/admin/backup/offsite response .offsite.running.bytes_done number
+PUT /api/v1/admin/backup/offsite response .offsite.running.bytes_total number
+PUT /api/v1/admin/backup/offsite response .offsite.running.name string
+PUT /api/v1/admin/backup/offsite response .offsite.running.removed number
+PUT /api/v1/admin/backup/offsite response .offsite.running.sent number
+PUT /api/v1/admin/backup/offsite response .offsite.running.started_at string(time)
+PUT /api/v1/admin/backup/offsite response .offsite.running.trigger string
+PUT /api/v1/admin/backup/offsite response .offsite.s3 object
+PUT /api/v1/admin/backup/offsite response .offsite.s3.accessKeySet boolean
+PUT /api/v1/admin/backup/offsite response .offsite.s3.bucket string
+PUT /api/v1/admin/backup/offsite response .offsite.s3.endpoint string
+PUT /api/v1/admin/backup/offsite response .offsite.s3.pathStyle boolean
+PUT /api/v1/admin/backup/offsite response .offsite.s3.prefix string
+PUT /api/v1/admin/backup/offsite response .offsite.s3.region string
+PUT /api/v1/admin/backup/offsite response .offsite.s3.secretKeySet boolean
+PUT /api/v1/admin/backup/offsite response .offsite.same_bucket_as_storage boolean
+PUT /api/v1/admin/backup/offsite response .running object nullable
+PUT /api/v1/admin/backup/offsite response .running.bytes_done number
+PUT /api/v1/admin/backup/offsite response .running.bytes_total number
+PUT /api/v1/admin/backup/offsite response .running.kind string
+PUT /api/v1/admin/backup/offsite response .running.objects_done number
+PUT /api/v1/admin/backup/offsite response .running.objects_total number
+PUT /api/v1/admin/backup/offsite response .running.started_at string(time)
+PUT /api/v1/admin/backup/offsite response .running.step string
+PUT /api/v1/admin/backup/offsite response .schedule object
+PUT /api/v1/admin/backup/offsite response .schedule.enabled boolean
+PUT /api/v1/admin/backup/offsite response .schedule.frequency string
+PUT /api/v1/admin/backup/offsite response .schedule.keep number
+PUT /api/v1/admin/backup/offsite response .schedule.passphrase_set boolean
+PUT /api/v1/admin/backup/offsite response .schedule.time string
+PUT /api/v1/admin/backup/offsite response .schedule.time_zone string
+PUT /api/v1/admin/backup/offsite response .schedule.weekday number
 PUT /api/v1/admin/backup/schedule request . object
 PUT /api/v1/admin/backup/schedule request .enabled boolean
 PUT /api/v1/admin/backup/schedule request .frequency string
@@ -2367,6 +2710,51 @@ PUT /api/v1/admin/backup/schedule response .last.missing number
 PUT /api/v1/admin/backup/schedule response .last.name string
 PUT /api/v1/admin/backup/schedule response .last.ok boolean
 PUT /api/v1/admin/backup/schedule response .last.size number
+PUT /api/v1/admin/backup/schedule response .offsite object
+PUT /api/v1/admin/backup/schedule response .offsite.bucket object nullable
+PUT /api/v1/admin/backup/schedule response .offsite.bucket.archives array
+PUT /api/v1/admin/backup/schedule response .offsite.bucket.archives[] object
+PUT /api/v1/admin/backup/schedule response .offsite.bucket.archives[].created_at string(time)
+PUT /api/v1/admin/backup/schedule response .offsite.bucket.archives[].name string
+PUT /api/v1/admin/backup/schedule response .offsite.bucket.archives[].size number
+PUT /api/v1/admin/backup/schedule response .offsite.bucket.seen_at string(time)
+PUT /api/v1/admin/backup/schedule response .offsite.enabled boolean
+PUT /api/v1/admin/backup/schedule response .offsite.keep number
+PUT /api/v1/admin/backup/schedule response .offsite.last object nullable
+PUT /api/v1/admin/backup/schedule response .offsite.last.at string(time)
+PUT /api/v1/admin/backup/schedule response .offsite.last.duration_ms number
+PUT /api/v1/admin/backup/schedule response .offsite.last.error object nullable
+PUT /api/v1/admin/backup/schedule response .offsite.last.error.code string
+PUT /api/v1/admin/backup/schedule response .offsite.last.error.message string
+PUT /api/v1/admin/backup/schedule response .offsite.last.ok boolean
+PUT /api/v1/admin/backup/schedule response .offsite.last.removed array
+PUT /api/v1/admin/backup/schedule response .offsite.last.removed[] string
+PUT /api/v1/admin/backup/schedule response .offsite.last.sent array
+PUT /api/v1/admin/backup/schedule response .offsite.last.sent[] string
+PUT /api/v1/admin/backup/schedule response .offsite.last.trigger string
+PUT /api/v1/admin/backup/schedule response .offsite.last.warnings array
+PUT /api/v1/admin/backup/schedule response .offsite.last.warnings[] object
+PUT /api/v1/admin/backup/schedule response .offsite.last.warnings[].code string
+PUT /api/v1/admin/backup/schedule response .offsite.last.warnings[].name string
+PUT /api/v1/admin/backup/schedule response .offsite.next_retry_at string(time) nullable
+PUT /api/v1/admin/backup/schedule response .offsite.paused_after_restore boolean
+PUT /api/v1/admin/backup/schedule response .offsite.running object nullable
+PUT /api/v1/admin/backup/schedule response .offsite.running.bytes_done number
+PUT /api/v1/admin/backup/schedule response .offsite.running.bytes_total number
+PUT /api/v1/admin/backup/schedule response .offsite.running.name string
+PUT /api/v1/admin/backup/schedule response .offsite.running.removed number
+PUT /api/v1/admin/backup/schedule response .offsite.running.sent number
+PUT /api/v1/admin/backup/schedule response .offsite.running.started_at string(time)
+PUT /api/v1/admin/backup/schedule response .offsite.running.trigger string
+PUT /api/v1/admin/backup/schedule response .offsite.s3 object
+PUT /api/v1/admin/backup/schedule response .offsite.s3.accessKeySet boolean
+PUT /api/v1/admin/backup/schedule response .offsite.s3.bucket string
+PUT /api/v1/admin/backup/schedule response .offsite.s3.endpoint string
+PUT /api/v1/admin/backup/schedule response .offsite.s3.pathStyle boolean
+PUT /api/v1/admin/backup/schedule response .offsite.s3.prefix string
+PUT /api/v1/admin/backup/schedule response .offsite.s3.region string
+PUT /api/v1/admin/backup/schedule response .offsite.s3.secretKeySet boolean
+PUT /api/v1/admin/backup/schedule response .offsite.same_bucket_as_storage boolean
 PUT /api/v1/admin/backup/schedule response .running object nullable
 PUT /api/v1/admin/backup/schedule response .running.bytes_done number
 PUT /api/v1/admin/backup/schedule response .running.bytes_total number
@@ -2559,6 +2947,7 @@ error body .error.findings[].params.* any
 error body .error.findings[].reason string optional
 error body .error.findings[].status string
 error body .error.message string
+error body .error.reason string optional
 error busy
 error challenge_expired
 error code_unavailable
@@ -2609,6 +2998,8 @@ error not_enabled
 error not_found
 error not_implemented
 error not_local
+error offsite_off
+error offsite_running
 error passphrase_invalid
 error passphrase_needed
 error passphrase_not_set
@@ -2621,6 +3012,8 @@ error quota_exceeded
 error rate_limited
 error rescue_admin
 error restore_running
+error restore_s3_changed
+error restore_s3_unreachable
 error restore_storage_unreachable
 error search_query_too_long
 error search_query_too_short
@@ -2695,6 +3088,9 @@ map (*Server).setupMounts mounts
 map (*Server).setupRestoreManifest manifest
 map (*Server).setupRestoreManifest mounts
 map (*Server).setupRestoreManifest will_migrate
+map (*Server).setupRestoreS3List archives
+map (*Server).setupRestoreS3List truncated
+map (*Server).setupRestoreStatus download
 map (*Server).setupRestoreStatus folder
 map (*Server).setupRestoreStatus folder.archives
 map (*Server).setupRestoreStatus folder.path
@@ -2715,6 +3111,7 @@ map (*Server).twoFactorStatus available
 map (*Server).twoFactorStatus enabled
 map (*Server).twoFactorStatus enabledAt
 map (*Server).twoFactorStatus recoveryCodesLeft
+map (*Server).writeDownloadStarted upload
 map (*Server).writeImportError error
 map (*Server).writeLinks cursor
 map (*Server).writeLinks links
@@ -2830,6 +3227,7 @@ route POST /api/v1/account/sso/unlink
 route POST /api/v1/account/tokens
 route POST /api/v1/admin/addons/apply
 route POST /api/v1/admin/backup
+route POST /api/v1/admin/backup/offsite/run
 route POST /api/v1/admin/backup/run
 route POST /api/v1/admin/checkup
 route POST /api/v1/admin/directory/conflicts/{id}/ignore
@@ -2862,6 +3260,8 @@ route POST /api/v1/setup
 route POST /api/v1/setup/checkup
 route POST /api/v1/setup/restore
 route POST /api/v1/setup/restore/manifest
+route POST /api/v1/setup/restore/s3/download
+route POST /api/v1/setup/restore/s3/list
 route POST /api/v1/setup/restore/upload
 route POST /api/v1/setup/restore/upload/*
 route POST /api/v1/setup/test-storage
@@ -2870,6 +3270,7 @@ route POST /api/v1/tasks/{id}/cancel
 route POST /api/v1/tasks/{id}/retry
 route POST /api/v1/zip
 route PUT /api/v1/admin/addons/{id}/settings
+route PUT /api/v1/admin/backup/offsite
 route PUT /api/v1/admin/backup/schedule
 route PUT /api/v1/admin/file-types
 route PUT /api/v1/admin/storage/s3/keys

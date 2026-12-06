@@ -15,11 +15,11 @@
 		TestStorageRequest,
 		TestStorageResponse
 	} from '#lib/api/types.ts';
-	import Field from '#lib/components/auth/Field.svelte';
 	import RadioCard from '#lib/components/auth/RadioCard.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
 	import CheckupList from '#lib/components/storage/CheckupList.svelte';
+	import S3Fields, { type S3Key } from '#lib/components/storage/S3Fields.svelte';
 	import Switch from '#lib/components/ui/switch/switch.svelte';
 	import { hasProblem } from '#lib/storage/checkup.ts';
 	import { PROBLEM_TEXT, PROBLEM_TODO } from '#lib/storage/mounts.ts';
@@ -68,6 +68,13 @@
 	function s3Edit(field: string) {
 		edit(field);
 		testResult = null;
+	}
+
+	/** What typing in a field of the S3 form does here: the bucket and the folder are checked as typed. */
+	function onS3Input(key: S3Key | 'pathStyle') {
+		if (key === 'prefix' || key === 'bucket') touch(`storage.s3.${key}`);
+		if (key === 'region' || key === 'pathStyle') testResult = null;
+		else s3Edit(`storage.s3.${key}`);
 	}
 
 	async function testConnection() {
@@ -172,96 +179,12 @@
 
 		{#if usesS3(form)}
 			<div class="mt-4 grid gap-4 sm:grid-cols-2">
-				<Field
-					class="sm:col-span-2"
-					id="s3-endpoint"
-					label={m.field_s3_endpoint()}
-					bind:value={form.s3.endpoint}
-					error={errorFor('storage.s3.endpoint')}
-					placeholder="https://s3.example.org"
-					autocomplete="off"
-					autocapitalize="none"
-					spellcheck={false}
-					onblur={() => touch('storage.s3.endpoint')}
-					oninput={() => s3Edit('storage.s3.endpoint')}
+				<S3Fields
+					bind:values={form.s3}
+					errorFor={(key) => errorFor(`storage.s3.${key}`)}
+					onblur={(key) => touch(`storage.s3.${key}`)}
+					oninput={onS3Input}
 				/>
-				<Field
-					id="s3-region"
-					label={m.field_s3_region()}
-					bind:value={form.s3.region}
-					placeholder="us-east-1"
-					autocomplete="off"
-					autocapitalize="none"
-					spellcheck={false}
-					oninput={() => (testResult = null)}
-				/>
-				<Field
-					id="s3-prefix"
-					label={m.field_s3_prefix()}
-					hint={m.field_s3_prefix_hint()}
-					bind:value={form.s3.prefix}
-					error={errorFor('storage.s3.prefix')}
-					placeholder="orrby/"
-					autocomplete="off"
-					autocapitalize="none"
-					spellcheck={false}
-					onblur={() => touch('storage.s3.prefix')}
-					oninput={() => {
-						touch('storage.s3.prefix');
-						s3Edit('storage.s3.prefix');
-					}}
-				/>
-				<Field
-					id="s3-bucket"
-					label={m.field_s3_bucket()}
-					bind:value={form.s3.bucket}
-					error={errorFor('storage.s3.bucket')}
-					autocomplete="off"
-					autocapitalize="none"
-					spellcheck={false}
-					onblur={() => touch('storage.s3.bucket')}
-					oninput={() => {
-						touch('storage.s3.bucket');
-						s3Edit('storage.s3.bucket');
-					}}
-				/>
-				<Field
-					id="s3-access-key"
-					label={m.field_s3_access_key()}
-					bind:value={form.s3.accessKey}
-					error={errorFor('storage.s3.accessKey')}
-					autocomplete="off"
-					autocapitalize="none"
-					spellcheck={false}
-					onblur={() => touch('storage.s3.accessKey')}
-					oninput={() => s3Edit('storage.s3.accessKey')}
-				/>
-				<Field
-					id="s3-secret-key"
-					label={m.field_s3_secret_key()}
-					bind:value={form.s3.secretKey}
-					error={errorFor('storage.s3.secretKey')}
-					password
-					autocomplete="off"
-					onblur={() => touch('storage.s3.secretKey')}
-					oninput={() => s3Edit('storage.s3.secretKey')}
-				/>
-				<div class="flex items-center gap-3 sm:col-span-2">
-					<Switch
-						bind:checked={form.s3.pathStyle}
-						aria-labelledby="s3-path-style-label"
-						aria-describedby="s3-path-style-hint"
-						onCheckedChange={() => (testResult = null)}
-					/>
-					<div class="min-w-0">
-						<p id="s3-path-style-label" class="font-semibold">
-							{m.field_s3_path_style()}
-						</p>
-						<p id="s3-path-style-hint" class="text-sm text-muted-foreground">
-							{m.field_s3_path_style_hint()}
-						</p>
-					</div>
-				</div>
 				<div class="flex flex-col gap-2 sm:col-span-2 sm:flex-row sm:items-center">
 					<Button
 						variant="secondary"

@@ -4,6 +4,8 @@ Last checked: 2026-12-05, on a binary built from `main` at 413e6c87 (version 1.3
 
 Second check, 2026-12-05, on a binary built from `main` at 73972fcb (schema 38), local storage, without Docker: `orrby backup --out` into the backup folder right after the first start (the folder was there, empty, mode 700); a restore from the folder at the wizard of a new server B, by the API (accounts, three files with the same SHA-256, the thumbnail), and its log; the same restore on a server B whose folder already held an object of another server. Not tried: S3 against a real service (the project's tests restore into a MinIO bucket), the browser steps of the wizard (the upload that goes on after a restart, **Give up the upload**, **Go to the sign-in**: read from the web code and its tests), a phone.
 
+Third check, 2026-12-06: the off-site copy and the restore from a bucket, with their own "Last checked" line in [Off-site copy](#off-site-copy). The other sections were not run again.
+
 Orrby can write one encrypted file that holds the whole server, and read it back at setup on a new machine. This is the backup to use. Copying the data volume yourself ([Back up the volume yourself](#back-up-the-volume-yourself)) still works and is kept for when you prefer it.
 
 ## Back up from Orrby
@@ -142,23 +144,176 @@ Environment=ORRBY_BACKUP_DIR=/mnt/backup-disk/orrby
 
 then `sudo systemctl daemon-reload && sudo systemctl restart orrby`. A folder that does not exist, or that Orrby cannot write in, is shown on the page (`This folder does not exist and cannot be created`, `Orrby cannot write in this folder`) and the automatic backup cannot be turned on.
 
+## Off-site copy
+
+Last checked: 2026-12-06, on a binary built from the pull request of the off-site copy (#58, schema 39), against a MinIO server (path-style, no TLS) on a Linux machine, with the `mc` client built from source. Tried: the policy below, created with `mc` and given to a new user; the copy of three backups with that user's keys (the folder held three, **Archives kept in the bucket** was 2, and an old archive had been put in the bucket first: the two newest were sent, the old one was removed, the oldest of the folder was not sent); the same copy with each of the seven rights taken out in turn; a second server at the setup wizard, listing and downloading with a read-only user, by the API. Not tried: a public provider (AWS and the others below are written from their documentation and from what Orrby sends), a versioned bucket, a bucket with object locking, an archive big enough to go in several parts, and the pause after a restore (read from the code and its tests). The screens were not driven in a browser for this page.
+
+An automatic backup in the folder of the server is lost with the server's disk. The off-site copy sends each backup to an S3 bucket, a service that is not on the same machine. It is **off by default**.
+
+### What is copied
+
+- **Copied**: the files of the backup folder that Orrby itself named: the automatic backups and **Run now** (`orrby-backup-<date>T<time>Z.orrby`).
+- **Not copied**: a download from your browser, a file you wrote with `orrby backup --out` under another name, a half-written `.tmp`. The copy never reads anything else in the folder.
+- **Removed from the bucket**: only files with a name of the same form, directly under the folder of the copies (below). Another name, a sub-folder or another application's object in the bucket is never touched.
+
+### Turn it on
+
+Open **Administration** > **Backup**, section **Off-site copy**. Turn on **Copy the backups to an S3 bucket** and fill in:
+
+| Field | What to put |
+| --- | --- |
+| **Endpoint URL** | The address of the service, with no path: `https://s3.eu-west-3.amazonaws.com`, `http://minio:9000`. |
+| **Region (optional)** | The region of the bucket. Empty means `us-east-1`. |
+| **Bucket** | The name of an existing bucket. Orrby does not create it. |
+| **Folder of the copies in the bucket** | **Required.** The copies go in this folder (a prefix such as `orrby-main/`; the default is `orrby-backups/`), and only they are removed there. **One folder per server** (see below). |
+| **Path-style addressing** | On for MinIO and most self-hosted services, off for AWS. |
+| **Access key**, **Secret key** | The keys of a user that has only the rights listed [below](#rights-to-give-the-keys). Both together, or both empty to keep the ones saved. |
+| **Archives kept in the bucket** | From 1 to 365 (14 by default). |
+
+Save. Orrby asks for your password if you signed in a while ago. The keys go to the vault of secrets (the same place as the S3 keys of the storage and the passphrase of the backup): they are never shown again, never in the log, never in the audit journal. Leaving both fields empty keeps the saved keys, but only while the endpoint and the bucket stay the same: a new address always asks for the keys again. With the vault locked (`secret.key` missing), the keys can be neither saved nor read.
+
+When you save with the switch on, Orrby **tests the bucket** before it keeps anything: it writes a small object under `<folder>.orrby-test/`, reads it back and deletes it. The same checks as the **Storage** step of the setup show which one fails (the address, the keys, the clock, the bucket, writing, reading, deleting), and nothing is saved until all pass. A copy starts at once after the save.
+
+The setting is refused (`The copies must go elsewhere than the server's files: choose another bucket, or a folder outside theirs.`) when the server's files are on S3 in the same bucket and the two folders overlap. With the same bucket and two folders that do not overlap, Orrby accepts it and warns: `This bucket also holds the server's files, under another folder. If the bucket is lost or emptied, the files and their copies go together: prefer another bucket.`
+
+### When a copy starts, and what it does
+
+A copy starts:
+
+- after each backup written in the folder (automatic, or **Run now**);
+- when you turn it on, or save it with another endpoint, bucket or folder;
+- with **Copy now**, to try again without waiting (the setting must be saved and on);
+- two minutes after Orrby starts, if the last copy failed or was cut by a stop of Orrby;
+- one hour after the end of a failed copy, again and again until one works. The page says `Next automatic try around <date>.`
+
+One copy runs at a time, and never while a backup is being written: a request made then waits for the end of the backup. A backup can start while a copy runs.
+
+A copy lists the bucket, sends what the bucket lacks (the newest first), then removes what is beyond **Archives kept in the bucket**. The number counts the newest archives by the date in their name, in the folder and in the bucket together, and **the newest backup of the folder always keeps one of the places**. So the bucket can hold more than the folder (the folder keeps 7, the bucket 30: the old ones stay in the bucket), and a folder that keeps more than the bucket sends only the newest ones. Nothing is removed from the bucket before the newest archive is there: a copy that cannot send it ends in failure and removes nothing. An archive is checked after its upload (its size in the bucket must be the file's size), and a short one is removed. A second copy right after the first sends and removes nothing.
+
+The section shows the copy that runs (the archive being sent, the numbers sent and removed), the **Last copy** (done, failed or interrupted, how long, what was sent and removed) and **In the bucket**, the list read at the end of the last copy.
+
+### Failures and alerts
+
+- A failed copy shows its reason in **Last copy**: the bucket did not answer (address, network, certificate), the service refused the keys or the operation (a clock too far off does that too), the bucket does not exist or is in another region, the size in the bucket is wrong, the keys cannot be read (vault locked), or the backup folder cannot be read. The log says more: `off-site copy failed`, with the code, never a key.
+- The **Overview** page shows `The last off-site copy failed on <date>.` with a link to the backup page. A copy that works clears it, and so does turning the copy off. A copy cut by a stop of Orrby raises nothing. If the automatic backup itself failed, the alert of the backup is the one shown.
+- **The provider refused to remove an old archive** (object locking, retention, a key that may not delete): the old archive stays in the bucket, the copy counts as done, and the page shows a warning. Give the key the right to delete, or add a lifecycle rule at the provider that removes the old ones.
+- The audit journal has two lines: `backup.offsite_settings` (what changed, whether the keys changed, never the keys) and `backup.offsite_copy` (the trigger, how many were sent and removed, the reason when it failed).
+
+### Rights to give the keys
+
+Give the keys of the copy **only** the rights on the folder of the copies, so that a key stolen from the server cannot read or delete anything else. Orrby calls exactly these, for the copy, its test and the restore:
+
+| Right | Used for |
+| --- | --- |
+| `s3:ListBucket` on the bucket, for the folder (condition `s3:prefix`) | listing the folder, finding out whether the bucket exists, and the test |
+| `s3:GetObject` | checking the size of an archive after its upload, the read of the test, the download of a restore |
+| `s3:PutObject` | the upload of an archive (a big one goes in several parts) and the write of the test |
+| `s3:DeleteObject` | removing an old archive and the object of the test |
+| `s3:ListBucketMultipartUploads`, `s3:ListMultipartUploadParts`, `s3:AbortMultipartUpload` | clearing an upload that was cut, before a name is sent again or removed, and when an upload fails |
+
+As a policy, for the bucket `my-bucket` and the folder `orrby-main/`. `ListBucketMultipartUploads` has no condition on purpose: MinIO refuses `s3:prefix` there (`unsupported condition keys`).
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["s3:ListBucketMultipartUploads"],
+      "Resource": "arn:aws:s3:::my-bucket"
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket"],
+      "Resource": "arn:aws:s3:::my-bucket",
+      "Condition": {"StringLike": {"s3:prefix": ["orrby-main/*"]}}
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"],
+      "Resource": "arn:aws:s3:::my-bucket/orrby-main/*"
+    }
+  ]
+}
+```
+
+What the trial showed, with this policy and a small archive (590 KB, sent in one piece): the copy worked. Without `s3:ListBucket`, the test passed and the copy failed with `The bucket refused the keys`. Without `s3:GetObject`, `s3:PutObject` or `s3:DeleteObject`, the test refused the save (reading, writing or deleting marked as a problem). The three rights on uploads in several parts were not needed for a small archive: they stay in the policy because Orrby calls them for a big one and to clear a cut upload, which this trial did not make.
+
+To **restore only** (the [setup wizard](#restore-from-an-s3-bucket)), a key that reads is enough: `s3:ListBucket` (with the same condition) and `s3:GetObject`, nothing else. Tried: a user with only these two listed the folder and downloaded an archive with the same SHA-256 as the file in the folder; the same user got `The bucket cannot be read.` (`denied`) on another folder.
+
+### An example with MinIO
+
+Tried, on MinIO with `mc` (put the policy above in `policy.json`, with your bucket and folder):
+
+```sh
+mc alias set minio http://minio:9000 <root user> <root password>
+mc mb minio/my-bucket
+mc admin policy create minio orrby-copy policy.json
+mc admin user add minio orrby-copy-user <a long secret>
+mc admin policy attach minio orrby-copy --user orrby-copy-user
+```
+
+In Orrby: **Endpoint URL** `http://minio:9000`, **Region** empty, **Bucket** `my-bucket`, **Folder of the copies in the bucket** `orrby-main/`, **Path-style addressing** on, **Access key** `orrby-copy-user` and its secret. The local network is accepted; only the addresses of the cloud metadata services are refused. To see the copies: `mc ls minio/my-bucket/orrby-main/`; `mc ls --incomplete --recursive minio/my-bucket/orrby-main/` lists uploads left half-way (none after a copy that ended).
+
+### An example with a public provider
+
+Not tried: written from the settings AWS S3 documents. Create the bucket and an IAM user, give the user the policy above, create an access key for it, then in Orrby: **Endpoint URL** `https://s3.eu-west-3.amazonaws.com` (the endpoint of the region), **Region** `eu-west-3`, **Path-style addressing** off, the bucket, the folder and the keys. Other providers that speak S3 take the same fields, with the endpoint and the path-style setting their documentation gives.
+
+### Good habits
+
+- **One folder per server.** Two servers that send to the same bucket under the same folder remove each other's archives, because each one keeps only its own **Archives kept in the bucket**. Give each server its own folder (`orrby-main/`, `orrby-test/`).
+- **Turn on versioning or a lifecycle rule at the provider.** The rotation of Orrby keeps the newest archives; it is not a history. A server that is broken into could remove every copy with the key it holds. With **versioning** on the bucket, a removal only adds a mark and the archive can be brought back; add a lifecycle rule that removes old versions after a delay you choose (30 days here) and that **aborts incomplete multipart uploads** (7 days): Orrby clears the ones it knows, but a crash in the middle of the upload of a name that is never sent again leaves its parts, which take room. On AWS, for the folder `orrby-main/` (not run):
+
+  ```sh
+  aws s3api put-bucket-versioning --bucket my-bucket --versioning-configuration Status=Enabled
+  aws s3api put-bucket-lifecycle-configuration --bucket my-bucket --lifecycle-configuration '{"Rules":[{"ID":"orrby","Status":"Enabled","Filter":{"Prefix":"orrby-main/"},"NoncurrentVersionExpiration":{"NoncurrentDays":30},"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":7}}]}'
+  ```
+
+  Object locking, where the provider offers it, also makes a removal fail: Orrby shows the warning above and goes on.
+- **Write the passphrase and the keys down somewhere other than this server.** Without the passphrase the archive cannot be opened, and without the keys you cannot reach the bucket from a new machine. A passphrase you change later applies to the next backups only: the archives already in the bucket keep the old one.
+- **Check one copy now and then**: download it from the bucket and run `orrby backup check --in <file>` on it ([Check a backup](#check-a-backup)).
+
+### After a restore: the copy is paused
+
+The restored database brings the setting of the old server, bucket and folder included. If the old server still runs (a trial restore, a move that is not finished), its copies and the restored server's would remove each other's. So **the first start of a restored server turns the copy off** as soon as a bucket was set, whether it was on or not. The page says:
+
+`This server was restored, and its off-site copy stays off until it is saved again. If the old server still sends its copies to this bucket, choose another prefix before turning it on.`
+
+The log has `off-site copy paused after a restore` (with the endpoint, the bucket and the folder), and the **Last copy** and **In the bucket** list of the old server are forgotten. To start again: open **Administration** > **Backup**, change **Folder of the copies in the bucket** if the old server is still alive, turn the switch on and save. The saved keys come back with the archive, so you do not need to type them again unless the bucket changes.
+
 ## Restore on a new server
 
 A backup is restored **at the setup of a new Orrby**, before any account exists. It replaces nothing on a server already set up: to go back on a server in use, see [Upgrade and roll back](upgrade.md) and [Restore the volume](#restore-the-volume).
 
 1. Install Orrby as for a new server ([Installation](installation.md)): if you used `docker-compose.override.yml` or a `.env`, put them next to the Compose file, and put the folders of the mounted spaces back at the same paths. Do not start the wizard yet.
-2. Get the archive where Orrby can read it, in one of two ways:
+2. Get the archive where Orrby can read it, in one of three ways:
    - copy it into the backup folder of the new server (`/data/server-backups` by default, or `ORRBY_BACKUP_DIR`), which Orrby has already created at its first start: with Docker, `docker cp orrby-backup.orrby orrby:/data/server-backups/`. Any file name that ends in `.orrby` will do, and the file must be readable by the user id 1000;
-   - or send it from your browser in the wizard (see below).
+   - or send it from your browser in the wizard (see below);
+   - or let the wizard download it from the bucket of the [off-site copy](#off-site-copy) ([Restore from an S3 bucket](#restore-from-an-s3-bucket)).
 3. Open Orrby, enter the setup code ([the setup code](installation.md#the-setup-code)). The wizard asks **What do you want to do?** with two choices: **Install a new server** and **Restore a backup** (`Take up an installation saved by Orrby: the accounts, the files and the settings come back as they were.`).
 4. The four steps are **Backup**, **Passphrase**, **Summary**, **Restore**:
-   - **Backup**: **In the server's folder** lists the files of the folder (with **Refresh**) and says where to copy them when it is empty. **From this device**: **Choose a .orrby file** sends the file by a resumable upload; an upload that stopped goes on from where it stopped when you choose the same file again, **also after Orrby restarted**: the setup code changes at each start, so the wizard asks for the new code, then offers to go on, and the same file continues from what the server already holds (the same name and size are needed; an upload the server holds without a name is never continued). **Give up the upload** erases it on the server; if the server is still writing the last part, the wizard says so and the button tries again;
+   - **Backup**: **In the server's folder** lists the files of the folder (with **Refresh**) and says where to copy them when it is empty. **From this device**: **Choose a .orrby file** sends the file by a resumable upload; an upload that stopped goes on from where it stopped when you choose the same file again, **also after Orrby restarted**: the setup code changes at each start, so the wizard asks for the new code, then offers to go on, and the same file continues from what the server already holds (the same name and size are needed; an upload the server holds without a name is never continued). **Give up the upload** erases it on the server; if the server is still writing the last part, the wizard says so and the button tries again. **From an S3 bucket** lists the copies of the bucket and downloads one (see [Restore from an S3 bucket](#restore-from-an-s3-bucket));
    - **Passphrase**: the one typed when the backup was made. A wrong one gives `The passphrase does not match this backup.`;
    - **Summary** (**What the backup contains**): the date, the Orrby version, the number of accounts, spaces and files, the size, the storage (**On this machine's disk**, or the S3 bucket), and the **Mounted spaces** with, for each, whether the folder is there on this machine. A folder that is missing is not an error: its space stays offline until you put the folder back at the same path. For a backup from an older version, the summary adds `The database will be updated to this version of Orrby.`;
    - **Restore**: asks `Restore this backup?` (the content replaces this empty installation, then Orrby restarts by itself), then follows the restore.
 5. When it is done, Orrby **restarts by itself** in the same process. The page says **Restore finished** and `Orrby is restarting. This page waits for its answer.`, then, when Orrby answers again, `Orrby answers again.` with the **Go to the sign-in** button, and puts the focus on it (a screen reader also hears that the button is ready). It never leaves by itself: select **Go to the sign-in**. Sign in with an account of the old server: accounts, passwords, rights and spaces are as they were. On server A's 7 MB, the restarted server answered 1.8 seconds after the **Restore** request.
 
 Checked on the restored server B, from the folder and from an upload: both accounts signed in, the three files had the SHA-256 they had on A, and the thumbnail was served. What the restore does with what the new server already had: its own database and key go aside in `/data/backups/before-restore-<date>T<time>Z` (see below), and everything else of the new server is the archive's.
+
+### Restore from an S3 bucket
+
+A new server can fetch a backup straight from the bucket of the [off-site copy](#off-site-copy), so you do not need the file on your own machine.
+
+1. Install Orrby as for any restore (step 1 above) and open the wizard with the setup code. Choose **Restore a backup**.
+2. In the **Backup** step, choose **From an S3 bucket** (**Pick a backup in a bucket**), then fill in the **Endpoint URL**, **Region**, **Bucket**, **Folder of the copies in the bucket** (the one the copies were put in, for example `orrby-main/`), **Path-style addressing**, **Access key** and **Secret key**. A key that only reads is enough (see [the rights](#rights-to-give-the-keys)).
+3. **Show the backups** lists the `.orrby` files directly under that folder, newest first, with their date and size (the 100 newest; `Only the 100 newest are shown.` says there are more).
+4. Choose one and select **Download the chosen backup**. Orrby downloads it itself, into the folder of the uploads of the wizard, and shows the progress. When it ends, the steps go on as for a file sent from your device: **Passphrase**, **Summary**, **Restore**.
+
+The keys are used for this download only. They stay in the memory of the running Orrby and are written nowhere: not in the uploads folder, not in the log, not in the data folder (tried: after a download, the secret key was found in no file of the data folder of the new server).
+
+**If Orrby restarts during the download** (or the machine does), the part already received stays on the server. The setup code changes at each start: the wizard asks for the new code, then says `A download was left half-way`, with the received size. The address, bucket and folder are filled in again; **type the two keys again** and select **Resume the download**: it goes on from the byte where it stopped. If the archive changed in the bucket meanwhile, the download stops with `The backup changed in the bucket during the download. Start again: it will begin from zero.` **Abandon the download** removes the part received. A part that nobody resumes is removed after 24 hours, like a file you sent. The download needs the free space of the archive, as an upload does: without it, the wizard says so before it starts.
+
+Tried: the list and the download with a read-only key (above, an archive of 590 KB, same SHA-256 as the file in the backup folder, the key in no file). Not tried here: the resume after a restart (read from the code and its tests), and the screens in a browser.
 
 ### Versions
 
@@ -169,10 +324,21 @@ Checked on the restored server B, from the folder and from an upload: both accou
 
 With S3 storage the archive holds the files too. They are written to **the bucket the backup names** (its endpoint, bucket and prefix, with the S3 keys from the vault in the archive): create that bucket first if it is gone, with the same name. An object that is already there with the same size is kept, not written again. If the bucket does not answer, the restore stops with `The backup's S3 bucket does not answer. Check the network and the rights, then try again.` The restore into a bucket is run by the project's tests against a MinIO bucket (the objects are found in it); it was not run against a real S3 service for this page.
 
-A restore into a bucket does not keep a record of what it writes (the record of [the cleanup after a restore](#after-a-restore-the-cleanup-of-unused-objects) is for local disk only). When a try fails, the objects it wrote stay in the bucket, and a restore of another archive into the same bucket does not remove them. They are not named by the database you end up with, so they only take room. What to do:
+A restore into a bucket keeps a record of the objects it creates, in the file `restore-written-s3` of the data folder (readable by its owner only). The first line says which bucket and folder it is for (the address, the bucket and the prefix, never a key of access), then one object key per line (the key is the object's name without the prefix). Only an object that the restore creates where there was none is recorded: an object that was already there with another size is written again but not recorded, so it is never erased. When a try fails or is left, the record does the cleaning, and only in these cases:
 
-- if the bucket and its prefix serve only the restored server (the old one is gone), delete them with the tool you use for the bucket, or leave them: once the cleanup runs on the restored server, it deletes the objects nothing names after 24 hours (unless it finds so many that it holds, see below);
-- if the old server still uses the bucket, **delete nothing**: those objects have the same keys as the old server's own.
+- **Another restore into the same bucket and folder**: the recorded objects that the restored database does not name are erased from the bucket.
+- **A normal setup to the same bucket and folder** (`POST /api/v1/setup`), or **the next start of the installed server**: the recorded objects that its database does not name are erased, then the record goes. What could not be erased stays recorded for the next start.
+- **Anything else** (another bucket, or local disk): nothing is erased, because Orrby has no keys for the old bucket. The record is renamed `restore-left-in-bucket-<date>T<time>Z.txt` in the data folder, which Orrby never erases, and the log has a line `restore: objects an earlier restore wrote stay in a bucket this server does not use`, with the number of objects, the address, the bucket, the folder and the path of the list.
+
+After a restore that succeeds, the record is gone: the restored database names everything in it.
+
+What to do with a list that was left: these objects did not exist before the try, so they can be deleted with the tool of the bucket, **unless the old server still uses that bucket and folder**, where they may be its own files. The first line of the list starts with `# s3`; the other lines are keys, to put after the folder. For `mc`:
+
+```sh
+tail -n +2 restore-left-in-bucket-<date>T<time>Z.txt | while read -r key; do mc rm "minio/my-bucket/<folder>$key"; done
+```
+
+Read the list first: this whole part is written from the code: this page's trial did not cut a restore, so the record, the cleaning and the list left were not seen running.
 
 If the bucket was used by the old server, which may still run, objects that the backup does not name may be in it. **The daily cleanup of unused objects then stays held on the restored server**: the restored database gets new cleanup tokens, and the marker the old one left in the bucket does not match them, so nothing is deleted. The log says `orphan sweep held` with `the storage was last swept by another database`. Orrby deletes nothing until you remove the marker, once you know that no other server uses the bucket and the files added since the backup are not wanted: delete the object `<prefix>00000000-0000-0000-0000-000000000000` of the bucket with the tool you use for it (the same step as at the end of "Roll back" in [Upgrade and roll back](upgrade.md#roll-back)). Until then, only unused objects pile up.
 
