@@ -10,6 +10,13 @@ published.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A second restore into the same data folder** now always pauses the
+  off-site copy at its first start. Before, a pause mark that an earlier
+  restore could not remove was kept, and the copy could go on without its
+  pause.
+
 ## [1.5.0] - 2026-12-06
 
 Your server backups can now leave the server for an S3 bucket, and a new

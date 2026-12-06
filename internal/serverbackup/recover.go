@@ -157,18 +157,30 @@ func Recover(dataDir string, logger *slog.Logger) (restored bool, err error) {
 const PausePendingFile = "restored-pause-pending"
 
 // markPausePending writes PausePendingFile with a new id, flushed with its
-// folder. One already there (a Recover stopped after it) is kept.
+// folder. A mark already there is replaced: one left by an earlier restore
+// that could not remove it holds an id the restored database may already
+// have recorded, and keeping it would skip the pause of this restore. A
+// Recover stopped after this step and run again writes yet another id, so
+// the copy is paused once more, which is harmless. The id is written to a
+// file aside and renamed over the mark: a stop leaves the old mark or the
+// new one, never a half-written id.
 func markPausePending(dataDir string) error {
 	path := filepath.Join(dataDir, PausePendingFile)
+	tmp := path + ".new"
 	var raw [16]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return fmt.Errorf("serverbackup: %w", err)
 	}
-	err := writeFile(path, strings.NewReader(hex.EncodeToString(raw[:])+"\n"))
-	if err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := os.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("serverbackup: %w", err)
 	}
-	if err := errors.Join(syncPath(path), syncPath(dataDir)); err != nil {
+	if err := writeFile(tmp, strings.NewReader(hex.EncodeToString(raw[:])+"\n")); err != nil {
+		return fmt.Errorf("serverbackup: %w", err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("serverbackup: %w", err)
+	}
+	if err := syncPath(dataDir); err != nil {
 		return fmt.Errorf("serverbackup: %w", err)
 	}
 	return nil
