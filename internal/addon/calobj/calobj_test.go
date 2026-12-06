@@ -56,7 +56,7 @@ func TestCorpus(t *testing.T) {
 	overrides := map[string]int{"google-weekly-exceptions.ics": 1, "thunderbird-todo-done-occurrence.ics": 1}
 	for _, path := range corpusFiles(t) {
 		name := filepath.Base(path)
-		body, err := os.ReadFile(path)
+		body, err := os.ReadFile(path) //nolint:gosec // G304: a file of the test corpus
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -215,7 +215,7 @@ func TestSplit(t *testing.T) {
 	}
 	// The files of the older corpus split and pass through Parse.
 	for _, path := range []string{"apple.ics", "google.ics", "outlook.ics", "thunderbird.ics"} {
-		f, err := os.Open(filepath.Join("../ical/testdata", path))
+		f, err := os.Open(filepath.Join("../ical/testdata", path)) //nolint:gosec // G304: a file of the test corpus
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -434,7 +434,7 @@ func TestTodoMeets(t *testing.T) {
 // byte and reads again.
 func FuzzParse(f *testing.F) {
 	for _, path := range corpusFiles(f) {
-		b, err := os.ReadFile(path)
+		b, err := os.ReadFile(path) //nolint:gosec // G304: a file of the test corpus
 		if err != nil {
 			f.Fatal(err)
 		}

@@ -189,7 +189,7 @@ func dayNum(c Civil) int {
 
 // weekdayOf is the day of the week of a day number (1970-01-01 was a
 // Thursday).
-func weekdayOf(n int) time.Weekday { return time.Weekday(((n%7)+7+4) % 7) }
+func weekdayOf(n int) time.Weekday { return time.Weekday(((n % 7) + 7 + 4) % 7) }
 
 // fromDay is the date of a day number at the time of day of clock.
 func fromDay(n int, clock Civil) Civil {
@@ -286,10 +286,10 @@ func (w *walker) monthDay(y int, m time.Month) int {
 	}
 	n := DaysIn(y, m)
 	d := w.r.MonthDay
-	switch {
-	case d == -1:
+	switch d {
+	case -1:
 		return n
-	case d == 0:
+	case 0:
 		d = w.start.Day
 	}
 	if d > n {

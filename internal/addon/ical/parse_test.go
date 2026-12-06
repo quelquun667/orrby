@@ -34,7 +34,7 @@ func corpus(t *testing.T) []string {
 
 func parseFile(t *testing.T, path string) (*Component, []byte) {
 	t.Helper()
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) //nolint:gosec // G304: a file of the test corpus
 	if err != nil {
 		t.Fatal(err)
 	}

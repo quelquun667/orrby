@@ -16,7 +16,7 @@ func ETag(gen, epoch string, revision int64) string {
 }
 
 // tokenPrefix starts every sync token.
-const tokenPrefix = "urn:orrby:sync:"
+const tokenPrefix = "urn:orrby:sync:" //nolint:gosec // G101: a URN, not a secret
 
 // Token is the sync token of a collection, also its CS:getctag:
 // urn:orrby:sync:<kind>:<gen>.<epoch>:<seq>.
@@ -62,7 +62,7 @@ func hex8(s string) bool {
 	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
 			return false
 		}
 	}

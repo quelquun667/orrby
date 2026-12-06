@@ -377,7 +377,7 @@ func randomRule(rng *rand.Rand) (Civil, Rule) {
 // after UNTIL or COUNT; Next, IsOccurrence, SkipTo and LastDay agree; the
 // JSON goes and comes back.
 func TestRuleProperties(t *testing.T) {
-	rng := rand.New(rand.NewPCG(68, 2026))
+	rng := rand.New(rand.NewPCG(68, 2026)) //nolint:gosec // G404: a fixed seed, on purpose
 	for i := range 3000 {
 		start, raw := randomRule(rng)
 		s := Series{Start: start, Rule: raw}
