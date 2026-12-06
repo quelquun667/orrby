@@ -121,6 +121,11 @@ func readXML(ctx context.Context, r io.Reader) (*node, error) {
 				continue
 			}
 			top := stack[len(stack)-1]
+			// The indentation between elements is not text: a client that
+			// writes 1,000 hrefs one per line is not refused for it.
+			if len(top.children) > 0 && len(bytes.TrimSpace(t)) == 0 {
+				continue
+			}
 			if len(top.text)+len(t) > maxXMLText {
 				return nil, errXMLTooComplex
 			}
