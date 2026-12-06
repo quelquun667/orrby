@@ -357,11 +357,11 @@ func TestQuery(t *testing.T) {
 		t.Errorf("VTODO on events: %v", g)
 	}
 	for inner, want := range map[string][2]string{
-		`<C:comp-filter name="VEVENT"><C:prop-filter name="ATTENDEE"><C:param-filter name="PARTSTAT"/></C:prop-filter></C:comp-filter>`: {"caldav_unsupported_filter", "supported-filter"},
-		`<C:comp-filter name="VEVENT"><C:comp-filter name="VALARM"/></C:comp-filter>`:                                                     {"caldav_unsupported_filter", "supported-filter"},
-		`<C:comp-filter name="VEVENT"><C:prop-filter name="DTSTART"><C:time-range start="20260101T000000Z"/></C:prop-filter></C:comp-filter>`: {"caldav_unsupported_filter", "supported-filter"},
+		`<C:comp-filter name="VEVENT"><C:prop-filter name="ATTENDEE"><C:param-filter name="PARTSTAT"/></C:prop-filter></C:comp-filter>`:                           {"caldav_unsupported_filter", "supported-filter"},
+		`<C:comp-filter name="VEVENT"><C:comp-filter name="VALARM"/></C:comp-filter>`:                                                                             {"caldav_unsupported_filter", "supported-filter"},
+		`<C:comp-filter name="VEVENT"><C:prop-filter name="DTSTART"><C:time-range start="20260101T000000Z"/></C:prop-filter></C:comp-filter>`:                     {"caldav_unsupported_filter", "supported-filter"},
 		`<C:comp-filter name="VEVENT"><C:prop-filter name="SUMMARY"><C:text-match collation="i;unicode-casemap">a</C:text-match></C:prop-filter></C:comp-filter>`: {"caldav_unsupported_collation", "supported-collation"},
-		`<C:comp-filter name="VEVENT"><C:time-range start="2026-01-01"/></C:comp-filter>`: {"caldav_invalid_filter", "valid-filter"},
+		`<C:comp-filter name="VEVENT"><C:time-range start="2026-01-01"/></C:comp-filter>`:                                                                         {"caldav_invalid_filter", "valid-filter"},
 	} {
 		wantErr(t, e.do("REPORT", ev, query(inner)), http.StatusForbidden, want[0], want[1])
 	}
@@ -481,12 +481,12 @@ func TestHostileXML(t *testing.T) {
 	for body, want := range map[string]*davError{
 		`<?xml version="1.0"?><!DOCTYPE D:propfind [<!ENTITY a "b">]><D:propfind xmlns:D="DAV:"><D:prop>&a;</D:prop></D:propfind>`: errBadXML,
 		`<D:propfind xmlns:D="DAV:"><D:prop>&undefined;</D:prop></D:propfind>`:                                                     errBadXML,
-		`<D:propfind xmlns:D="DAV:"><D:prop>`:                                                                                     errBadXML,
-		`<D:propfind xmlns:D="DAV:"/><D:propfind xmlns:D="DAV:"/>`:                                                                errBadXML,
-		`<D:propfind xmlns:D="DAV:"><D:prop>` + deep + `</D:prop></D:propfind>`:                                                   errXMLTooComplex,
-		`<D:propfind xmlns:D="DAV:"><D:prop>` + wide + `</D:prop></D:propfind>`:                                                   errXMLTooComplex,
-		`<D:propfind xmlns:D="DAV:"><D:prop>` + strings.Repeat("a", 9<<10) + `</D:prop></D:propfind>`:                             errXMLTooComplex,
-		`<D:propfind xmlns:D="DAV:"><!--` + strings.Repeat("a", 300<<10) + `--></D:propfind>`:                                            errBodyTooLarge,
+		`<D:propfind xmlns:D="DAV:"><D:prop>`:                                                         errBadXML,
+		`<D:propfind xmlns:D="DAV:"/><D:propfind xmlns:D="DAV:"/>`:                                    errBadXML,
+		`<D:propfind xmlns:D="DAV:"><D:prop>` + deep + `</D:prop></D:propfind>`:                       errXMLTooComplex,
+		`<D:propfind xmlns:D="DAV:"><D:prop>` + wide + `</D:prop></D:propfind>`:                       errXMLTooComplex,
+		`<D:propfind xmlns:D="DAV:"><D:prop>` + strings.Repeat("a", 9<<10) + `</D:prop></D:propfind>`: errXMLTooComplex,
+		`<D:propfind xmlns:D="DAV:"><!--` + strings.Repeat("a", 300<<10) + `--></D:propfind>`:         errBodyTooLarge,
 	} {
 		for _, m := range []string{"PROPFIND", "REPORT", "PROPPATCH"} {
 			wantErr(t, e.do(m, ev, body, "Depth", "0"), want.status, want.code, "")

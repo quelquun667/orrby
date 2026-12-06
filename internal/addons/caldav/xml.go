@@ -40,7 +40,9 @@ type node struct {
 	text     string
 }
 
-func (n *node) is(ns, local string) bool { return n != nil && n.name.Space == ns && n.name.Local == local }
+func (n *node) is(ns, local string) bool {
+	return n != nil && n.name.Space == ns && n.name.Local == local
+}
 
 // child returns the first child named ns:local, nil when there is none.
 func (n *node) child(ns, local string) *node {
