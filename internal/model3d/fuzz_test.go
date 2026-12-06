@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/quelquun667/orrby/internal/model3d/samples"
 )
@@ -18,6 +19,27 @@ import (
 // fuzzLimits are small, so that a run explores more files; MemoryNeed
 // follows them.
 var fuzzLimits = Limits{MaxTriangles: 1 << 16, MaxInflated: 16 << 20, MaxJSON: 1 << 20, MaxZipEntries: 256, MaxDepth: 16}
+
+// slowRead is the longest a reader may take on one input under fuzzLimits:
+// Go's fuzzing has no time limit per input, so a reader that stalls would
+// only lower the rate. The race detector slows every step down.
+func slowRead() time.Duration {
+	if raceEnabled {
+		return 20 * time.Second
+	}
+	return 2 * time.Second
+}
+
+// timedRead is Read, failing t when it takes longer than slowRead.
+func timedRead(t *testing.T, data []byte, f Format) (*Mesh, error) {
+	t.Helper()
+	start := time.Now()
+	m, err := Read(bytes.NewReader(data), int64(len(data)), f, fuzzLimits)
+	if d := time.Since(start); d > slowRead() {
+		t.Fatalf("format %d: an input of %d bytes read in %v", f, len(data), d)
+	}
+	return m, err
+}
 
 // fuzzRead checks the properties of every reader: no panic, an error among
 // the three of the package, a coherent Mesh, and allocations under
@@ -27,7 +49,7 @@ func fuzzRead(f *testing.F, formats ...Format) {
 		for _, ft := range formats {
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
-			m, err := Read(bytes.NewReader(data), int64(len(data)), ft, fuzzLimits)
+			m, err := timedRead(t, data, ft)
 			runtime.ReadMemStats(&after)
 			need := MemoryNeed(ft, int64(len(data)), fuzzLimits)
 			if used := int64(after.TotalAlloc - before.TotalAlloc); used > allowed(need) { //nolint:gosec // small
@@ -101,7 +123,7 @@ func FuzzRead3MFModel(f *testing.F) {
 		data := buf.Bytes()
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
-		m, err := Read(bytes.NewReader(data), int64(len(data)), ThreeMF, fuzzLimits)
+		m, err := timedRead(t, data, ThreeMF)
 		runtime.ReadMemStats(&after)
 		need := MemoryNeed(ThreeMF, int64(len(data)), fuzzLimits)
 		if used := int64(after.TotalAlloc - before.TotalAlloc); used > allowed(need) { //nolint:gosec // small

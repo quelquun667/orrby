@@ -88,6 +88,33 @@ func sharedNodes(depth int) []byte {
 	return doc
 }
 
+// primInstances is a .gltf of one triangle in a mesh of 500 primitives, the
+// other 499 being points (left out, so that they cost no memory): meshes 0
+// and 1 hold 500 and 1 primitives, and the scene visits mesh 0 big times and
+// mesh 1 small times, for 500*big + small primitive instances and big+small
+// triangles, in a few kilobytes.
+func primInstances(big, small int) []byte {
+	prim := `{"attributes":{"POSITION":0}}`
+	point := `{"mode":0,"attributes":{}}`
+	var nodes []string
+	for range big {
+		nodes = append(nodes, `{"mesh":0}`)
+	}
+	for range small {
+		nodes = append(nodes, `{"mesh":1}`)
+	}
+	roots := make([]int, len(nodes))
+	for i := range roots {
+		roots[i] = i
+	}
+	list, _ := json.Marshal(roots)
+	return []byte(`{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":` + string(list) + `}],"nodes":[` + strings.Join(nodes, ",") +
+		`],"meshes":[{"primitives":[` + strings.Repeat(point+",", 499) + prim + `]},{"primitives":[` + prim + `]}],` +
+		`"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],` +
+		`"bufferViews":[{"buffer":0,"byteLength":36}],"buffers":[{"byteLength":36,` +
+		`"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"}]}`)
+}
+
 func crossCases(t *testing.T) []crossCase {
 	model := func(resources, build string) []byte {
 		return crossZip(t, [2]string{"_rels/.rels", crossRels + crossRel("/3D/3dmodel.model") + `</Relationships>`},
@@ -157,6 +184,11 @@ func crossCases(t *testing.T) []crossCase {
 		{Name: "3mf empty tags under the token limit", Format: "3mf", Data: model(tri3MF+strings.Repeat("<a/>", 500_000), item), Want: "ok", Triangles: 1, MaxTriangles: 1000},
 		// glTF: every node visit counts, shared or not.
 		{Name: "gltf 32 levels of shared empty nodes", Format: "gltf", Data: sharedNodes(32), Want: "too_large"},
+		// glTF: every primitive instance counts too, the ones left out as well: the
+		// limit is maxPrimInstances (100 000), whatever the triangles.
+		{Name: "gltf 100 000 primitive instances", Format: "gltf", Data: primInstances(200, 0), Want: "ok", Triangles: 200},
+		{Name: "gltf 100 001 primitive instances", Format: "gltf", Data: primInstances(200, 1), Want: "too_large"},
+		{Name: "gltf 1.5 billion primitive instances of points", Format: "gltf", Data: sharedPrimitives(19, 3000), Want: "too_large"},
 		// No triangle is corrupt, not an empty model: a scene of one empty node, and a
 		// mesh of lines only.
 		{Name: "gltf scene of one empty node", Format: "gltf", Data: sharedNodes(1), Want: "corrupt"},
