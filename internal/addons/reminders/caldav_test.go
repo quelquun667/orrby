@@ -684,11 +684,12 @@ func TestUniqueIndexAnswersAsTheCheck(t *testing.T) {
 	e.mustPut(alex, "plantes.ics", body)
 	res, _ := calobj.Parse(t.Context(), body, kind)
 	d, _ := deriveTodo(res, time.UTC)
-	for href, want := range map[string]string{"autre.ics": "403 caldav_uid_conflict", "plantes.ics": "412 caldav_precondition_failed"} {
-		d.href = href
-		if href == "plantes.ics" {
-			d.uid = "another"
-		}
+	for _, c := range []struct{ href, uid, want string }{
+		{"autre.ics", d.uid, "403 caldav_uid_conflict"},
+		{"plantes.ics", "another", "412 caldav_precondition_failed"},
+	} {
+		href, want := c.href, c.want
+		d.href, d.uid = c.href, c.uid
 		tx, err := e.db.BeginTx(t.Context(), nil)
 		if err != nil {
 			t.Fatal(err)
