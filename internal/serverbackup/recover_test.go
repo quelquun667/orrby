@@ -2,6 +2,7 @@ package serverbackup
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -179,6 +180,50 @@ func TestRecoverMarksThePausePending(t *testing.T) {
 	}
 	if pending, err := PausePending(fresh); err != nil || pending {
 		t.Errorf("no restore, yet a mark: %v, %v", pending, err)
+	}
+}
+
+// A mark left by an earlier restore that could not remove it is replaced
+// by the next restore into the same folder: its old id may already be
+// recorded as seen in the restored database, and the copy would go on
+// without its pause (issue #66). A file left half-written aside by a stop
+// does not block the mark either.
+func TestRecoverReplacesAMarkLeftByAnEarlierRestore(t *testing.T) {
+	dir := stage(t)
+	if _, err := Recover(dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	first, pending, err := PausePendingID(dir)
+	if err != nil || !pending || len(first) != 32 {
+		t.Fatalf("PausePendingID() = %q, %v, %v", first, pending, err)
+	}
+	// The same folder restored again, the first mark still there.
+	if err := os.Mkdir(filepath.Join(dir, StagingDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{"orrby.db": "newer db", "secret.key": "newer key", readyFile: "ready"} {
+		if err := os.WriteFile(filepath.Join(dir, StagingDir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, PausePendingFile+".new"), []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if restored, err := Recover(dir, nil); err != nil || !restored {
+		t.Fatal(restored, err)
+	}
+	if got := read(dir, "orrby.db"); got != "newer db" {
+		t.Fatalf("database %q after the second restore", got)
+	}
+	second, pending, err := PausePendingID(dir)
+	if err != nil || !pending || len(second) != 32 {
+		t.Fatalf("PausePendingID() after the second restore = %q, %v, %v", second, pending, err)
+	}
+	if second == first {
+		t.Errorf("the second restore kept the mark of the first, id %q: its pause would be skipped", first)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, PausePendingFile+".new")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the file aside is still there: %v", err)
 	}
 }
 

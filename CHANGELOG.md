@@ -10,6 +10,13 @@ published.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Restoring into a data folder where an earlier restore had left its
+  pause mark** (`restored-pause-pending`; the log said "remove the mark of
+  the pause after a restore") now pauses the off-site copy at the first
+  start too. Before, the copy could go on without its pause.
+
 ## [1.5.0] - 2026-12-06
 
 Your server backups can now leave the server for an S3 bucket, and a new

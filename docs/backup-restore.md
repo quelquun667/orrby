@@ -281,6 +281,8 @@ The restored database brings the setting of the old server, bucket and folder in
 
 The log has `off-site copy paused after a restore` (with the endpoint, the bucket and the folder), and the **Last copy** and **In the bucket** list of the old server are forgotten. To start again: open **Administration** > **Backup**, change **Folder of the copies in the bucket** if the old server is still alive, turn the switch on and save. The saved keys come back with the archive, so you do not need to type them again unless the bucket changes.
 
+The restore leaves a mark in the data folder, `restored-pause-pending`, that the first start removes once the copy is paused. If it cannot remove it, the log says `remove the mark of the pause after a restore: it will be tried again at the next start`, and nothing else changes: the copy is not paused again. A later restore into the same data folder replaces the mark, so that its own first start pauses the copy too. If the file cannot be replaced either (an immutable file, or one owned by another user), Orrby does not start, and its error names `restored-pause-pending`: remove that file from the data folder by hand, then start again. This last case is written from the code, not tried.
+
 ## Restore on a new server
 
 A backup is restored **at the setup of a new Orrby**, before any account exists. It replaces nothing on a server already set up: to go back on a server in use, see [Upgrade and roll back](upgrade.md) and [Restore the volume](#restore-the-volume).
