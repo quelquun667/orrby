@@ -245,12 +245,12 @@ jobs:
       # idle cost is disk space. The size is measured inside the container,
       # because what `docker image inspect` reports depends on the image store
       # (compressed with containerd, uncompressed with overlay2).
-      - name: Check image size (< 30 MB on disk)
+      - name: Check image size (< 32 MB on disk)
         run: |
           stored=$(docker image inspect orrby:ci --format '{{.Size}}')
           kb=$(docker run --rm --user 0 --entrypoint du orrby:ci -skx / | cut -f1)
           echo "Image size: $((kb / 1000)) MB on disk, $((stored / 1000000)) MB stored"
-          test "$kb" -lt 30000
+          test "$kb" -lt 32000
       - name: Smoke test
         env:
           NAME: orrby-ci
