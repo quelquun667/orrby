@@ -125,8 +125,23 @@ type restoreState struct {
 	starting bool
 	// setups counts the POST /setup under way.
 	setups int
+	// setupDone is set once a POST /setup committed (markSetupDone): a
+	// download being set up then never starts.
+	setupDone bool
 	// using is the upload a restore reads (never swept).
 	using string
+	// toBucket is the identity of the bucket the running restore writes to
+	// (nil: none, or the local storage); its S3 ledger goes once it succeeds.
+	toBucket *storage.S3Identity
+	// download is the download from a bucket of this process (nil: none);
+	// setup_restore_s3.go.
+	download *s3Download
+	// openBucket opens the bucket of a restore from a bucket
+	// (storage.NewS3Archives); tests replace it.
+	openBucket func(cfg storage.S3Config) (restoreBucket, error)
+	// downloadRetryWait is the pause before a new try of a download, and
+	// downloadIdle how long it waits for a byte (tests shorten them).
+	downloadRetryWait, downloadIdle time.Duration
 }
 
 // initRestore sets the restore's defaults and removes what an earlier run
@@ -144,6 +159,8 @@ func (s *Server) initRestore(o RestoreOptions, setupDone bool) {
 	rs.parseName = serverbackup.ParseName
 	rs.freeSpace = diskFree
 	rs.openStorage = s.openRestoredStorage
+	rs.openBucket = openRestoreBucket
+	rs.downloadRetryWait, rs.downloadIdle = s3DownloadRetryWait, s3DownloadIdle
 	dir := s.restoreUploadDir()
 	if dir == "" {
 		return
@@ -155,6 +172,14 @@ func (s *Server) initRestore(o RestoreOptions, setupDone bool) {
 		// A restore that succeeded, or a setup, then a crash before the
 		// ledger went: the objects the database does not name go.
 		s.settleRestoreLedger(context.Background(), namedBy(s.q))
+		// The same for a restore to a bucket, when it is the bucket this
+		// server runs on; any other bucket's ledger is left.
+		cur, ok, err := s3IdentityOf(context.Background(), s.q)
+		if err != nil {
+			s.logger.Warn("restore: read the storage settings to settle the S3 ledger", "error", err.Error())
+		} else {
+			s.settleRestoreLedgerS3(context.Background(), s.currentStorage(), cur, ok, namedBy(s.q))
+		}
 		return
 	}
 	s.sweepRestoreUploads(time.Now())
@@ -186,6 +211,8 @@ func (s *Server) setupRestoreRoutes(r chi.Router) {
 	r.Get("/setup/restore", s.setupRestoreStatus)
 	r.Post("/setup/restore/manifest", s.setupRestoreManifest)
 	r.Post("/setup/restore", s.setupRestoreStart)
+	r.Post("/setup/restore/s3/list", s.setupRestoreS3List)
+	r.Post("/setup/restore/s3/download", s.setupRestoreS3Download)
 	h, err := s.newRestoreTus()
 	if err != nil {
 		s.logger.Error("restore: uploads are unavailable", "error", err.Error())
@@ -299,6 +326,10 @@ type restoreUpload struct {
 	ID       string `json:"id"`
 	Size     int64  `json:"size"`
 	Received int64  `json:"received"`
+	// Source is "file" (sent by tus) or "s3" (downloaded from a bucket);
+	// S3 is the bucket it came from (no key), nil for a file.
+	Source string           `json:"source"`
+	S3     *restoreUploadS3 `json:"s3"`
 	// Name is the tus metadata "filename" sent with the creation, cleaned
 	// (restoreUploadName); "" without one. The wizard resumes an upload only
 	// for a file of that name and size.
@@ -348,9 +379,10 @@ func (s *Server) setupRestoreStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	s.restore.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"folder": map[string]any{"path": dir, "archives": listRestoreArchives(dir, s.restore.parseName)},
-		"upload": up,
-		"job":    job,
+		"folder":   map[string]any{"path": dir, "archives": listRestoreArchives(dir, s.restore.parseName)},
+		"upload":   up,
+		"download": s.downloadView(up),
+		"job":      job,
 	})
 }
 
@@ -659,6 +691,9 @@ func (s *Server) setupRestoreStart(w http.ResponseWriter, r *http.Request) {
 	if s.setupDoneSince(w, r) {
 		return
 	}
+	// A download from a bucket stops: the room checked below is the
+	// restore's alone. The bytes it wrote stay, for a resume.
+	s.stopDownload("")
 
 	if s.dataDir == "" {
 		s.internalError(w, r, errors.New("restore: no data folder"))
@@ -704,6 +739,7 @@ func (s *Server) setupRestoreStart(w http.ResponseWriter, r *http.Request) {
 	rs.mu.Lock()
 	rs.starting = false
 	rs.using = upload
+	rs.toBucket = nil
 	rs.job = &restoreJobView{State: restoreRunning, Step: serverbackup.StepDatabase}
 	rs.mu.Unlock()
 	started = true
@@ -773,6 +809,7 @@ func (s *Server) runRestore(ctx context.Context, leave func(), path, upload, pas
 		return
 	}
 	rs.job.State, rs.job.Error = restoreDone, nil
+	toBucket := rs.toBucket
 	rs.mu.Unlock()
 	if upload != "" {
 		s.removeRestoreUpload(upload)
@@ -781,6 +818,9 @@ func (s *Server) runRestore(ctx context.Context, leave func(), path, upload, pas
 	// no more use (a crash before this line: the next start removes it).
 	if err := writeRestoreLedger(s.restoreLedgerPath(), nil); err != nil {
 		s.logger.Warn("restore: remove the ledger", "error", err.Error())
+	}
+	if toBucket != nil {
+		s.finishRestoreLedgerS3(*toBucket)
 	}
 	s.logger.Info("restore finished: Orrby restarts to open the restored server")
 	done = true
@@ -837,13 +877,23 @@ func (s *Server) openRestoredStorage(ctx context.Context, dbPath string, key []b
 		return nil, fmt.Errorf("%w: %w", errStorageUnreachable, err)
 	}
 	// The restored server stores in its bucket: what an earlier try left in
-	// the local storage is of no use. The bucket gets no ledger.
+	// the local storage is of no use.
 	if local, err := s.localRestoreStorage(); err != nil {
 		s.logger.Warn("restore: open the local storage to remove what an earlier restore left", "error", err.Error())
 	} else {
 		s.startRestoreLedger(ctx, local, q, true)
 	}
-	return unreachableOnError{st}, nil
+	// The bucket's own ledger (restore_ledger_s3.go): an earlier try to this
+	// bucket loses what the restored database does not name; one to another
+	// bucket is left; what this restore creates is noted.
+	id, _, err := s3IdentityOf(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	s.restore.mu.Lock()
+	s.restore.toBucket = &id
+	s.restore.mu.Unlock()
+	return s.startRestoreLedgerS3(ctx, unreachableOnError{st}, id, q), nil
 }
 
 // adoptOwnSweepMarker lets the restored server sweep the local storage that
@@ -1117,7 +1167,9 @@ func (s *Server) serveRestoreUpload(next http.Handler) http.Handler {
 				writeRestoreRunning(w)
 				return
 			}
-			if !s.restore.patchMu.TryLock() {
+			// A download from a bucket writes an upload, also between two
+			// tries: it is abandoned (DELETE) before another starts.
+			if s.downloading() != "" || !s.restore.patchMu.TryLock() {
 				writeError(w, http.StatusConflict, "upload_busy",
 					"Another upload is being received: wait for it to end, then try again.")
 				return
@@ -1130,6 +1182,8 @@ func (s *Server) serveRestoreUpload(next http.Handler) http.Handler {
 				writeRestoreRunning(w)
 				return
 			}
+			// "Abandon": the download that writes this upload stops first.
+			s.stopDownload(id)
 			if !s.restore.patchMu.TryLock() {
 				writeError(w, http.StatusConflict, "upload_busy",
 					"The upload is being received: wait for it to end, then try again.")
@@ -1156,6 +1210,12 @@ func (s *Server) serveRestoreUpload(next http.Handler) http.Handler {
 			}
 			if r.Method == http.MethodPatch && s.restoreBusy() {
 				writeRestoreRunning(w)
+				return
+			}
+			// The bytes of an upload a download writes come from the bucket.
+			if r.Method == http.MethodPatch && s.downloading() == id {
+				writeError(w, http.StatusConflict, "upload_busy",
+					"The upload is being received: wait for it to end, then try again.")
 				return
 			}
 		default:
@@ -1224,8 +1284,7 @@ func (s *Server) currentRestoreUpload(ctx context.Context) (*restoreUpload, erro
 		if err != nil {
 			return nil, err
 		}
-		return &restoreUpload{ID: id, Size: info.Size, Received: info.Offset,
-			Name: restoreUploadName(info.MetaData["filename"])}, nil
+		return restoreUploadOf(id, info), nil
 	}
 	return nil, nil
 }
@@ -1244,14 +1303,16 @@ func (s *Server) removeRestoreUpload(id string) {
 }
 
 // sweepRestoreUploads removes the uploads that received nothing for
-// restoreUploadTTL, but the one a restore reads.
+// restoreUploadTTL, but the one a restore reads and the one a download from
+// a bucket writes.
 func (s *Server) sweepRestoreUploads(now time.Time) {
 	s.restore.mu.Lock()
 	using := s.restore.using
 	s.restore.mu.Unlock()
+	writing := s.downloading()
 	dir := s.restoreUploadDir()
 	for _, id := range s.restoreUploadIDs() {
-		if id == using {
+		if id == using || id == writing {
 			continue
 		}
 		infoSt, err := os.Lstat(filepath.Join(dir, id+".info"))

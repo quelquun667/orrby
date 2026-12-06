@@ -43,6 +43,8 @@ func (s *Server) adminBackupRoutes(r chi.Router) {
 	r.Put("/backup/schedule", s.adminBackupSchedule)
 	r.Post("/backup/run", s.adminBackupRun)
 	r.Get("/backup/archives/{name}", s.adminBackupArchive)
+	r.Put("/backup/offsite", s.adminOffsiteSave)
+	r.Post("/backup/offsite/run", s.adminOffsiteRun)
 }
 
 // backupRunningJSON is the backup being made.
@@ -82,6 +84,8 @@ type backupStateJSON struct {
 	Folder   backupFolderJSON      `json:"folder"`
 	Last     *backupLastJSON       `json:"last"`
 	Archives []backupArchiveJSON   `json:"archives"`
+	// Offsite is the off-site copy (issue #54).
+	Offsite offsiteStateJSON `json:"offsite"`
 }
 
 // backupScheduleRequest is PUT /admin/backup/schedule's body.
@@ -130,6 +134,9 @@ func (s *Server) backupState(ctx context.Context) (backupStateJSON, error) {
 		out.Last = &last
 	}
 	out.Archives = s.backupArchives(core)
+	if out.Offsite, err = s.offsiteState(ctx); err != nil {
+		return out, err
+	}
 	return out, nil
 }
 
@@ -420,8 +427,14 @@ func (s *Server) startFolderBackup(auto bool) bool {
 	}
 	go func() {
 		defer leave()
-		defer s.backups.finish(job)
-		_ = s.backupToFolder(ctx, job, auto)
+		defer s.backups.finish(job) // also on a panic; finish is once
+		err := s.backupToFolder(ctx, job, auto)
+		s.backups.finish(job)
+		// Once the backup gave its place back: an off-site copy never
+		// starts while one runs.
+		if err == nil {
+			s.askOffsite(ctx, offsiteAfterBackup)
+		}
 	}()
 	return true
 }
@@ -487,6 +500,8 @@ func (s *Server) ServerBackupLoop(ctx context.Context) {
 			next = catchUp
 		}
 	}
+	// A copy the last run left failed or stopped starts again soon.
+	s.offsiteCatchUp(ctx, start)
 	t := time.NewTicker(tick)
 	defer t.Stop()
 	for {
@@ -495,6 +510,9 @@ func (s *Server) ServerBackupLoop(ctx context.Context) {
 			return
 		case <-t.C:
 		}
+		// The off-site copy: an ask kept while something ran, the catch-up,
+		// the hourly retry after a failure (offsiteDue).
+		s.askOffsite(ctx, "")
 		cur, err := s.backupScheduleOf(ctx)
 		if err != nil {
 			continue

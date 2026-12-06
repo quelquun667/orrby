@@ -1,0 +1,50 @@
+{
+	"archives": [
+		{
+			"created_at": "2026-11-05T19:14:46Z",
+			"name": "orrby-backup-20261105T191446Z.orrby",
+			"size": 10
+		}
+	],
+	"estimate": {
+		"database_bytes": 100,
+		"object_bytes": 50,
+		"objects": 2
+	},
+	"folder": {
+		"free_bytes": 1099511627776,
+		"path": "/data/server-backups",
+		"problem": "",
+		"same_disk_as_data": false
+	},
+	"last": null,
+	"offsite": {
+		"bucket": null,
+		"enabled": false,
+		"keep": 14,
+		"last": null,
+		"next_retry_at": null,
+		"paused_after_restore": false,
+		"running": null,
+		"s3": {
+			"accessKeySet": false,
+			"bucket": "",
+			"endpoint": "",
+			"pathStyle": false,
+			"prefix": "orrby-backups/",
+			"region": "",
+			"secretKeySet": false
+		},
+		"same_bucket_as_storage": false
+	},
+	"running": null,
+	"schedule": {
+		"enabled": false,
+		"frequency": "daily",
+		"keep": 7,
+		"passphrase_set": false,
+		"time": "03:00",
+		"time_zone": "CET (UTC+01:00)",
+		"weekday": 0
+	}
+}

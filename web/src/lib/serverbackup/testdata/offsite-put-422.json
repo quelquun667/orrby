@@ -1,0 +1,9 @@
+{
+	"error": {
+		"code": "validation",
+		"fields": {
+			"s3.prefix": "required"
+		},
+		"message": "Some settings of the off-site copy are invalid."
+	}
+}

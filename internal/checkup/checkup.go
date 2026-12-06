@@ -25,6 +25,8 @@
 //	                   ok | problem <storage.S3Reason*> | unchecked skipped;
 //	                   s3.clock: ok | warning skewed | problem skewed | unchecked no_date,
 //	                   params: skewSeconds (signed: S3 minus Orrby)
+//	                   s3.bucket also has, for the off-site copy only (OffsiteS3Findings,
+//	                   which lists its prefix): problem list_denied
 //	s3.keys            only when S3 is the storage and its keys cannot be read:
 //	                   problem vault_locked | problem keys_missing | problem misconfigured
 //	secrets.key        ok saved (no secret stored yet: reminder) | warning backup
@@ -302,6 +304,27 @@ func S3Findings(rep storage.S3TestReport) []Finding {
 			f = clockFinding(rep, st)
 		}
 		out = append(out, f)
+	}
+	return out
+}
+
+// ReasonListDenied is the s3.bucket reason of keys that may not list the
+// bucket. Only the off-site copy needs the listing (it lists its prefix to
+// rotate, plan and show the copies); the storage does not.
+const ReasonListDenied = "list_denied"
+
+// OffsiteS3Findings is S3Findings for the off-site copy: keys that may not
+// list the bucket are a problem on s3.bucket, since the copy fails on its
+// first listing, every time. A bucket already failed keeps its own reason.
+func OffsiteS3Findings(rep storage.S3TestReport) []Finding {
+	out := S3Findings(rep)
+	if !rep.ListDenied {
+		return out
+	}
+	for i := range out {
+		if out[i].ID == "s3."+string(storage.S3StepBucket) && out[i].Status == OK {
+			out[i].Status, out[i].Reason = Problem, ReasonListDenied
+		}
 	}
 	return out
 }

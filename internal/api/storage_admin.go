@@ -443,13 +443,22 @@ func (s *Server) s3Config(ctx context.Context, in *s3Input, prefix string) (stor
 
 // testS3 runs the S3 test and returns its findings.
 func (s *Server) testS3(ctx context.Context, cfg storage.S3Config) []checkup.Finding {
+	return checkup.S3Findings(s.runS3Test(ctx, cfg))
+}
+
+// testOffsiteS3 is testS3 for the off-site copy, which needs the listing.
+func (s *Server) testOffsiteS3(ctx context.Context, cfg storage.S3Config) []checkup.Finding {
+	return checkup.OffsiteS3Findings(s.runS3Test(ctx, cfg))
+}
+
+func (s *Server) runS3Test(ctx context.Context, cfg storage.S3Config) storage.S3TestReport {
 	ctx, cancel := context.WithTimeout(ctx, storageTestTimeout)
 	defer cancel()
 	test := s.checker.TestS3
 	if test == nil {
 		test = storage.TestS3
 	}
-	return checkup.S3Findings(test(ctx, cfg))
+	return test(ctx, cfg)
 }
 
 // setupTestStorage tests S3 settings that are not saved yet.

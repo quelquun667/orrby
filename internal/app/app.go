@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -168,8 +169,8 @@ func Run(ctx context.Context, o Options) (err error) {
 		return err
 	}
 	logger.Info("database ready", "path", cfg.DBPath(), "schema_version", schemaVersion, "boot_count", boots)
-	if restored {
-		noteRestored(ctx, database, logger)
+	if err := pauseRestoredOffsite(ctx, database, cfg.DataDir, restored, logger); err != nil {
+		return err
 	}
 
 	// A key that is missing, unusable or does not match the stored secrets
@@ -445,14 +446,45 @@ func prepareServerBackupDir(dir, dataDir string, logger *slog.Logger) {
 	}
 }
 
-// noteRestored writes "restore done" in the audit log, at the first start
-// of a restored server. A failure is logged: the server serves anyway.
-func noteRestored(ctx context.Context, database *sql.DB, logger *slog.Logger) {
-	logger.Info("restored server opened: the backup restored at setup is in place")
-	err := audit.Record(ctx, store.New(database), audit.Event{At: time.Now(), Action: audit.BackupRestore})
+// clearPausePending removes the mark of the pause; tests replace it.
+var clearPausePending = serverbackup.ClearPausePending
+
+// pauseRestoredOffsite pauses the off-site copy of a restored server
+// before it serves, so that no copy leaves under the old server's prefix
+// (api.PauseOffsiteAfterRestore), and writes "restore done" in the audit
+// log in the same transaction: at the start that put the restore in place,
+// or at a later one while the mark Recover wrote is there (the start that
+// put it in place stopped before the pause). The mark goes once the pause
+// is committed, so the audit line is written once. The pause records the
+// id the mark holds: a mark that cannot be removed is found again at the
+// next starts with that id, which then pauses and notes nothing, and only
+// tries to remove it.
+func pauseRestoredOffsite(ctx context.Context, database *sql.DB, dataDir string, restored bool, logger *slog.Logger) error {
+	id, pending, err := serverbackup.PausePendingID(dataDir)
 	if err != nil {
-		logger.Warn("audit: note the restore", "error", err.Error())
+		return err
 	}
+	if !restored && !pending {
+		return nil
+	}
+	done := audit.Event{At: time.Now(), Action: audit.BackupRestore}
+	applied, err := api.PauseOffsiteAfterRestore(ctx, database, logger, id, done)
+	if err != nil {
+		return fmt.Errorf("pause the off-site copy of the restored server: %w", err)
+	}
+	if applied {
+		logger.Info("restored server opened: the backup restored at setup is in place")
+	}
+	if !pending {
+		return nil
+	}
+	if err := clearPausePending(dataDir); err != nil {
+		// The pause is recorded with the id of the mark: the next starts
+		// see it and only try to remove the mark again.
+		logger.Warn("remove the mark of the pause after a restore: it will be tried again at the next start",
+			"file", filepath.Join(dataDir, serverbackup.PausePendingFile), "error", err.Error())
+	}
+	return nil
 }
 
 // memoryLimit reads the memory of the machine or its container, sets the

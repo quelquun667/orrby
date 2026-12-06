@@ -11,6 +11,7 @@
 package model3d
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"image/color"
@@ -134,10 +135,19 @@ var (
 // An error is one of ErrCorrupt, ErrTooLarge and ErrUnsupported or, when r
 // itself fails (other than at its end), that failure wrapped.
 func Read(r io.ReaderAt, size int64, f Format, lim Limits) (*Mesh, error) {
+	return ReadContext(context.Background(), r, size, f, lim)
+}
+
+// ReadContext is Read, stopped once ctx is done: it looks at ctx at every
+// read of r and every few steps of a loop that does not read (XML tokens,
+// node visits, instances), and then returns ctx.Err(), wrapped. Decoding
+// the JSON of a glTF, at most MaxJSON bytes, is the one step it does not
+// cut.
+func ReadContext(ctx context.Context, r io.ReaderAt, size int64, f Format, lim Limits) (*Mesh, error) {
 	if size < 0 {
 		return nil, corrupt("negative size")
 	}
-	rec := &recorder{r: r}
+	rec := &recorder{r: r, ctx: ctx}
 	var (
 		m   *Mesh
 		err error
@@ -153,6 +163,9 @@ func Read(r io.ReaderAt, size int64, f Format, lim Limits) (*Mesh, error) {
 		m, err = readGLTF(rec, size, f, lim)
 	default:
 		return nil, unsupported("format %d", f)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("model3d: %w", err)
 	}
 	if rec.err != nil {
 		return nil, fmt.Errorf("model3d: read: %w", rec.err)

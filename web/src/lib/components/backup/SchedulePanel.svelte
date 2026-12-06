@@ -9,7 +9,7 @@
 	import Field from '#lib/components/auth/Field.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import Switch from '#lib/components/ui/switch/switch.svelte';
-	import { pending } from '#lib/forms/pending.svelte.ts';
+	import { pending, type PendingSource } from '#lib/forms/pending.svelte.ts';
 	import { formatBytes, formatExactDate } from '#lib/i18n/format.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
@@ -35,11 +35,14 @@
 	 */
 	let {
 		state: backup,
-		onstate
+		onstate,
+		register = (source) => pending.register(source)
 	}: {
 		state: BackupState;
 		/** The server's state after a save or a launch: the page keeps it. */
 		onstate: (state: BackupState) => void;
+		/** Where the pending changes are declared: the page's group (it has two forms), the save bar by default. */
+		register?: (source: PendingSource) => () => void;
 	} = $props();
 
 	const locale = getLocale();
@@ -112,7 +115,7 @@
 	}
 
 	$effect(() =>
-		pending.register({
+		register({
 			get count() {
 				return count;
 			},

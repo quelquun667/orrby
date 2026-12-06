@@ -118,6 +118,8 @@ var apiV1Routes = map[string]v1Route{
 	"PUT /admin/backup/schedule":        {req: []any{typ[backupScheduleRequest]()}, resp: []any{typ[backupStateJSON]()}},
 	"POST /admin/backup/run":            {resp: []any{typ[backupStateJSON]()}},
 	"GET /admin/backup/archives/{name}": {},
+	"PUT /admin/backup/offsite":         {req: []any{typ[offsiteRequest]()}, resp: []any{typ[backupStateJSON]()}},
+	"POST /admin/backup/offsite/run":    {resp: []any{typ[backupStateJSON]()}},
 	"GET /admin/password-rules":         {resp: []any{typ[adminPasswordRules]()}},
 	"PATCH /admin/password-rules":       {req: []any{typ[patchPasswordRulesRequest]()}, resp: []any{typ[adminPasswordRules]()}},
 	// PATCH bodies read field by field (json.RawMessage): the fields are
@@ -221,7 +223,11 @@ var apiV1Routes = map[string]v1Route{
 	"POST /setup/verify-code":  {},
 	// The restore of a server backup at setup (setup_restore.go, #23).
 	"GET /setup/restore": {resp: []any{obj{"folder": obj{"path": typ[string](), "archives": typ[[]restoreArchive]()},
-		"upload": typ[*restoreUpload](), "job": typ[*restoreJobView]()}}},
+		"upload": typ[*restoreUpload](), "download": typ[*restoreDownloadView](), "job": typ[*restoreJobView]()}}},
+	// The restore from a bucket (setup_restore_s3.go, #54).
+	"POST /setup/restore/s3/list": {req: []any{typ[restoreS3ListRequest]()}, resp: []any{obj{
+		"archives": typ[[]restoreArchive](), "truncated": typ[bool]()}}},
+	"POST /setup/restore/s3/download": {req: []any{typ[restoreS3DownloadRequest]()}, resp: []any{obj{"upload": typ[*restoreUpload]()}}},
 	"POST /setup/restore/manifest": {req: []any{typ[restoreRequest]()}, resp: []any{obj{
 		"manifest": typ[serverbackup.Manifest](), "mounts": typ[[]restoreMount](), "will_migrate": typ[bool]()}}},
 	"POST /setup/restore":             {req: []any{typ[restoreRequest]()}},

@@ -1,13 +1,17 @@
 import { ApiError } from '#lib/api/client.ts';
+import type { FieldErrors } from '#lib/api/types.ts';
 import { passphraseLength } from '#lib/account/data/rules.ts';
 import type {
 	BackupAlert,
 	BackupArchive,
 	BackupState,
+	OffsiteApi,
+	OffsiteState,
 	RestoreJob,
 	RestoreManifestResponse,
 	RestoreRequest,
 	RestoreState,
+	RestoreUpload,
 	ServerBackupApi
 } from './types.ts';
 
@@ -18,13 +22,17 @@ import type {
  * time (409 `backup_running`), a folder that cannot be used (409
  * `backup_folder_unusable`), and for the restore the refusals of the
  * summary. `&backup=` opens a state: `set` (a schedule and its files),
- * `failed` (the last automatic backup failed), `running`, `samedisk`;
+ * `failed` (the last automatic backup failed), `running`, `samedisk`,
+ * `offsite` (an off-site copy on, its last copy done) and `offsitefailed`
+ * (its last copy failed: the overview's alert says so);
  * `&restore=` the restore at setup: `empty` (no file in the folder),
- * `running`, `failed`, `done`.
+ * `running`, `failed`, `done`, `s3stopped` (a download from a bucket left
+ * half-way by a restart: the keys are asked again).
  */
 
-export type BackupDemo = 'set' | 'failed' | 'running' | 'samedisk';
-export type RestoreDemo = 'empty' | 'running' | 'failed' | 'done';
+export type BackupDemo =
+	'set' | 'failed' | 'running' | 'samedisk' | 'offsite' | 'offsitefailed' | 'offsitepaused';
+export type RestoreDemo = 'empty' | 'running' | 'failed' | 'done' | 's3stopped' | 's3failed';
 
 export interface MockServerBackupContext {
 	delay(): Promise<void>;
@@ -56,13 +64,23 @@ const nameAt = (ms: number): string => `orrby-backup-${stamp(ms)}.orrby`;
 
 /** How long the demo's backup and restore take to run. */
 const DEMO_RUN_MS = 12_000;
+/** How long the demo's off-site copy takes ("Copy now"). */
+const OFFSITE_RUN_MS = 6_000;
 
-export function mockServerBackup(context: MockServerBackupContext): ServerBackupApi & {
-	/** `backup_alert` of the overview. */
-	alert(): BackupAlert | null;
-	/** The restore ended: the server answers setup as done. */
-	restored(): boolean;
-} {
+/** saveOffsite of the demo: this bucket answers 503 `vault_locked`. */
+export const MOCK_VAULT_LOCKED_BUCKET = 'vault-locked';
+/** saveOffsite of the demo: the bucket of the server's files (`offsite_overlaps_storage` under `orrby/`). */
+export const MOCK_STORAGE_BUCKET = 'alex-orrby-files';
+/** saveOffsite of the demo: an endpoint whose probe fails (`storage_test_failed`). */
+export const MOCK_UNREACHABLE_ENDPOINT = 'https://unreachable.example.org';
+
+export function mockServerBackup(context: MockServerBackupContext): ServerBackupApi &
+	OffsiteApi & {
+		/** `backup_alert` of the overview. */
+		alert(): BackupAlert | null;
+		/** The restore ended: the server answers setup as done. */
+		restored(): boolean;
+	} {
 	const { demo, restoreDemo } = context;
 	const at = (ms: number) => new Date(context.now() - ms).toISOString();
 	const set = demo !== undefined;
@@ -76,7 +94,7 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 		: [];
 	archives.reverse();
 
-	const state: BackupState = {
+	const state: BackupState & { offsite: OffsiteState } = {
 		estimate: { database_bytes: 38 * MIB, objects: 41_230, object_bytes: 1.4 * GIB },
 		running: null,
 		schedule: {
@@ -95,7 +113,8 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			problem: ''
 		},
 		last: null,
-		archives
+		archives,
+		offsite: offsiteDemo()
 	};
 	if (demo === 'set' || demo === 'samedisk' || demo === 'running') {
 		state.last = {
@@ -124,6 +143,62 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			}
 		};
 	}
+	/**
+	 * The off-site copy of the demo: off, on with its last copy done or
+	 * failed, or paused by the restore of this server.
+	 */
+	function offsiteDemo(): OffsiteState {
+		const paused = demo === 'offsitepaused';
+		const on = demo === 'offsite' || demo === 'offsitefailed' || paused;
+		const offsite: OffsiteState = {
+			enabled: on && !paused,
+			keep: 14,
+			s3: {
+				endpoint: on ? 'https://s3.eu-west-3.amazonaws.com' : '',
+				region: on ? 'eu-west-3' : '',
+				bucket: on ? 'alex-orrby-copies' : '',
+				prefix: 'orrby-backups/',
+				pathStyle: false,
+				accessKeySet: on,
+				secretKeySet: on
+			},
+			same_bucket_as_storage: false,
+			running: null,
+			last: null,
+			next_retry_at: null,
+			bucket: null,
+			paused_after_restore: paused
+		};
+		// The pause drops the old server's last copy and bucket list.
+		if (!on || paused) return offsite;
+		offsite.bucket = { seen_at: at(DAY), archives: archives.slice() };
+		offsite.last = {
+			at: at(DAY),
+			trigger: 'after_backup',
+			ok: true,
+			duration_ms: 41_000,
+			sent: archives.length ? [archives[archives.length - 1].name] : [],
+			removed: [],
+			warnings: [],
+			error: null
+		};
+		if (demo === 'offsitefailed') {
+			offsite.last = {
+				...offsite.last,
+				at: at(2 * HOUR),
+				ok: false,
+				// Unreachable: nothing went, nothing was removed.
+				sent: [],
+				removed: [],
+				warnings: [],
+				error: { code: 'offsite_unreachable', message: 'The bucket cannot be reached' }
+			};
+			offsite.next_retry_at = new Date(
+				context.now() - 2 * HOUR + HOUR + 60_000
+			).toISOString();
+		}
+		return offsite;
+	}
 	let runStartedAt: number | null = demo === 'running' ? context.now() - 3_000 : null;
 
 	/** The demo's progress, from the time the run started. */
@@ -146,7 +221,48 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 		};
 	}
 
-	const snapshot = (): BackupState => ({ ...structuredClone(state), running: running() });
+	/** The demo's off-site copy under way ("Copy now"), or null. */
+	let offsiteRunAt: number | null = null;
+	/** The copy of the demo ends after OFFSITE_RUN_MS: only then does `last` change, as on the server. */
+	function finishOffsite(): void {
+		if (offsiteRunAt === null) return;
+		const startedAt = offsiteRunAt;
+		if (context.now() - startedAt < OFFSITE_RUN_MS) {
+			state.offsite.running = {
+				started_at: new Date(startedAt).toISOString(),
+				trigger: 'now',
+				name: '',
+				bytes_done: 0,
+				bytes_total: 0,
+				sent: 0,
+				removed: 0
+			};
+			// No retry is planned while a copy runs.
+			state.offsite.next_retry_at = null;
+			return;
+		}
+		offsiteRunAt = null;
+		state.offsite.running = null;
+		state.offsite.last = {
+			at: new Date(context.now()).toISOString(),
+			trigger: 'now',
+			ok: true,
+			duration_ms: context.now() - startedAt,
+			sent: [],
+			removed: [],
+			warnings: [],
+			error: null
+		};
+		state.offsite.next_retry_at = null;
+		state.offsite.bucket = {
+			seen_at: new Date(context.now()).toISOString(),
+			archives: state.archives.slice(0, state.offsite.keep)
+		};
+	}
+	const snapshot = (): BackupState => {
+		finishOffsite();
+		return { ...structuredClone(state), running: running() };
+	};
 
 	function finishRun(): void {
 		if (runStartedAt === null || context.now() - runStartedAt < DEMO_RUN_MS) return;
@@ -263,12 +379,65 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 		};
 	}
 
+	/* ---- The download from a bucket: 8 s for the whole archive, from where it was ---- */
+	const BUCKET_MS = 8_000;
+	const stoppedUpload = (): RestoreUpload => ({
+		id: 'mock-s3-download',
+		size: 1.4 * GIB,
+		received: Math.round(0.42 * 1.4 * GIB),
+		name: folderArchives[0]?.name ?? nameAt(context.now() - DAY),
+		source: 's3',
+		s3: {
+			endpoint: 'https://s3.eu-west-3.amazonaws.com',
+			region: 'eu-west-3',
+			bucket: 'alex-orrby-copies',
+			prefix: 'orrby-backups/',
+			pathStyle: false
+		}
+	});
+	let bucketDownload: { startedAt: number; from: number; upload: RestoreUpload } | null = null;
+	function bucketState(): Pick<RestoreState, 'upload' | 'download'> {
+		if (!bucketDownload) {
+			if (restoreDemo === 's3failed') {
+				return {
+					upload: stoppedUpload(),
+					download: {
+						upload_id: 'mock-s3-download',
+						state: 'failed',
+						error: {
+							code: 'restore_s3_unreachable',
+							message: 'The bucket cannot be read.',
+							reason: 'refused'
+						}
+					}
+				};
+			}
+			return restoreDemo === 's3stopped'
+				? {
+						upload: stoppedUpload(),
+						download: { upload_id: 'mock-s3-download', state: 'stopped', error: null }
+					}
+				: { upload: null, download: null };
+		}
+		const { upload, startedAt, from } = bucketDownload;
+		const share = Math.min(1, (context.now() - startedAt) / BUCKET_MS);
+		const received = Math.round(from + (upload.size - from) * share);
+		return {
+			upload: { ...upload, received },
+			download: share < 1 ? { upload_id: upload.id, state: 'running', error: null } : null
+		};
+	}
+
 	const validTime = (time: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
 
 	return {
 		alert() {
 			if (state.last && !state.last.ok && state.last.error) {
-				return { at: state.last.at, error: state.last.error };
+				return { kind: 'backup', at: state.last.at, error: state.last.error };
+			}
+			const copy = state.offsite.last;
+			if (state.offsite.enabled && copy && !copy.ok && copy.error) {
+				return { kind: 'offsite', at: copy.at, error: copy.error };
 			}
 			return null;
 		},
@@ -341,7 +510,7 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			context.checkSetupCode(code);
 			return {
 				folder: { path: '/data/server-backups', archives: folderArchives },
-				upload: null,
+				...bucketState(),
 				job: job()
 			};
 		},
@@ -361,6 +530,115 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			restoreFails = name === MOCK_FAILING_ARCHIVE;
 			restoreStartedAt = context.now();
 		},
-		restoreUploadEndpoint: () => '/api/v1/setup/restore/upload/'
+		restoreUploadEndpoint: () => '/api/v1/setup/restore/upload/',
+		async saveOffsite(request) {
+			await context.delay();
+			context.requireAdmin();
+			if (!Number.isInteger(request.keep) || request.keep < 1 || request.keep > 365) {
+				throw new ApiError(
+					400,
+					'invalid_keep',
+					'Keep between 1 and 365 archives in the bucket.'
+				);
+			}
+			const s3 = request.s3;
+			const prefix = (s3.prefix ?? '').trim().replace(/^\/+|\/+$/g, '');
+			const keys = Boolean(s3.accessKey) || Boolean(s3.secretKey);
+			const sameTarget =
+				s3.endpoint === state.offsite.s3.endpoint && s3.bucket === state.offsite.s3.bucket;
+			const fields: FieldErrors = {};
+			if (!s3.endpoint) fields['s3.endpoint'] = 'required';
+			if (!s3.bucket) fields['s3.bucket'] = 'required';
+			if (!prefix) fields['s3.prefix'] = 'required';
+			if (
+				keys
+					? !s3.accessKey || !s3.secretKey
+					: !(state.offsite.s3.accessKeySet && sameTarget)
+			) {
+				if (!s3.accessKey) fields['s3.accessKey'] = 'required';
+				if (!s3.secretKey) fields['s3.secretKey'] = 'required';
+			}
+			if (Object.keys(fields).length > 0) {
+				throw new ApiError(422, 'validation', 'Some S3 settings are invalid.', { fields });
+			}
+			if (s3.bucket === MOCK_STORAGE_BUCKET && `${prefix}/`.startsWith('orrby/')) {
+				throw new ApiError(
+					400,
+					'offsite_overlaps_storage',
+					"The copies must go elsewhere than the server's files: choose another bucket, or a prefix outside theirs."
+				);
+			}
+			if (s3.bucket === MOCK_VAULT_LOCKED_BUCKET) {
+				throw new ApiError(503, 'vault_locked', 'The secrets vault is locked.');
+			}
+			if (request.enabled && s3.endpoint === MOCK_UNREACHABLE_ENDPOINT) {
+				throw new ApiError(422, 'storage_test_failed', 'The storage test failed.', {
+					findings: [{ id: 's3.reach', status: 'problem', reason: 'dns' }]
+				});
+			}
+			state.offsite = {
+				...state.offsite,
+				// Saved again: the pause of a restore is over.
+				paused_after_restore: false,
+				enabled: request.enabled,
+				keep: request.keep,
+				s3: {
+					endpoint: s3.endpoint,
+					region: s3.region,
+					bucket: s3.bucket,
+					prefix: `${prefix}/`,
+					pathStyle: s3.pathStyle,
+					accessKeySet: true,
+					secretKeySet: true
+				},
+				next_retry_at: request.enabled ? state.offsite.next_retry_at : null
+			};
+			return snapshot();
+		},
+		/** 202 with the copy `running`; `last` changes only when it ends, as on the server. */
+		async runOffsite() {
+			await context.delay();
+			context.requireAdmin();
+			finishOffsite();
+			if (!state.offsite.enabled) throw new ApiError(409, 'offsite_off', 'The copy is off');
+			if (offsiteRunAt !== null) {
+				throw new ApiError(409, 'offsite_running', 'An off-site copy is running.');
+			}
+			if (running()) throw new ApiError(409, 'backup_running', 'A backup is running');
+			offsiteRunAt = context.now();
+			return snapshot();
+		},
+		async restoreS3List(code, request) {
+			await context.delay();
+			context.checkSetupCode(code);
+			if (!request.s3.endpoint || !request.s3.bucket) {
+				throw new ApiError(422, 'validation', 'Some fields are not valid');
+			}
+			return { archives: folderArchives.slice(0, 3), truncated: false };
+		},
+		async restoreS3Download(code, request) {
+			await context.delay();
+			context.checkSetupCode(code);
+			const archive = folderArchives.find((a) => a.name === request.name);
+			if (!archive)
+				throw new ApiError(404, 'backup_not_found', 'That backup is not in the bucket');
+			const resumed = restoreDemo === 's3stopped' && archive.name === stoppedUpload().name;
+			const upload: RestoreUpload = {
+				id: 'mock-s3-download',
+				size: archive.size,
+				received: resumed ? stoppedUpload().received : 0,
+				name: archive.name,
+				source: 's3',
+				s3: {
+					endpoint: request.s3.endpoint,
+					region: request.s3.region,
+					bucket: request.s3.bucket,
+					prefix: request.s3.prefix ?? '',
+					pathStyle: request.s3.pathStyle
+				}
+			};
+			bucketDownload = { startedAt: context.now(), from: upload.received, upload };
+			return { upload };
+		}
 	};
 }

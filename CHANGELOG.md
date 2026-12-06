@@ -10,8 +10,32 @@ published.
 
 ## [Unreleased]
 
+### Fixed
+
+- **3D thumbnails stay quick on hostile files**: a glTF whose nodes share a
+  mesh of many primitives is read in a fraction of a second, no longer in
+  minutes, and a 3D thumbnail that runs out of time stops reading its file
+  at once instead of keeping the processor busy. A glTF whose scene holds
+  more than 100 000 primitives in all, every use of a mesh counted, is too
+  large to preview, so that opening it can no longer freeze the page.
+
 ### New
 
+- **Off-site copy of the server backups**: Administration > Backup can send
+  the archives of the automatic backup to an S3 bucket (any S3-compatible
+  service, or a NAS with an S3 server). It is off by default, keeps its own
+  number of archives in the bucket, tries again every hour after a failure,
+  and the overview says when a copy failed. "Copy now" sends at once.
+- **Restore from a bucket**: on a new server, the setup wizard lists the
+  archives of a bucket and restores one, without downloading it by hand
+  first. A download cut by a restart goes on where it stopped once the keys
+  are typed again.
+- A restored server starts with its off-site copy paused, so that it never
+  sends its archives over those of the old server, which may still run: it
+  says so above the setting, until the copy is saved again.
+- A failed restore into an S3 bucket now cleans up what it wrote there, as
+  one to the local disk already did; what it cannot remove is listed in a
+  file next to the data, never removed by Orrby.
 - **Preview 3D files**: STL (text and binary), OBJ, 3MF and glTF 2.0
   (`.glb` and `.gltf`) now have a thumbnail in the file list, drawn by the
   server in the background, and open in a viewer in the browser: turn them

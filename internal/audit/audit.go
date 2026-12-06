@@ -166,11 +166,17 @@ const (
 	// automatic backup's settings changed (passphrase_changed, never the
 	// passphrase). BackupArchiveDownload: a file of the folder downloaded.
 	// BackupRestore: the first start of a server restored from a backup.
+	// BackupOffsiteSettings: the off-site copy's settings changed (enabled,
+	// endpoint, bucket, prefix, path_style, keep, keys_changed; never a key).
+	// BackupOffsiteCopy: one off-site copy ended (trigger, ok, the counts
+	// sent, removed and warnings, and a reason when it failed or stopped).
 	BackupDownload        Action = "backup.download"
 	BackupFolder          Action = "backup.folder"
 	BackupSchedule        Action = "backup.schedule"
 	BackupArchiveDownload Action = "backup.archive_download"
 	BackupRestore         Action = "backup.restore"
+	BackupOffsiteSettings Action = "backup.offsite_settings"
+	BackupOffsiteCopy     Action = "backup.offsite_copy"
 )
 
 // Actions is every known action, in the order above. The web contract's
@@ -195,6 +201,7 @@ var Actions = []Action{
 	DirectoryPasswordRule,
 	UploadRefused,
 	BackupDownload, BackupFolder, BackupSchedule, BackupArchiveDownload, BackupRestore,
+	BackupOffsiteSettings, BackupOffsiteCopy,
 }
 
 // Area is the part of the action before the dot: the Journal's "Kind of
@@ -332,6 +339,10 @@ var DetailKeys = []string{
 	"added", "unchanged", "skipped", "trashed", "cancelled", "replaced",
 	// The backup of the server (backup.*): its counts and its schedule.
 	"objects", "frequency", "weekday", "time", "keep", "passphrase_changed",
+	// The off-site copy (backup.offsite_*): where it goes (never a key) and
+	// what one copy did.
+	"endpoint", "bucket", "prefix", "path_style", "keys_changed",
+	"trigger", "ok", "sent", "removed", "warnings",
 }
 
 // ReasonUnknownName is the reason of a failed sign-in under a name no
