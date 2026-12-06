@@ -49,6 +49,7 @@ var (
 	_ addon.Router     = (*Addon)(nil)
 	_ addon.LinkTarget = (*Addon)(nil)
 	_ addon.Searcher   = (*Addon)(nil)
+	_ addon.SyncSource = (*Addon)(nil)
 )
 
 // Manifest describes the Reminders addon. It answers requests only: no
@@ -58,11 +59,13 @@ func (a *Addon) Manifest() addon.Manifest {
 		ID:             ID,
 		NameKey:        "addon_reminders_name",
 		DescriptionKey: "addon_reminders_description",
-		Version:        "0.1.0",
+		Version:        "0.2.0",
 		Tables: []addon.Table{
 			{Name: "a_reminders_reminders"},
 			{Name: "a_reminders_fts", Module: "fts5"},
 			{Name: "a_reminders_search", Module: "fts5"},
+			{Name: "a_reminders_sync"},
+			{Name: "a_reminders_gone"},
 		},
 		Menu: []addon.MenuEntry{
 			{ID: "reminders", LabelKey: "addon_reminders_menu", Path: "/a/reminders", Icon: "bell"},

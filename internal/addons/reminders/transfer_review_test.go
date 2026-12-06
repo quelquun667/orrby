@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/quelquun667/orrby/internal/addon/calobj"
 	"github.com/quelquun667/orrby/internal/addon/dataport"
 )
 
@@ -20,13 +20,42 @@ func todo(lines ...string) string {
 	return "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\n" + strings.Join(lines, "\r\n") + "\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
 }
 
-func readOne(t *testing.T, body string, now time.Time, fallback *time.Location) *incoming {
+// incoming is what an import reads of a to-do: its columns and what the
+// summary lists as simplified.
+type incoming struct {
+	derived
+	lost []string
+}
+
+// readOne reads a file of one to-do through the path of a PUT and of an
+// import (calobj.Parse, deriveTodo), with home the zone of its floating
+// times and dates.
+func readOne(t *testing.T, body string, _ time.Time, home *time.Location) *incoming {
 	t.Helper()
-	f, err := readICS(strings.NewReader(body), 100, now, fallback)
-	if err != nil || len(f.items) != 1 {
-		t.Fatalf("read: %v, %+v", err, f)
+	var res *calobj.Resource
+	err := calobj.Split(t.Context(), strings.NewReader(body), kind, func(r *calobj.Resource) error {
+		if res == nil {
+			var err error
+			res, err = calobj.Parse(t.Context(), r.Encode(), kind)
+			return err
+		}
+		return nil
+	})
+	if err != nil || res == nil {
+		t.Fatalf("parse: %v", err)
 	}
-	return f.items[0]
+	d, err := deriveTodo(res, home)
+	if err != nil {
+		t.Fatalf("derive: %v", err)
+	}
+	in := &incoming{derived: d}
+	if d.ruleForeign != "" {
+		in.lost = append(in.lost, dataport.LostRepeat)
+	}
+	if d.shape.Zone != "" {
+		in.lost = append(in.lost, dataport.LostTimezone)
+	}
+	return in
 }
 
 // A due date without a time, in a file without X-WR-TIMEZONE (Apple's
@@ -43,15 +72,10 @@ func TestDateOnlyDueInBrowserZone(t *testing.T) {
 	}
 	paris, _ := time.LoadLocation("Europe/Paris")
 	now := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
-	f, err := readICS(strings.NewReader(apple), 100, now, paris)
-	if err != nil || len(f.items) != 1 {
-		t.Fatalf("read: %v", err)
-	}
-	if bread := f.items[0]; bread.due.String() != "2026-12-05T09:00" || bread.tz != "Europe/Paris" {
+	if bread := readOne(t, apple, now, paris); bread.due.String() != "2026-12-05T09:00" || bread.tz != "Europe/Paris" {
 		t.Errorf("bread in Paris: %s %s", bread.due, bread.tz)
 	}
-	f, _ = readICS(strings.NewReader(apple), 100, now, time.UTC)
-	if bread := f.items[0]; bread.due.String() != "2026-12-05T09:00" || bread.tz != "UTC" {
+	if bread := readOne(t, apple, now, time.UTC); bread.due.String() != "2026-12-05T09:00" || bread.tz != "UTC" {
 		t.Errorf("bread without a zone: %s %s", bread.due, bread.tz)
 	}
 
@@ -59,8 +83,16 @@ func TestDateOnlyDueInBrowserZone(t *testing.T) {
 	if res := e.importICS(alex, "merge?tz=Europe/Paris", apple); res.Added != 1 {
 		t.Fatalf("import = %+v", res)
 	}
-	if out := e.exportICS(alex); !strings.Contains(out, "DUE;TZID=Europe/Paris:20261205T090000") {
-		t.Errorf("not 9:00 in Paris:\n%s", out)
+	var list struct {
+		Reminders []reminderJSON `json:"reminders"`
+	}
+	e.must(alex, http.MethodGet, "/reminders", "", http.StatusOK, &list)
+	if len(list.Reminders) != 1 || list.Reminders[0].Due == nil || list.Reminders[0].Due.Time != "09:00" ||
+		list.Reminders[0].Due.TZ != "Europe/Paris" {
+		t.Errorf("not 9:00 in Paris: %+v", list.Reminders)
+	}
+	if out := e.exportICS(alex); !strings.Contains(out, "DUE;VALUE=DATE:20261205") {
+		t.Errorf("the date as Apple wrote it is not given back:\n%s", out)
 	}
 	for _, q := range []string{"", "?tz=Mars/Base", "?tz=Local", "?tz=../../etc/passwd"} {
 		if got := dataport.Zone(httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/import/merge"+q, nil)); got != time.UTC {
@@ -69,14 +101,14 @@ func TestDateOnlyDueInBrowserZone(t *testing.T) {
 	}
 }
 
-// A monthly repeat on the 29th to the 31st that skips the short months
-// (written without the last-day parts) is kept monthly, listed as
-// simplified: Orrby's falls on the last day of those months.
+// A monthly repeat on the 31st that skips the short months (RFC 5545) and
+// Orrby's own on the last day are both understood (#68): nothing listed as
+// simplified, and the first skips the short months.
 func TestMonthlyOn31Simplified(t *testing.T) {
 	now := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
 	rent := readOne(t, todo("UID:rent", "SUMMARY:Loyer", "DTSTART;TZID=Europe/Paris:20270131T090000",
 		"DUE;TZID=Europe/Paris:20270131T090000", "RRULE:FREQ=MONTHLY;BYMONTHDAY=31"), now, time.UTC)
-	if rent.repeat != Monthly || !slices.Equal(rent.lost, []string{dataport.LostRepeat}) {
+	if rent.repeat != Monthly || len(rent.lost) != 0 || rent.rule == nil || rent.rule.MonthDay != 31 || rent.rule.Clamp {
 		t.Errorf("rent %+v", rent)
 	}
 	own := readOne(t, todo("UID:own", "SUMMARY:Loyer", "DUE;TZID=Europe/Paris:20270131T090000",
@@ -86,25 +118,26 @@ func TestMonthlyOn31Simplified(t *testing.T) {
 	}
 }
 
-// A repeat whose UNTIL or COUNT is over by its due date, or by now, is a
-// single reminder; one still running keeps its frequency, without its end.
-func TestEndedRepeatIsOnce(t *testing.T) {
+// A repeat with an UNTIL or a COUNT keeps its end (#68): the text and the
+// rule hold it, nothing is listed as simplified. (Before 1.6 Orrby kept no
+// end and imported such a to-do as once.)
+func TestEndedRepeatKeepsItsEnd(t *testing.T) {
 	now := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
 	for _, c := range []struct {
 		name  string
 		lines []string
 		want  Repeat
+		until string
+		count int
 	}{
-		{"until passed", []string{"DUE:20200101T080000Z", "RRULE:FREQ=DAILY;UNTIL=20201231T000000Z"}, Once},
-		{"until before the due date", []string{"DUE:20270301T080000Z", "RRULE:FREQ=WEEKLY;UNTIL=20270201T000000Z"}, Once},
-		{"count spent", []string{"DTSTART:20200101T080000Z", "DUE:20200101T080000Z", "RRULE:FREQ=DAILY;COUNT=3"}, Once},
-		{"count spent by the due date", []string{"DTSTART:20261210T080000Z", "DUE:20261220T080000Z", "RRULE:FREQ=DAILY;COUNT=3"}, Once},
-		{"Trois fois", []string{"DUE:20261210T080000Z", "RRULE:FREQ=DAILY;COUNT=3"}, Daily},
-		{"until to come", []string{"DUE:20261210T080000Z", "RRULE:FREQ=WEEKLY;UNTIL=20271231T000000Z"}, Weekly},
+		{"until passed", []string{"DUE:20200101T080000Z", "RRULE:FREQ=DAILY;UNTIL=20201231T235959Z"}, Daily, "2020-12-31", 0},
+		{"Trois fois", []string{"DUE:20261210T080000Z", "RRULE:FREQ=DAILY;COUNT=3"}, Daily, "", 3},
+		{"until to come", []string{"DUE:20261210T080000Z", "RRULE:FREQ=WEEKLY;UNTIL=20271231T235959Z"}, Weekly, "2027-12-31", 0},
 	} {
 		in := readOne(t, todo(append([]string{"UID:" + c.name, "SUMMARY:" + c.name}, c.lines...)...), now, time.UTC)
-		if in.repeat != c.want || !slices.Equal(in.lost, []string{dataport.LostRepeat}) {
-			t.Errorf("%s: repeat %q lost %v, want %q [repeat]", c.name, in.repeat, in.lost, c.want)
+		if in.repeat != c.want || len(in.lost) != 0 || in.rule == nil || in.rule.Count != c.count ||
+			c.until != "" && in.rule.Until.Date() != c.until {
+			t.Errorf("%s: repeat %q rule %+v lost %v", c.name, in.repeat, in.rule, in.lost)
 		}
 	}
 }
