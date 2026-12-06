@@ -10,7 +10,7 @@
 		disabled = false,
 		seen
 	}: {
-		rule: RepeatRule | null;
+		rule?: RepeatRule | null;
 		start: string;
 		foreign?: string | null;
 		disabled?: boolean;

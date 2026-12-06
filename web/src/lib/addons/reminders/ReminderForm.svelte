@@ -4,7 +4,7 @@
 	import RepeatEditor from '../shared/RepeatEditor.svelte';
 	import type { DeviceFields, RepeatRule } from '../shared/repeat.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
-	import { MAX_NOTE_BYTES, noteBytes, REPEATS } from './view.ts';
+	import { MAX_NOTE_BYTES, noteBytes } from './view.ts';
 
 	/*
 	 * The fields of a reminder, shared by the "New reminder" dialog and the
