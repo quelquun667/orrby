@@ -10,15 +10,12 @@ import {
 	MeshStandardMaterial,
 	Object3D,
 	PerspectiveCamera,
-	PMREMGenerator,
 	Scene,
 	Texture,
 	WebGLRenderer,
-	type Material,
-	type WebGLRenderTarget
+	type Material
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { fitView, meshBounds, type Box } from './frame.ts';
 import type { WorkerRequest, WorkerResponse } from './read.ts';
@@ -40,10 +37,8 @@ const MODEL_COLOUR = 0x0e7490;
 /** `--muted`, the panel behind the model. */
 const PANEL_COLOUR = 0xeef1f5;
 const FOV = 35;
-/** The room is far brighter than the lights above: at 1 a white metal burns out. */
-const ENVIRONMENT_INTENSITY = 0.3;
-/** Side of the room's cube map: a soft reflection needs no more, and it is made at every opening. */
-const ENVIRONMENT_SIZE = 64;
+/** Without an environment, a metal only gets the direct light, and its facets in the shade are black. */
+const MAX_METALNESS = 0.4;
 
 /** The browser gave no WebGL context. */
 export class NoWebGL extends Error {}
@@ -115,6 +110,24 @@ export function disposeObject(root: Object3D): void {
 	});
 }
 
+/**
+ * glTF says a material without values is a metal (metalness 1), and the view has no
+ * environment for a metal to reflect: lowers the metalness of the materials that
+ * have no map of their own. A material already below the limit is left alone.
+ */
+function capMetalness(root: Object3D): void {
+	root.traverse((object) => {
+		const mesh = object as Mesh;
+		if (!mesh.isMesh) return;
+		const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+		for (const material of materials) {
+			const standard = material as MeshStandardMaterial;
+			if (standard.isMeshStandardMaterial && !standard.envMap)
+				standard.metalness = Math.min(standard.metalness, MAX_METALNESS);
+		}
+	});
+}
+
 export interface ShownModel {
 	/** The box in the view's axes (Y up). */
 	box: Box;
@@ -140,25 +153,6 @@ export interface EngineOptions {
 	renderer?: (canvas: HTMLCanvasElement) => WebGLRenderer;
 }
 
-/**
- * A neutral room as an environment map. glTF says a material without its own
- * values is a metal (metalness 1), and a metal reflects its surroundings: with
- * none, it gets nothing from the lights above and its dark side is black. Null
- * when the renderer cannot make it: the model is then only darker, not broken.
- */
-function roomEnvironment(renderer: WebGLRenderer): WebGLRenderTarget | null {
-	const generator = new PMREMGenerator(renderer);
-	const room = new RoomEnvironment();
-	try {
-		return generator.fromScene(room, 0.04, 0.1, 100, { size: ENVIRONMENT_SIZE });
-	} catch {
-		return null;
-	} finally {
-		room.dispose();
-		generator.dispose();
-	}
-}
-
 function webglRenderer(canvas: HTMLCanvasElement): WebGLRenderer {
 	try {
 		return new WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
@@ -173,7 +167,6 @@ export function createEngine(canvas: HTMLCanvasElement, options: EngineOptions):
 	renderer.setClearColor(PANEL_COLOUR, 1);
 
 	const scene = new Scene();
-	scene.environmentIntensity = ENVIRONMENT_INTENSITY;
 	const camera = new PerspectiveCamera(FOV, 1, 0.01, 1000);
 	scene.add(camera);
 	// Neutral light that follows the camera: from the top left, as the thumbnails.
@@ -189,8 +182,6 @@ export function createEngine(canvas: HTMLCanvasElement, options: EngineOptions):
 	controls.enableDamping = false;
 	controls.screenSpacePanning = true;
 
-	// Made when the first glTF comes: an STL, an OBJ or a 3MF has no metal to light.
-	let environment: WebGLRenderTarget | null = null;
 	let model: Object3D | null = null;
 	let framed: Box | null = null;
 	let frame = 0;
@@ -279,7 +270,6 @@ export function createEngine(canvas: HTMLCanvasElement, options: EngineOptions):
 				roughness: 0.65,
 				metalness: 0
 			});
-			scene.environment = null;
 			place(new Mesh(geometry, material), box);
 			return { box, triangles: indices.length / 3, missing: 0 };
 		},
@@ -320,8 +310,7 @@ export function createEngine(canvas: HTMLCanvasElement, options: EngineOptions):
 					(geometry.index?.count ?? geometry.attributes.position?.count ?? 0) / 3;
 			});
 			const box: Box = { min: box3.min.toArray(), max: box3.max.toArray() };
-			environment ??= roomEnvironment(renderer);
-			scene.environment = environment?.texture ?? null;
+			capMetalness(root);
 			place(root, box);
 			return { box, triangles: Math.floor(triangles), missing: urls.refused() + failed };
 		},
@@ -360,9 +349,6 @@ export function createEngine(canvas: HTMLCanvasElement, options: EngineOptions):
 				model = null;
 			}
 			revoke();
-			scene.environment = null;
-			environment?.dispose();
-			environment = null;
 			canvas.removeEventListener('webglcontextlost', lost);
 			renderer.dispose();
 			// Browsers keep only about 16 contexts: give this one back now, not at collection.
