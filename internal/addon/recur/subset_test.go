@@ -378,7 +378,11 @@ func randomRule(rng *rand.Rand) (Civil, Rule) {
 // JSON goes and comes back.
 func TestRuleProperties(t *testing.T) {
 	rng := rand.New(rand.NewPCG(68, 2026)) //nolint:gosec // G404: a fixed seed, on purpose
-	for i := range 3000 {
+	cases := 3000
+	if testing.Short() {
+		cases = 300 // under -race in the CI; the long tests take them all
+	}
+	for i := range cases {
 		start, raw := randomRule(rng)
 		s := Series{Start: start, Rule: raw}
 		c := s.Canon()
