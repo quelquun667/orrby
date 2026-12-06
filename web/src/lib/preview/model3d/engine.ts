@@ -10,12 +10,15 @@ import {
 	MeshStandardMaterial,
 	Object3D,
 	PerspectiveCamera,
+	PMREMGenerator,
 	Scene,
 	Texture,
 	WebGLRenderer,
-	type Material
+	type Material,
+	type WebGLRenderTarget
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { fitView, meshBounds, type Box } from './frame.ts';
 import type { WorkerRequest, WorkerResponse } from './read.ts';
@@ -133,6 +136,25 @@ export interface EngineOptions {
 	renderer?: (canvas: HTMLCanvasElement) => WebGLRenderer;
 }
 
+/**
+ * A neutral room as an environment map. glTF says a material without its own
+ * values is a metal (metalness 1), and a metal reflects its surroundings: with
+ * none, it gets nothing from the lights above and its dark side is black. Null
+ * when the renderer cannot make it: the model is then only darker, not broken.
+ */
+function roomEnvironment(renderer: WebGLRenderer): WebGLRenderTarget | null {
+	const generator = new PMREMGenerator(renderer);
+	const room = new RoomEnvironment();
+	try {
+		return generator.fromScene(room, 0.04);
+	} catch {
+		return null;
+	} finally {
+		room.dispose();
+		generator.dispose();
+	}
+}
+
 function webglRenderer(canvas: HTMLCanvasElement): WebGLRenderer {
 	try {
 		return new WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' });
@@ -162,6 +184,8 @@ export function createEngine(canvas: HTMLCanvasElement, options: EngineOptions):
 	controls.enableDamping = false;
 	controls.screenSpacePanning = true;
 
+	// Made when the first glTF comes: an STL, an OBJ or a 3MF has no metal to light.
+	let environment: WebGLRenderTarget | null = null;
 	let model: Object3D | null = null;
 	let framed: Box | null = null;
 	let frame = 0;
@@ -250,6 +274,7 @@ export function createEngine(canvas: HTMLCanvasElement, options: EngineOptions):
 				roughness: 0.65,
 				metalness: 0
 			});
+			scene.environment = null;
 			place(new Mesh(geometry, material), box);
 			return { box, triangles: indices.length / 3, missing: 0 };
 		},
@@ -290,6 +315,8 @@ export function createEngine(canvas: HTMLCanvasElement, options: EngineOptions):
 					(geometry.index?.count ?? geometry.attributes.position?.count ?? 0) / 3;
 			});
 			const box: Box = { min: box3.min.toArray(), max: box3.max.toArray() };
+			environment ??= roomEnvironment(renderer);
+			scene.environment = environment?.texture ?? null;
 			place(root, box);
 			return { box, triangles: Math.floor(triangles), missing: urls.refused() + failed };
 		},
@@ -328,6 +355,9 @@ export function createEngine(canvas: HTMLCanvasElement, options: EngineOptions):
 				model = null;
 			}
 			revoke();
+			scene.environment = null;
+			environment?.dispose();
+			environment = null;
 			canvas.removeEventListener('webglcontextlost', lost);
 			renderer.dispose();
 			// Browsers keep only about 16 contexts: give this one back now, not at collection.
