@@ -3,7 +3,11 @@
  * `RepeatRule` JSON says it, and the pure helpers of the repeat editor:
  * `defaultRule`, `nthOf`, `checkRule` (the mirror of the server's
  * `recur.CheckRule`) and `ruleSummary`. Dates are civil days, "YYYY-MM-DD".
+ * The texts (the summary, the names of the days and months) follow the
+ * language of the app: they are messages, and `Intl` names the days.
  */
+import { getLocale } from '#lib/i18n/locale.ts';
+import * as m from '#lib/paraglide/messages.js';
 
 export type Weekday = 'MO' | 'TU' | 'WE' | 'TH' | 'FR' | 'SA' | 'SU';
 
@@ -227,146 +231,171 @@ export function checkRule(rule: RepeatRule, start: string): RepeatErrors {
 	return out;
 }
 
-const NAMES = {
-	fr: {
-		days: ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'],
-		months: [
-			'janvier',
-			'février',
-			'mars',
-			'avril',
-			'mai',
-			'juin',
-			'juillet',
-			'août',
-			'septembre',
-			'octobre',
-			'novembre',
-			'décembre'
-		]
-	},
-	en: {
-		days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
-		months: [
-			'January',
-			'February',
-			'March',
-			'April',
-			'May',
-			'June',
-			'July',
-			'August',
-			'September',
-			'October',
-			'November',
-			'December'
-		]
-	}
-} as const;
+/** The locale `Intl` names the days and months with: French, or English day-first ("1 March 2030"). */
+const intlLocale = () => (getLocale() === 'fr' ? 'fr' : 'en-GB');
 
-const EN_NTH = ['', 'first', 'second', 'third', 'fourth', 'fifth'];
+/** The name of a weekday, long ("lundi") or narrow ("L"). */
+export function weekdayName(d: Weekday, style: 'long' | 'narrow' = 'long'): string {
+	// 2024-01-01 was a Monday.
+	const at = Date.UTC(2024, 0, 1 + WEEKDAYS.indexOf(d));
+	return new Intl.DateTimeFormat(intlLocale(), { weekday: style, timeZone: 'UTC' }).format(at);
+}
 
-function list(items: string[], and: string): string {
+/** A civil day as `Intl` says it; French says the first as "1er" (`Intl` does not). */
+function formatCivil(c: Civil, withYear: boolean): string {
+	return new Intl.DateTimeFormat(intlLocale(), {
+		day: 'numeric',
+		month: 'long',
+		...(withYear ? { year: 'numeric' as const } : {}),
+		timeZone: 'UTC'
+	})
+		.formatToParts(Date.UTC(c.y, c.m - 1, c.d))
+		.map((p) => (p.type === 'day' && c.d === 1 && getLocale() === 'fr' ? '1er' : p.value))
+		.join('');
+}
+
+/** "15 mars" / "15 March": the day and month of a civil day. */
+export function dayAndMonth(s: string): string {
+	const c = civil(s);
+	return c ? formatCivil(c, false) : s;
+}
+
+function longDate(s: string): string {
+	const c = civil(s);
+	return c ? formatCivil(c, true) : s;
+}
+
+/** "first" to "fifth" / "1er" to "5e". */
+export function nthName(nth: number): string {
+	const names = [m.repeat_nth_1, m.repeat_nth_2, m.repeat_nth_3, m.repeat_nth_4, m.repeat_nth_5];
+	return (names[nth - 1] ?? (() => String(nth)))();
+}
+
+function list(items: string[]): string {
 	return items.length < 2
 		? items.join('')
-		: `${items.slice(0, -1).join(', ')} ${and} ${items.at(-1)}`;
-}
-
-function dayName(lang: 'fr' | 'en', d: Weekday): string {
-	return NAMES[lang].days[WEEKDAYS.indexOf(d)];
-}
-
-function longDate(lang: 'fr' | 'en', s: string): string {
-	const c = civil(s);
-	if (!c) return s;
-	const month = NAMES[lang].months[c.m - 1];
-	return lang === 'fr' ? `${c.d === 1 ? '1er' : c.d} ${month} ${c.y}` : `${c.d} ${month} ${c.y}`;
+		: `${items.slice(0, -1).join(', ')} ${m.repeat_sum_and()} ${items.at(-1)}`;
 }
 
 /**
  * One line that says the rule, under the editor's fields: « Toutes les 2
  * semaines le lundi et le jeudi, 10 fois » / "Every 2 weeks on Monday and
- * Thursday, 10 times".
+ * Thursday, 10 times". It follows the language of the app.
  */
-export function ruleSummary(rule: RepeatRule, start: string, lang: 'fr' | 'en'): string {
+export function ruleSummary(rule: RepeatRule, start: string): string {
 	const n = rule.interval;
 	const c = civil(start);
-	const fr = lang === 'fr';
 	let s: string;
 	switch (rule.freq) {
 		case 'daily':
-			s = fr
-				? n === 1
-					? 'Tous les jours'
-					: `Tous les ${n} jours`
-				: n === 1
-					? 'Daily'
-					: `Every ${n} days`;
+			s = n === 1 ? m.repeat_sum_daily() : m.repeat_sum_daily_many({ n });
 			break;
 		case 'weekly': {
-			s = fr
-				? n === 1
-					? 'Toutes les semaines'
-					: `Toutes les ${n} semaines`
-				: n === 1
-					? 'Weekly'
-					: `Every ${n} weeks`;
-			const days = WEEKDAYS.filter((d) => rule.days.includes(d)).map((d) => dayName(lang, d));
-			if (days.length > 0)
-				s += fr
-					? ` ${list(
-							days.map((d) => `le ${d}`),
-							'et'
-						)}`
-					: ` on ${list(days, 'and')}`;
+			s = n === 1 ? m.repeat_sum_weekly() : m.repeat_sum_weekly_many({ n });
+			const days = WEEKDAYS.filter((d) => rule.days.includes(d)).map((d) =>
+				m.repeat_sum_day_item({ day: weekdayName(d) })
+			);
+			if (days.length > 0) s += ` ${m.repeat_sum_on_days({ days: list(days) })}`;
 			break;
 		}
 		case 'monthly': {
-			s = fr
-				? n === 1
-					? 'Tous les mois'
-					: `Tous les ${n} mois`
-				: n === 1
-					? 'Monthly'
-					: `Every ${n} months`;
-			const m = rule.monthly ?? (c ? { day: c.d, clamp: false } : null);
-			if (m && 'day' in m) {
-				if (m.day === -1) s += fr ? ' le dernier jour' : ' on the last day';
-				else if (m.clamp && m.day >= 29)
-					s += fr
-						? ` le ${m.day}, ou le dernier jour des mois plus courts`
-						: ` on day ${m.day}, or the last day of shorter months`;
-				else s += fr ? ` le ${m.day === 1 ? '1er' : m.day}` : ` on day ${m.day}`;
-			} else if (m) {
-				const day = dayName(lang, m.weekday);
-				if (m.nth === -1) s += fr ? ` le dernier ${day}` : ` on the last ${day}`;
-				else
-					s += fr
-						? ` le ${m.nth === 1 ? '1er' : `${m.nth}e`} ${day}`
-						: ` on the ${EN_NTH[m.nth]} ${day}`;
+			s = n === 1 ? m.repeat_sum_monthly() : m.repeat_sum_monthly_many({ n });
+			const mo = rule.monthly ?? (c ? { day: c.d, clamp: false } : null);
+			if (mo && 'day' in mo) {
+				if (mo.day === -1) s += ` ${m.repeat_sum_month_last_day()}`;
+				else if (mo.clamp && mo.day >= 29)
+					s += ` ${m.repeat_sum_month_day_clamp({ day: mo.day })}`;
+				else if (mo.day === 1) s += ` ${m.repeat_sum_month_day_first()}`;
+				else s += ` ${m.repeat_sum_month_day({ day: mo.day })}`;
+			} else if (mo) {
+				const weekday = weekdayName(mo.weekday);
+				s +=
+					mo.nth === -1
+						? ` ${m.repeat_sum_month_last({ weekday })}`
+						: ` ${m.repeat_sum_month_nth({ nth: nthName(mo.nth), weekday })}`;
 			}
 			break;
 		}
-		default: {
-			s = fr
-				? n === 1
-					? 'Tous les ans'
-					: `Tous les ${n} ans`
-				: n === 1
-					? 'Yearly'
-					: `Every ${n} years`;
-			if (c) {
-				const month = NAMES[lang].months[c.m - 1];
-				s += fr ? ` le ${c.d === 1 ? '1er' : c.d} ${month}` : ` on ${c.d} ${month}`;
-			}
-		}
+		default:
+			s = n === 1 ? m.repeat_sum_yearly() : m.repeat_sum_yearly_many({ n });
+			if (c) s += ` ${m.repeat_sum_year_on({ date: dayAndMonth(start) })}`;
 	}
 	if (rule.count !== null) {
-		s += fr ? `, ${rule.count} fois` : rule.count === 1 ? ', once' : `, ${rule.count} times`;
+		s += `, ${rule.count === 1 ? m.repeat_sum_once() : m.repeat_sum_count({ count: rule.count })}`;
 	} else if (rule.until !== null) {
-		s += fr
-			? `, jusqu'au ${longDate(lang, rule.until)}`
-			: `, until ${longDate(lang, rule.until)}`;
+		s += `, ${m.repeat_sum_until({ date: longDate(rule.until) })}`;
 	}
 	return s;
+}
+
+/**
+ * The simple rule an older answer says with `repeat` and `until` only (no
+ * `rule` field): null for "none".
+ */
+export function ruleFromRepeat(
+	repeat: 'none' | Freq,
+	until: string | null,
+	start: string
+): RepeatRule | null {
+	if (repeat === 'none') return null;
+	return { ...defaultRule(repeat, start), until: until || null };
+}
+
+/** What a request says of the rule: `replaceRule` too, once a device's rule was replaced. */
+export function ruleInput(rule: RepeatRule | null, replaceRule: boolean): RuleInput {
+	return replaceRule ? { rule, replaceRule: true } : { rule };
+}
+
+/** The message of a refused rule field (`checkRule`, or the server's 422), null for a code it does not know. */
+export function repeatFieldMessage(field: RepeatField, code: string, freq?: Freq): string | null {
+	switch (field) {
+		case 'rule.freq':
+			return m.repeat_err_freq();
+		case 'rule.interval':
+			return m.repeat_err_interval();
+		case 'rule.days':
+			return code === 'required' ? m.repeat_err_days_required() : m.repeat_err_days_invalid();
+		case 'rule.monthly':
+			return m.repeat_err_monthly();
+		case 'rule.count':
+			return m.repeat_err_count();
+		case 'rule.until':
+			return code === 'before_start'
+				? m.repeat_err_until_before()
+				: m.repeat_err_until_invalid();
+		default:
+			switch (code) {
+				case 'start_not_occurrence':
+					return freq === 'monthly'
+						? m.repeat_err_start_monthly()
+						: m.repeat_err_start_weekly();
+				case 'both':
+					return m.repeat_err_both();
+				case 'not_for_one':
+					return m.repeat_err_not_for_one();
+				case 'conflict':
+					return m.repeat_err_conflict();
+				default:
+					return null;
+			}
+	}
+}
+
+const RULE_FIELDS: readonly RepeatField[] = [
+	'rule.freq',
+	'rule.interval',
+	'rule.days',
+	'rule.monthly',
+	'rule.count',
+	'rule.until',
+	'rule'
+];
+
+/** The message of the first rule field a 422 names (`error.fields`), null when none is one. */
+export function ruleFieldsMessage(fields: Record<string, string> | undefined): string | null {
+	for (const field of RULE_FIELDS) {
+		const code = fields?.[field];
+		if (code) return repeatFieldMessage(field, code);
+	}
+	return null;
 }
