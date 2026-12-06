@@ -42,7 +42,7 @@ CREATE TABLE a_calendar_sync (
     ordering INTEGER NOT NULL DEFAULT 0
 );
 INSERT INTO a_calendar_sync (owner_id, epoch)
-    SELECT DISTINCT owner_id, lower(hex(randomblob(4))) FROM a_calendar_events;
+    SELECT owner_id, lower(hex(randomblob(4))) FROM (SELECT DISTINCT owner_id FROM a_calendar_events);
 CREATE TABLE a_calendar_gone (
     owner_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     href     TEXT    NOT NULL,

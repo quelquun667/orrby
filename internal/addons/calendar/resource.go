@@ -392,9 +392,7 @@ func (z *zoneReader) readRule(m *ical.Component, d *derived) error {
 		switch {
 		case err == nil:
 			d.rule, d.hasRule = r, true
-			if last, ok := (recur.Series{Start: d.f.start, Rule: r}).LastDay(); ok {
-				d.until = last
-			}
+			d.until = lastDayOf(d.f.start, r)
 			return nil
 		case errors.Is(err, recur.ErrCivil):
 			return outOfRange(true)
@@ -412,6 +410,17 @@ func (z *zoneReader) readRule(m *ical.Component, d *derived) error {
 		}
 	}
 	return nil
+}
+
+// lastDayOf is the last day of a series (repeat_until): its UNTIL day as
+// written, or the day of the COUNT-th occurrence (recur.Series.LastDay);
+// zero without end.
+func lastDayOf(start recur.Civil, r recur.Rule) recur.Civil {
+	if r.Count == 0 {
+		return r.Until
+	}
+	last, _ := recur.Series{Start: start, Rule: r}.LastDay()
+	return last
 }
 
 // orDefault is s, or or when s is empty.
@@ -861,7 +870,10 @@ func mergeEvent(res *calobj.Resource, before, after derived, home *time.Location
 	stamp := ical.UTC(now).Format()
 	floating := before.shape.Floating
 	changed, timing := z.mergeFields(res, m, before.f, after.f, floating)
-	if !sameRepeat(before, after) {
+	// A new zone, or whole days, moves what UNTIL and the exceptions name
+	// as moments: they are written again in the new form.
+	moved := before.f.tz != after.f.tz || before.f.allDay != after.f.allDay
+	if !sameRepeat(before, after) || moved && after.hasRule && after.rule.Until != (recur.Civil{}) {
 		setRule(m, after, floating && after.f.tz == home.String())
 		changed, timing = true, true
 	}
@@ -877,8 +889,11 @@ func mergeEvent(res *calobj.Resource, before, after derived, home *time.Location
 			changed, timing = true, true
 		}
 	} else {
+		if moved {
+			z.rekey(res, before.f.times, after.f.times)
+		}
 		sp, _ := m.Get("DTSTART")
-		mainForm := formOf(sp, before.f.times)
+		mainForm := formOf(sp, after.f.times)
 		was := map[string]exception{}
 		for _, x := range before.xs {
 			was[x.occurrence] = x
@@ -919,6 +934,40 @@ func mergeEvent(res *calobj.Resource, before, after derived, home *time.Location
 		touch(m, stamp, timing)
 	}
 	return res, nil
+}
+
+// rekey writes the EXDATE and RECURRENCE-ID of res, read on the clock of
+// before, in the form of the main DTSTART on the clock of after: the same
+// occurrences, keyed on the wall clock of the series.
+func (z *zoneReader) rekey(res *calobj.Resource, before, after times) {
+	m := res.Master
+	sp, _ := m.Get("DTSTART")
+	f := formOf(sp, after)
+	for i, p := range m.Props {
+		if p.Name != "EXDATE" {
+			continue
+		}
+		list, err := ical.ParseDateTimes(p)
+		if err != nil || len(list) == 0 {
+			continue
+		}
+		vals := make([]string, 0, len(list))
+		var set map[string]string
+		var drop []string
+		for _, dt := range list {
+			var v string
+			v, set, drop = f.value(z.key(dt, before))
+			vals = append(vals, v)
+		}
+		setPropAt(m, i, strings.Join(vals, ","), set, drop)
+	}
+	for _, o := range res.Overrides {
+		i := slices.IndexFunc(o.Props, func(p ical.Prop) bool { return p.Name == "RECURRENCE-ID" })
+		if dt, err := ical.ParseDateTime(o.Props[i]); err == nil {
+			v, set, drop := f.value(z.key(dt, before))
+			setPropAt(o, i, v, set, drop)
+		}
+	}
 }
 
 // setPropAt is setProp on the i-th property.

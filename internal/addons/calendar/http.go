@@ -538,10 +538,7 @@ func finishRule(d *derived) error {
 	if d.rule.Until != (recur.Civil{}) && d.rule.Until.Date() < d.f.start.Date() {
 		return fieldErrors{"until": "before_start"}
 	}
-	d.until = recur.Civil{}
-	if last, ok := (recur.Series{Start: d.f.start, Rule: d.rule}).LastDay(); ok {
-		d.until = last
-	}
+	d.until = lastDayOf(d.f.start, d.rule)
 	return nil
 }
 
