@@ -10,34 +10,37 @@ published.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-06
+
+Your server backups can now leave the server for an S3 bucket, and a new
+server can come back from that bucket. 3D files get a thumbnail and a viewer.
+
 ### New
 
 - **Off-site copy of the server backups**: Administration > Backup can send
   the archives of the automatic backup to an S3 bucket (any S3-compatible
-  service, or a NAS with an S3 server). It is off by default, keeps its own
-  number of archives in the bucket, tries again every hour after a failure,
-  and the overview says when a copy failed. "Copy now" sends at once.
+  service, or a NAS with an S3 server). It is off by default and keeps its
+  own number of archives in the bucket. After a failure it tries again every
+  hour, and the overview says so. "Copy now" sends at once.
 - **Restore from a bucket**: on a new server, the setup wizard lists the
-  archives of a bucket and restores one, without downloading it by hand
-  first. A download cut by a restart goes on where it stopped once the keys
-  are typed again.
+  archives of a bucket and restores one, with no download by hand. A
+  download cut by a restart goes on where it stopped once the keys are typed
+  again.
 - A restored server starts with its off-site copy paused, so that it never
-  sends its archives over those of the old server, which may still run: it
-  says so above the setting, until the copy is saved again.
+  writes over the archives of the old server, which may still run. It says
+  so above the setting until the copy is saved again.
 - A failed restore into an S3 bucket now cleans up what it wrote there, as
-  one to the local disk already did; what it cannot remove is listed in a
-  file next to the data, never removed by Orrby.
-- **Preview 3D files**: STL (text and binary), OBJ, 3MF and glTF 2.0
-  (`.glb` and `.gltf`) now have a thumbnail in the file list, drawn by the
-  server in the background, and open in a viewer in the browser: turn them
-  with the mouse, the arrows or your fingers, zoom, move, and bring the view
-  back. A `.gltf` shows the textures and files next to it, also on a shared
-  link to the folder. A model too big or damaged shows an icon and a
-  download button, and the server goes on. The 3D files already stored are
-  read once after the update to get their thumbnail. A hostile file cannot
-  keep the server busy: a thumbnail that runs out of time stops reading at
-  once, and a glTF that holds more than 100 000 primitives in all, every use
-  of a mesh counted, is too large to preview. See
+  one to the local disk already did. What it cannot remove is listed in a
+  file next to the data; Orrby never removes it.
+- **Preview 3D files**: STL, OBJ, 3MF and glTF 2.0 (`.glb` and `.gltf`) get a
+  thumbnail in the file list, drawn by the server, and open in a viewer in
+  the browser: turn them with the mouse, the arrows or your fingers, zoom,
+  move, and bring the view back. A `.gltf` shows its textures, also on a
+  shared link to the folder. A model too big or damaged shows an icon and a
+  download button. The 3D files already stored are read once after the
+  update to get their thumbnail. A hostile file cannot keep the server busy:
+  a thumbnail that runs out of time stops at once, and a glTF with more than
+  100 000 primitives in all is too large to preview. See
   [3D files](docs/configuration.md#3d-files).
 
 ## [1.4.0] - 2026-12-05
@@ -802,7 +805,8 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/quelquun667/orrby/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/quelquun667/orrby/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/quelquun667/orrby/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/quelquun667/orrby/compare/v1.1.0...v1.2.0
