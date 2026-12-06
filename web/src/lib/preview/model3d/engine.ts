@@ -37,6 +37,8 @@ const MODEL_COLOUR = 0x0e7490;
 /** `--muted`, the panel behind the model. */
 const PANEL_COLOUR = 0xeef1f5;
 const FOV = 35;
+/** Without an environment, a metal only gets the direct light, and its facets in the shade are black. */
+const MAX_METALNESS = 0.4;
 
 /** The browser gave no WebGL context. */
 export class NoWebGL extends Error {}
@@ -104,6 +106,24 @@ export function disposeObject(root: Object3D): void {
 				}
 			}
 			material.dispose();
+		}
+	});
+}
+
+/**
+ * glTF says a material without values is a metal (metalness 1), and the view has no
+ * environment for a metal to reflect: lowers the metalness of the materials that
+ * have no map of their own. A material already below the limit is left alone.
+ */
+function capMetalness(root: Object3D): void {
+	root.traverse((object) => {
+		const mesh = object as Mesh;
+		if (!mesh.isMesh) return;
+		const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+		for (const material of materials) {
+			const standard = material as MeshStandardMaterial;
+			if (standard.isMeshStandardMaterial && !standard.envMap)
+				standard.metalness = Math.min(standard.metalness, MAX_METALNESS);
 		}
 	});
 }
@@ -290,6 +310,7 @@ export function createEngine(canvas: HTMLCanvasElement, options: EngineOptions):
 					(geometry.index?.count ?? geometry.attributes.position?.count ?? 0) / 3;
 			});
 			const box: Box = { min: box3.min.toArray(), max: box3.max.toArray() };
+			capMetalness(root);
 			place(root, box);
 			return { box, triangles: Math.floor(triangles), missing: urls.refused() + failed };
 		},
