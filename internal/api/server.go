@@ -378,6 +378,8 @@ type Server struct {
 
 	// apiTokenFailByIP counts the wrong API tokens per address (#276).
 	apiTokenFailByIP *auth.Limiter
+	// calDAVByToken counts the calendar sync's requests per token (#68).
+	calDAVByToken *auth.Limiter
 
 	// restore is the restore of a server backup at setup (setup_restore.go).
 	restore restoreState
@@ -451,6 +453,7 @@ func NewServer(o Options) (*Server, error) {
 		loginByUser:       auth.NewLimiter(loginMaxPerUser, loginWindow, limiterMaxKeys),
 		loginByIP:         auth.NewLimiter(loginMaxPerIP, loginWindow, limiterMaxKeys),
 		apiTokenFailByIP:  auth.NewLimiter(apiTokenFailMaxPerIP, loginWindow, limiterMaxKeys),
+		calDAVByToken:     auth.NewLimiter(calDAVMaxPerToken, calDAVWindow, limiterMaxKeys),
 		loginByName:       auth.NewLimiter(loginMaxPerName, loginWindow, limiterMaxKeys),
 		loginOKByIP:       auth.NewLimiter(loginOKMax, loginWindow, limiterMaxKeys),
 		loginOKByName:     auth.NewLimiter(loginOKMax, loginWindow, limiterMaxKeys),
