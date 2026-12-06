@@ -96,6 +96,19 @@ type Host struct {
 	// BlobDeleteErr, when set, is what Blobs().Delete returns without
 	// deleting anything.
 	BlobDeleteErr error
+	// CallerReadOnly makes Caller answer as for a request made with an API
+	// token that may only read (#68): ByToken and ReadOnly set, IsAdmin
+	// cleared, as the core's Caller does.
+	CallerReadOnly bool
+	// Sources is what CalendarSync returns (#68), whatever the addon's id:
+	// the core gives them to caldav only (addon.CalendarSyncAllowed), the
+	// test decides here. NewSyncSource builds an in-memory one.
+	Sources []addon.SyncSource
+	// Generation is what SyncGeneration returns ("" gives "00000000");
+	// SetGeneration changes it while the addon runs, as a restore does.
+	// GenerationErr, when set, is returned instead.
+	Generation    string
+	GenerationErr error
 
 	clockMu  sync.Mutex
 	mu       sync.Mutex
@@ -157,6 +170,9 @@ func (h *Host) Caller(context.Context) (addon.Account, bool) {
 	if a.Session == "" {
 		a.Session = fmt.Sprintf("session-%d", h.CallerID)
 	}
+	if h.CallerReadOnly {
+		a.ByToken, a.ReadOnly, a.IsAdmin = true, true, false
+	}
 	return a, ok && h.CallerID != 0
 }
 
@@ -208,6 +224,35 @@ func (h *Host) Directory() (addon.Directory, error) {
 		return nil, addon.ErrNoDirectory
 	}
 	return h.Dir, nil
+}
+
+// CalendarSync returns Sources (#68).
+func (h *Host) CalendarSync() []addon.SyncSource {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.Sources)
+}
+
+// SyncGeneration returns Generation, "00000000" when empty, or
+// GenerationErr.
+func (h *Host) SyncGeneration(context.Context) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.GenerationErr != nil {
+		return "", h.GenerationErr
+	}
+	if h.Generation == "" {
+		return "00000000", nil
+	}
+	return h.Generation, nil
+}
+
+// SetGeneration changes what SyncGeneration returns, as the restore of a
+// server backup does, while the addon may be reading it.
+func (h *Host) SetGeneration(g string) {
+	h.mu.Lock()
+	h.Generation = g
+	h.mu.Unlock()
 }
 
 // SameOrigin is true when r's Origin is http(s) on r's Host, as the core

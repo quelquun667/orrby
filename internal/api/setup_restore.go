@@ -843,6 +843,9 @@ func (s *Server) openRestoredStorage(ctx context.Context, dbPath string, key []b
 	if err := renewSweepTokens(ctx, conn); err != nil {
 		return nil, err
 	}
+	if err := renewSyncGeneration(ctx, conn); err != nil {
+		return nil, err
+	}
 	keyDir, err := os.MkdirTemp(s.dataDir, "restore-key-")
 	if err != nil {
 		return nil, err

@@ -35,6 +35,14 @@ type Manifest struct {
 	// one (for example a rights import that needs the directory addon).
 	Requires []string
 
+	// RequiresAny lists ids of which at least one must be added and
+	// running before this addon starts (#68: caldav needs the Calendar or
+	// the Reminders). It follows the rules of Requires: at boot the addon
+	// is put in error "requires" when none of them runs; a plan starts
+	// first those of the list it adds; removing the last of them that runs
+	// warns (Impact's RequiredBy) and then puts this addon in error.
+	RequiresAny []string
+
 	// Tables is the exact list of tables the addon's migrations leave in
 	// the database, all named a_<id>_*. Erasing the addon drops this list,
 	// compared with sqlite_master, in one transaction; it never relies on
@@ -239,7 +247,8 @@ func LoopbackAllowed(id string, m Manifest) bool {
 // every addon follows:
 //
 //   - the id matches IDPattern, message keys and the version are well
-//     formed, Requires names other valid ids once each;
+//     formed, Requires and RequiresAny name other valid ids once each,
+//     never one in both;
 //   - every table is named a_<id>_<name>, once, is not the goose version
 //     table and does not collide with a shadow table; virtual tables use a
 //     known module;
@@ -280,11 +289,26 @@ func Validate(m Manifest, migrations fs.FS) error {
 		}
 		seen[r] = true
 	}
+	seenAny := map[string]bool{}
+	for _, r := range m.RequiresAny {
+		switch {
+		case !IDPattern.MatchString(r):
+			bad("required addon %q is not a valid id", r)
+		case r == m.ID:
+			bad("addon %q requires itself", r)
+		case seenAny[r]:
+			bad("required addon %q is listed twice", r)
+		case seen[r]:
+			bad("required addon %q is in both Requires and RequiresAny", r)
+		}
+		seenAny[r] = true
+	}
 	for _, c := range m.Capabilities {
 		switch {
-		case c != CapAPILoopback && c != CapDirectory:
+		case c != CapAPILoopback && c != CapDirectory && c != CapCalendarSync:
 			bad("capability %q is unknown", c)
-		case c == CapAPILoopback && !loopbackAddons[m.ID], c == CapDirectory && !directoryAddons[m.ID]:
+		case c == CapAPILoopback && !loopbackAddons[m.ID], c == CapDirectory && !directoryAddons[m.ID],
+			c == CapCalendarSync && !calendarSyncAddons[m.ID]:
 			bad("capability %q is not granted to addon %q", c, m.ID)
 		}
 	}
