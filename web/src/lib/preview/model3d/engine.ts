@@ -40,6 +40,10 @@ const MODEL_COLOUR = 0x0e7490;
 /** `--muted`, the panel behind the model. */
 const PANEL_COLOUR = 0xeef1f5;
 const FOV = 35;
+/** The room is far brighter than the lights above: at 1 a white metal burns out. */
+const ENVIRONMENT_INTENSITY = 0.3;
+/** Side of the room's cube map: a soft reflection needs no more, and it is made at every opening. */
+const ENVIRONMENT_SIZE = 64;
 
 /** The browser gave no WebGL context. */
 export class NoWebGL extends Error {}
@@ -146,7 +150,7 @@ function roomEnvironment(renderer: WebGLRenderer): WebGLRenderTarget | null {
 	const generator = new PMREMGenerator(renderer);
 	const room = new RoomEnvironment();
 	try {
-		return generator.fromScene(room, 0.04);
+		return generator.fromScene(room, 0.04, 0.1, 100, { size: ENVIRONMENT_SIZE });
 	} catch {
 		return null;
 	} finally {
@@ -169,6 +173,7 @@ export function createEngine(canvas: HTMLCanvasElement, options: EngineOptions):
 	renderer.setClearColor(PANEL_COLOUR, 1);
 
 	const scene = new Scene();
+	scene.environmentIntensity = ENVIRONMENT_INTENSITY;
 	const camera = new PerspectiveCamera(FOV, 1, 0.01, 1000);
 	scene.add(camera);
 	// Neutral light that follows the camera: from the top left, as the thumbnails.
