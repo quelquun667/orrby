@@ -10,15 +10,6 @@ published.
 
 ## [Unreleased]
 
-### Fixed
-
-- **3D thumbnails stay quick on hostile files**: a glTF whose nodes share a
-  mesh of many primitives is read in a fraction of a second, no longer in
-  minutes, and a 3D thumbnail that runs out of time stops reading its file
-  at once instead of keeping the processor busy. A glTF whose scene holds
-  more than 100 000 primitives in all, every use of a mesh counted, is too
-  large to preview, so that opening it can no longer freeze the page.
-
 ### New
 
 - **Off-site copy of the server backups**: Administration > Backup can send
@@ -43,7 +34,10 @@ published.
   back. A `.gltf` shows the textures and files next to it, also on a shared
   link to the folder. A model too big or damaged shows an icon and a
   download button, and the server goes on. The 3D files already stored are
-  read once after the update to get their thumbnail. See
+  read once after the update to get their thumbnail. A hostile file cannot
+  keep the server busy: a thumbnail that runs out of time stops reading at
+  once, and a glTF that holds more than 100 000 primitives in all, every use
+  of a mesh counted, is too large to preview. See
   [3D files](docs/configuration.md#3d-files).
 
 ## [1.4.0] - 2026-12-05
