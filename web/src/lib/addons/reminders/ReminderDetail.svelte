@@ -217,7 +217,9 @@
 						disabled={busy ||
 							(title.trim() === '' && current?.untitled !== true) ||
 							noteBytes(note) > MAX_NOTE_BYTES ||
-							(hasDate && rule !== null && Object.keys(checkRule(rule, date)).length > 0)}
+							(hasDate &&
+								rule !== null &&
+								Object.keys(checkRule(rule, date)).length > 0)}
 					>
 						{m.action_save()}
 					</Button>

@@ -163,8 +163,14 @@ export function createMockRemindersApi(options: MockOptions = {}): RemindersApi 
 		}
 		if (input.rule !== undefined) {
 			if (row.ruleForeign && !input.replaceRule)
-				throw new ApiError(409, 'reminders_foreign_rule' as ErrorCode, 'the rule is the device’s');
-			const fields: FieldErrors = input.rule ? (checkRule(input.rule, row.due?.date ?? '') as FieldErrors) : {};
+				throw new ApiError(
+					409,
+					'reminders_foreign_rule' as ErrorCode,
+					'the rule is the device’s'
+				);
+			const fields: FieldErrors = input.rule
+				? (checkRule(input.rule, row.due?.date ?? '') as FieldErrors)
+				: {};
 			if (Object.keys(fields).length > 0)
 				throw new ApiError(422, 'validation', 'invalid fields', { fields });
 			row.rule = input.rule;

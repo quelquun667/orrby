@@ -129,9 +129,9 @@ describe('ruleSummary', () => {
 			)
 		).toBe('Tous les mois le 31, ou le dernier jour des mois plus courts');
 		// The French apostrophe is the typographic one (messages.test.ts).
-		expect(say('fr', rule({ freq: 'yearly', days: [], until: '2030-03-01' }), '2026-03-15')).toBe(
-			'Tous les ans le 15 mars, jusqu’au 1er mars 2030'
-		);
+		expect(
+			say('fr', rule({ freq: 'yearly', days: [], until: '2030-03-01' }), '2026-03-15')
+		).toBe('Tous les ans le 15 mars, jusqu’au 1er mars 2030');
 	});
 	it('says the rule in English', () => {
 		expect(say('en', rule({ interval: 2, days: ['MO', 'TH'], count: 10 }), '2026-12-07')).toBe(
@@ -144,9 +144,9 @@ describe('ruleSummary', () => {
 				'2026-12-29'
 			)
 		).toBe('Monthly on the last Tuesday');
-		expect(say('en', rule({ freq: 'daily', days: [], interval: 3, count: 1 }), '2026-12-07')).toBe(
-			'Every 3 days, once'
-		);
+		expect(
+			say('en', rule({ freq: 'daily', days: [], interval: 3, count: 1 }), '2026-12-07')
+		).toBe('Every 3 days, once');
 		expect(say('en', rule({ freq: 'yearly', days: [] }), '2026-03-15')).toBe(
 			'Yearly on 15 March'
 		);

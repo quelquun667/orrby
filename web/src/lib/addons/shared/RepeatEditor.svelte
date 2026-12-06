@@ -256,7 +256,7 @@
 					type="button"
 					variant="secondary"
 					size="sm"
-					disabled={disabled}
+					{disabled}
 					onclick={() => (confirmOpen = true)}
 				>
 					{m.repeat_foreign_replace()}
@@ -281,7 +281,9 @@
 					class="{field} w-20"
 					aria-label={m.repeat_ed_interval()}
 					aria-invalid={message('rule.interval') ? 'true' : undefined}
-					aria-describedby={message('rule.interval') ? `${idPrefix}-interval-error` : undefined}
+					aria-describedby={message('rule.interval')
+						? `${idPrefix}-interval-error`
+						: undefined}
 					{disabled}
 					value={rule.interval}
 					oninput={(e) => patch({ interval: e.currentTarget.valueAsNumber })}
@@ -301,7 +303,7 @@
 						{#each WEEKDAYS as d (d)}
 							<button
 								type="button"
-								class="grid size-9 place-items-center rounded-md border border-input text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground disabled:opacity-50 pointer-coarse:size-11"
+								class="grid size-9 place-items-center rounded-md border border-input text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-50 aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground pointer-coarse:size-11"
 								aria-pressed={rule.days.includes(d)}
 								aria-label={weekdayName(d)}
 								title={weekdayName(d)}
@@ -328,7 +330,9 @@
 						value={monthKey(rule.monthly)}
 						onchange={(e) =>
 							patch({
-								monthly: monthOptions.find((o) => o.value === e.currentTarget.value)?.rule ?? null
+								monthly:
+									monthOptions.find((o) => o.value === e.currentTarget.value)
+										?.rule ?? null
 							})}
 					>
 						{#each monthOptions as o (o.value)}
@@ -378,14 +382,18 @@
 						class={field}
 						aria-label={m.repeat_ed_end_date()}
 						aria-invalid={message('rule.until') ? 'true' : undefined}
-						aria-describedby={message('rule.until') ? `${idPrefix}-until-error` : undefined}
+						aria-describedby={message('rule.until')
+							? `${idPrefix}-until-error`
+							: undefined}
 						disabled={disabled || endMode !== 'date'}
 						value={rule.until ?? ''}
 						oninput={(e) => patch({ until: e.currentTarget.value || null })}
 					/>
 				</div>
 				{#if message('rule.until')}
-					<p id="{idPrefix}-until-error" role="alert" class={err}>{message('rule.until')}</p>
+					<p id="{idPrefix}-until-error" role="alert" class={err}>
+						{message('rule.until')}
+					</p>
 				{/if}
 				<div class="flex flex-wrap items-center gap-2">
 					<label class="flex items-center gap-2">
@@ -408,18 +416,25 @@
 						class="{field} w-20"
 						aria-label={m.repeat_ed_end_count()}
 						aria-invalid={message('rule.count') ? 'true' : undefined}
-						aria-describedby={message('rule.count') ? `${idPrefix}-count-error` : undefined}
+						aria-describedby={message('rule.count')
+							? `${idPrefix}-count-error`
+							: undefined}
 						disabled={disabled || endMode !== 'count'}
 						value={rule.count ?? ''}
 						oninput={(e) =>
 							patch({
-								count: e.currentTarget.value === '' ? null : e.currentTarget.valueAsNumber
+								count:
+									e.currentTarget.value === ''
+										? null
+										: e.currentTarget.valueAsNumber
 							})}
 					/>
 					<span>{m.repeat_ed_end_times()}</span>
 				</div>
 				{#if message('rule.count')}
-					<p id="{idPrefix}-count-error" role="alert" class={err}>{message('rule.count')}</p>
+					<p id="{idPrefix}-count-error" role="alert" class={err}>
+						{message('rule.count')}
+					</p>
 				{/if}
 				{#if errors.rule === 'both'}
 					<p role="alert" class={err}>{ruleError}</p>

@@ -251,7 +251,9 @@ describe('the repeat editor in the event box', () => {
 		await settle();
 	};
 	const day = (dialog: HTMLElement, label: string) =>
-		dialog.querySelector<HTMLButtonElement>(`[data-slot="repeat-days"] button[aria-label="${label}"]`)!;
+		dialog.querySelector<HTMLButtonElement>(
+			`[data-slot="repeat-days"] button[aria-label="${label}"]`
+		)!;
 
 	it('keeps Tab inside the box with the editor open, and Escape from it gives the focus back', async () => {
 		const { opener, dialog } = await open({ kind: 'new', day: '2026-11-20' });
@@ -285,7 +287,9 @@ describe('the repeat editor in the event box', () => {
 		expect(alert?.textContent).toBe('The start must fall on one of the chosen days.');
 		expect(dialog.querySelector('[data-slot="repeat-summary"]')).toBeNull();
 		// Save waits for a rule that holds.
-		expect(dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
+		expect(dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(
+			true
+		);
 		day(dialog, 'Friday').click();
 		await settle();
 		expect(dialog.querySelector('[data-slot="repeat-days"] ~ [role="alert"]')).toBeNull();
@@ -294,9 +298,9 @@ describe('the repeat editor in the event box', () => {
 	it('offers "the 3rd Friday" and "the last Friday" for a start in the last week', async () => {
 		const { dialog } = await open({ kind: 'new', day: '2026-11-27' });
 		await choose(dialog, 'monthly');
-		const labels = [
-			...dialog.querySelectorAll<HTMLOptionElement>('#event-monthly option')
-		].map((o) => o.textContent);
+		const labels = [...dialog.querySelectorAll<HTMLOptionElement>('#event-monthly option')].map(
+			(o) => o.textContent
+		);
 		expect(labels).toEqual(['On day 27', 'On the fourth Friday', 'On the last Friday']);
 	});
 });
@@ -341,9 +345,9 @@ describe('what the device sent', () => {
 		)!;
 		replace.click();
 		await settle();
-		const box = [...document.querySelectorAll<HTMLElement>('[role="dialog"][data-state="open"]')].find(
-			(d) => d.textContent?.includes('on all your devices')
-		)!;
+		const box = [
+			...document.querySelectorAll<HTMLElement>('[role="dialog"][data-state="open"]')
+		].find((d) => d.textContent?.includes('on all your devices'))!;
 		expect(box.textContent).toContain('Replace the rule?');
 		// Nothing changed yet.
 		expect(dialog.querySelector<HTMLSelectElement>('#event-repeat')!.disabled).toBe(true);
@@ -366,7 +370,9 @@ describe('what the device sent', () => {
 
 	it('shows a field cut on the device as read-only, with the line that says so', async () => {
 		const { dialog } = await open(edit, withDevice());
-		expect(dialog.querySelector<HTMLTextAreaElement>('#event-description')!.readOnly).toBe(true);
+		expect(dialog.querySelector<HTMLTextAreaElement>('#event-description')!.readOnly).toBe(
+			true
+		);
 		expect(dialog.querySelector<HTMLInputElement>('#event-title')!.readOnly).toBe(false);
 		const notes = dialog.querySelector('[data-slot="device-notes"]')!.textContent;
 		expect(notes).toContain('Full text on your device: editable there only.');
@@ -374,11 +380,16 @@ describe('what the device sent', () => {
 	});
 
 	it('shows "Untitled" for an event with no title, and saves it without one', async () => {
-		const { dialog, api } = await open(edit, withDevice({ title: '', untitled: true, truncated: [] }));
+		const { dialog, api } = await open(
+			edit,
+			withDevice({ title: '', untitled: true, truncated: [] })
+		);
 		const title = dialog.querySelector<HTMLInputElement>('#event-title')!;
 		expect(title.placeholder).toBe('Untitled');
 		expect(title.required).toBe(false);
-		expect(dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(false);
+		expect(dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(
+			false
+		);
 		dialog.querySelector<HTMLFormElement>('form')!.requestSubmit();
 		await settle();
 		expect(api.updateEvent).toHaveBeenCalledTimes(1);

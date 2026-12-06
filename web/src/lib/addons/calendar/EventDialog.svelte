@@ -16,12 +16,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import LinkPicker from '../shared/LinkPicker.svelte';
 	import RepeatEditor from '../shared/RepeatEditor.svelte';
-	import {
-		checkRule,
-		ruleFromRepeat,
-		ruleInput,
-		type RepeatRule
-	} from '../shared/repeat.ts';
+	import { checkRule, ruleFromRepeat, ruleInput, type RepeatRule } from '../shared/repeat.ts';
 	import { errorMessage } from './errors.ts';
 	import type { CalendarFiles } from './files-port.ts';
 	import type { CalendarApi, CalendarEvent, Colour, EventLink, WallClock } from './types';
@@ -192,7 +187,11 @@
 
 	/** What deleting touches: one date, the whole series, or an event that does not repeat. */
 	const deleting = $derived<'one' | 'series' | 'event'>(
-		oneOfMany && scope === 'one' ? 'one' : shown && (shown.repeat !== 'none' || shown.ruleForeign) ? 'series' : 'event'
+		oneOfMany && scope === 'one'
+			? 'one'
+			: shown && (shown.repeat !== 'none' || shown.ruleForeign)
+				? 'series'
+				: 'event'
 	);
 	const confirmText = $derived.by(() => {
 		const name = shown?.title || title || m.device_untitled();
