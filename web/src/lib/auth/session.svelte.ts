@@ -96,6 +96,7 @@ class Session {
 		this.user = answer.user;
 		reopenPasswordNotice();
 		this.canCreateLinks = answer.user.linkPermission?.effective === true;
+		await this.#readMeAfterSignIn();
 		return answer.user;
 	}
 
@@ -105,7 +106,18 @@ class Session {
 		this.user = user;
 		reopenPasswordNotice();
 		this.canCreateLinks = user.linkPermission?.effective === true;
+		await this.#readMeAfterSignIn();
 		return user;
+	}
+
+	/**
+	 * The page was loaded signed out, so its `addons`, `canExport` and `update`
+	 * are empty: reads GET /auth/me once, before the caller leaves the sign-in
+	 * page, so the menu shows the components from its first display. A
+	 * failure keeps the empty lists: the next read of the menu fills them.
+	 */
+	async #readMeAfterSignIn(): Promise<void> {
+		await this.refreshAddons();
 	}
 
 	/**

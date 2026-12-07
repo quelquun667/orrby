@@ -1,4 +1,5 @@
 import type { AuditArea, AuditEvent } from '#lib/api/types.ts';
+import { textOf } from '#lib/addons/text.ts';
 import { formatBytes } from '#lib/i18n/format.ts';
 import { describeBackupEvent } from './journal-backup.ts';
 import * as m from '#lib/paraglide/messages.js';
@@ -567,11 +568,18 @@ export function describeEvent(event: AuditEvent, locale: Locale = getLocale()): 
 		}
 		case 'addon.access': {
 			// One line per change of who can use a component (#78): the mode,
-			// or a group or an account let in or left out.
+			// or a group or an account let in or left out. The component is named
+			// by its name ("Reminders"), not by its identifier.
+			const component = textOf(
+				`addon_${event.target?.kind === 'addon' ? event.target.id : target}_name`,
+				target,
+				undefined,
+				o
+			);
 			if (d.kind === 'everyone' && typeof d.new === 'boolean') {
 				return d.new
-					? m.journal_addon_access_everyone_on({ actor, target }, o)
-					: m.journal_addon_access_everyone_off({ actor, target }, o);
+					? m.journal_addon_access_everyone_on({ actor, target: component }, o)
+					: m.journal_addon_access_everyone_off({ actor, target: component }, o);
 			}
 			const added = d.new === 'allowed' && d.old !== 'allowed';
 			const removed = d.old === 'allowed' && d.new !== 'allowed';
@@ -579,15 +587,15 @@ export function describeEvent(event: AuditEvent, locale: Locale = getLocale()): 
 			const who = d.kind === 'user' ? text(d.member) : '';
 			if (group && (added || removed)) {
 				return added
-					? m.journal_addon_access_group_added({ actor, target, group }, o)
-					: m.journal_addon_access_group_removed({ actor, target, group }, o);
+					? m.journal_addon_access_group_added({ actor, target: component, group }, o)
+					: m.journal_addon_access_group_removed({ actor, target: component, group }, o);
 			}
 			if (who && (added || removed)) {
 				return added
-					? m.journal_addon_access_user_added({ actor, target, who }, o)
-					: m.journal_addon_access_user_removed({ actor, target, who }, o);
+					? m.journal_addon_access_user_added({ actor, target: component, who }, o)
+					: m.journal_addon_access_user_removed({ actor, target: component, who }, o);
 			}
-			return m.journal_addon_access({ actor, target }, o);
+			return m.journal_addon_access({ actor, target: component }, o);
 		}
 
 		case 'account.import':

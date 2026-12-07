@@ -1,4 +1,4 @@
-import { API_BASE } from '#lib/api/client.ts';
+import { API_BASE, reportAddonNotFound } from '#lib/api/client.ts';
 import {
 	addon_calendar_menu,
 	addon_calendar_name,
@@ -96,7 +96,17 @@ export const FRONTENDS: readonly AddonFrontend[] = [
 				const response = await fetch(`${API_BASE}/addons/reminders/summary`, {
 					credentials: 'same-origin'
 				});
-				if (!response.ok) throw new Error(String(response.status));
+				if (!response.ok) {
+					// A 404 `addon_not_found` means the component left or was closed to
+					// this account: tell the session, so the open page leaves (#78).
+					if (response.status === 404) {
+						const body = (await response.json().catch(() => null)) as {
+							error?: { code?: string };
+						} | null;
+						reportAddonNotFound(404, body?.error?.code ?? '', response.url);
+					}
+					throw new Error(String(response.status));
+				}
 				return ((await response.json()) as { overdue: number }).overdue;
 			},
 			label: (count) => reminders_badge({ count })
