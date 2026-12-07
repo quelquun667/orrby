@@ -18,7 +18,7 @@ func TestAddonRequestKeepsAuthorizationForTheDriveOnly(t *testing.T) {
 		"/api/v1/addons/calendar/events":                    false,
 		"/api/v1/addons/webdav/../caldav/calendars/1/x.ics": false,
 	} {
-		r := httptest.NewRequest("PROPFIND", "/", nil)
+		r := httptest.NewRequestWithContext(t.Context(), "PROPFIND", "/", nil)
 		r.URL.Path = p
 		r.Header.Set("Authorization", "Basic YWxleDp0b2tlbg==")
 		r.Header.Set("Depth", "1")
