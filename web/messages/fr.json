@@ -4539,6 +4539,8 @@
 	"device_zone_guessed": "Fuseau horaire déduit de votre appareil, à vérifier.",
 	"device_zone_unknown": "Fuseau horaire inconnu, l’heure est lue en UTC.",
 	"device_floating": "Heure flottante, lue dans le fuseau de votre agenda.",
+	"device_zone_other": "Heure de {city} ({zone})",
+	"reminders_has_date_locked": "La date reste tant que la répétition réglée sur votre appareil est en place. Remplacez d’abord la règle.",
 	"calendar_error_foreign_rule": "Cette répétition est réglée sur votre appareil. Utilisez « Remplacer la règle » pour la changer ici.",
 	"calendar_error_truncated": "Ce texte est plus long sur votre appareil, modifiez-le là-bas.",
 	"reminders_error_foreign_rule": "Cette répétition est réglée sur votre appareil. Utilisez « Remplacer la règle » pour la changer ici.",

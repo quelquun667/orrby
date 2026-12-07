@@ -4481,6 +4481,8 @@
 	"device_zone_guessed": "Time zone guessed from your device: check it.",
 	"device_zone_unknown": "Time zone unknown: the time is read as UTC.",
 	"device_floating": "Floating time: read in the zone of your calendar.",
+	"device_zone_other": "{city} time ({zone})",
+	"reminders_has_date_locked": "The date stays while the repeat set on your device is in place. Replace the rule first.",
 	"calendar_error_foreign_rule": "This repeat is set on your device. Use “Replace the rule” to change it here.",
 	"calendar_error_truncated": "This text is longer on your device: change it there.",
 	"reminders_error_foreign_rule": "This repeat is set on your device. Use “Replace the rule” to change it here.",

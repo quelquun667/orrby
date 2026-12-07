@@ -17,6 +17,7 @@
 	import LinkPicker from '../shared/LinkPicker.svelte';
 	import RepeatEditor from '../shared/RepeatEditor.svelte';
 	import { checkRule, ruleFromRepeat, ruleInput, type RepeatRule } from '../shared/repeat.ts';
+	import { otherZoneNote } from '../shared/zone.ts';
 	import { errorMessage } from './errors.ts';
 	import type { CalendarFiles } from './files-port.ts';
 	import type { CalendarApi, CalendarEvent, Colour, EventLink, WallClock } from './types';
@@ -78,6 +79,8 @@
 	let rule = $state<RepeatRule | null>(null);
 	/** The device's rule is replaced by `rule` on saving. */
 	let replaceRule = $state(false);
+	/** The repeat editor holds a refused rule (an end chosen and left empty, say). */
+	let repeatInvalid = $state(false);
 	let scope = $state<'one' | 'all'>('one');
 	let busy = $state(false);
 	let links = $state.raw<EventLink[]>([]);
@@ -91,9 +94,11 @@
 	const foreign = $derived(shown?.ruleForeign ?? null);
 	const truncated = $derived(shown?.truncated ?? []);
 	const untitled = $derived(shown?.untitled === true);
+	/** The event keeps its own zone: its fields read in it, which may not be the browser's. */
+	const zoneNote = $derived(editing ? otherZoneNote(shown?.tz, browserZone()) : null);
 	const ruleErrors = $derived(rule ? checkRule(rule, startDate) : {});
 	const ruleInvalid = $derived(
-		!(foreign !== null && !replaceRule) && Object.keys(ruleErrors).length > 0
+		repeatInvalid || (!(foreign !== null && !replaceRule) && Object.keys(ruleErrors).length > 0)
 	);
 
 	function fill(e: CalendarEvent | null, day: string) {
@@ -233,7 +238,8 @@
 		let start: WallClock = { date: startDate, time: allDay ? '00:00' : startTime };
 		let end: WallClock = { date: endDate, time: allDay ? '00:00' : endTime };
 		const fields = {
-			title,
+			// An event without a title on the device stays so until one is typed.
+			...(untitled && title.trim() === '' ? {} : { title }),
 			place,
 			description,
 			colour,
@@ -445,9 +451,15 @@
 							/>
 						</label>
 					</div>
+					{#if zoneNote}
+						<p class="-mt-2 text-xs text-muted-foreground" data-slot="event-zone">
+							{zoneNote}
+						</p>
+					{/if}
 					<RepeatEditor
 						bind:rule
 						bind:replaceRule
+						bind:invalid={repeatInvalid}
 						start={startDate}
 						{foreign}
 						disabled={oneOfMany && scope === 'one'}

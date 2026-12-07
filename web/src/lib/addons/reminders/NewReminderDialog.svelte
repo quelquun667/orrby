@@ -34,6 +34,7 @@
 	let time = $state('09:00');
 	let rule = $state<RepeatRule | null>(null);
 	let replaceRule = $state(false);
+	let ruleInvalid = $state(false);
 	let busy = $state(false);
 
 	// A fresh form each time the dialog opens.
@@ -83,6 +84,7 @@
 				bind:time
 				bind:rule
 				bind:replaceRule
+				bind:ruleInvalid
 				idPrefix="new"
 			/>
 			<Dialog.Footer>
@@ -94,7 +96,9 @@
 					disabled={busy ||
 						title.trim() === '' ||
 						noteBytes(note) > MAX_NOTE_BYTES ||
-						(hasDate && rule !== null && Object.keys(checkRule(rule, date)).length > 0)}
+						(hasDate &&
+							rule !== null &&
+							(ruleInvalid || Object.keys(checkRule(rule, date)).length > 0))}
 				>
 					{m.reminders_create()}
 				</Button>

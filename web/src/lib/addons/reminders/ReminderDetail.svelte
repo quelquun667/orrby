@@ -10,6 +10,7 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as m from '#lib/paraglide/messages.js';
 	import LinkPicker from '../shared/LinkPicker.svelte';
+	import { otherZoneNote } from '../shared/zone.ts';
 	import { errorMessage } from './errors.ts';
 	import type { RemindersFiles } from './files-port.ts';
 	import ReminderForm from './ReminderForm.svelte';
@@ -48,6 +49,13 @@
 	let time = $state('09:00');
 	let rule = $state<RepeatRule | null>(null);
 	let replaceRule = $state(false);
+	let ruleInvalid = $state(false);
+	/** The date keeps the zone it was written in until it changes: say it when it is not the browser's. */
+	const zoneNote = $derived(
+		current?.due && date === current.due.date && time === current.due.time
+			? otherZoneNote(current.due.tz, browserZone())
+			: null
+	);
 	let busy = $state(false);
 	let links = $state.raw<ReminderLink[]>([]);
 	let picking = $state(false);
@@ -208,6 +216,8 @@
 					bind:time
 					bind:rule
 					bind:replaceRule
+					bind:ruleInvalid
+					{zoneNote}
 					device={current}
 					idPrefix="edit"
 				/>
@@ -219,7 +229,7 @@
 							noteBytes(note) > MAX_NOTE_BYTES ||
 							(hasDate &&
 								rule !== null &&
-								Object.keys(checkRule(rule, date)).length > 0)}
+								(ruleInvalid || Object.keys(checkRule(rule, date)).length > 0))}
 					>
 						{m.action_save()}
 					</Button>

@@ -21,6 +21,8 @@
 		time = $bindable('09:00'),
 		rule = $bindable<RepeatRule | null>(null),
 		replaceRule = $bindable(false),
+		ruleInvalid = $bindable(false),
+		zoneNote = null,
 		device = null,
 		idPrefix
 	}: {
@@ -31,6 +33,10 @@
 		time: string;
 		rule: RepeatRule | null;
 		replaceRule?: boolean;
+		/** Out: the repeat editor holds a refused rule. */
+		ruleInvalid?: boolean;
+		/** The zone of the date, said under the fields when it is not the browser's. */
+		zoneNote?: string | null;
 		/** What the server says of the reminder's origin (an open reminder only). */
 		device?: DeviceFields | null;
 		/** Makes the ids of the fields unique on the page. */
@@ -45,6 +51,8 @@
 		attachments: m.device_kept_attachments,
 		other: m.device_kept_other
 	};
+	/** A rule only the device understands needs its date: it stays until the rule is replaced. */
+	const dateLocked = $derived(device?.ruleForeign != null && !replaceRule);
 	const kept = $derived((device?.kept ?? []).map((p) => keptLabel[p]?.() ?? p).join(', '));
 
 	// The server counts bytes: say so once the note nears the ceiling.
@@ -90,6 +98,8 @@
 			type="checkbox"
 			class="size-4 accent-primary"
 			bind:checked={hasDate}
+			disabled={dateLocked}
+			aria-describedby={dateLocked ? `${idPrefix}-date-locked` : undefined}
 			onchange={() => {
 				if (!hasDate) {
 					rule = null;
@@ -99,6 +109,11 @@
 		/>
 		{m.reminders_field_has_date()}
 	</label>
+	{#if dateLocked}
+		<p id="{idPrefix}-date-locked" class="-mt-2 text-xs text-muted-foreground">
+			{m.reminders_has_date_locked()}
+		</p>
+	{/if}
 	<div class="grid grid-cols-2 gap-2">
 		<label class="grid gap-1 text-sm" for="{idPrefix}-date">
 			{m.reminders_field_date()}
@@ -125,9 +140,13 @@
 			/>
 		</label>
 	</div>
+	{#if zoneNote && hasDate}
+		<p class="-mt-2 text-xs text-muted-foreground" data-slot="reminder-zone">{zoneNote}</p>
+	{/if}
 	<RepeatEditor
 		bind:rule
 		bind:replaceRule
+		bind:invalid={ruleInvalid}
 		start={date}
 		foreign={device?.ruleForeign ?? null}
 		disabled={!hasDate}

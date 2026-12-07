@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as m from '#lib/paraglide/messages.js';
@@ -36,6 +36,7 @@
 	let {
 		rule = $bindable(null),
 		replaceRule = $bindable(false),
+		invalid = $bindable(false),
 		start,
 		foreign = null,
 		disabled = false,
@@ -45,6 +46,8 @@
 		rule: RepeatRule | null;
 		/** The device's rule is replaced by this one on saving. */
 		replaceRule?: boolean;
+		/** Out: the editor holds a refused rule (Save must stay off). */
+		invalid?: boolean;
 		/** The first day, "2026-11-20": the rule must fall on it. */
 		start: string;
 		/** The device's RRULE, when Orrby cannot edit it. */
@@ -84,7 +87,18 @@
 		picked ?? (rule?.count != null ? 'count' : rule?.until != null ? 'date' : 'never')
 	);
 
-	const errors = $derived(rule && !locked ? checkRule(rule, start) : {});
+	// An end chosen but left empty ("On [date]" without a date, "After [n]
+	// times" without a number) is refused, never read as "Never".
+	const errors = $derived.by(() => {
+		if (!rule || locked) return {};
+		const out = checkRule(rule, start);
+		if (endMode === 'date' && rule.until === null) out['rule.until'] = 'invalid';
+		if (endMode === 'count' && rule.count === null) out['rule.count'] = 'invalid';
+		return out;
+	});
+	$effect(() => {
+		invalid = Object.keys(errors).length > 0;
+	});
 	const message = (field: RepeatField) => {
 		const code = errors[field];
 		return code && rule ? repeatFieldMessage(field, code, rule.freq) : null;
@@ -219,10 +233,22 @@
 		else patch({ until: null, count: rule?.count ?? 10 });
 	}
 
+	let focusFirst = false;
 	function confirmReplace() {
 		replaceRule = true;
 		rule = null;
+		focusFirst = true;
 	}
+
+	// The button that asked is gone once the rule is replaced: when the
+	// question closes, focus goes to the first control of the editor.
+	$effect(() => {
+		if (confirmOpen || !focusFirst) return;
+		focusFirst = false;
+		void tick().then(() =>
+			setTimeout(() => document.getElementById(`${idPrefix}-repeat`)?.focus(), 0)
+		);
+	});
 
 	const field =
 		'h-9 min-w-0 rounded-md border border-input bg-secondary px-2 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-50 pointer-coarse:h-11 pointer-coarse:text-base';
@@ -299,11 +325,11 @@
 			{#if rule.freq === 'weekly'}
 				<fieldset class="grid gap-1" data-slot="repeat-days">
 					<legend class="mb-1 text-sm">{m.repeat_ed_days()}</legend>
-					<div class="flex flex-wrap gap-1">
+					<div class="grid max-w-80 grid-cols-7 gap-1">
 						{#each WEEKDAYS as d (d)}
 							<button
 								type="button"
-								class="grid size-9 place-items-center rounded-md border border-input text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-50 aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground pointer-coarse:size-11"
+								class="grid h-9 w-full min-w-0 place-items-center rounded-md border border-input text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-50 aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground pointer-coarse:h-11"
 								aria-pressed={rule.days.includes(d)}
 								aria-label={weekdayName(d)}
 								title={weekdayName(d)}
@@ -441,15 +467,14 @@
 				{/if}
 			</fieldset>
 
-			{#if clean}
-				<p
-					class="rounded-md bg-muted px-3 py-2 text-sm"
-					data-slot="repeat-summary"
-					aria-live="polite"
-				>
-					{ruleSummary(rule, start)}
-				</p>
-			{/if}
+			<!-- The live region stays in the page, so that its text is announced. -->
+			<p
+				class={clean ? 'rounded-md bg-muted px-3 py-2 text-sm' : 'sr-only'}
+				data-slot="repeat-summary"
+				aria-live="polite"
+			>
+				{clean ? ruleSummary(rule, start) : ''}
+			</p>
 			{#if ruleError && errors.rule !== 'both' && errors.rule !== 'start_not_occurrence'}
 				<p role="alert" class={err}>{ruleError}</p>
 			{/if}
