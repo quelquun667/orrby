@@ -82,12 +82,12 @@ With Docker Compose (amd64 and arm64):
 mkdir orrby && cd orrby
 curl -fsSL https://raw.githubusercontent.com/quelquun667/orrby/main/deploy/docker-compose.yml -o docker-compose.yml
 docker compose up -d
-docker logs orrby | grep setup_code   # the setup code the wizard asks for
+docker logs orrby 2>&1 | grep setup_code | tail -n 1   # the setup code the wizard asks for
 ```
 
 The code line is written about a tenth of a second after the container starts: typed by hand the `grep` finds it, but in a script put a `sleep 2` between the two commands.
 
-To show folders the server already has (movies, photos, a NAS share), mount them now, before the wizard: its **Storage** step offers only the folders mounted at that moment. Write the `docker-compose.override.yml` of [Existing folders on the server](docs/installation.md#existing-folders-on-the-server), run `docker compose up -d` again, and read the setup code again with the same `grep`: it changes at each restart, so take the last line.
+To show folders the server already has (movies, photos, a NAS share), mount them now, before the wizard: its **Storage** step offers only the folders mounted at that moment. Write the `docker-compose.override.yml` of [Existing folders on the server](docs/installation.md#existing-folders-on-the-server), run `docker compose up -d` again, and read the setup code again with the same command: it changes at each restart.
 
 Then open `http://<server-ip>:8080`, enter the setup code, and follow the wizard. To add the other people and choose who sees the existing folders, see [After the wizard](docs/installation.md#after-the-wizard). Without Docker, behind a reverse proxy, or with systemd: [docs/installation.md](docs/installation.md).
 
@@ -114,10 +114,10 @@ Build and run the Docker image locally:
 ```bash
 make docker
 ORRBY_IMAGE_TAG=dev docker compose -f deploy/docker-compose.yml up -d
-docker logs orrby | grep setup_code   # the setup code the wizard asks for
+docker logs orrby 2>&1 | grep setup_code | tail -n 1   # the setup code the wizard asks for
 ```
 
-On a fresh instance, Orrby prints a one-time setup code in its logs (the `setup_code` field), and the setup wizard asks for it first: only someone who can read the server's logs can create the first administrator. The code changes at each restart until setup is done. With `ORRBY_BASE_URL` set, the same log line has a `setup_url` link that fills the code in.
+On a fresh instance, Orrby prints a one-time setup code in its logs (the `setup_code` field), and the setup wizard asks for it first: only someone who can read the server's logs can create the first administrator. The code changes at each restart until setup is done, and is good for one hour: past that, Orrby prints a new one when the wizard is used. With `ORRBY_BASE_URL` set, the same log line has a `setup_url` link that fills the code in.
 
 ## Configuration
 
