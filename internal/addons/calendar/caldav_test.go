@@ -653,3 +653,38 @@ func TestQueryTenThousandSeries(t *testing.T) {
 		t.Errorf("Query took %v", took)
 	}
 }
+
+// TestUniqueIndexAnswersAsTheCheck: two PUTs of one UID at once meet the
+// unique index instead of the check before it; the second gets the answer
+// the check gives (403 uid conflict, 412 for a name just taken), never a
+// 500.
+func TestUniqueIndexAnswersAsTheCheck(t *testing.T) {
+	e := newEnv(t)
+	body := corpusFile(t, "apple-weekly-alarm.ics")
+	if _, err := e.put("rendez-vous.ics", body, addon.SyncPut{}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := calobj.Parse(t.Context(), body, string(addon.SyncEvents))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := deriveEvent(res, time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ href, uid, want string }{
+		{"autre.ics", d.uid, "403 caldav_uid_conflict"},
+		{"rendez-vous.ics", "another", "412 caldav_precondition_failed"},
+	} {
+		d.uid = c.uid
+		tx, err := e.db.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = writeItem(t.Context(), tx, e.h, alex, nil, d, writeOpts{href: c.href, text: body})
+		_ = tx.Rollback()
+		if got := syncCode(syncError(err)); !strings.HasPrefix(got, c.want) {
+			t.Errorf("%s = %s, want %s", c.href, got, c.want)
+		}
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/quelquun667/orrby/internal/addon"
@@ -259,7 +260,7 @@ func writeItem(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.UserID
 		start_at = ?, end_at = ?, repeat = ?, anchor_day = ?, anchor_month = ?, created_at = ?, updated_at = ?,
 		repeat_until = ?, revision = ?, rule = ?, rule_foreign = ?, last_end_at = ?, shape = ?, ical = ?, uid = ?
 		WHERE id = ? AND owner_id = ?`, append(cols, e.uid, e.id, int64(owner))...); err != nil {
-		return event{}, err
+		return event{}, uniqueRefusal(err)
 	}
 	list := d.xs
 	if d.sameXs {
@@ -306,7 +307,7 @@ func insertRow(ctx context.Context, tx *sql.Tx, e *event, href string, cols []an
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (id) DO NOTHING`, append(cols, uid, id, int64(e.owner), name)...)
 		if err != nil {
-			return 0, err
+			return 0, uniqueRefusal(err)
 		}
 		if k, err := res.RowsAffected(); err != nil {
 			return 0, err
@@ -391,6 +392,24 @@ func itemByHref(ctx context.Context, q querier, owner addon.UserID, href string)
 		return &e, nil, nil
 	}
 	return &e, []byte(text.String), nil
+}
+
+// uniqueRefusal is the refusal of a unique index met by two writes at once
+// (the second read before the first wrote), answered as the check before
+// it would have: another event's UID (403), or a name just taken (412).
+// Never a 500.
+func uniqueRefusal(err error) error {
+	msg := err.Error()
+	switch {
+	case !strings.Contains(msg, "UNIQUE"):
+		return err
+	case strings.Contains(msg, ".uid"):
+		return &addon.SyncError{Status: http.StatusForbidden, Code: "caldav_uid_conflict",
+			Element: nsCalDAV + "no-uid-conflict"}
+	case strings.Contains(msg, ".href"):
+		return &addon.SyncError{Status: http.StatusPreconditionFailed, Code: "caldav_precondition_failed"}
+	}
+	return err
 }
 
 // syncError is err as the caldav addon answers it: a refusal with its
