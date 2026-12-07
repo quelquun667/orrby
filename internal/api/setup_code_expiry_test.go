@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,21 +19,30 @@ type expiringSetup struct {
 	mu      sync.Mutex
 	clock   time.Time
 	printed []string
-	// slowOnce, when set, makes the next reading of the clock take slowCheck:
-	// the expiry check of the first request after the hour, which gives the
-	// other requests time to reach it too (see TestSetupCodeRenewedOnceUnderConcurrency).
-	slowOnce atomic.Bool
+	// slowRenew, when set, makes every reading of the clock by renewSetupCode
+	// take slowCheck, which gives concurrent requests time to overlap in it
+	// (see TestSetupCodeRenewedOnceUnderConcurrency).
+	slowRenew atomic.Bool
 }
 
-// slowCheck is long enough for every request of a concurrent test to be
-// waiting on the renewal by the time the first one finishes its check.
-const slowCheck = 50 * time.Millisecond
+// inRenewSetupCode reports whether the clock is read by renewSetupCode.
+func inRenewSetupCode() bool {
+	pc, _, _, ok := runtime.Caller(2) // the clock closure, then its caller
+	if !ok {
+		return false
+	}
+	return strings.HasSuffix(runtime.FuncForPC(pc).Name(), ".renewSetupCode")
+}
+
+// slowCheck is long enough for every request of a concurrent test to be in the
+// renewal by the time the first one leaves it, unless a lock holds them back.
+const slowCheck = 20 * time.Millisecond
 
 func newExpiringSetup(t *testing.T) *expiringSetup {
 	t.Helper()
 	x := &expiringSetup{testEnv: newEnv(t), clock: time.Now()}
 	x.srv.now = func() time.Time {
-		if x.slowOnce.CompareAndSwap(true, false) {
+		if x.slowRenew.Load() && inRenewSetupCode() {
 			time.Sleep(slowCheck)
 		}
 		x.mu.Lock()
@@ -141,7 +151,7 @@ func TestSetupCodeRenewedOnceUnderConcurrency(t *testing.T) {
 	x := newExpiringSetup(t)
 	old := x.srv.SetupCode()
 	x.wait(61 * time.Minute)
-	x.slowOnce.Store(true) // the first expiry check lasts, the others queue behind it
+	x.slowRenew.Store(true) // every reading of the clock by the renewal lasts: with no lock, requests overlap in it
 	const n = 24
 	answers := make([]string, n)
 	var wg sync.WaitGroup
