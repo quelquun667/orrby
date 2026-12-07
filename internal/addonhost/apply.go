@@ -812,6 +812,12 @@ func (r *Registry) eraseLocked(ctx context.Context, e *entry, m addon.Manifest) 
 	if err != nil {
 		return fmt.Errorf("delete the secrets: %w", err)
 	}
+	// Who may use it (#78) goes too, its entries by cascade: added again, it
+	// is open to everyone, as one never added. A removal that keeps the data
+	// keeps the rule.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM addon_access WHERE addon_id = ?`, e.id); err != nil {
+		return fmt.Errorf("delete the access rule: %w", err)
+	}
 	// The row holds the addon's settings: they go with it.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM addons WHERE id = ?`, e.id); err != nil {
 		return fmt.Errorf("delete the addon's row: %w", err)

@@ -112,6 +112,9 @@ type AddonInfo struct {
 	// Changing: a change of the registry is starting or stopping it right
 	// now, so Live says nothing yet; the list shows its row's state.
 	Changing bool
+	// ForServer: its manifest marks it ForServer, so it has no "Who can
+	// use it" (#78).
+	ForServer bool
 }
 
 // AddonChangeFailed is the error of an ApplyChanges that stopped on a
@@ -205,6 +208,11 @@ type adminAddonJSON struct {
 	IdleCost       addonIdleCostJSON `json:"idleCost"`
 	NeedsTools     bool              `json:"needsTools"`
 	AddedAt        *string           `json:"addedAt"`
+	// Audience is "people" or "server" (#78).
+	Audience string `json:"audience"`
+	// Access is who can use it (fillAddonAccess), null for a component
+	// that serves the server.
+	Access *addonAccessJSON `json:"access"`
 }
 
 // addonIdleCostJSON is AddonIdleCost.
@@ -250,6 +258,10 @@ func adminAddonOf(a AddonInfo, toolsAvailable bool) adminAddonJSON {
 		ID: a.ID, NameKey: a.NameKey, DescriptionKey: a.DescriptionKey, Version: a.Version,
 		IdleCost:   addonIdleCostJSON{MemoryBytes: a.MemoryBytes, Tasks: a.Tasks},
 		NeedsTools: a.NeedsTools,
+		Audience:   audiencePeople,
+	}
+	if a.ForServer {
+		out.Audience = audienceServer
 	}
 	if a.Stored == "" {
 		return out
@@ -323,7 +335,8 @@ func (s *Server) addonAdmin() AddonAdmin {
 	return a
 }
 
-// adminAddons builds GET /admin/addons: every compiled addon, sorted by id.
+// adminAddons builds GET /admin/addons: every compiled addon, sorted by id,
+// with who can use each one that serves people.
 func (s *Server) adminAddons(ctx context.Context) (adminAddonsJSON, error) {
 	admin := s.addonAdmin()
 	if admin == nil {
@@ -333,7 +346,11 @@ func (s *Server) adminAddons(ctx context.Context) (adminAddonsJSON, error) {
 	if err != nil {
 		return adminAddonsJSON{}, fmt.Errorf("list the addons: %w", err)
 	}
-	return s.adminAddonsWith(infos, s.toolsState), nil
+	out := s.adminAddonsWith(infos, s.toolsState)
+	if err := s.fillAddonAccess(ctx, &out); err != nil {
+		return adminAddonsJSON{}, err
+	}
+	return out, nil
 }
 
 // adminAddonsWith shapes the catalog as AdminAddonsResponse. toolsState is
@@ -476,7 +493,12 @@ func (s *Server) applyAddons(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditAloneAll(r, addonChangeEvents(in.Changes)) // #277
-	writeJSON(w, http.StatusOK, s.adminAddonsWith(infos, s.toolsState))
+	out := s.adminAddonsWith(infos, s.toolsState)
+	if err := s.fillAddonAccess(r.Context(), &out); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // writeAddonChangeError answers a refused or failed apply.
