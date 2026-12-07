@@ -2,11 +2,13 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -112,12 +114,44 @@ func (s *Server) retryTask(w http.ResponseWriter, r *http.Request) {
 	u := currentSession(r).user
 	v := viewerOf(u)
 	v.Token = RequestIsTokenOf(r.Context(), u.ID)
+	if closed, err := s.taskAddonClosed(r.Context(), v, id); err != nil {
+		s.internalError(w, r, err)
+		return
+	} else if closed {
+		// #78: the answer of a kind whose addon is not running.
+		s.writeTaskError(w, r, tasks.ErrConflict)
+		return
+	}
 	t, err := s.tasks.Retry(r.Context(), v, id)
 	if err != nil {
 		s.writeTaskError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, s.taskView(r.Context(), u, t))
+}
+
+// taskAddonClosed reports whether the task id, one v may see, is of a kind
+// whose addon ("<addon id>.<name>") is closed to its owner (#78): Retry
+// then answers as for a kind not registered. A task v may not see, or that
+// does not exist, is left to Retry, which tells them apart as before. The
+// run itself is refused at its start by the addon host, whatever asked it.
+func (s *Server) taskAddonClosed(ctx context.Context, v tasks.Viewer, id int64) (bool, error) {
+	t, err := s.q.GetTask(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read task %d: %w", id, err)
+	}
+	if !tasks.Decide(v, t.OwnerID, t.State).See {
+		return false, nil
+	}
+	addonID, _, ok := strings.Cut(t.Kind, ".")
+	if !ok {
+		return false, nil
+	}
+	allowed, err := s.AddonAllowed(ctx, t.OwnerID, addonID)
+	return !allowed, err
 }
 
 func taskID(w http.ResponseWriter, r *http.Request) (int64, bool) {

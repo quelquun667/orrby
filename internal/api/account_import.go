@@ -1272,6 +1272,21 @@ func (s *Server) importAddon(ctx context.Context, plan importPlan, p exportPart,
 	if s.addons != nil {
 		h, state = s.addons.Route(p.ID)
 	}
+	// #78: a part for an addon closed to the importer is told as one for an
+	// addon not added, in error or not; the other parts go on (R7). The
+	// export keeps it (fetchAddonExport has no guard, on purpose: R6).
+	if state != AddonAbsent {
+		u, _ := RequestUser(ctx)
+		ok, err := s.AddonAllowed(ctx, u.ID, p.ID)
+		if err != nil {
+			s.logger.WarnContext(ctx, "import: an addon's access rule", slog.String("addon", p.ID), slog.String("error", err.Error()))
+			fail(importReasonFailed)
+			return
+		}
+		if !ok {
+			state = AddonAbsent
+		}
+	}
 	switch {
 	case state == AddonInError:
 		fail("addon_in_error")

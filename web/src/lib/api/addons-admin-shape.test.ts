@@ -72,4 +72,67 @@ describe('Administration > Components: the mock against the server', () => {
 			)
 		).toEqual(shapes['POST /admin/addons/apply']);
 	});
+
+	it('answers who can use a component with the keys of types.ts (1.7.0)', async () => {
+		const api = mock();
+		const everyone = [
+			'access',
+			'access.everyone',
+			'access.groups',
+			'access.people',
+			'access.users',
+			'id'
+		];
+		expect(sortedPaths(await api.addonAccess('notes'))).toEqual(everyone);
+		const saved = await api.saveAddonAccess('notes', {
+			everyone: false,
+			users: [1],
+			groups: [2]
+		});
+		expect(saved.access.everyone).toBe(false);
+		expect(sortedPaths(saved)).toEqual([
+			'access',
+			'access.everyone',
+			'access.groups',
+			'access.groups[].id',
+			'access.groups[].name',
+			'access.groups[].source',
+			'access.people',
+			'access.users',
+			'access.users[].disabled',
+			'access.users[].id',
+			'access.users[].name',
+			'id'
+		]);
+		expect(
+			sortedPaths(
+				await api.previewAddonAccess('notes', { everyone: true, users: [], groups: [] })
+			)
+		).toEqual(['includesYou', 'people']);
+		expect(sortedPaths(await api.userAddons(1))).toEqual([
+			'addons',
+			'addons[].allowed',
+			'addons[].id'
+		]);
+		await expect(api.addonAccess('ldap')).rejects.toMatchObject({ code: 'addon_for_server' });
+	});
+
+	it('names who can use each component after an apply, as GET /admin/addons does (1.7.0)', async () => {
+		const api = mock();
+		const saved = await api.saveAddonAccess('notes', {
+			everyone: false,
+			users: [1],
+			groups: [2]
+		});
+		expect(saved.access.users[0].name).not.toMatch(/^#/);
+		expect(saved.access.groups[0].name).not.toMatch(/^#/);
+		expect(saved.access.people).toBeGreaterThan(0);
+		const applied = await api.applyAddons({
+			changes: [{ id: 'videopreviews', action: 'add' }]
+		});
+		const listed = await api.adminAddons();
+		const notes = (out: typeof listed) => out.addons.find((a) => a.id === 'notes')?.access;
+		expect(notes(applied)).toEqual(saved.access);
+		expect(notes(listed)).toEqual(saved.access);
+	});
 });

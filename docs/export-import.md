@@ -38,6 +38,8 @@ What the archive does **not** hold:
 
 A very large personal space is refused (`zip_too_large`, with the limits in the message): download its folders one by one instead. One export at a time per person.
 
+A component that an administrator closed to you ([Who can use a component](addons.md#who-can-use-a-component)) is still in the archive: its folder (`notes/`) and its files (`calendar.ics`, `reminders.ics`) hold what you wrote before. You can no longer see or use the component, but your data is yours to take out (checked on 2026-12-07 with `GET /api/v1/account/export` on a binary of the source of this change: Notes closed to the person, the archive held `notes/` and the note).
+
 ### Protect the archive with a passphrase
 
 Tick **Protect with a passphrase**, type the passphrase twice and choose **Export with the passphrase**. The file is then `orrby-alex-2026-12-04.zip.age`: the same archive, locked.

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { toast } from 'svelte-sonner';
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import AddMenu from '#lib/components/app/AddMenu.svelte';
@@ -14,6 +14,7 @@
 	import PasswordNotice from '#lib/components/app/PasswordNotice.svelte';
 	import OfflineBanner from '#lib/components/app/OfflineBanner.svelte';
 	import StaleBanner from '#lib/components/app/StaleBanner.svelte';
+	import { watchClosedAddons } from '#lib/addons/gone.ts';
 	import { menuEntryAt } from '#lib/addons/registry.ts';
 	// Registers the confirmation window with the client: a sensitive action refused for a stale sign-in asks it.
 	import { watchConfirmReturn } from '#lib/auth/confirm.svelte.ts';
@@ -86,6 +87,11 @@
 	// Something new arrived in a folder: show it if that folder is on screen, and look at the
 	// bytes used again (the storage gauge). A burst of finished files makes one of each.
 	$effect(() => watchUploads(uploadQueue, explorer, spaces));
+
+	// A component closed to this account (or removed) while its page is open: the menu is read again, and the page is left (#78).
+	$effect(() =>
+		watchClosedAddons({ pathname: () => page.url.pathname, invalidate: () => invalidateAll() })
+	);
 
 	// Coming back to the tab: what was done on another device or tab shows in the gauge.
 	$effect(() => {

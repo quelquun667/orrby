@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/quelquun667/orrby/internal/addon"
@@ -23,6 +24,21 @@ var syncSources = map[string]addon.SyncKind{"calendar": addon.SyncEvents, "remin
 // (its collection answers 404), and so is one whose SyncKind is not its own.
 func (r *Registry) calendarSync() []addon.SyncSource {
 	var out []addon.SyncSource
+	for _, s := range r.calendarSources() {
+		out = append(out, s.src)
+	}
+	return out
+}
+
+// idSource is a sync source and the id of its addon.
+type idSource struct {
+	id  string
+	src addon.SyncSource
+}
+
+// calendarSources is calendarSync with the id of each source's addon.
+func (r *Registry) calendarSources() []idSource {
+	var out []idSource
 	for _, e := range r.order {
 		kind, listed := syncSources[e.id]
 		if !listed {
@@ -38,7 +54,7 @@ func (r *Registry) calendarSync() []addon.SyncSource {
 		if src.SyncKind() != kind {
 			continue
 		}
-		out = append(out, src)
+		out = append(out, idSource{id: e.id, src: src})
 	}
 	return out
 }
@@ -66,6 +82,31 @@ func (h *host) CalendarSync() []addon.SyncSource {
 		return nil
 	}
 	return h.r.calendarSync()
+}
+
+// CalendarSyncFor is addon.Host.CalendarSyncFor (#78): the sources of
+// CalendarSync whose addon the account owner may use, by the core's rule
+// read at each call. Given kinds, a source of another kind is left out
+// before its rule is read. An error reading the rule is returned, never
+// taken for "allowed".
+func (h *host) CalendarSyncFor(ctx context.Context, owner addon.UserID, kinds ...addon.SyncKind) ([]addon.SyncSource, error) {
+	if !h.calsync || h.stopped.Load() {
+		return nil, nil
+	}
+	var out []addon.SyncSource
+	for _, s := range h.r.calendarSources() {
+		if len(kinds) > 0 && !slices.Contains(kinds, s.src.SyncKind()) {
+			continue
+		}
+		ok, err := h.r.addonAllowed(ctx, int64(owner), s.id)
+		if err != nil {
+			return nil, fmt.Errorf("calendar sync of account %d: %w", owner, err)
+		}
+		if ok {
+			out = append(out, s.src)
+		}
+	}
+	return out, nil
 }
 
 // SyncGeneration is addon.Host.SyncGeneration, for every addon.

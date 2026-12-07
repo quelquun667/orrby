@@ -45,7 +45,7 @@ func (t hostTasks) Register(k addon.TaskKind) error {
 	if t.h.dropped {
 		return addon.ErrStopped
 	}
-	if err := q.Register(k); err != nil {
+	if err := q.Register(guardedKind{TaskKind: k, h: t.h}); err != nil {
 		return fmt.Errorf("addon %s: %w", t.h.id, err)
 	}
 	t.h.kinds = append(t.h.kinds, name)
@@ -67,6 +67,14 @@ func (t hostTasks) Enqueue(ctx context.Context, r addon.TaskRequest) (int64, err
 	if !own {
 		return 0, fmt.Errorf("addon %s: task kind %q is not registered by the addon", t.h.id, r.Kind)
 	}
+	// #78: never in the name of an account the addon is closed to (its
+	// routes already answer 404 to that account).
+	switch ok, err := t.h.r.addonAllowed(ctx, int64(r.Owner), t.h.id); {
+	case err != nil:
+		return 0, fmt.Errorf("addon %s: %w", t.h.id, err)
+	case !ok:
+		return 0, fmt.Errorf("addon %s: closed to account %d: %w", t.h.id, r.Owner, addon.ErrNotFound)
+	}
 	if err := t.mayQueue(ctx, r); err != nil {
 		return 0, err
 	}
@@ -85,6 +93,34 @@ func (t hostTasks) Enqueue(ctx context.Context, r addon.TaskRequest) (int64, err
 	default:
 		return 0, fmt.Errorf("addon %s: %w", t.h.id, err)
 	}
+}
+
+// guardedKind is an addon's kind as the queue runs it: each start (the
+// first, a retry, a run again after a stop of Orrby) checks first that the
+// owner may still use the addon (#78). Closed, the task fails as one of a
+// retired kind ("unavailable"), without calling the addon's Run; a run
+// already going when the rule changed goes to its end. A read error fails
+// the task, never lets it run.
+type guardedKind struct {
+	addon.TaskKind
+	h *host
+}
+
+// Run checks the owner's access, then runs the addon's kind. A task without
+// an owner (Owner 0) is the server's own: no rule is about it, and what
+// keeps the data goes on whoever may use the component (#78, R5).
+func (k guardedKind) Run(ctx context.Context, t addon.Task, progress func(float64)) (addon.TaskResult, error) {
+	if t.Owner != 0 {
+		ok, err := k.h.r.addonAllowed(ctx, int64(t.Owner), k.h.id)
+		if err != nil {
+			return addon.TaskResult{}, fmt.Errorf("addon %s: access of account %d: %w", k.h.id, t.Owner, err)
+		}
+		if !ok {
+			return addon.TaskResult{}, &addon.TaskError{Code: tasks.ErrorUnavailable,
+				Err: fmt.Errorf("addon %s is closed to account %d", k.h.id, t.Owner)}
+		}
+	}
+	return k.TaskKind.Run(ctx, t, progress)
 }
 
 // Room is how many more tasks the account may queue.

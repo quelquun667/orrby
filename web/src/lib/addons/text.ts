@@ -9,16 +9,17 @@ import * as m from '#lib/paraglide/messages.js';
  * keeps every message of the app, so it must stay out of the opening.
  */
 
-type Message = (params?: Record<string, string | number>) => string;
+type Message = (params?: Record<string, string | number>, options?: { locale?: string }) => string;
 const messages = m as unknown as Record<string, Message | undefined>;
 
 /** The text of a message key; `fallback` when this version of the app does not know it. */
 export function textOf(
 	key: string,
 	fallback: string,
-	params?: Record<string, string | number>
+	params?: Record<string, string | number>,
+	options?: { locale?: string }
 ): string {
-	return messages[key]?.(params) ?? fallback;
+	return messages[key]?.(params, options) ?? fallback;
 }
 
 /**

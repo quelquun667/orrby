@@ -287,9 +287,19 @@ func TestStop(t *testing.T) {
 	}
 }
 
-// fakeCore answers NodeLevel from a table.
+// fakeCore answers NodeLevel from a table, and AddonAllowed (#78) from
+// closed (an account and the addons it may no longer use) or err.
 type fakeCore struct {
 	levels map[int64]map[string]access.Level
+	closed map[int64]map[string]bool
+	err    error
+}
+
+func (c fakeCore) AddonAllowed(_ context.Context, user int64, id string) (bool, error) {
+	if c.err != nil {
+		return false, c.err
+	}
+	return !c.closed[user][id], nil
 }
 
 func (c fakeCore) NodeLevel(_ context.Context, user int64, node string) (store.Node, access.Level, bool, error) {

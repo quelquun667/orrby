@@ -152,6 +152,8 @@ The box appears on the page you changed the password on, once the change is done
 
 **My account** > **My data** exports everything you own in one archive (with a passphrase if you want) and brings it back: see [Export and import your data](export-import.md).
 
+The archive keeps the part of a component that an administrator closed to you ([Who can use a component](addons.md#who-can-use-a-component)): you can still take that data out. An import does not fill a closed component: its part of the archive is answered `not_added`, as for a component that is not there, and the other parts go on (checked on 2026-12-07 with `curl` on a binary of the source of this change: Notes closed to the person, the archive imported back with `POST /api/v1/account/import`, `notes` `not_added`, the calendar and the reminders imported).
+
 ## Confirm it is you
 
 Some actions are sensitive: they make a way in that outlives your session, or change who can sign in. When the last sign-in or confirmation of your session is **more than 10 minutes old**, Orrby asks you again for your password before doing one of them (and for a code of two-step sign-in, if it is on). So someone who finds a browser you left open cannot make a token or change an account in it. The window is 10 minutes from the sign-in or the confirmation (the 10 minutes included): doing things in between does not make it longer.

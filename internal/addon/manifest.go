@@ -68,6 +68,12 @@ type Manifest struct {
 	// without screens of its own (video previews) has none.
 	Menu []MenuEntry
 
+	// ForServer marks a component that serves the server rather than people
+	// (directory, single sign-on, import of Windows rights): it has no "Who can
+	// use it" (#78). False by default, so that a component is under the rule
+	// unless it says otherwise. A ForServer component has no Menu (Validate).
+	ForServer bool
+
 	// Impact counts what erasing the addon's data would take away, for the
 	// removal dialog ("214 notes"). The core adds the count of links
 	// itself. It runs on a read-only transaction and must only read the
@@ -249,6 +255,7 @@ func LoopbackAllowed(id string, m Manifest) bool {
 //   - the id matches IDPattern, message keys and the version are well
 //     formed, Requires and RequiresAny name other valid ids once each,
 //     never one in both;
+//   - a ForServer addon has no Menu (#78);
 //   - every table is named a_<id>_<name>, once, is not the goose version
 //     table and does not collide with a shadow table; virtual tables use a
 //     known module;
@@ -314,6 +321,10 @@ func Validate(m Manifest, migrations fs.FS) error {
 	}
 	if m.Idle.MemoryBytes < 0 || m.Idle.Tasks < 0 {
 		bad("idle cost is negative")
+	}
+	if m.ForServer && len(m.Menu) > 0 {
+		// A page of its own is used by people: it would escape their rule.
+		bad("addon %q serves the server (ForServer) but has a menu", m.ID)
 	}
 	menuIDs := map[string]bool{}
 	for _, e := range m.Menu {

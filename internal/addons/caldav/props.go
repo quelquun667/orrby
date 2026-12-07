@@ -318,9 +318,19 @@ func (c *call) propfind() {
 	case targetRoot, targetPrincipal:
 		ms.response(c.t.href(), propstats(base, sel))
 	case targetHome:
+		// #78: only the collections whose addon the account may use, read
+		// before the answer starts.
+		var list []addon.SyncSource
+		if depth == 1 {
+			var err error
+			if list, err = c.h.CalendarSyncFor(ctx, c.who.ID); err != nil {
+				c.fail(err, false)
+				return
+			}
+		}
 		ms.response(c.t.href(), propstats(base, sel))
 		if depth == 1 {
-			for _, src := range c.h.CalendarSync() {
+			for _, src := range list {
 				col, err := src.Collection(ctx, c.who.ID)
 				if err != nil {
 					c.fail(err, ms.started)

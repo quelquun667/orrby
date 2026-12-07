@@ -3,6 +3,7 @@ import { reopenPasswordNotice } from '#lib/auth/password-notice.ts';
 import {
 	api,
 	ApiError,
+	onAddonNotFound,
 	onPasswordChangeRequired,
 	type AddedAddon,
 	type LoginChallenge,
@@ -95,6 +96,7 @@ class Session {
 		this.user = answer.user;
 		reopenPasswordNotice();
 		this.canCreateLinks = answer.user.linkPermission?.effective === true;
+		await this.#readMeAfterSignIn();
 		return answer.user;
 	}
 
@@ -104,7 +106,18 @@ class Session {
 		this.user = user;
 		reopenPasswordNotice();
 		this.canCreateLinks = user.linkPermission?.effective === true;
+		await this.#readMeAfterSignIn();
 		return user;
+	}
+
+	/**
+	 * The page was loaded signed out, so its `addons`, `canExport` and `update`
+	 * are empty: reads GET /auth/me once, before the caller leaves the sign-in
+	 * page, so the menu shows the components from its first display. A
+	 * failure keeps the empty lists: the next read of the menu fills them.
+	 */
+	async #readMeAfterSignIn(): Promise<void> {
+		await this.refreshAddons();
 	}
 
 	/**
@@ -117,6 +130,38 @@ class Session {
 		const read = this.#readAddons();
 		this.#latest = read;
 		return read;
+	}
+
+	/** The shared read of the menu, while one is in flight. */
+	#sharedRead: Promise<boolean | null> | null = null;
+	/** When the last shared read started (ms). */
+	#sharedAt = -Infinity;
+
+	/**
+	 * `refreshAddons` for the signals that come in bursts (a 404 `addon_not_found`
+	 * on several calls, the tab coming back to the front): the calls that cross
+	 * share the read in flight, and a read that started less than `minGapMs`
+	 * ago is not made again (#78). Returns what `refreshAddons` returns, or null
+	 * when nothing was read (the last read is recent enough).
+	 */
+	refreshAddonsShared(minGapMs: number): Promise<boolean | null> {
+		if (this.#sharedRead) return this.#sharedRead;
+		if (Date.now() - this.#sharedAt < minGapMs) return Promise.resolve(null);
+		this.#sharedAt = Date.now();
+		const read = this.refreshAddons().finally(() => {
+			this.#sharedRead = null;
+		});
+		this.#sharedRead = read;
+		return read;
+	}
+
+	/**
+	 * How long until `refreshAddonsShared(minGapMs)` reads again (0 when it would
+	 * read now). A signal that `refreshAddonsShared` answered null for is not
+	 * lost: the caller asks again once this time has passed.
+	 */
+	addonsReadWaitMs(minGapMs: number): number {
+		return Math.max(0, minGapMs - (Date.now() - this.#sharedAt));
 	}
 
 	async #readAddons(): Promise<boolean> {
@@ -178,6 +223,11 @@ class Session {
 }
 
 export const session = new Session();
+
+// A 404 `addon_not_found` from a component's route (removed, or closed to this
+// account, #78): the menu is read again, at most once every 5 s, once for a burst.
+export const ADDON_GONE_GAP_MS = 5000;
+onAddonNotFound(() => void session.refreshAddonsShared(ADDON_GONE_GAP_MS));
 
 // A 403 `password_change_required` from any call: the layout leads to Account.
 onPasswordChangeRequired(() => {

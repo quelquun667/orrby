@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -28,7 +29,7 @@ func TestIdentityNameUpgradeFrom34(t *testing.T) {
 	before, cols := tableDump(t, d, nil)
 	objects := schemaObjects(t, d)
 
-	if v, err := migrate(ctx, d, embedded(), t.TempDir(), time.Now, nil); err != nil || v != 39 {
+	if v, err := migrate(ctx, d, embedded(), t.TempDir(), time.Now, nil); err != nil || v != 40 {
 		t.Fatalf("migration from 34: schema %d, %v", v, err)
 	}
 	after, _ := tableDump(t, d, cols)
@@ -40,7 +41,8 @@ func TestIdentityNameUpgradeFrom34(t *testing.T) {
 	for name, sqlText := range schemaObjects(t, d) {
 		if name != "table user_identities" && name != "table mounts" && name != "table sessions" && name != "table tasks" &&
 			name != "trigger nodes_preview_insert_3d" && name != "trigger nodes_preview_change_3d" &&
-			objects[name] != sqlText { // mounts: 00036 adds trash_mark; sessions: 00037 confirmed_at; tasks: 00038 adds result; 00039 adds the 3D triggers
+			!strings.Contains(name, "addon_access") &&
+			objects[name] != sqlText { // mounts: 00036 adds trash_mark; sessions: 00037 confirmed_at; tasks: 00038 adds result; 00039 adds the 3D triggers; 00040 adds the addon_access tables, index and triggers
 			t.Errorf("%s changed through the upgrade:\nbefore %s\nafter  %s", name, objects[name], sqlText)
 		}
 	}

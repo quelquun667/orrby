@@ -10,6 +10,8 @@ A **group** gathers people: give a permission or a quota to the group, and each 
 
 A **team space** is a space that belongs to no one: a space for a department (HR, accounting...) next to everyone's personal space. In **Administration** > **Team spaces**, an administrator creates it, names it (64 characters at most, no `/`, and not the name of another team space, capital letters or not), says who can open it and at what level (people and groups, with **Drop only**, **Read**, **Edit** or **Full control**, the levels of the next part), and gives it a quota. A team space with nobody in it says "Nobody yet: only administrators see it."
 
+Groups also say who can use a component: in **Administration** > **Components**, a component that people use can be limited to chosen groups and people instead of everyone. A group counts as one entry of the list, whatever its members, and a group that is deleted leaves the lists it was in ([Who can use a component](addons.md#who-can-use-a-component)).
+
 Deleting a team space asks you to type its name. It then disappears everywhere and counts in no quota, but it can be restored for 30 days, as it was (a restore is refused if another team space took the same name in between). After 30 days, Orrby erases it for good: its files, their earlier versions, the links to them and what components kept about them.
 
 Administrators can open every team space and every mounted space with full control. A personal space is its owner's only: an administrator does not see into it.
@@ -79,6 +81,8 @@ Anyone changes their own password from **My account** > **Password**, with the c
 ## Journal
 
 **Administration** > **Journal** tells who did what, for administrators only: sign-ins (and failed ones), sign-outs, password changes, two-step sign-in turned on or off; accounts, groups and team spaces created, changed, disabled, enabled or deleted, and their quotas; permissions of folders and team spaces; links made, changed or disabled; API tokens made or revoked; settings and file type rules; storage, mounted spaces and components; and the uploads refused, with the reason (quota or file type). Reading and writing files are not in it, and neither are passwords, secrets or contents. A line is never changed. The filters are **Person**, **Kind of action**, **Space**, **From** and **To**.
+
+A change of who can use a component writes one line for each change, action `addon.access`, before and after: the mode (everyone, or chosen groups and people), then each group, then each person, named by their name. A save that changes nothing writes nothing, and deleting an account or a group writes its own line only (checked on 2026-12-07 on a binary of the source of this change, from `GET /api/v1/admin/audit?action=addon.access`: for example `{"kind":"group","group":"Accounting","old":null,"new":"allowed"}`).
 
 Deleting an account writes two lines: "{admin} started deleting the account {name}", then "{admin} deleted the account {name}" once it is done. While a deletion runs, a change that would touch that account, or the account of the administrator who deletes, is refused with `409 user_deletion_running` ("This account, or yours, is being deleted. Try again once the deletion is done."): try again a moment later.
 

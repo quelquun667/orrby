@@ -16,7 +16,7 @@ func TestHostSessionAlive(t *testing.T) {
 	markAdded(t, database, "probe")
 	probe := &fake{id: "probe"}
 	reg, _ := newRegistryWith(t, database, nil, probe)
-	if err := reg.Boot(t.Context(), nil); err != nil {
+	if err := reg.Boot(t.Context(), fakeCore{}); err != nil {
 		t.Fatal(err)
 	}
 	h := *probe.host.Load()
@@ -96,7 +96,7 @@ func TestCallerMarksATokenRequest(t *testing.T) {
 	markAdded(t, database, "probe")
 	probe := &fake{id: "probe"}
 	reg, _ := newRegistryWith(t, database, nil, probe)
-	if err := reg.Boot(t.Context(), nil); err != nil {
+	if err := reg.Boot(t.Context(), fakeCore{}); err != nil {
 		t.Fatal(err)
 	}
 	h := *probe.host.Load()

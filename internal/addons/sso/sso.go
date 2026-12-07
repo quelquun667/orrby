@@ -74,6 +74,7 @@ func (a *Addon) Manifest() addon.Manifest {
 		// The directory layer: the core asks this addon's ExternalLogin
 		// (addon.OpExternalLogin), and nothing else.
 		Capabilities: []string{addon.CapDirectory},
+		ForServer:    true,
 	}
 }
 

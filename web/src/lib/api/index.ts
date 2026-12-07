@@ -17,13 +17,16 @@ export const api: Api = MOCK_API
 			demoCleanup: new URLSearchParams(globalThis.location?.search).get('cleanup') !== 'none',
 			demoUpdate: demoUpdateFromUrl(),
 			demoBackup: demoBackupFromUrl(),
-			demoRestore: demoRestoreFromUrl()
+			demoRestore: demoRestoreFromUrl(),
+			demoAccess: new URLSearchParams(globalThis.location?.search).get('mock') === 'access'
 		})
 	: createHttpApi();
 
 /** `?mock=ready` or `?mock=login` opens a screen with setup already done (dev:mock only). */
 function presetFromUrl(): 'ready' | 'login' | undefined {
 	const value = new URLSearchParams(globalThis.location?.search).get('mock');
+	// `?mock=access` (1.7.0): a ready server where Notes has a chosen rule.
+	if (value === 'access') return 'ready';
 	return value === 'ready' || value === 'login' ? value : undefined;
 }
 
@@ -112,6 +115,7 @@ function demoAddonsFromUrl():
 export {
 	ApiError,
 	isCancelled,
+	onAddonNotFound,
 	onConfirmRequired,
 	onPasswordChangeRequired,
 	retryAfterConfirm

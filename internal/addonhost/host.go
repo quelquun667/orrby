@@ -108,9 +108,10 @@ func (h *host) Caller(ctx context.Context) (addon.Account, bool) {
 }
 
 // SessionAlive reads the session again: alive while it has not expired,
-// belongs to account id, and that account is enabled. A deleted account's
-// sessions go with it (ON DELETE CASCADE), so an id given to a new account
-// never finds the old session.
+// belongs to account id, that account is enabled, and it may still use this
+// addon (#78: the rule read at each call, so a socket closed to it ends at
+// its next check). A deleted account's sessions go with it (ON DELETE
+// CASCADE), so an id given to a new account never finds the old session.
 func (h *host) SessionAlive(ctx context.Context, id addon.UserID, session string) (bool, error) {
 	if err := h.live(); err != nil {
 		return false, err
@@ -136,7 +137,10 @@ func (h *host) SessionAlive(ctx context.Context, id addon.UserID, session string
 	if err != nil {
 		return false, fmt.Errorf("account %d: %w", id, err)
 	}
-	return !u.Disabled, nil
+	if u.Disabled {
+		return false, nil
+	}
+	return h.r.addonAllowed(ctx, sess.UserID, h.id)
 }
 
 // loopbackCore is what Host.APIFor needs of the API server (*api.Server):

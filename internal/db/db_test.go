@@ -92,11 +92,11 @@ func TestMigrateUpDownUp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate() error = %v", err)
 	}
-	if v != 39 {
-		t.Errorf("schema version = %d, want 39", v)
+	if v != 40 {
+		t.Errorf("schema version = %d, want 40", v)
 	}
-	if n := count(t, db, userTables); n != 47 {
-		t.Errorf("after up: %d tables, want 47", n)
+	if n := count(t, db, userTables); n != 49 {
+		t.Errorf("after up: %d tables, want 49", n)
 	}
 
 	p, err := newProvider(db)
@@ -113,12 +113,12 @@ func TestMigrateUpDownUp(t *testing.T) {
 		t.Errorf("after down: %d indexes or triggers left, want 0", n)
 	}
 
-	if v, err := Migrate(ctx, db, t.TempDir(), nil); err != nil || v != 39 {
-		t.Fatalf("Migrate() again = %d, %v; want 39, nil", v, err)
+	if v, err := Migrate(ctx, db, t.TempDir(), nil); err != nil || v != 40 {
+		t.Fatalf("Migrate() again = %d, %v; want 40, nil", v, err)
 	}
 	// Running it once more is a no-op.
-	if v, err := Migrate(ctx, db, t.TempDir(), nil); err != nil || v != 39 {
-		t.Fatalf("Migrate() on an up-to-date database = %d, %v; want 39, nil", v, err)
+	if v, err := Migrate(ctx, db, t.TempDir(), nil); err != nil || v != 40 {
+		t.Fatalf("Migrate() on an up-to-date database = %d, %v; want 40, nil", v, err)
 	}
 }
 

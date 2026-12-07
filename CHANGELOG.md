@@ -10,6 +10,35 @@ published.
 
 ## [Unreleased]
 
+An administrator now chooses who can use each component that people use.
+The core's database gets one migration (schema 40), after a copy of the
+database as for every update. Every component stays on **Everyone** after the
+update, so nothing changes for anyone until a list is chosen.
+
+### New
+
+- **Who can use a component.** In Administration > Components, each card
+  of Notes, Calendar, Reminders, Calendar sync (CalDAV), Video previews,
+  Convert, Devices, Version history and the Network drive (WebDAV) has a
+  block **Who can use it**: **Everyone**, or chosen groups and people (200
+  entries at most, a group counting as one). The block shows how many people
+  the list reaches and warns an administrator who leaves themselves out.
+  Directory, Single sign-on and Import Windows rights have no list.
+- **A person left out sees the component nowhere**: not in the menu, the
+  search, the links of a file, the API, a token, the network drive or
+  CalDAV, where each answer is the one of a component that was never added.
+  Their data stays, and **My account** > **My data** still exports it. A
+  change counts at the next request. The changes are in the Journal
+  (`addon.access`), and a person's page in Users shows what they can use.
+  See [Who can use a component](docs/addons.md#who-can-use-a-component) and
+  [what a device sees](docs/caldav.md#when-a-component-is-closed-to-you).
+
+### Fixed
+
+- **Right after signing in, the menu shows the components** (Notes,
+  Calendar, Reminders and the others), and My account its export, without
+  reloading the page.
+
 ## [1.6.0] - 2026-12-07
 
 The Calendar and the Reminders sync with phones and computers over CalDAV,

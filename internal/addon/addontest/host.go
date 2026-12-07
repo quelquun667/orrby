@@ -104,6 +104,10 @@ type Host struct {
 	// the core gives them to caldav only (addon.CalendarSyncAllowed), the
 	// test decides here. NewSyncSource builds an in-memory one.
 	Sources []addon.SyncSource
+	// Closed holds the accounts that may no longer use this component
+	// (#78): SessionAlive answers false for them, and CalendarSyncFor no
+	// source.
+	Closed map[addon.UserID]bool
 	// Generation is what SyncGeneration returns ("" gives "00000000");
 	// SetGeneration changes it while the addon runs, as a restore does.
 	// GenerationErr, when set, is returned instead.
@@ -176,13 +180,13 @@ func (h *Host) Caller(context.Context) (addon.Account, bool) {
 	return a, ok && h.CallerID != 0
 }
 
-// SessionAlive is true while id is in Accounts and session was not ended
-// (EndSession, RemoveAccount).
+// SessionAlive is true while id is in Accounts, is not Closed, and session
+// was not ended (EndSession, RemoveAccount).
 func (h *Host) SessionAlive(_ context.Context, id addon.UserID, session string) (bool, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	_, ok := h.Accounts[id]
-	return ok && session != "" && !h.ended[session], nil
+	return ok && !h.Closed[id] && session != "" && !h.ended[session], nil
 }
 
 // APIFor calls Loopback.
@@ -231,6 +235,23 @@ func (h *Host) CalendarSync() []addon.SyncSource {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return slices.Clone(h.Sources)
+}
+
+// CalendarSyncFor returns Sources, only those of kinds when given, or none
+// for an account in Closed (#78).
+func (h *Host) CalendarSyncFor(_ context.Context, owner addon.UserID, kinds ...addon.SyncKind) ([]addon.SyncSource, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.Closed[owner] {
+		return nil, nil
+	}
+	var out []addon.SyncSource
+	for _, s := range h.Sources {
+		if len(kinds) == 0 || slices.Contains(kinds, s.SyncKind()) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
 }
 
 // SyncGeneration returns Generation, "00000000" when empty, or

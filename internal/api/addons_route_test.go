@@ -98,6 +98,10 @@ func TestNodeLevel(t *testing.T) {
 // menuAddons is fakeAddons whose added addons carry a menu.
 type menuAddons struct{ fakeAddons }
 
+func (fakeAddons) ForServer(string) bool { return false }
+
+func (menuAddons) ForServer(string) bool { return false }
+
 func (menuAddons) Added() []AddedAddon {
 	return []AddedAddon{
 		{ID: "notes", Menu: []AddonMenuEntry{{ID: "notes", LabelKey: "addon_notes_menu", Path: "/a/notes", Icon: "notebook-pen"}}},

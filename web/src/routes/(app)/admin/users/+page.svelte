@@ -28,6 +28,7 @@
 	} from '#lib/api/index.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import UserDialogs from '#lib/components/admin/UserDialogs.svelte';
+	import UserAddonsSection from '#lib/components/admin/users/UserAddonsSection.svelte';
 	import UserGroupsSection from '#lib/components/admin/users/UserGroupsSection.svelte';
 	import UserPasswordSection from '#lib/components/admin/users/UserPasswordSection.svelte';
 	import {
@@ -912,6 +913,8 @@
 
 	<!-- v0.6: one section per issue, each in its own file (#lib/admin/user-sections.ts). -->
 	<UserGroupsSection {users} bind:section={sections.groups} />
+
+	<UserAddonsSection {users} />
 
 	<UserQuotaSection {users} bind:section={sections.quota} />
 

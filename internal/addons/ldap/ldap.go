@@ -127,6 +127,7 @@ func (a *Addon) Manifest() addon.Manifest {
 		// 54.1 to 55.2 MB with it set up and synced: about 3 MiB.
 		Idle:         addon.IdleCost{MemoryBytes: 3 << 20, Tasks: 1},
 		Capabilities: []string{addon.CapDirectory},
+		ForServer:    true,
 	}
 }
 

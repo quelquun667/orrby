@@ -1,7 +1,13 @@
 {
 	"GET /admin/addons": [
 		"addons",
+		"addons[].access",
+		"addons[].access.everyone",
+		"addons[].access.groups",
+		"addons[].access.people",
+		"addons[].access.users",
 		"addons[].addedAt",
+		"addons[].audience",
 		"addons[].descriptionKey",
 		"addons[].id",
 		"addons[].idleCost",
@@ -25,7 +31,13 @@
 	],
 	"POST /admin/addons/apply": [
 		"addons",
+		"addons[].access",
+		"addons[].access.everyone",
+		"addons[].access.groups",
+		"addons[].access.people",
+		"addons[].access.users",
 		"addons[].addedAt",
+		"addons[].audience",
 		"addons[].descriptionKey",
 		"addons[].id",
 		"addons[].idleCost",

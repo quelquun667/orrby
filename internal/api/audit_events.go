@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/quelquun667/orrby/internal/access"
+	"github.com/quelquun667/orrby/internal/addonaccess"
 	"github.com/quelquun667/orrby/internal/audit"
 	"github.com/quelquun667/orrby/internal/db/store"
 	"github.com/quelquun667/orrby/internal/inflight"
@@ -681,6 +682,47 @@ func storageEvent(kind string) audit.Event {
 
 func addonEvent(action audit.Action, id string, details map[string]any) audit.Event {
 	return audit.Event{Action: action, Details: details, Target: audit.Target{Kind: audit.TargetAddon, ID: short(id), Label: short(id)}}
+}
+
+// ---- Who can use a component (#78) ----
+
+// accessAllowedSide is the side of an addon.access line where the account
+// or group is in the rule (audit.accessAllowed).
+const accessAllowedSide = "allowed"
+
+// addonAccessDetails are the details of one addon.access line: the mode
+// ({"kind": "everyone", "old": bool, "new": bool}), or an entry let in or
+// left out ({"kind": "group", "group": name} or {"kind": "user", "member":
+// name}, with "old" and "new" "allowed" or null), the principal named as
+// aclChanges names it. Pure.
+func addonAccessDetails(c addonaccess.Change, pn principalNames) map[string]any {
+	if c.Kind == addonaccess.KindEveryone {
+		return map[string]any{"kind": c.Kind, "old": c.Old, "new": c.New}
+	}
+	side := func(in bool) any {
+		if in {
+			return accessAllowedSide
+		}
+		return nil
+	}
+	d := map[string]any{"kind": c.Kind, "old": side(c.Old), "new": side(c.New)}
+	if c.Kind == addonaccess.KindGroup {
+		d["group"] = short(pn.groups[c.ID])
+	} else {
+		d["member"] = short(pn.users[c.ID])
+	}
+	return d
+}
+
+// addonAccessEvents are the addon.access lines of the component id, one
+// per change, in the order of addonaccess.Changes (the mode, then the
+// groups, then the accounts, each by id).
+func addonAccessEvents(id string, changes []addonaccess.Change, pn principalNames) []audit.Event {
+	evs := make([]audit.Event, 0, len(changes))
+	for _, c := range changes {
+		evs = append(evs, addonEvent(audit.AddonAccess, id, addonAccessDetails(c, pn)))
+	}
+	return evs
 }
 
 // ---- Refused uploads ----

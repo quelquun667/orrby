@@ -165,6 +165,8 @@ export interface MockOptions {
 	 * With a preset, a failing component: `error` (adding one that needs Tools
 	 * ends in the `error` state) or `busy` (the first apply answers 409).
 	 */
+	/** `?mock=access` (1.7.0): a ready server where Notes has a chosen rule. */
+	demoAccess?: boolean;
 	demoAddons?:
 		| 'error'
 		| 'busy'
@@ -441,6 +443,12 @@ export function createMockApi(options: MockOptions = {}): Api {
 			const state = read();
 			state.v02 = v02.emptyV02(now(), options.demoAddons);
 			if (options.demoAddons === 'directory') seedDirectoryUsers(state, now());
+			write(state);
+		}
+		if (options.demoAccess) {
+			// Notes for the groups RH and Direction of mock-teams/groups.ts only.
+			const state = read();
+			v02State(state).access = { notes: { users: [], groups: [1, 3] } };
 			write(state);
 		}
 		if (options.demoCleanup) {
@@ -749,6 +757,21 @@ export function createMockApi(options: MockOptions = {}): Api {
 	function v02State(state: State): v02.V02State {
 		state.v02 ??= v02.emptyV02(now());
 		return state.v02;
+	}
+
+	/** Who the access rules can name (1.7.0): the accounts, and the groups of mock-teams with their members. */
+	async function accessDirectory(state: State): Promise<v02.AccessDirectory> {
+		const { groups } = await api.teams.groups.listGroups();
+		const details = await Promise.all(groups.map((g) => api.teams.groups.getGroup(g.id)));
+		return {
+			users: state.users.map((u) => ({ id: u.id, name: u.username, disabled: u.disabled })),
+			groups: details.map((g) => ({
+				id: g.id,
+				name: g.name,
+				source: g.source,
+				memberIds: g.members.map((member) => member.id)
+			}))
+		};
 	}
 
 	/** The second-wave state as stored, empty when it never was. */
@@ -1584,7 +1607,7 @@ export function createMockApi(options: MockOptions = {}): Api {
 			// The demo is kept from its first read: its addedAt, which an erase
 			// sends back, does not move with the clock.
 			const first = state.v02 === undefined;
-			const out = v02.adminAddons(v02State(state));
+			const out = v02.adminAddons(v02State(state), await accessDirectory(state));
 			if (first) write(state);
 			return out;
 		},
@@ -1618,11 +1641,43 @@ export function createMockApi(options: MockOptions = {}): Api {
 			await delay();
 			const state = read();
 			adminUser(state);
+			const dir = await accessDirectory(state);
 			try {
-				return v02.applyAddons(v02State(state), request, now());
+				return v02.applyAddons(v02State(state), request, now(), dir);
 			} finally {
 				write(state); // a refusal of the demo consumes its flag
 			}
+		},
+
+		async addonAccess(id) {
+			await delay();
+			const state = read();
+			adminUser(state);
+			return v02.addonAccess(v02State(state), id, await accessDirectory(state));
+		},
+
+		async saveAddonAccess(id, request) {
+			await delay();
+			const state = read();
+			adminUser(state);
+			const dir = await accessDirectory(state);
+			const out = v02.saveAddonAccess(v02State(state), id, request, dir);
+			write(state);
+			return out;
+		},
+
+		async previewAddonAccess(id, request) {
+			await delay();
+			const state = read();
+			const me = adminUser(state);
+			return v02.previewAddonAccess(id, request, await accessDirectory(state), me.id);
+		},
+
+		async userAddons(userId) {
+			await delay();
+			const state = read();
+			adminUser(state);
+			return v02.userAddons(v02State(state), userId, await accessDirectory(state));
 		},
 
 		async search(
