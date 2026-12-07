@@ -10,26 +10,29 @@ published.
 
 ## [Unreleased]
 
-An administrator now chooses who can use each component that people use.
-The core's database gets one migration (schema 40), after a copy of the
-database as for every update. Every component stays on **Everyone** after the
-update, so nothing changes for anyone until a list is chosen.
+## [1.7.0] - 2026-12-08
+
+An administrator can now choose who can use each component that people use.
+The core's database goes from schema 39 to 40, after a copy of the database
+([Upgrade from 1.6.0](docs/upgrade.md#from-160-to-170)). Every component is
+on **Everyone** after the update, so nothing changes for anyone until a list
+is chosen.
 
 ### New
 
-- **Who can use a component.** In Administration > Components, each card
-  of Notes, Calendar, Reminders, Calendar sync (CalDAV), Video previews,
-  Convert, Devices, Version history and the Network drive (WebDAV) has a
+- **Who can use a component.** In Administration > Components, the card
+  of each component for people (Notes, Calendar, Reminders, Calendar sync,
+  Video previews, Convert, Devices, Version history, Network drive) has a
   block **Who can use it**: **Everyone**, or chosen groups and people (200
-  entries at most, a group counting as one). The block shows how many people
-  the list reaches and warns an administrator who leaves themselves out.
-  Directory, Single sign-on and Import Windows rights have no list.
+  at most; a group counts as one). It shows how many people the list
+  reaches, and warns you when you leave yourself out. Directory, Single
+  sign-on and Import Windows rights have no list.
 - **A person left out sees the component nowhere**: not in the menu, the
-  search, the links of a file, the API, a token, the network drive or
-  CalDAV, where each answer is the one of a component that was never added.
-  Their data stays, and **My account** > **My data** still exports it. A
-  change counts at the next request. The changes are in the Journal
-  (`addon.access`), and a person's page in Users shows what they can use.
+  search, a file's links, the API, CalDAV or the network drive. Each answer
+  is the one of a component that was never added. Their data is kept, and
+  they can still export it from **My account** > **My data**. A change
+  counts at the person's next request and is written in the Journal
+  (`addon.access`); a person's page in **Users** shows what they can use.
   See [Who can use a component](docs/addons.md#who-can-use-a-component) and
   [what a device sees](docs/caldav.md#when-a-component-is-closed-to-you).
 
@@ -882,7 +885,8 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/quelquun667/orrby/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/quelquun667/orrby/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/quelquun667/orrby/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/quelquun667/orrby/compare/v1.3.0...v1.4.0
