@@ -23,6 +23,9 @@ published.
   Tuesday or the last Friday of the month; a number of times. Dates now go
   back to 1900, so birthdays from a phone fit. A rule a device made that
   Orrby cannot edit is kept as it is, and only its first date shows.
+- **`orrby sync renew`**, for administrators: after putting back a whole
+  volume, it makes every device reload its calendars. Orrby does it alone
+  at start when it sees that its database went back in time.
 
 ### Changed
 
