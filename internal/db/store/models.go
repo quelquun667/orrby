@@ -26,6 +26,17 @@ type Addon struct {
 	UpdatedAt int64
 }
 
+type AddonAccess struct {
+	AddonID   string
+	UpdatedAt int64
+}
+
+type AddonAccessEntry struct {
+	AddonID       string
+	PrincipalType string
+	PrincipalID   int64
+}
+
 type AddonBlob struct {
 	AddonID   string
 	Key       string
