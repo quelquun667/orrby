@@ -9,7 +9,7 @@
  * A refusal is `{ error: { code, message, node? } }`; `node` names the file
  * it is about. Only the dialog imports this file.
  */
-import { API_BASE } from '#lib/api/client.ts';
+import { API_BASE, reportAddonNotFound } from '#lib/api/client.ts';
 
 export const CONVERT_BASE = `${API_BASE}/addons/convert`;
 
@@ -67,9 +67,11 @@ async function request<T>(
 			error?: { code?: string; message?: string; node?: string };
 		} | null;
 		const error = parsed?.error;
+		const code = typeof error?.code === 'string' ? error.code : 'unknown';
+		reportAddonNotFound(response.status, code, `${CONVERT_BASE}${path}`);
 		throw new ConvertError(
 			response.status,
-			typeof error?.code === 'string' ? error.code : 'unknown',
+			code,
 			error?.message ?? response.statusText,
 			error?.node
 		);

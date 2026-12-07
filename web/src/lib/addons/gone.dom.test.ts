@@ -64,6 +64,11 @@ describe('a component closed while its page is open', () => {
 		expect(addonOfPath('/a')).toBeNull();
 	});
 
+	it('ignores a badly formed address instead of throwing', () => {
+		expect(addonOfPath('/a/%E0%A4%A')).toBeNull();
+		expect(addonOfPath('/a/%E0%A4%A/x')).toBeNull();
+	});
+
 	it('reads the menu once for a burst of 404, and loads the page again once', async () => {
 		watch('/a/notes');
 		const api = createHttpApi(reply(404, 'addon_not_found'));
@@ -156,6 +161,75 @@ describe('a component closed while its page is open', () => {
 		watch('/a/notes');
 		document.dispatchEvent(new Event('visibilitychange'));
 		await flush();
+		expect(invalidate).not.toHaveBeenCalled();
+	});
+});
+
+describe('a signal inside the window of the last read is not lost', () => {
+	/** The timers too: the read at the end of the window is a timeout. */
+	function useClock() {
+		vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+		vi.setSystemTime(clock);
+	}
+
+	it('a 404 two seconds after the tab came back reads the menu when the 5 s window ends', async () => {
+		useClock();
+		watch('/a/notes');
+		// The tab comes back: the menu is read (nothing changed yet for the page).
+		refresh.mockImplementationOnce(async () => true);
+		document.dispatchEvent(new Event('visibilitychange'));
+		await flush();
+		expect(refresh).toHaveBeenCalledTimes(1);
+		expect(invalidate).not.toHaveBeenCalled();
+
+		// The administrator closes the component; a click gets the 404 inside the window.
+		await vi.advanceTimersByTimeAsync(2_000);
+		const api = createHttpApi(reply(404, 'addon_not_found'));
+		await api.historyUsage().catch(() => undefined);
+		await flush();
+		expect(refresh).toHaveBeenCalledTimes(1);
+
+		// The window ends: one read, and the page is left.
+		await vi.advanceTimersByTimeAsync(3_200);
+		await flush();
+		expect(refresh).toHaveBeenCalledTimes(2);
+		expect(invalidate).toHaveBeenCalledTimes(1);
+	});
+
+	it('a burst inside the window waits for one read only', async () => {
+		useClock();
+		watch('/a/notes');
+		refresh.mockImplementationOnce(async () => true);
+		document.dispatchEvent(new Event('visibilitychange'));
+		await flush();
+		await vi.advanceTimersByTimeAsync(1_000);
+		const api = createHttpApi(reply(404, 'addon_not_found'));
+		for (let i = 0; i < 4; i++) {
+			await api.historyUsage().catch(() => undefined);
+			await flush();
+		}
+		await vi.advanceTimersByTimeAsync(10_000);
+		await flush();
+		expect(refresh).toHaveBeenCalledTimes(2);
+		expect(invalidate).toHaveBeenCalledTimes(1);
+	});
+
+	it('stopping the watch cancels the read that waits', async () => {
+		useClock();
+		watch('/a/notes');
+		refresh.mockImplementationOnce(async () => true);
+		document.dispatchEvent(new Event('visibilitychange'));
+		await flush();
+		await vi.advanceTimersByTimeAsync(1_000);
+		await createHttpApi(reply(404, 'addon_not_found'))
+			.historyUsage()
+			.catch(() => undefined);
+		await flush();
+		stop?.();
+		stop = null;
+		await vi.advanceTimersByTimeAsync(70_000);
+		await flush();
+		expect(refresh).toHaveBeenCalledTimes(1);
 		expect(invalidate).not.toHaveBeenCalled();
 	});
 });

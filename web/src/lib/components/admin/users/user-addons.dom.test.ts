@@ -101,4 +101,40 @@ describe('the components of a person on the Users page', () => {
 		await open(2);
 		expect(line(2).textContent).toContain(m.users_addons_none());
 	});
+
+	it('names a component by its message key, and an unknown one by its id', async () => {
+		userAddons.mockResolvedValueOnce({
+			addons: [
+				{ id: 'webdav', allowed: true },
+				{ id: 'ldap', allowed: true },
+				{ id: 'brandnew', allowed: false }
+			]
+		});
+		await open(2);
+		expect(line(2).querySelector('[data-can]')?.textContent?.trim()).toBe(
+			m.users_addons_can({ names: `${m.addon_webdav_name()}, ${m.addon_ldap_name()}` })
+		);
+		expect(line(2).querySelector('[data-cannot]')?.textContent?.trim()).toBe(
+			m.users_addons_cannot({ names: 'brandnew' })
+		);
+	});
+
+	it('offers to try again after an error, and shows the list when the second read works', async () => {
+		userAddons.mockRejectedValueOnce(new ApiError(500, 'internal', 'boom'));
+		await open(2);
+		const retry = line(2).querySelector<HTMLButtonElement>('button')!;
+		expect(retry.textContent?.trim()).toBe(m.action_retry());
+		retry.click();
+		await settle();
+		expect(userAddons).toHaveBeenCalledTimes(2);
+		expect(line(2).querySelector('[role="alert"]')).toBeNull();
+		expect(line(2).querySelector('[data-can]')?.textContent).toContain(m.addon_notes_name());
+	});
+
+	it('announces the loading as a status', async () => {
+		userAddons.mockImplementationOnce(() => new Promise(() => {}));
+		await open(2);
+		const status = line(2).querySelector('[role="status"]');
+		expect(status?.textContent).toContain(m.users_addons_loading());
+	});
 });

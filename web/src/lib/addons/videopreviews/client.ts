@@ -7,7 +7,7 @@
  *     200 { state: 'none' | 'pending' | 'ready' | 'failed', durationSeconds: number | null }
  *     404 for a file the person may not view, or when the addon is not added.
  */
-import { API_BASE } from '#lib/api/client.ts';
+import { API_BASE, reportAddonNotFound } from '#lib/api/client.ts';
 
 /** What the addon knows of a video. */
 export interface VideoMedia {
@@ -29,11 +29,21 @@ export async function videoMedia(
 	fetchFn: typeof fetch = (input, init) => fetch(input, init)
 ): Promise<VideoMedia | null> {
 	try {
-		const response = await fetchFn(`${VIDEO_PREVIEWS_BASE}/media/${encodeURIComponent(id)}`, {
+		const address = `${VIDEO_PREVIEWS_BASE}/media/${encodeURIComponent(id)}`;
+		const response = await fetchFn(address, {
 			credentials: 'same-origin',
 			headers: { Accept: 'application/json' }
 		});
-		if (!response.ok) return null;
+		if (!response.ok) {
+			// 404 is also a file the person may not view: only the code says the component left.
+			if (response.status === 404) {
+				const body = (await response.json().catch(() => null)) as {
+					error?: { code?: string };
+				} | null;
+				reportAddonNotFound(404, body?.error?.code ?? '', address);
+			}
+			return null;
+		}
 		const body = (await response.json()) as Partial<VideoMedia>;
 		const seconds = body.durationSeconds;
 		return {
