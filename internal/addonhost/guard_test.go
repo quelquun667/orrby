@@ -187,3 +187,18 @@ func TestTasksOfAClosedAddon(t *testing.T) {
 	<-kind.started // no time limit: go test -timeout ends a hang
 	untilState(t, e, queued, tasks.StateDone)
 }
+
+// An error reading the rule refuses Enqueue with that error (#78), never as
+// a component closed to the account (ErrNotFound, which its route answers
+// 404), and nothing is queued.
+func TestEnqueueWhenTheRuleCannotBeRead(t *testing.T) {
+	boom := errors.New("disk on fire")
+	e := taskRegistryWith(t, fakeCore{err: boom})
+	_, err := e.host().Tasks().Enqueue(t.Context(), addon.TaskRequest{Owner: 1, Kind: "conv.image", Params: []byte(`{}`)})
+	if !errors.Is(err, boom) || errors.Is(err, addon.ErrNotFound) {
+		t.Errorf("Enqueue, the rule unreadable: %v; want the read error, not ErrNotFound", err)
+	}
+	if n := count(t, e.reg.db, `SELECT count(*) FROM tasks`); n != 0 {
+		t.Errorf("%d tasks queued, want none", n)
+	}
+}

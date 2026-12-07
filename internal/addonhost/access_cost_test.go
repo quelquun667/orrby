@@ -365,3 +365,49 @@ func TestMeasureAccessCost(t *testing.T) {
 		c.want(c.do(http.MethodGet, "/api/v1/admin/addons", "", c.admin), http.StatusOK)
 	})
 }
+
+// The calendar home asked alone (Depth 0) lists no collection, so it reads
+// no rule past the route's guard (#78, "Cost"), with or without a rule.
+func TestCalDAVHomeAloneReadsNoRule(t *testing.T) {
+	c := newCalDAVAdmin(t)
+	home := "/calendars/" + strconv.FormatInt(c.sam.ID, 10) + "/"
+	if status, evals := c.ask("PROPFIND", home, "0"); status != http.StatusMultiStatus || evals != 0 {
+		t.Errorf("no rule: PROPFIND %s Depth 0: %d, %d readings of a rule; want %d, 0", home, status, evals, http.StatusMultiStatus)
+	}
+	c.want(c.putAccess("calendar", ruleBody(false, []int64{c.idOf("admin")}, nil)), http.StatusOK)
+	if status, evals := c.ask("PROPFIND", home, "0"); status != http.StatusMultiStatus || evals != 0 {
+		t.Errorf("the calendar closed to sam: PROPFIND %s Depth 0: %d, %d readings of a rule; want %d, 0", home, status, evals, http.StatusMultiStatus)
+	}
+}
+
+// A reading of the rules that fails halfway through the list, after a
+// component's access was filled, leaves no access on any (#78): the page
+// never shows one list read and the others missing. calendar (everyone) is
+// filled without a query; the count of the people of notes' rule reads
+// group_members.user_id, which is gone.
+func TestApplyAnswersNoAccessWhenTheReadingFailsHalfway(t *testing.T) {
+	e := newAdminEnv(t, &fake{id: "calendar"}, serverPlain{&fake{id: "ldap"}}, &fake{id: "notes"})
+	e.want(e.putAccess("notes", ruleBody(false, []int64{e.idOf("sam")}, nil)), http.StatusOK)
+	e.exec(`ALTER TABLE group_members RENAME COLUMN user_id TO member_id`)
+	e.want(e.do(http.MethodGet, "/api/v1/admin/addons", "", e.admin), http.StatusInternalServerError)
+	rec := e.apply(e.admin, `{"changes":[{"id":"notes","action":"add"},{"id":"ldap","action":"add"}]}`)
+	e.want(rec, http.StatusOK)
+	var b struct {
+		Addons []struct {
+			ID       string          `json:"id"`
+			Audience string          `json:"audience"`
+			Access   json.RawMessage `json:"access"`
+		} `json:"addons"`
+	}
+	e.decode(rec, &b)
+	var got []string
+	for _, a := range b.Addons {
+		got = append(got, a.ID+" "+a.Audience+" "+string(a.Access))
+	}
+	if want := []string{"calendar people null", "ldap server null", "notes people null"}; !slices.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
+	}
+	if n := count(t, e.db, `SELECT count(*) FROM addons WHERE id IN ('notes', 'ldap') AND state = 'added'`); n != 2 {
+		t.Errorf("%d components added, want 2", n)
+	}
+}

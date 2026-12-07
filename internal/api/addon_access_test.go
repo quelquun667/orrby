@@ -146,3 +146,48 @@ func TestAddonAccessFromRows(t *testing.T) {
 		t.Error("a component without a line has a rule")
 	}
 }
+
+// Each reading of AddonAllowed and of addonGate that fails is a refusal
+// with its error, never "allowed" (#78), even when the readings before it
+// worked: the account's groups, then the entries of the rule. An account
+// listed by name needs no group, so it is still let in without them.
+func TestAddonAllowedRefusesOnEachReadError(t *testing.T) {
+	e := newEnv(t)
+	admin := e.setupAdmin()
+	sam := e.createUser(admin, "sam", false)
+	lee := e.createUser(admin, "lee", false)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := e.db.ExecContext(t.Context(), q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	exec(`INSERT INTO groups (id, name) VALUES (7, 'Compta')`)
+	exec(`INSERT INTO group_members (group_id, user_id) VALUES (7, ?)`, lee)
+	exec(`INSERT INTO addon_access (addon_id, updated_at) VALUES ('notes', 1)`)
+	exec(`INSERT INTO addon_access_entries (addon_id, principal_type, principal_id) VALUES
+		('notes', 'user', ?), ('notes', 'group', 7)`, sam)
+	ctx := t.Context()
+
+	// The groups cannot be read; the rule can.
+	exec(`DROP TABLE group_members`)
+	if ok, err := e.srv.AddonAllowed(ctx, lee, "notes"); err == nil || ok {
+		t.Errorf("AddonAllowed, the groups unreadable: %v, %v; want false and an error", ok, err)
+	}
+	gate, err := e.srv.addonGateFor(ctx, lee)
+	if err != nil {
+		t.Fatalf("addonGateFor, the groups unreadable: %v", err)
+	}
+	if ok, err := gate.allowed(ctx, "notes"); err == nil || ok {
+		t.Errorf("addonGate, the groups unreadable: %v, %v; want false and an error", ok, err)
+	}
+	if ok, err := e.srv.AddonAllowed(ctx, sam, "notes"); err != nil || !ok {
+		t.Errorf("AddonAllowed, listed by name, the groups unreadable: %v, %v; want true", ok, err)
+	}
+
+	// The entries of the rule cannot be read; its row can.
+	exec(`DROP TABLE addon_access_entries`)
+	if ok, err := e.srv.AddonAllowed(ctx, sam, "notes"); err == nil || ok {
+		t.Errorf("AddonAllowed, the entries unreadable: %v, %v; want false and an error", ok, err)
+	}
+}
