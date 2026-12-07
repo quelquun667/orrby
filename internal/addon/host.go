@@ -365,8 +365,11 @@ type Host interface {
 	CalendarSync() []SyncSource
 	// CalendarSyncFor is CalendarSync for one account: only the sources whose
 	// component the account may use (#78). Same capability rule as
-	// CalendarSync.
-	CalendarSyncFor(ctx context.Context, owner UserID) ([]SyncSource, error)
+	// CalendarSync. Given kinds, only the sources of those kinds, and the
+	// rule is read for their components only: a request on one collection
+	// costs one reading of a rule, not one per source. Without kinds, every
+	// source, each by its own rule.
+	CalendarSyncFor(ctx context.Context, owner UserID, kinds ...SyncKind) ([]SyncSource, error)
 	// SyncGeneration is the server's sync generation (the core's setting
 	// sync.generation): 8 lowercase hexadecimal characters, drawn once and
 	// drawn again by each successful restore of a server backup, never at a

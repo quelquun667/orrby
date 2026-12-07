@@ -495,8 +495,17 @@ func (s *Server) applyAddons(w http.ResponseWriter, r *http.Request) {
 	s.auditAloneAll(r, addonChangeEvents(in.Changes)) // #277
 	out := s.adminAddonsWith(infos, s.toolsState)
 	if err := s.fillAddonAccess(r.Context(), &out); err != nil {
-		s.internalError(w, r, err)
-		return
+		// #78: the changes are made and journaled; a failed reading of the
+		// rules after them does not undo them, so it is no failure of the
+		// apply. The list goes out with each component's audience (which
+		// reads nothing) and no access (null) on any of them: the page reads
+		// it again rather than take null for a component of the server.
+		s.logger.WarnContext(r.Context(), "apply: the access rules could not be read after the changes",
+			slog.String("request_id", middleware.GetReqID(r.Context())),
+			slog.String("error", err.Error()))
+		for i := range out.Addons {
+			out.Addons[i].Access = nil
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

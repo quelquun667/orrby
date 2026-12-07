@@ -23,6 +23,24 @@ func TestArchiveOfAClosedAddon(t *testing.T) {
 		it.exec(`INSERT INTO addon_access_entries (addon_id, principal_type, principal_id) VALUES (?, 'user', ?)`, id, it.admin.ID)
 	}
 
+	// reminders runs for the export, so that the archive carries its part:
+	// in error, the export leaves it out, and the import would tell
+	// not_in_archive whatever its guard does.
+	it.addons.states["reminders"] = AddonRunning
+	it.addons.handlers["reminders"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, _ := RequestUser(r.Context())
+		it.addons.mu.Lock()
+		it.addons.calls = append(it.addons.calls, u.Username+" reminders "+r.Method+" "+r.URL.Path)
+		it.addons.mu.Unlock()
+		if r.URL.Path == "/export" {
+			w.Header().Set("Content-Type", "text/calendar")
+			_, _ = w.Write([]byte("BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nUID:1@orrby\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"added": 1, "updated": 0, "unchanged": 0, "skipped": [], "more": 0}`))
+	})
+
 	export := it.do(http.MethodGet, "/api/v1/account/export", nil, withCookie(it.alexC))
 	wantStatus(t, export, http.StatusOK)
 	data := export.Body.Bytes()
@@ -37,9 +55,14 @@ func TestArchiveOfAClosedAddon(t *testing.T) {
 	if !slices.ContainsFunc(names, func(n string) bool { return strings.HasSuffix(n, "Work/Plan.md") }) {
 		t.Errorf("the archive lost the part of the closed notes: %v", names)
 	}
+	if !slices.ContainsFunc(names, func(n string) bool { return strings.HasSuffix(n, "reminders.ics") }) {
+		t.Fatalf("the archive has no part of the reminders: %v", names)
+	}
 	wantError(t, it.do(http.MethodGet, "/api/v1/addons/notes/export", nil, withCookie(it.alexC)), http.StatusNotFound, "addon_not_found")
 
 	arc := it.archiveIn(it.alexSpace, "", "orrby-alex.zip", data)
+	// reminders is in error for the import, and closed to alex.
+	it.addons.states["reminders"] = AddonInError
 	it.addons.mu.Lock()
 	it.addons.calls = nil
 	it.addons.mu.Unlock()
@@ -54,6 +77,9 @@ func TestArchiveOfAClosedAddon(t *testing.T) {
 	if states["calendar"] != "error/import_over_limit" {
 		t.Errorf("calendar, open: %q, want its own answer (error/import_over_limit)", states["calendar"])
 	}
+	if states["reminders"] != "not_added/" {
+		t.Errorf("reminders, closed and in error: %q, want not_added (never addon_in_error)", states["reminders"])
+	}
 	if rep.Files.State != "done" {
 		t.Errorf("the files did not go on: %+v", rep.Files)
 	}
@@ -63,6 +89,42 @@ func TestArchiveOfAClosedAddon(t *testing.T) {
 	if slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, "alex notes ") }) ||
 		!slices.Contains(calls, "alex calendar POST /import/merge") {
 		t.Errorf("the addons asked: %v, want calendar and not notes", calls)
+	}
+
+	// reminders closed, and in error or waiting for Tools (to the route, a
+	// running addon): not_added, and never asked. Open (no rule, as on an
+	// installation from 1.6.0): its own state, and asked when it runs.
+	reminders := func(state AddonState) (string, bool) {
+		t.Helper()
+		it.addons.mu.Lock()
+		it.addons.states["reminders"] = state
+		it.addons.calls = nil
+		it.addons.mu.Unlock()
+		rep := it.mustImport(it.alexC, arc, importMerge)
+		got := ""
+		for _, a := range rep.Addons {
+			if a.ID == "reminders" {
+				got = a.State + "/" + a.Reason
+			}
+		}
+		it.addons.mu.Lock()
+		defer it.addons.mu.Unlock()
+		return got, slices.Contains(it.addons.calls, "alex reminders POST /import/merge")
+	}
+	for _, c := range []struct {
+		name  string
+		state AddonState
+	}{{"in error", AddonInError}, {"waiting for Tools", AddonRunning}} {
+		if got, asked := reminders(c.state); got != "not_added/" || asked {
+			t.Errorf("reminders closed and %s: %q, asked %v; want not_added, not asked", c.name, got, asked)
+		}
+	}
+	it.exec(`DELETE FROM addon_access WHERE addon_id = 'reminders'`)
+	if got, asked := reminders(AddonInError); got != "error/addon_in_error" || asked {
+		t.Errorf("reminders open and in error: %q, asked %v; want error/addon_in_error", got, asked)
+	}
+	if got, asked := reminders(AddonRunning); got == "not_added/" || !asked {
+		t.Errorf("reminders open and running: %q, asked %v; want it asked", got, asked)
 	}
 }
 

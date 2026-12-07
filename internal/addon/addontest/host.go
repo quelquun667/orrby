@@ -237,14 +237,21 @@ func (h *Host) CalendarSync() []addon.SyncSource {
 	return slices.Clone(h.Sources)
 }
 
-// CalendarSyncFor returns Sources, or none for an account in Closed (#78).
-func (h *Host) CalendarSyncFor(_ context.Context, owner addon.UserID) ([]addon.SyncSource, error) {
+// CalendarSyncFor returns Sources, only those of kinds when given, or none
+// for an account in Closed (#78).
+func (h *Host) CalendarSyncFor(_ context.Context, owner addon.UserID, kinds ...addon.SyncKind) ([]addon.SyncSource, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.Closed[owner] {
 		return nil, nil
 	}
-	return slices.Clone(h.Sources), nil
+	var out []addon.SyncSource
+	for _, s := range h.Sources {
+		if len(kinds) == 0 || slices.Contains(kinds, s.SyncKind()) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
 }
 
 // SyncGeneration returns Generation, "00000000" when empty, or

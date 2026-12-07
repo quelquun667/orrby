@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/quelquun667/orrby/internal/addon"
@@ -85,14 +86,18 @@ func (h *host) CalendarSync() []addon.SyncSource {
 
 // CalendarSyncFor is addon.Host.CalendarSyncFor (#78): the sources of
 // CalendarSync whose addon the account owner may use, by the core's rule
-// read at each call. An error reading the rule is returned, never taken
-// for "allowed".
-func (h *host) CalendarSyncFor(ctx context.Context, owner addon.UserID) ([]addon.SyncSource, error) {
+// read at each call. Given kinds, a source of another kind is left out
+// before its rule is read. An error reading the rule is returned, never
+// taken for "allowed".
+func (h *host) CalendarSyncFor(ctx context.Context, owner addon.UserID, kinds ...addon.SyncKind) ([]addon.SyncSource, error) {
 	if !h.calsync || h.stopped.Load() {
 		return nil, nil
 	}
 	var out []addon.SyncSource
 	for _, s := range h.r.calendarSources() {
+		if len(kinds) > 0 && !slices.Contains(kinds, s.src.SyncKind()) {
+			continue
+		}
 		ok, err := h.r.addonAllowed(ctx, int64(owner), s.id)
 		if err != nil {
 			return nil, fmt.Errorf("calendar sync of account %d: %w", owner, err)

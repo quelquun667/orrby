@@ -51,6 +51,17 @@ func (q *Queries) CountAddonAccessPeople(ctx context.Context, arg CountAddonAcce
 	return count, err
 }
 
+const countEnabledUsers = `-- name: CountEnabledUsers :one
+SELECT count(*) FROM users WHERE disabled = 0
+`
+
+func (q *Queries) CountEnabledUsers(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countEnabledUsers)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteAddonAccessEntries = `-- name: DeleteAddonAccessEntries :exec
 DELETE FROM addon_access_entries WHERE addon_id = ?
 `
@@ -132,6 +143,55 @@ func (q *Queries) ListAddonAccessEntries(ctx context.Context, addonID string) ([
 	return items, nil
 }
 
+const listAddonAccessGroups = `-- name: ListAddonAccessGroups :many
+SELECT id, name, source, directory_missing_since FROM groups WHERE id IN (/*SLICE:ids*/?)
+`
+
+type ListAddonAccessGroupsRow struct {
+	ID                    int64
+	Name                  string
+	Source                string
+	DirectoryMissingSince sql.NullInt64
+}
+
+func (q *Queries) ListAddonAccessGroups(ctx context.Context, ids []int64) ([]ListAddonAccessGroupsRow, error) {
+	query := listAddonAccessGroups
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAddonAccessGroupsRow{}
+	for rows.Next() {
+		var i ListAddonAccessGroupsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Source,
+			&i.DirectoryMissingSince,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAddonAccessRules = `-- name: ListAddonAccessRules :many
 SELECT a.addon_id, e.principal_type, e.principal_id
 FROM addon_access a
@@ -157,6 +217,51 @@ func (q *Queries) ListAddonAccessRules(ctx context.Context) ([]ListAddonAccessRu
 	for rows.Next() {
 		var i ListAddonAccessRulesRow
 		if err := rows.Scan(&i.AddonID, &i.PrincipalType, &i.PrincipalID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAddonAccessUsers = `-- name: ListAddonAccessUsers :many
+SELECT id, username, disabled FROM users WHERE id IN (/*SLICE:ids*/?)
+`
+
+type ListAddonAccessUsersRow struct {
+	ID       int64
+	Username string
+	Disabled bool
+}
+
+// The accounts and the groups named by a rule, for PUT (#78, "Cost"): what
+// it checks and names, never every account under its write lock.
+func (q *Queries) ListAddonAccessUsers(ctx context.Context, ids []int64) ([]ListAddonAccessUsersRow, error) {
+	query := listAddonAccessUsers
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAddonAccessUsersRow{}
+	for rows.Next() {
+		var i ListAddonAccessUsersRow
+		if err := rows.Scan(&i.ID, &i.Username, &i.Disabled); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

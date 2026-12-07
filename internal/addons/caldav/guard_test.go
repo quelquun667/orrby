@@ -25,8 +25,8 @@ type ruleHost struct {
 	err    error
 }
 
-func (h *ruleHost) CalendarSyncFor(ctx context.Context, owner addon.UserID) ([]addon.SyncSource, error) {
-	all, err := h.Host.CalendarSyncFor(ctx, owner)
+func (h *ruleHost) CalendarSyncFor(ctx context.Context, owner addon.UserID, kinds ...addon.SyncKind) ([]addon.SyncSource, error) {
+	all, err := h.Host.CalendarSyncFor(ctx, owner, kinds...)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.err != nil {

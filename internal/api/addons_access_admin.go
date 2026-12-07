@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
@@ -119,6 +120,42 @@ func loadAccessDirectory(ctx context.Context, q *store.Queries) (accessDirectory
 	}
 	for _, g := range groups {
 		d.groups[g.ID] = g
+	}
+	return d, nil
+}
+
+// loadAccessDirectoryOf is loadAccessDirectory for PUT (#78, "Cost"): only
+// the accounts of users and the groups of groups (the ids of the rule before
+// and after, 400 at most), and the enabled accounts counted only when
+// withEnabled. PUT reads it under the write lock, where every account of a
+// large directory would hold the lock for nothing.
+func loadAccessDirectoryOf(ctx context.Context, q *store.Queries, users, groups []int64, withEnabled bool) (accessDirectory, error) {
+	d := accessDirectory{users: map[int64]store.User{}, groups: map[int64]store.ListGroupsRow{}}
+	if len(users) > 0 {
+		rows, err := q.ListAddonAccessUsers(ctx, users)
+		if err != nil {
+			return d, fmt.Errorf("accounts of a rule: %w", err)
+		}
+		for _, u := range rows {
+			d.users[u.ID] = store.User{ID: u.ID, Username: u.Username, Disabled: u.Disabled}
+		}
+	}
+	if len(groups) > 0 {
+		rows, err := q.ListAddonAccessGroups(ctx, groups)
+		if err != nil {
+			return d, fmt.Errorf("groups of a rule: %w", err)
+		}
+		for _, g := range rows {
+			d.groups[g.ID] = store.ListGroupsRow{ID: g.ID, Name: g.Name, Source: g.Source,
+				DirectoryMissingSince: g.DirectoryMissingSince}
+		}
+	}
+	if withEnabled {
+		n, err := q.CountEnabledUsers(ctx)
+		if err != nil {
+			return d, fmt.Errorf("count the enabled accounts: %w", err)
+		}
+		d.enabled = n
 	}
 	return d, nil
 }
@@ -323,7 +360,13 @@ func (s *Server) putAddonAccess(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var out addonAccessJSON
 	err := s.withTx(ctx, func(q *store.Queries) error {
-		d, err := loadAccessDirectory(ctx, q)
+		before, err := readAddonRule(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		// The ids of both rules only: those after are checked, those of
+		// both are named in the journal (a removed entry too).
+		d, err := loadAccessDirectoryOf(ctx, q, unionIDs(before.Users, after.Users), unionIDs(before.Groups, after.Groups), after.Everyone)
 		if err != nil {
 			return err
 		}
@@ -332,10 +375,6 @@ func (s *Server) putAddonAccess(w http.ResponseWriter, r *http.Request) {
 			func(id int64) bool { _, ok := d.groups[id]; return ok }); fields != nil {
 			return &apiError{status: http.StatusUnprocessableEntity, code: "validation",
 				message: addonAccessInvalidMessage, fields: fields}
-		}
-		before, err := readAddonRule(ctx, q, id)
-		if err != nil {
-			return err
 		}
 		if changes := addonaccess.Changes(before, after); len(changes) > 0 {
 			if err := writeAddonRule(ctx, q, id, after, s.now().Unix()); err != nil {
@@ -353,6 +392,13 @@ func (s *Server) putAddonAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, addonAccessResponseJSON{ID: id, Access: out})
+}
+
+// unionIDs is a and b together, each id once, sorted. Pure.
+func unionIDs(a, b []int64) []int64 {
+	out := slices.Concat(a, b)
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // writeAddonRule stores rule r (normalized, checked) of the component id
@@ -423,16 +469,30 @@ func previewAccessRule(query url.Values) (addonaccess.Rule, error) {
 	return addonaccess.Normalize(r), nil
 }
 
+// previewTooMany reports whether the query of a preview names more accounts
+// and groups together (user= and group=, each value counted) than a rule
+// may hold, addonaccess.MaxEntries. Pure.
+func previewTooMany(query url.Values) bool {
+	return len(query["user"])+len(query["group"]) > addonaccess.MaxEntries
+}
+
 // previewAddonAccess: GET /admin/addons/{id}/access/preview (the draft of
 // the card, AddonAccessPreview). It reads and writes no rule: people is
 // what the draft would let in, includesYou whether the administrator who
 // asks would still be let in, with their groups. An id that names nobody
 // lets nobody in; the draft's other errors are PUT's.
 func (s *Server) previewAddonAccess(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	// More entries than a rule may hold are refused before anything else is
+	// read or sorted, duplicates included: 422 entries:too_many, as PUT.
+	if previewTooMany(query) {
+		writeValidation(w, addonAccessInvalidMessage, map[string]string{"entries": "too_many"})
+		return
+	}
 	if _, ok := s.accessTarget(w, r); !ok {
 		return
 	}
-	rule, err := previewAccessRule(r.URL.Query())
+	rule, err := previewAccessRule(query)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", "The parameters of the preview cannot be read.")
 		return

@@ -106,15 +106,19 @@ type guardedKind struct {
 	h *host
 }
 
-// Run checks the owner's access, then runs the addon's kind.
+// Run checks the owner's access, then runs the addon's kind. A task without
+// an owner (Owner 0) is the server's own: no rule is about it, and what
+// keeps the data goes on whoever may use the component (#78, R5).
 func (k guardedKind) Run(ctx context.Context, t addon.Task, progress func(float64)) (addon.TaskResult, error) {
-	ok, err := k.h.r.addonAllowed(ctx, int64(t.Owner), k.h.id)
-	if err != nil {
-		return addon.TaskResult{}, fmt.Errorf("addon %s: access of account %d: %w", k.h.id, t.Owner, err)
-	}
-	if !ok {
-		return addon.TaskResult{}, &addon.TaskError{Code: tasks.ErrorUnavailable,
-			Err: fmt.Errorf("addon %s is closed to account %d", k.h.id, t.Owner)}
+	if t.Owner != 0 {
+		ok, err := k.h.r.addonAllowed(ctx, int64(t.Owner), k.h.id)
+		if err != nil {
+			return addon.TaskResult{}, fmt.Errorf("addon %s: access of account %d: %w", k.h.id, t.Owner, err)
+		}
+		if !ok {
+			return addon.TaskResult{}, &addon.TaskError{Code: tasks.ErrorUnavailable,
+				Err: fmt.Errorf("addon %s is closed to account %d", k.h.id, t.Owner)}
+		}
 	}
 	return k.TaskKind.Run(ctx, t, progress)
 }

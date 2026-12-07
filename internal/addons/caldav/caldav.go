@@ -263,7 +263,9 @@ func (a *Addon) serve(w http.ResponseWriter, r *http.Request) {
 // addon does not run now or is closed to the account owner (#78): its
 // collection then answers as one whose addon is not added.
 func sourceOf(ctx context.Context, h addon.Host, owner addon.UserID, kind addon.SyncKind) (addon.SyncSource, error) {
-	list, err := h.CalendarSyncFor(ctx, owner)
+	// One kind asked: the rule of this collection's component only, the
+	// other source's is not read (#78, "Cost").
+	list, err := h.CalendarSyncFor(ctx, owner, kind)
 	if err != nil {
 		return nil, err
 	}

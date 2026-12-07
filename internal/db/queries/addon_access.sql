@@ -38,3 +38,14 @@ WHERE u.disabled = 0 AND (
     u.id IN (sqlc.slice('user_ids'))
     OR u.id IN (SELECT gm.user_id FROM group_members gm WHERE gm.group_id IN (sqlc.slice('group_ids')))
 );
+
+-- The accounts and the groups named by a rule, for PUT (#78, "Cost"): what
+-- it checks and names, never every account under its write lock.
+-- name: ListAddonAccessUsers :many
+SELECT id, username, disabled FROM users WHERE id IN (sqlc.slice('ids'));
+
+-- name: ListAddonAccessGroups :many
+SELECT id, name, source, directory_missing_since FROM groups WHERE id IN (sqlc.slice('ids'));
+
+-- name: CountEnabledUsers :one
+SELECT count(*) FROM users WHERE disabled = 0;
