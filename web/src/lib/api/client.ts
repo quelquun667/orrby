@@ -1,4 +1,5 @@
 import type {
+	AddonAccessRequest,
 	Api,
 	ApiErrorBody,
 	CheckFinding,
@@ -375,6 +376,15 @@ export function createHttpApi(
 		saveAddonSettings: (id, settings) =>
 			request('PUT', `/admin/addons/${encodeURIComponent(id)}/settings`, settings),
 		applyAddons: (body) => request('POST', '/admin/addons/apply', body),
+		addonAccess: (id) => request('GET', `/admin/addons/${encodeURIComponent(id)}/access`),
+		saveAddonAccess: (id, body) =>
+			request('PUT', `/admin/addons/${encodeURIComponent(id)}/access`, body),
+		previewAddonAccess: (id, body) =>
+			request(
+				'GET',
+				`/admin/addons/${encodeURIComponent(id)}/access/preview?${accessQuery(body)}`
+			),
+		userAddons: (userId) => request('GET', `/admin/users/${userId}/addons`),
 		search: (q, { signal, ...options } = {}) =>
 			request('GET', `/search${query({ q, ...options })}`, undefined, {}, signal),
 		listFavorites: () => request('GET', '/favorites'),
@@ -445,4 +455,12 @@ export function query(params: Record<string, string | number | undefined>): stri
 	}
 	const text = search.toString();
 	return text ? `?${text}` : '';
+}
+
+/** The query of GET /admin/addons/{id}/access/preview: everyone, then each account and group. */
+function accessQuery(rule: AddonAccessRequest): string {
+	const params = new URLSearchParams({ everyone: String(rule.everyone) });
+	for (const id of rule.users) params.append('user', String(id));
+	for (const id of rule.groups) params.append('group', String(id));
+	return params.toString();
 }

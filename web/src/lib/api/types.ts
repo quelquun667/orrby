@@ -2232,6 +2232,87 @@ export interface AdminAddon {
 	needsTools: boolean;
 	/** When it was last added; null when it never was. */
 	addedAt: string | null;
+	/** 1.7.0: whether it serves people (it has a "Who can use it") or the server. */
+	audience: AddonAudience;
+	/** 1.7.0: who can use it; null when `audience` is `server`. */
+	access: AddonAccess | null;
+}
+
+/**
+ * 1.7.0 (#78): a component that serves people (Notes, Calendar, Reminders,
+ * CalDAV, Video previews, Convert, Devices, History, Network drive) or the
+ * server (Directory, Single sign-on, Windows rights import), which has no
+ * "Who can use it".
+ */
+export type AddonAudience = 'people' | 'server';
+
+/** An account named by a rule of who can use a component. */
+export interface AddonAccessPerson {
+	id: number;
+	name: string;
+	disabled: boolean;
+}
+
+/** A group named by a rule of who can use a component. */
+export interface AddonAccessGroup {
+	id: number;
+	name: string;
+	source: GroupSource;
+	/** A directory group absent at the last sync: kept in the rule, without effect while empty. */
+	directoryMissingSince?: string;
+}
+
+/**
+ * Who can use a component that serves people (#78): everyone (the default,
+ * and the rule of a component never set), or only the accounts and groups
+ * listed. A rule that lists nobody lets nobody in, administrators included.
+ */
+export interface AddonAccess {
+	everyone: boolean;
+	/** [] when everyone. */
+	users: AddonAccessPerson[];
+	/** [] when everyone. */
+	groups: AddonAccessGroup[];
+	/** The enabled accounts let in. */
+	people: number;
+}
+
+/**
+ * PUT /admin/addons/{id}/access (admins). 404 `addon_not_found` for an id
+ * this Orrby does not have; 400 `addon_for_server` for a component that
+ * serves the server; 422 `validation` with `fields.everyone` `with_entries`,
+ * `fields.entries` `too_many` (more than 200), `fields.users` or
+ * `fields.groups` `unknown`. Duplicates are dropped.
+ */
+export interface AddonAccessRequest {
+	everyone: boolean;
+	users: number[];
+	groups: number[];
+}
+
+/** GET and PUT /admin/addons/{id}/access. */
+export interface AddonAccessResponse {
+	id: AddonId;
+	access: AddonAccess;
+}
+
+/**
+ * GET /admin/addons/{id}/access/preview?everyone=false&user=3&group=2: what
+ * a draft rule would do, without saving it. `includesYou`: the
+ * administrator who asks would still be let in.
+ */
+export interface AddonAccessPreview {
+	people: number;
+	includesYou: boolean;
+}
+
+/**
+ * GET /admin/users/{id}/addons: the components that serve people and are
+ * added (running, in error or waiting for Tools), sorted by id, and whether
+ * this account may use each. 404 `not_found` for an unknown account.
+ */
+export interface UserAddonsResponse {
+	addons: { id: AddonId; allowed: boolean }[];
 }
 
 /**
@@ -4608,6 +4689,7 @@ export type AuditAction =
 	| 'addon.add'
 	| 'addon.remove'
 	| 'addon.update'
+	| 'addon.access'
 	| 'directory.admin_granted'
 	| 'directory.admin_revoked'
 	| 'directory.conflict_ignored'
@@ -5077,6 +5159,14 @@ export interface Api {
 		settings: Record<string, unknown>
 	): Promise<AddonSettingsResponse>;
 	applyAddons(request: ApplyAddonsRequest): Promise<AdminAddonsResponse>;
+	/** 1.7.0: who can use a component that serves people. */
+	addonAccess(id: AddonId): Promise<AddonAccessResponse>;
+	/** 1.7.0: saves who can use a component; it holds from the next request. */
+	saveAddonAccess(id: AddonId, request: AddonAccessRequest): Promise<AddonAccessResponse>;
+	/** 1.7.0: what a draft rule would do, nothing saved. */
+	previewAddonAccess(id: AddonId, request: AddonAccessRequest): Promise<AddonAccessPreview>;
+	/** 1.7.0: the components an account may use, for the Users page. */
+	userAddons(userId: number): Promise<UserAddonsResponse>;
 	/** `signal` cancels the request (the palette drops the one a newer keystroke replaces). */
 	search(
 		q: string,

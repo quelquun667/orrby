@@ -9,6 +9,12 @@ import { ApiError } from './client.ts';
 import * as tree from './mock-files.ts';
 import { HISTORY_UNQUOTED_MAX_BYTES, HISTORY_UNQUOTED_MIN_BYTES } from './types.ts';
 import type {
+	AddonAccess,
+	AddonAccessPreview,
+	AddonAccessRequest,
+	AddonAccessResponse,
+	GroupSource,
+	UserAddonsResponse,
 	AddedAddon,
 	AddonChange,
 	AddonId,
@@ -143,6 +149,8 @@ export interface V02State {
 	ssoSecretSet?: boolean;
 	/** When the signed-in account linked its SSO identity (My account), null when not. */
 	ssoLinkedAt?: string | null;
+	/** 1.7.0: who can use a component, by id; absent: everyone. An entry with no id: nobody. */
+	access?: Record<AddonId, { users: number[]; groups: number[] }>;
 }
 
 /** The demo: Notes added two days ago, video previews available. */
@@ -357,7 +365,10 @@ export function meAddons(v02: V02State): AddedAddon[] {
 }
 
 /** GET /admin/addons. */
-export function adminAddons(v02: V02State): AdminAddonsResponse {
+export function adminAddons(
+	v02: V02State,
+	dir: AccessDirectory = NO_DIRECTORY
+): AdminAddonsResponse {
 	const catalog = [...ADDON_CATALOG, ...(v02.demo === 'directory' ? DIRECTORY_CATALOG : [])];
 	return {
 		addons: catalog.map((addon): AdminAddon => {
@@ -371,7 +382,9 @@ export function adminAddons(v02: V02State): AdminAddonsResponse {
 				lastError: row?.state === 'error' ? row.lastError : null,
 				idleCost: addon.idleCost,
 				needsTools: addon.needsTools,
-				addedAt: row?.addedAt ?? null
+				addedAt: row?.addedAt ?? null,
+				audience: SERVER_ADDONS.includes(addon.id) ? 'server' : 'people',
+				access: addonAccessOf(v02, addon.id, dir)
 			};
 		}),
 		toolsAvailable: v02.toolsAvailable,
@@ -949,4 +962,157 @@ export function listArchive(caller: Caller, id: string): ArchiveListing {
 		encrypted: encrypted === true
 	}));
 	return { format, entries, truncated: false, encrypted: entries.some((e) => e.encrypted) };
+}
+
+// ---- 1.7.0: who can use each component (#78) ----
+
+/** The components that serve the server: no "Who can use it". */
+export const SERVER_ADDONS: readonly AddonId[] = ['ldap', 'sso', 'ntfsimport'];
+
+/** Who a rule can name: the accounts and the groups of the mock, with their members (mock.ts gathers them). */
+export interface AccessDirectory {
+	users: { id: number; name: string; disabled: boolean }[];
+	groups: { id: number; name: string; source: GroupSource; memberIds: number[] }[];
+}
+
+export const NO_DIRECTORY: AccessDirectory = { users: [], groups: [] };
+
+/** 404 for an id this Orrby does not have, 400 for a component that serves the server. */
+function accessTarget(id: AddonId): void {
+	if (![...ADDON_CATALOG, ...DIRECTORY_CATALOG].some((addon) => addon.id === id)) {
+		throw new ApiError(404, 'addon_not_found', 'No such component.');
+	}
+	if (SERVER_ADDONS.includes(id)) {
+		throw new ApiError(
+			400,
+			'addon_for_server',
+			'This component serves the server: it has no list of who can use it.'
+		);
+	}
+}
+
+function accessInvalid(field: string, code: string): ApiError {
+	return new ApiError(422, 'validation', 'Some fields are invalid.', { fields: { [field]: code } });
+}
+
+/** A request read as the server reads it: duplicates dropped, lists sorted. */
+function accessRule(body: AddonAccessRequest): AddonAccessRequest {
+	const ids = (list: unknown): number[] => {
+		if (!Array.isArray(list) || list.some((n) => !Number.isInteger(n))) {
+			throw badRequest('Invalid request body');
+		}
+		return [...new Set(list as number[])].sort((a, b) => a - b);
+	};
+	if (typeof body !== 'object' || body === null || typeof body.everyone !== 'boolean') {
+		throw badRequest('Invalid request body');
+	}
+	return { everyone: body.everyone, users: ids(body.users), groups: ids(body.groups) };
+}
+
+/** addonaccess.Allowed: everyone, an account listed, or a member of a group listed. */
+function letIn(rule: AddonAccessRequest, dir: AccessDirectory, userId: number): boolean {
+	return (
+		rule.everyone ||
+		rule.users.includes(userId) ||
+		dir.groups.some((g) => rule.groups.includes(g.id) && g.memberIds.includes(userId))
+	);
+}
+
+/** The enabled accounts a rule lets in, each counted once. */
+function accessPeople(rule: AddonAccessRequest, dir: AccessDirectory): number {
+	return dir.users.filter((u) => !u.disabled && letIn(rule, dir, u.id)).length;
+}
+
+function storedRule(v02: V02State, id: AddonId): AddonAccessRequest {
+	const rule = v02.access?.[id];
+	return rule
+		? { everyone: false, users: rule.users, groups: rule.groups }
+		: { everyone: true, users: [], groups: [] };
+}
+
+/** The `access` of an AdminAddon: null for a component that serves the server. */
+export function addonAccessOf(
+	v02: V02State,
+	id: AddonId,
+	dir: AccessDirectory = NO_DIRECTORY
+): AddonAccess | null {
+	if (SERVER_ADDONS.includes(id)) return null;
+	const rule = storedRule(v02, id);
+	return {
+		everyone: rule.everyone,
+		users: rule.users.map((uid) => {
+			const user = dir.users.find((u) => u.id === uid);
+			return { id: uid, name: user?.name ?? `#${uid}`, disabled: user?.disabled ?? false };
+		}),
+		groups: rule.groups.map((gid) => {
+			const group = dir.groups.find((g) => g.id === gid);
+			return { id: gid, name: group?.name ?? `#${gid}`, source: group?.source ?? 'local' };
+		}),
+		people: accessPeople(rule, dir)
+	};
+}
+
+/** GET /admin/addons/{id}/access. */
+export function addonAccess(
+	v02: V02State,
+	id: AddonId,
+	dir: AccessDirectory
+): AddonAccessResponse {
+	accessTarget(id);
+	return { id, access: addonAccessOf(v02, id, dir) as AddonAccess };
+}
+
+/** PUT /admin/addons/{id}/access, checked as the server checks it. */
+export function saveAddonAccess(
+	v02: V02State,
+	id: AddonId,
+	body: AddonAccessRequest,
+	dir: AccessDirectory
+): AddonAccessResponse {
+	accessTarget(id);
+	const rule = accessRule(body);
+	const entries = rule.users.length + rule.groups.length;
+	if (rule.everyone && entries > 0) throw accessInvalid('everyone', 'with_entries');
+	if (entries > 200) throw accessInvalid('entries', 'too_many');
+	if (rule.users.some((uid) => !dir.users.some((u) => u.id === uid))) {
+		throw accessInvalid('users', 'unknown');
+	}
+	if (rule.groups.some((gid) => !dir.groups.some((g) => g.id === gid))) {
+		throw accessInvalid('groups', 'unknown');
+	}
+	const access = { ...v02.access };
+	if (rule.everyone) delete access[id];
+	else access[id] = { users: rule.users, groups: rule.groups };
+	v02.access = access;
+	return addonAccess(v02, id, dir);
+}
+
+/** GET /admin/addons/{id}/access/preview: nothing read or saved. */
+export function previewAddonAccess(
+	id: AddonId,
+	body: AddonAccessRequest,
+	dir: AccessDirectory,
+	userId: number
+): AddonAccessPreview {
+	accessTarget(id);
+	const rule = accessRule(body);
+	return { people: accessPeople(rule, dir), includesYou: letIn(rule, dir, userId) };
+}
+
+/** GET /admin/users/{id}/addons: the added components that serve people, by id. */
+export function userAddons(
+	v02: V02State,
+	userId: number,
+	dir: AccessDirectory
+): UserAddonsResponse {
+	if (!dir.users.some((u) => u.id === userId)) {
+		throw new ApiError(404, 'not_found', 'No such user.');
+	}
+	return {
+		addons: v02.addons
+			.filter((row) => row.state !== 'removed' && !SERVER_ADDONS.includes(row.id))
+			.map((row) => row.id)
+			.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+			.map((id) => ({ id, allowed: letIn(storedRule(v02, id), dir, userId) }))
+	};
 }

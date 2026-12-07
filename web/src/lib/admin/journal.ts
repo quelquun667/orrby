@@ -565,6 +565,30 @@ export function describeEvent(event: AuditEvent, locale: Locale = getLocale()): 
 					) + change()
 				: m.journal_addon_update({ actor, target }, o);
 		}
+		case 'addon.access': {
+			// One line per change of who can use a component (#78): the mode,
+			// or a group or an account let in or left out.
+			if (d.kind === 'everyone' && typeof d.new === 'boolean') {
+				return d.new
+					? m.journal_addon_access_everyone_on({ actor, target }, o)
+					: m.journal_addon_access_everyone_off({ actor, target }, o);
+			}
+			const added = d.new === 'allowed' && d.old !== 'allowed';
+			const removed = d.old === 'allowed' && d.new !== 'allowed';
+			const group = d.kind === 'group' ? text(d.group) : '';
+			const who = d.kind === 'user' ? text(d.member) : '';
+			if (group && (added || removed)) {
+				return added
+					? m.journal_addon_access_group_added({ actor, target, group }, o)
+					: m.journal_addon_access_group_removed({ actor, target, group }, o);
+			}
+			if (who && (added || removed)) {
+				return added
+					? m.journal_addon_access_user_added({ actor, target, who }, o)
+					: m.journal_addon_access_user_removed({ actor, target, who }, o);
+			}
+			return m.journal_addon_access({ actor, target }, o);
+		}
 
 		case 'account.import':
 			return m.journal_account_import({ actor }, o);

@@ -116,6 +116,11 @@ const (
 	AddonAdd    Action = "addon.add"
 	AddonRemove Action = "addon.remove"
 	AddonUpdate Action = "addon.update"
+	// AddonAccess: who may use a component changed (#78; target the
+	// component). One line per change: the mode (details kind "everyone",
+	// old and new true or false), or an entry (kind "user" with member, or
+	// "group" with group; old and new "allowed" or null).
+	AddonAccess Action = "addon.access"
 
 	// The directory (#303): a role of administrator the sync gave or took
 	// (details none), a conflict an administrator chose to ignore, a sync
@@ -192,7 +197,7 @@ var Actions = []Action{
 	AccountExport, AccountImport,
 	SettingUpdate, FileTypeAdd, FileTypeRemove, SettingSetup,
 	StorageUpdate, MountAdd, MountUpdate, MountRemove,
-	AddonAdd, AddonRemove, AddonUpdate,
+	AddonAdd, AddonRemove, AddonUpdate, AddonAccess,
 	DirectoryAdminGranted, DirectoryAdminRevoked, DirectoryConflictIgnored, DirectorySyncHeld, DirectorySyncForced,
 	DirectoryConflictLinked, DirectorySyncRun,
 	DirectoryRightsImported,
@@ -432,6 +437,16 @@ func Check(ev Event) error {
 	}
 	_, hasOld := ev.Details["old"]
 	_, hasNew := ev.Details["new"]
+	if (hasOld || hasNew) && ev.Action == AddonAccess {
+		// The two sides of a rule of who may use a component (#78): a mode
+		// or an entry, never a value someone typed.
+		for _, k := range []string{"old", "new"} {
+			if !accessSide(ev.Details[k]) {
+				return fmt.Errorf("%w: %q of %s is not a side of an access rule", ErrDetailValue, k, AddonAccess)
+			}
+		}
+		return nil
+	}
 	if hasOld || hasNew {
 		setting, ok := ev.Details["setting"].(string)
 		switch {
@@ -443,6 +458,22 @@ func Check(ev Event) error {
 	}
 	return nil
 }
+
+// accessSide reports whether v may be the old or new side of an addon.access
+// line: absent or null, true or false (the mode), "allowed" (an entry).
+func accessSide(v any) bool {
+	switch v := v.(type) {
+	case nil, bool:
+		return true
+	case string:
+		return v == accessAllowed
+	}
+	return false
+}
+
+// accessAllowed is the side of an addon.access line where the account or
+// group is in the rule (#78).
+const accessAllowed = "allowed"
 
 // Clean returns the row Record writes for a checked event: names cut to the
 // column limits (on a character boundary), the actor's name emptied when
