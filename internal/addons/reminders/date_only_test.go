@@ -1,6 +1,7 @@
 package reminders
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -131,5 +132,41 @@ func TestDateOnlyWritten(t *testing.T) {
 	if text := string(it.Data); !strings.Contains(text, "\r\nDUE;TZID=Europe/Paris:20261214T083000\r\n") ||
 		!strings.Contains(text, "\r\nDTSTART;TZID=Europe/Paris:20261214T") {
 		t.Errorf("time given back, the text:\n%s", text)
+	}
+}
+
+// TestDateOnlyStaysPutWhenTheHomeZoneChanges: a date without a time, from a
+// device, written again by the web after the zone of the browser changed
+// (homeTz) and the note edited, keeps its day: no time made up, no day moved
+// by the difference of zones.
+func TestDateOnlyStaysPutWhenTheHomeZoneChanges(t *testing.T) {
+	e := newEnv(t)
+	e.mustPut(alex, "poubelles.ics", readCorpus(t, "tasksorg-recurring-todo.ics"))
+	id := e.jsonOf(alex, "poubelles.ics").ID
+	first := e.jsonOf(alex, "poubelles.ics")
+	if first.Due == nil || first.Due.Time != nil {
+		t.Fatalf("not a date without a time: %+v", first.Due)
+	}
+	for i, zone := range []string{"Pacific/Auckland", "America/Los_Angeles"} {
+		var shown map[string]json.RawMessage
+		e.must(alex, "GET", "/reminders/"+id, "", http.StatusOK, &shown)
+		patch := map[string]any{"note": "Note " + zone, "homeTz": zone}
+		for _, k := range []string{"due", "rule"} {
+			if v, ok := shown[k]; ok && string(v) != "null" {
+				patch[k] = v
+			}
+		}
+		b, err := json.Marshal(patch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.must(alex, "PATCH", "/reminders/"+id, string(b), http.StatusOK, nil)
+		got := e.jsonOf(alex, "poubelles.ics")
+		if got.Due == nil || got.Due.Date != first.Due.Date || got.Due.Time != nil {
+			t.Errorf("round %d (%s): due %+v, want the day %s without a time", i, zone, got.Due, first.Due.Date)
+		}
+		if text := e.textAt("poubelles.ics"); !strings.Contains(text, "DUE;VALUE=DATE:"+strings.ReplaceAll(first.Due.Date, "-", "")+"\r\n") {
+			t.Errorf("round %d (%s): the text lost its day:\n%s", i, zone, text)
+		}
 	}
 }
