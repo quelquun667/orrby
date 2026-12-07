@@ -106,6 +106,17 @@ describe('the open reminder', () => {
 		);
 	});
 
+	it('shows a title cut on the device as read-only, and a note cut too', async () => {
+		await openWith({ truncated: ['title', 'description'] });
+		expect(document.querySelector<HTMLInputElement>('#edit-title')!.readOnly).toBe(true);
+		expect(document.querySelector<HTMLTextAreaElement>('#edit-note')!.readOnly).toBe(true);
+	});
+
+	it('leaves the title free when nothing was cut', async () => {
+		await openWith({});
+		expect(document.querySelector<HTMLInputElement>('#edit-title')!.readOnly).toBe(false);
+	});
+
 	it('does not say a zone for a date without a time', async () => {
 		await openWith({ due: { date: '2026-11-21', time: null, tz: 'America/New_York' } });
 		expect(document.querySelector('[data-slot="reminder-zone"]')).toBeNull();
