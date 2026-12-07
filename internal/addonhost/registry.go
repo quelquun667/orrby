@@ -164,6 +164,9 @@ type entry struct {
 	// menu is its manifest's Menu, read once at registration; entries whose
 	// path is not under /a/<id> are left out (Validate refuses them too).
 	menu []api.AddonMenuEntry
+	// forServer is its manifest's ForServer, read once at registration: it
+	// has no "Who can use it" (#78).
+	forServer bool
 	// cur is what its routes see; nil while it is not added.
 	cur atomic.Pointer[running]
 	// changing is set while Apply adds, removes or erases it (its start,
@@ -233,11 +236,28 @@ func New(o Options) *Registry {
 			r.logger.Error("addon left out: invalid or duplicate id", "addon", m.ID)
 			continue
 		}
-		e := &entry{id: m.ID, addon: a, menu: menuOf(m)}
+		if m.ForServer && servesPeople(a) {
+			// Its searches, links or calendar would reach people without
+			// any rule (#78).
+			r.logger.Error("addon left out: it serves the server (ForServer) but searches, links or syncs for people", "addon", m.ID)
+			continue
+		}
+		e := &entry{id: m.ID, addon: a, menu: menuOf(m), forServer: m.ForServer}
 		r.order = append(r.order, e)
 		r.byID[m.ID] = e
 	}
 	return r
+}
+
+// servesPeople reports whether a answers people outside its own routes:
+// the search (addon.Searcher), the links of a file (addon.LinkTarget) or the
+// calendar sync (addon.SyncSource). The access guard (#78) filters those per
+// person, so a ForServer addon, which has no rule, may implement none.
+func servesPeople(a addon.Addon) bool {
+	_, search := a.(addon.Searcher)
+	_, link := a.(addon.LinkTarget)
+	_, sync := a.(addon.SyncSource)
+	return search || link || sync
 }
 
 // menuOf is the sidebar entries of m that open one of its own pages.
@@ -600,6 +620,13 @@ func (r *Registry) Route(id string) (http.Handler, api.AddonState) {
 		return nil, api.AddonAbsent
 	}
 	return run.handler, run.state
+}
+
+// ForServer reports whether the compiled addon id is marked ForServer
+// (api.AddonRoutes); false for an unknown id.
+func (r *Registry) ForServer(id string) bool {
+	e := r.byID[id]
+	return e != nil && e.forServer
 }
 
 // Added lists the added addons, running or in error (api.AddonRoutes).

@@ -142,3 +142,28 @@ func TestFakeHostSecrets(t *testing.T) {
 		t.Errorf("Get after Delete: %v", err)
 	}
 }
+
+// An account in Closed may no longer use the component (#78): its session
+// is no longer alive and it gets no sync source; the others are untouched.
+func TestHostClosed(t *testing.T) {
+	ctx := t.Context()
+	src := addontest.NewSyncSource(addon.SyncEvents)
+	h := &addontest.Host{
+		AddonID:  "caldav",
+		Accounts: map[addon.UserID]addon.Account{1: {ID: 1}, 2: {ID: 2}},
+		Sources:  []addon.SyncSource{src},
+		Closed:   map[addon.UserID]bool{2: true},
+	}
+	for id, want := range map[addon.UserID]bool{1: true, 2: false} {
+		if ok, err := h.SessionAlive(ctx, id, fmt.Sprintf("session-%d", id)); err != nil || ok != want {
+			t.Errorf("SessionAlive(%d) = %v, %v; want %v", id, ok, err, want)
+		}
+		got, err := h.CalendarSyncFor(ctx, id)
+		if err != nil || (len(got) == 1) != want {
+			t.Errorf("CalendarSyncFor(%d) = %d sources, %v; want open %v", id, len(got), err, want)
+		}
+	}
+	if got := h.CalendarSync(); len(got) != 1 {
+		t.Errorf("CalendarSync = %d sources, want 1: it knows no account", len(got))
+	}
+}

@@ -309,7 +309,8 @@ type Host interface {
 	// still names a live session of the enabled account id: false once it
 	// expired or was ended (a logout, a password change, an administrator
 	// ending it), once the account is disabled or deleted, and for a new
-	// account that took the id of a deleted one.
+	// account that took the id of a deleted one. Also false once the
+	// account may no longer use this component (#78).
 	SessionAlive(ctx context.Context, id UserID, session string) (bool, error)
 	// SameOrigin reports whether a request served by the Router comes from
 	// Orrby's own pages, by the core's rule for the changes: its Origin on
@@ -362,6 +363,10 @@ type Host interface {
 	// (CalendarSyncAllowed: only "caldav"); empty for any other. Read it
 	// again at each request: an addon removed takes its source with it.
 	CalendarSync() []SyncSource
+	// CalendarSyncFor is CalendarSync for one account: only the sources whose
+	// component the account may use (#78). Same capability rule as
+	// CalendarSync.
+	CalendarSyncFor(ctx context.Context, owner UserID) ([]SyncSource, error)
 	// SyncGeneration is the server's sync generation (the core's setting
 	// sync.generation): 8 lowercase hexadecimal characters, drawn once and
 	// drawn again by each successful restore of a server backup, never at a

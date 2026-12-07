@@ -310,3 +310,22 @@ func TestValidateMenu(t *testing.T) {
 		t.Errorf("an entry listed twice: got %v", err)
 	}
 }
+
+// A component that serves the server has no page of its own (#78): a menu
+// would be used by people while escaping their rule.
+func TestValidateRefusesAMenuOnAServerAddon(t *testing.T) {
+	m := manifest()
+	m.ForServer = true
+	if err := addon.Validate(m, nil); err != nil {
+		t.Fatalf("ForServer without a menu: %v", err)
+	}
+	m.Menu = []addon.MenuEntry{{ID: "notes", LabelKey: "addon_notes_menu", Path: "/a/notes", Icon: "notebook-pen"}}
+	err := addon.Validate(m, nil)
+	if !errors.Is(err, addon.ErrInvalidManifest) || !strings.Contains(err.Error(), "ForServer") {
+		t.Errorf("ForServer with a menu: got %v, want an error naming ForServer", err)
+	}
+	m.ForServer = false
+	if err := addon.Validate(m, nil); err != nil {
+		t.Errorf("the same menu without ForServer: %v", err)
+	}
+}

@@ -57,6 +57,9 @@ type AddonRoutes interface {
 	// Added lists the added addons, running or in error, in the order of
 	// the registry.
 	Added() []AddedAddon
+	// ForServer reports whether the component id is marked ForServer; false
+	// for an unknown id (#78).
+	ForServer(id string) bool
 }
 
 // serveAddon serves /api/v1/addons/{id}/*, behind a session: the addon's

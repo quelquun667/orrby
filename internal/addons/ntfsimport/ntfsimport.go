@@ -50,6 +50,7 @@ func (a *Addon) Manifest() addon.Manifest {
 		DescriptionKey: "addon_ntfsimport_description",
 		Version:        "0.1.0",
 		Capabilities:   []string{addon.CapDirectory},
+		ForServer:      true,
 	}
 }
 
