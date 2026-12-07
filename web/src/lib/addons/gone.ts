@@ -44,9 +44,17 @@ export function watchClosedAddons(options: {
 	pathname: () => string;
 	invalidate: () => Promise<void> | void;
 }): () => void {
-	async function after(minGapMs: number) {
-		if (!(await session.refreshAddonsShared(minGapMs))) return;
-		await leaveClosedAddon(options.pathname(), options.invalidate);
+	/** The reads and the page change in flight: a burst of signals leaves the page once. */
+	let running: Promise<void> | null = null;
+	function after(minGapMs: number): Promise<void> {
+		running ??= (async () => {
+			// Null: the last read is recent enough, nothing was read and nothing changed.
+			if ((await session.refreshAddonsShared(minGapMs)) !== true) return;
+			await leaveClosedAddon(options.pathname(), options.invalidate);
+		})().finally(() => {
+			running = null;
+		});
+		return running;
 	}
 	// The 404 hook of the client: the session already reads the menu; this leaves the page after it.
 	onAddonNotFound(() => void after(ADDON_GONE_GAP_MS));

@@ -24,7 +24,8 @@
 		disabled?: boolean;
 	} = $props();
 
-	const listId = `principals-${$props.id()}`;
+	const uid = $props.id();
+	const listId = `principals-${uid}`;
 	const optionId = (index: number) => `${listId}-${index}`;
 	const DELAY_MS = 250;
 

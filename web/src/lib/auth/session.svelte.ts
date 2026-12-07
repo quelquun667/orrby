@@ -121,7 +121,7 @@ class Session {
 	}
 
 	/** The shared read of the menu, while one is in flight. */
-	#sharedRead: Promise<boolean> | null = null;
+	#sharedRead: Promise<boolean | null> | null = null;
 	/** When the last shared read started (ms). */
 	#sharedAt = -Infinity;
 
@@ -129,12 +129,12 @@ class Session {
 	 * `refreshAddons` for the signals that come in bursts (a 404 `addon_not_found`
 	 * on several calls, the tab coming back to the front): the calls that cross
 	 * share the read in flight, and a read that started less than `minGapMs`
-	 * ago is not made again (#78). Returns what `refreshAddons` returns; true
+	 * ago is not made again (#78). Returns what `refreshAddons` returns, or null
 	 * when nothing was read (the last read is recent enough).
 	 */
-	refreshAddonsShared(minGapMs: number): Promise<boolean> {
+	refreshAddonsShared(minGapMs: number): Promise<boolean | null> {
 		if (this.#sharedRead) return this.#sharedRead;
-		if (Date.now() - this.#sharedAt < minGapMs) return Promise.resolve(true);
+		if (Date.now() - this.#sharedAt < minGapMs) return Promise.resolve(null);
 		this.#sharedAt = Date.now();
 		const read = this.refreshAddons().finally(() => {
 			this.#sharedRead = null;
