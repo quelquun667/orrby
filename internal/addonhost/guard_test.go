@@ -73,8 +73,12 @@ func TestSessionAliveFollowsTheRule(t *testing.T) {
 func untilState(t *testing.T, e *taskEnv, id int64, want string) {
 	t.Helper()
 	for {
-		if s, _ := e.state(t, id); s == want {
+		s, code := e.state(t, id)
+		if s == want {
 			return
+		}
+		if s == tasks.StateDone || s == tasks.StateFailed || s == tasks.StateCancelled {
+			t.Fatalf("task %d ended %s (%q), want %s", id, s, code, want)
 		}
 		time.Sleep(time.Millisecond)
 	}
