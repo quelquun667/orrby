@@ -76,9 +76,11 @@ func stopServer(srv *http.Server, handlers *handlerTracker, logger *slog.Logger,
 	}
 }
 
-// logSetupCode prints the setup code while setup is not done. The wizard
-// tells people to find it with `docker logs orrby | grep setup_code`, so the
-// field name is part of the contract. With a base URL it adds a link that
+// logSetupCode prints a setup code: the one drawn at startup, and each one
+// that replaces an expired code (api.Options.PrintSetupCode). The wizard
+// tells people to find it with
+// `docker logs orrby 2>&1 | grep setup_code | tail -n 1`, so the field name
+// is part of the contract. With a base URL it adds a link that
 // fills the code in; the code is in the fragment, so it never reaches a
 // proxy's logs.
 func logSetupCode(logger *slog.Logger, code, baseURL string) {

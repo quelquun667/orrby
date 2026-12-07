@@ -10,6 +10,28 @@ published.
 
 ## [Unreleased]
 
+### Changed
+
+- **The setup code is good for one hour after its last use.** Past that
+  (and never during a restore download from a bucket), the setup wizard
+  asks for a new one, which Orrby prints in its logs like the first: a log
+  shared to ask for help no longer opens setup later. Read the newest code
+  with `docker logs orrby 2>&1 | grep setup_code | tail -n 1`.
+- **Importing a calendar or reminders file now keeps the alarms and the
+  guests**, and everything else a device wrote, and the export gives them
+  back. The kept text counts in the 32 MiB of each person's calendar, so a
+  very large import can reach that ceiling sooner.
+- **A reminder due on a day, with no time, stays a day with no time**,
+  as tasks.org writes it, instead of getting 09:00. It is late once its
+  day is over.
+
+### Fixed
+
+- **Restoring into a data folder where an earlier restore had left its
+  pause mark** (`restored-pause-pending`; the log said "remove the mark of
+  the pause after a restore") now pauses the off-site copy at the first
+  start too. Before, the copy could go on without its pause.
+
 ### New
 
 - **Calendar sync (CalDAV)**: a new addon, off until an administrator adds
@@ -27,23 +49,6 @@ published.
 - **`orrby sync renew`**, for administrators: after putting back a whole
   volume, it makes every device reload its calendars. Orrby does it alone
   at start when it sees that its database went back in time.
-
-### Changed
-
-- **Importing a calendar or reminders file now keeps the alarms and the
-  guests**, and everything else a device wrote, and the export gives them
-  back. The kept text counts in the 32 MiB of each person's calendar, so a
-  very large import can reach that ceiling sooner.
-- **A reminder due on a day, with no time, stays a day with no time**,
-  as tasks.org writes it, instead of getting 09:00. It is late once its
-  day is over.
-
-### Fixed
-
-- **Restoring into a data folder where an earlier restore had left its
-  pause mark** (`restored-pause-pending`; the log said "remove the mark of
-  the pause after a restore") now pauses the off-site copy at the first
-  start too. Before, the copy could go on without its pause.
 
 ## [1.5.0] - 2026-12-06
 

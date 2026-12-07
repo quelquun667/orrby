@@ -94,7 +94,12 @@
 			problem = m.restore_err_generic();
 			return;
 		}
-		if (error.code === 'setup_code_invalid' || error.code === 'setup_done') return;
+		if (
+			error.code === 'setup_code_invalid' ||
+			error.code === 'setup_code_expired' ||
+			error.code === 'setup_done'
+		)
+			return;
 		if (error.code === 'validation') {
 			const found: Partial<Record<S3Key, string>> = {};
 			for (const [name, reason] of Object.entries(error.fields ?? {})) {

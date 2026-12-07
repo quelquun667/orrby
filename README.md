@@ -50,57 +50,28 @@ Planned for later versions:
 
 ## Screenshots
 
-Made with the current build and made-up family files.
+Made with the current build and made-up family files. Click a picture to see it full size.
 
 ![Rotating the 3D view of the space on the home page: the box turning around, with a layer for each kind of file](docs/images/demo.gif)
 
-The home page: how much space each kind of file takes, shown as a box you can turn, and your recent files.
+<table>
+<tr><td valign="top" width="50%"><a href="docs/images/home-light.png"><img src="docs/images/home-light.png" alt="The home page for the user &quot;alex&quot;: a legend and a 3D box of the space (videos, images, audio, documents, trash), the used and free storage, and a row of recent photos" width="400"></a><br><sub>The home page: how much space each kind of file takes, as a box you can turn, and your recent files.</sub></td><td valign="top" width="50%"><a href="docs/images/files-grid.png"><img src="docs/images/files-grid.png" alt="The explorer in grid view: photo thumbnails of a vacation folder, and a details panel with a large preview of the selected photo" width="400"></a><br><sub>The explorer in grid view, with thumbnails and a details panel.</sub></td></tr>
+</table>
 
-![The home page for the user "alex": a legend and a 3D box of the space (videos, images, audio, documents, trash), the used and free storage, and a row of recent photos](docs/images/home-light.png)
+<details>
+<summary><b>More screenshots</b> (11): customize, viewer, search, video previews, reminders, convert, shared links, storage, phone, setup</summary>
+<br>
 
-"Customize" puts the blocks of the home page in your order, hides the ones you do not use, or starts again from the Personal or Team template. Nothing changes before "Save", and the layout follows your account to every browser.
+<table>
+<tr><td valign="top" width="50%"><a href="docs/images/home-customize.png"><img src="docs/images/home-customize.png" alt="Customize on the home page: each block dashed with Move up, Move down and Hide on top, the hidden blocks listed under Available blocks, and the Save bar counting 3 changes" width="400"></a><br><sub>Customize puts the blocks of the home page in your order and hides the ones you do not use.</sub></td><td valign="top" width="50%"><a href="docs/images/viewer.png"><img src="docs/images/viewer.png" alt="A landscape photo open in the viewer, with download, edit, delete and info buttons, zoom controls, and arrows to the previous and next photos" width="400"></a><br><sub>Photos open in a full-screen viewer.</sub></td></tr>
+<tr><td valign="top" width="50%"><a href="docs/images/palette.png"><img src="docs/images/palette.png" alt="The Ctrl+K palette over the file list, with the word &quot;birthday&quot; typed: one folder (Birthdays), three files (a video, a PDF and a text file) and two notes (Birthday party plan and Birthday cake ideas), each with its path or its first line" width="400"></a><br><sub>The Ctrl+K palette finds files, folders and notes as you type.</sub></td><td valign="top" width="50%"><a href="docs/images/video-previews.png"><img src="docs/images/video-previews.png" alt="The Videos folder in grid view: eleven videos with colorful posters, and the details panel of birthday-2026.mp4 open on the right with a large poster, its size, a duration of 0:07 and the Open, Download and Move to trash buttons" width="400"></a><br><sub>Video previews: a poster from each video, and its duration.</sub></td></tr>
+<tr><td valign="top" width="50%"><a href="docs/images/reminders-list.png"><img src="docs/images/reminders-list.png" alt="Reminders in French: the lists with their counts, the reminders grouped by day with an overdue one in red, and an open reminder with its date, its repeat and a linked file" width="400"></a><br><sub>Reminders, with a date and a repeat; the late ones in red.</sub></td><td valign="top" width="50%"><a href="docs/images/convert-activity.png"><img src="docs/images/convert-activity.png" alt="Convert in French: a list of six files with Vacances.webp selected and its details on the right, and the Activity panel showing a video being converted at 6 percent and a picture converted to Vacances.webp" width="400"></a><br><sub>Convert a picture or a video from its menu, with the progress in Activity.</sub></td></tr>
+<tr><td valign="top" width="50%"><a href="docs/images/shared-links.png"><img src="docs/images/shared-links.png" alt="The Shared page in French for the user &quot;alex&quot;: six links, two drop links (Depots and Depots-expire, files received 0 and 0 of 2) and four share links (corbeille.bin, expire.bin, the folder Projet with 0 of 2 downloads, and rapport.bin with a password), each with its end date and buttons to see the received files, copy, edit and disable" width="400"></a><br><sub>The Shared page: your share links and drop links.</sub></td><td valign="top" width="50%"><a href="docs/images/storage-map.png"><img src="docs/images/storage-map.png" alt="The Storage page, Biggest folders: a map of the Photos folder with five rectangles (Holiday 2026 Portugal, Holiday 2025 Spain, Holiday 2024 Italy, Birthdays and Garden) sized by their weight in megabytes and percent, and the same five folders as a list below" width="400"></a><br><sub>Storage: the biggest folders as a map you can click into.</sub></td></tr>
+<tr><td valign="top" width="50%"><a href="docs/images/storage-page.png"><img src="docs/images/storage-page.png" alt="The Storage page: three groups of duplicate files with a tick box on each copy and a &quot;Keep this one&quot; button, then the old files, with the filter 1 year, 2 years or 5 years" width="400"></a><br><sub>Storage: duplicates to clear, and files nobody changed for a year.</sub></td><td valign="top" width="50%"><a href="docs/images/home-phone-dark.png"><img src="docs/images/home-phone-dark.png" alt="The home page on a phone in dark mode: the used storage, the file categories and the 3D box of the space" width="200"></a><br><sub>On a phone, in dark mode.</sub></td></tr>
+<tr><td valign="top" width="50%"><a href="docs/images/setup.png"><img src="docs/images/setup.png" alt="Step 2 of the setup wizard, Who is Orrby for: the choice between for me and my family, and for a team" width="400"></a><br><sub>The setup wizard.</sub></td></tr>
+</table>
 
-![Customize on the home page: each block dashed with Move up, Move down and Hide on top, the hidden blocks listed under Available blocks, and the Save bar counting 3 changes](docs/images/home-customize.png)
-
-The explorer in grid view, with thumbnails and a details panel.
-
-![The explorer in grid view: photo thumbnails of a vacation folder, and a details panel with a large preview of the selected photo](docs/images/files-grid.png)
-
-Photos open in a full-screen viewer.
-
-![A landscape photo open in the viewer, with download, edit, delete and info buttons, zoom controls, and arrows to the previous and next photos](docs/images/viewer.png)
-
-| On a phone, in dark mode | The setup wizard |
-| --- | --- |
-| <img src="docs/images/home-phone-dark.png" alt="The home page on a phone in dark mode: the used storage, the file categories and the 3D box of the space" width="260"> | <img src="docs/images/setup.png" alt="Step 2 of the setup wizard, Who is Orrby for: the choice between for me and my family, and for a team" width="420"> |
-
-The Ctrl+K palette finds files, folders and notes as you type, here for "birthday".
-
-![The Ctrl+K palette over the file list, with the word "birthday" typed: one folder (Birthdays), three files (a video, a PDF and a text file) and two notes (Birthday party plan and Birthday cake ideas), each with its path or its first line](docs/images/palette.png)
-
-With the Video previews component, every video shows a poster taken from the video itself, and the details panel gives its duration.
-
-![The Videos folder in grid view: eleven videos with colorful posters, and the details panel of birthday-2026.mp4 open on the right with a large poster, its size, a duration of 0:07 and the Open, Download and Move to trash buttons](docs/images/video-previews.png)
-
-Reminders keep things to do with a date and a repeat, in lists for today, what is planned and what is done; the late ones are in red and counted in the menu.
-
-![Reminders in French: the lists with their counts, the reminders grouped by day with an overdue one in red, and an open reminder with its date, its repeat and a linked file](docs/images/reminders-list.png)
-
-With the Convert component, a picture or a video is converted from its menu; the Activity panel shows the progress and, when it is done, the new file.
-
-![Convert in French: a list of six files with Vacances.webp selected and its details on the right, and the Activity panel showing a video being converted at 6 percent and a picture converted to Vacances.webp](docs/images/convert-activity.png)
-
-The Shared page lists the links you made: share links of files and folders, with their end date, their downloads and their password, and drop links with the files received; each can be copied, changed or disabled.
-
-![The Shared page in French for the user "alex": six links, two drop links (Depots and Depots-expire, files received 0 and 0 of 2) and four share links (corbeille.bin, expire.bin, the folder Projet with 0 of 2 downloads, and rapport.bin with a password), each with its end date and buttons to see the received files, copy, edit and disable](docs/images/shared-links.png)
-
-The Storage page shows the biggest folders as a map, here the folders of Photos: the area of each rectangle is the room the folder takes, and a click goes down into it.
-
-![The Storage page, Biggest folders: a map of the Photos folder with five rectangles (Holiday 2026 Portugal, Holiday 2025 Spain, Holiday 2024 Italy, Birthdays and Garden) sized by their weight in megabytes and percent, and the same five folders as a list below](docs/images/storage-map.png)
-
-The Storage page, for a mounted space: the duplicates, where you tick the copies to move to the trash ("Keep this one" ticks the others, and one copy always stays), and the files nobody has changed for a year.
-
-![The Storage page: three groups of duplicate files with a tick box on each copy and a "Keep this one" button, then the old files, with the filter 1 year, 2 years or 5 years](docs/images/storage-page.png)
+</details>
 
 ## Quick start
 
@@ -112,12 +83,12 @@ With Docker Compose (amd64 and arm64):
 mkdir orrby && cd orrby
 curl -fsSL https://raw.githubusercontent.com/quelquun667/orrby/main/deploy/docker-compose.yml -o docker-compose.yml
 docker compose up -d
-docker logs orrby | grep setup_code   # the setup code the wizard asks for
+docker logs orrby 2>&1 | grep setup_code | tail -n 1   # the setup code the wizard asks for
 ```
 
 The code line is written about a tenth of a second after the container starts: typed by hand the `grep` finds it, but in a script put a `sleep 2` between the two commands.
 
-To show folders the server already has (movies, photos, a NAS share), mount them now, before the wizard: its **Storage** step offers only the folders mounted at that moment. Write the `docker-compose.override.yml` of [Existing folders on the server](docs/installation.md#existing-folders-on-the-server), run `docker compose up -d` again, and read the setup code again with the same `grep`: it changes at each restart, so take the last line.
+To show folders the server already has (movies, photos, a NAS share), mount them now, before the wizard: its **Storage** step offers only the folders mounted at that moment. Write the `docker-compose.override.yml` of [Existing folders on the server](docs/installation.md#existing-folders-on-the-server), run `docker compose up -d` again, and read the setup code again with the same command: it changes at each restart.
 
 Then open `http://<server-ip>:8080`, enter the setup code, and follow the wizard. To add the other people and choose who sees the existing folders, see [After the wizard](docs/installation.md#after-the-wizard). Without Docker, behind a reverse proxy, or with systemd: [docs/installation.md](docs/installation.md).
 
@@ -144,10 +115,10 @@ Build and run the Docker image locally:
 ```bash
 make docker
 ORRBY_IMAGE_TAG=dev docker compose -f deploy/docker-compose.yml up -d
-docker logs orrby | grep setup_code   # the setup code the wizard asks for
+docker logs orrby 2>&1 | grep setup_code | tail -n 1   # the setup code the wizard asks for
 ```
 
-On a fresh instance, Orrby prints a one-time setup code in its logs (the `setup_code` field), and the setup wizard asks for it first: only someone who can read the server's logs can create the first administrator. The code changes at each restart until setup is done. With `ORRBY_BASE_URL` set, the same log line has a `setup_url` link that fills the code in.
+On a fresh instance, Orrby prints a one-time setup code in its logs (the `setup_code` field), and the setup wizard asks for it first: only someone who can read the server's logs can create the first administrator. The code changes at each restart until setup is done, and is good for one hour after its last use: past that, Orrby prints a new one when the wizard is used. With `ORRBY_BASE_URL` set, the same log line has a `setup_url` link that fills the code in.
 
 ## Configuration
 

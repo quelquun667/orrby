@@ -6,8 +6,9 @@
 
 	/*
 	 * Before the steps: the setup code Orrby printed in its logs, and where to
-	 * find it. The commands keep only the code's lines: every request is
-	 * logged too, so the code soon scrolls out of a plain `docker logs`. `problem` is the server's answer (wrong code, too many tries,
+	 * find it. The commands keep only the last line with a code: every request
+	 * is logged too, so the code soon scrolls out of a plain `docker logs`, and
+	 * a new code follows each restart and each expired code (an hour). `problem` is the server's answer (wrong code, too many tries,
 	 * a restart that changed the code); `error` is the field's own check.
 	 */
 	let {
@@ -25,8 +26,14 @@
 	} = $props();
 
 	const COMMANDS = [
-		{ label: m.setup_code_where_docker, command: 'docker logs orrby | grep setup_code' },
-		{ label: m.setup_code_where_other, command: 'journalctl -u orrby | grep setup_code' }
+		{
+			label: m.setup_code_where_docker,
+			command: 'docker logs orrby 2>&1 | grep setup_code | tail -n 1'
+		},
+		{
+			label: m.setup_code_where_other,
+			command: 'sudo journalctl -u orrby | grep setup_code | tail -n 1'
+		}
 	];
 </script>
 

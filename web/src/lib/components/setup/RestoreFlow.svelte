@@ -195,6 +195,7 @@
 						failure.code === 'backup_no_space'
 							? m.restore_err_no_space()
 							: failure.code === 'setup_code_invalid' ||
+								  failure.code === 'setup_code_expired' ||
 								  failure.code === 'setup_done' ||
 								  failure.code === 'upload_busy'
 								? restoreErrorText(failure.code)
@@ -247,7 +248,11 @@
 		} catch (error) {
 			if (error instanceof ApiError) {
 				// A code already handled by the wizard (a lost code) leaves the screen as it is.
-				if (error.code !== 'setup_code_invalid' && error.code !== 'setup_done') {
+				if (
+					error.code !== 'setup_code_invalid' &&
+					error.code !== 'setup_code_expired' &&
+					error.code !== 'setup_done'
+				) {
 					problem = restoreErrorText(error.code);
 					if (error.code === 'backup_not_found') void load();
 				}
@@ -275,7 +280,11 @@
 				if (error.code === 'restore_running') {
 					// Already running (another tab): follow it.
 					go('running');
-				} else if (error.code !== 'setup_code_invalid' && error.code !== 'setup_done') {
+				} else if (
+					error.code !== 'setup_code_invalid' &&
+					error.code !== 'setup_code_expired' &&
+					error.code !== 'setup_done'
+				) {
 					problem = restoreErrorText(error.code);
 				}
 			} else problem = m.restore_err_generic();

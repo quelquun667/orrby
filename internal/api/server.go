@@ -77,6 +77,10 @@ type Options struct {
 	// Mounts runs the mounted spaces (nil: a stub manager that knows none).
 	Mounts         space.Mounts
 	TrustedProxies []netip.Prefix
+	// PrintSetupCode writes a setup code in the log: the one drawn at startup
+	// (Server.PrintSetupCode) and each one that replaces an expired code. Nil
+	// prints nothing.
+	PrintSetupCode func(code string)
 	// PasswordParams are the argon2id costs for new hashes; zero means
 	// auth.DefaultParams. Tests lower them.
 	PasswordParams auth.Params
@@ -341,9 +345,17 @@ type Server struct {
 	proxyPeers proxyPeers
 
 	// setupCode is the code the setup routes require (auth.NewSetupCode), ""
-	// once setup is done.
-	setupMu   sync.Mutex
-	setupCode string
+	// once setup is done. setupCodeAt is when it was printed (drawn, until
+	// PrintSetupCode), then when a request last sent it or a restore download
+	// last ran or ended: the code expires an hour after it; expiredSetupCode is the one it replaced when it
+	// expired (renewSetupCode), so a late request with it still hears
+	// "expired". printSetupCode is Options.PrintSetupCode. setupMu also orders
+	// the log lines: the last one printed is always the code in force.
+	setupMu          sync.Mutex
+	setupCode        string
+	setupCodeAt      time.Time
+	expiredSetupCode string
+	printSetupCode   func(code string)
 
 	// xffWarning logs the ORRBY_TRUSTED_PROXIES hint once (one server per
 	// process).
@@ -478,6 +490,8 @@ func NewServer(o Options) (*Server, error) {
 		reauthByUser:      auth.NewLimiter(reauthMaxPerUser, reauthUserWindow, limiterMaxKeys),
 		storageTestSlots:  make(chan struct{}, storageTestMaxRunning),
 		setupCode:         setupCode,
+		setupCodeAt:       time.Now(),
+		printSetupCode:    o.PrintSetupCode,
 		now:               time.Now,
 		checker:           checkup.Checker{TestS3: storage.TestS3},
 		newS3:             func(c storage.S3Config) (storage.Storage, error) { return storage.NewS3(c) },

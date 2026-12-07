@@ -96,6 +96,9 @@ export type LdapSettingsProblem =
  *    wrong. After 10 wrong codes from one client in 15 minutes, the setup
  *    routes answer `rate_limited` (429) for the rest of that window, even
  *    with the right code; right codes do not count.
+ *  - `setup_code_expired` (403): the setup code was printed an hour ago or
+ *    more. The request that finds it so, right code or not, makes Orrby print
+ *    a new one in its logs; the expired code then always gets this answer.
  *  - `invalid_credentials` (401): wrong username or password, or a disabled
  *    account. Never says which one.
  *  - `unauthenticated` (401): no valid session.
@@ -229,6 +232,7 @@ export type ServerErrorCode =
 	| 'not_local'
 	| 'self_two_factor'
 	| 'setup_code_invalid'
+	| 'setup_code_expired'
 	| 'invalid_credentials'
 	| 'unauthenticated'
 	| 'forbidden'

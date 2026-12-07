@@ -160,6 +160,77 @@ func (s *Server) clearSetupCode() {
 	s.setupMu.Lock()
 	defer s.setupMu.Unlock()
 	s.setupCode = ""
+	s.expiredSetupCode = ""
+}
+
+// PrintSetupCode prints the setup code in the log (Options.PrintSetupCode)
+// while setup is not done, and starts its hour (auth.SetupCodeLifetime).
+// Orrby calls it once, at startup.
+func (s *Server) PrintSetupCode() {
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	if s.setupCode == "" {
+		return
+	}
+	s.setupCodeAt = s.now()
+	if s.printSetupCode != nil {
+		s.printSetupCode(s.setupCode)
+	}
+}
+
+// touchSetupCode starts the code's hour again, when code is the code in force
+// (code "": whatever it is, if setup is not done).
+func (s *Server) touchSetupCode(code string) {
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	if s.setupCode != "" && (code == "" || s.setupCode == code) {
+		s.setupCodeAt = s.now()
+	}
+}
+
+// renewSetupCode returns the setup code, "" once setup is done. A code that
+// nobody has used for auth.SetupCodeLifetime or more (setupCodeAt: when it
+// was printed, then when a request last sent it) is replaced first: a new
+// one is drawn and printed like the first, and expired is true. It does not
+// expire while a restore download from a bucket runs: the wizard may wait
+// for it for hours, and the hour starts again when it ends. Nothing is drawn
+// while nobody asks, so an idle instance does not fill its log; under
+// setupMu, requests that come together after the hour draw one code only.
+// The limiter on wrong codes is left as it is.
+func (s *Server) renewSetupCode() (code string, expired bool, err error) {
+	// Read before setupMu: runDownload holds restore.mu, then touches the code.
+	downloading := s.downloading() != ""
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	if s.setupCode == "" {
+		return "", false, nil
+	}
+	if downloading {
+		s.setupCodeAt = s.now()
+		return s.setupCode, false, nil
+	}
+	if !auth.SetupCodeExpired(s.setupCodeAt, s.now()) {
+		return s.setupCode, false, nil
+	}
+	fresh, err := auth.NewSetupCode()
+	if err != nil {
+		return "", false, err
+	}
+	s.expiredSetupCode = s.setupCode
+	s.setupCode = fresh
+	s.setupCodeAt = s.now()
+	if s.printSetupCode != nil {
+		s.printSetupCode(fresh)
+	}
+	return fresh, true, nil
+}
+
+// typedExpiredSetupCode reports whether typed is the code that the last
+// renewal replaced.
+func (s *Server) typedExpiredSetupCode(typed string) bool {
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	return auth.SetupCodeMatches(s.expiredSetupCode, typed)
 }
 
 // requireSetupCode lets a request through only when its X-Setup-Code header
@@ -168,13 +239,18 @@ func (s *Server) clearSetupCode() {
 // code gives its count back, and the client stays in the limiter's table, so
 // a flood of wrong codes from elsewhere cannot push it out.
 //
+// A code that nobody has used for an hour or more (a right code sent starts
+// the hour again) is replaced by the first request that passes the limiter, right code or not (renewSetupCode), and that request,
+// like any later one with the replaced code, gets 403 setup_code_expired.
+// The replaced code gives its count back like a right one; any other code
+// stays counted as wrong.
+//
 // No code means setup is done: one that finished after this request passed
 // refuseIfSetupDone clears it (clearSetupCode). The answer is then 409
 // setup_done, as if the request had come a moment later, not 403: the caller
 // sent the right code, and it is not counted as a wrong one.
 func (s *Server) requireSetupCode(w http.ResponseWriter, r *http.Request) bool {
-	code := s.SetupCode()
-	if code == "" {
+	if s.SetupCode() == "" {
 		writeError(w, http.StatusConflict, "setup_done", "Setup has already been done.")
 		return false
 	}
@@ -184,12 +260,33 @@ func (s *Server) requireSetupCode(w http.ResponseWriter, r *http.Request) bool {
 		writeRateLimited(w, wait)
 		return false
 	}
-	if !auth.SetupCodeMatches(code, r.Header.Get(setupCodeHeader)) {
+	typed := r.Header.Get(setupCodeHeader)
+	code, renewed, err := s.renewSetupCode()
+	if err != nil {
+		attempt.Undo()
+		s.internalError(w, r, err)
+		return false
+	}
+	if code == "" {
+		attempt.Undo()
+		writeError(w, http.StatusConflict, "setup_done", "Setup has already been done.")
+		return false
+	}
+	if stale := s.typedExpiredSetupCode(typed); renewed || stale {
+		if stale {
+			attempt.UndoKeep()
+		}
+		writeError(w, http.StatusForbidden, "setup_code_expired",
+			"The setup code has expired. Orrby printed a new one in its logs.")
+		return false
+	}
+	if !auth.SetupCodeMatches(code, typed) {
 		writeError(w, http.StatusForbidden, "setup_code_invalid",
 			"The setup code is missing or wrong. Orrby prints it in its logs at startup.")
 		return false
 	}
 	attempt.UndoKeep() // the client keeps its place in the table, see auth.Attempt.UndoKeep
+	s.touchSetupCode(code)
 	return true
 }
 
