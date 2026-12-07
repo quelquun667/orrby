@@ -84,6 +84,12 @@
 
 	/** The "Who can use it" drafts that differ from what is stored. */
 	let access = $state.raw<PendingAccess>(noAccess);
+	/**
+	 * The last list edited per component, kept even when it equals what is
+	 * stored (switching to "Everyone" drops the draft, not the entries chosen),
+	 * and when its component is marked for removal (Undo gives the draft back).
+	 */
+	let kept = $state.raw<PendingAccess>(noAccess);
 	/** Why the server refused a list, per component, as a sentence for its card. */
 	let accessRefusals = $state.raw<Record<string, string>>({});
 
@@ -203,6 +209,7 @@
 		try {
 			list = await api.applyAddons(buildRequest(choices));
 			choices = emptyPending;
+			kept = noAccess;
 			void session.refreshAddons();
 			return true;
 		} catch (error) {
@@ -241,16 +248,28 @@
 	 * any more. True when all went through.
 	 */
 	async function saveAccess(): Promise<boolean> {
+		let savedAny = false;
+		try {
+			return await sendAccess(() => (savedAny = true));
+		} finally {
+			// A rule saved may leave this administrator out: the menu reads again, even if another list failed (W-2).
+			if (savedAny && !gone) void session.refreshAddons();
+		}
+	}
+
+	async function sendAccess(saved: () => void): Promise<boolean> {
 		for (const id of accessToSend(access)) {
 			try {
-				const saved = await api.saveAddonAccess(id, accessRequest(access[id]));
+				const stored = await api.saveAddonAccess(id, accessRequest(access[id]));
+				saved();
 				access = dropAccess(access, id);
+				kept = dropAccess(kept, id);
 				// The card shows what the server stored: the names and the count.
 				if (list) {
 					list = {
 						...list,
 						addons: list.addons.map((a) =>
-							a.id === id ? { ...a, access: saved.access } : a
+							a.id === id ? { ...a, access: stored.access } : a
 						)
 					};
 				}
@@ -274,9 +293,11 @@
 								? m.addons_access_err_too_many()
 								: why.kind === 'gone'
 									? m.addons_access_err_gone()
-									: why.kind === 'network'
-										? m.err_network()
-										: m.addons_access_err_generic()
+									: why.kind === 'not_found'
+										? m.addons_access_err_not_found()
+										: why.kind === 'network'
+											? m.err_network()
+											: m.addons_access_err_generic()
 				};
 				return false;
 			}
@@ -356,12 +377,15 @@
 		settings = noSettings;
 		refusals = {};
 		access = noAccess;
+		kept = noAccess;
 		accessRefusals = {};
 		failure = null;
 	}
 
 	/** An access block tells the page its draft: the page keeps it only while it differs from what is stored. */
 	function setList(addon: AdminAddon, draft: AccessDraft) {
+		// What was edited stays in memory, even when the page drops it for equalling what is stored.
+		kept = { ...kept, [addon.id]: draft };
 		const next = setAccess(access, addon, draft);
 		if (next === access) return;
 		const added = !(addon.id in access);
@@ -386,6 +410,23 @@
 			refusals = Object.fromEntries(Object.entries(refusals).filter(([key]) => key !== id));
 		}
 		if (added) pending.nudge();
+	}
+
+	/**
+	 * Undo: an add that is cancelled takes its list draft with it (the block is
+	 * gone, and a "nobody" rule must not be sent for a component never added);
+	 * a removal that is cancelled gives the list draft back.
+	 */
+	function undo(addon: AdminAddon) {
+		const was = cardStatus(addon, choices, settings, access);
+		choices = cancelChoice(choices, addon.id);
+		if (was === 'will_add') {
+			access = dropAccess(access, addon.id);
+			kept = dropAccess(kept, addon.id);
+		} else if (addon.id in kept) {
+			access = setAccess(access, addon, kept[addon.id]);
+		}
+		pending.nudge();
 	}
 
 	function add(addon: AdminAddon) {
@@ -548,10 +589,7 @@
 								onadd={() => add(addon)}
 								onremove={() => askRemove(addon)}
 								onerase={() => askRemove(addon)}
-								onundo={() => {
-									choices = cancelChoice(choices, addon.id);
-									pending.nudge();
-								}}
+								onundo={() => undo(addon)}
 							>
 								{@const shown = cardStatus(addon, choices, settings, access)}
 								{@const loader =
@@ -561,6 +599,8 @@
 									<AddonAccessBlock
 										{addon}
 										draft={access[addon.id] ?? null}
+										kept={kept[addon.id] ?? null}
+										onreload={() => void reread()}
 										refusal={accessRefusals[addon.id] ?? null}
 										disabled={pending.saving}
 										onchange={(draft) => setList(addon, draft)}

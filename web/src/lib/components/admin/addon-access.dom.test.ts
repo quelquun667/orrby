@@ -107,7 +107,7 @@ describe('the block of who can use a component', () => {
 		expect(preview).not.toHaveBeenCalled();
 	});
 
-	it('says nobody can use it when "chosen" has no entry, and that you are left out, without a call', async () => {
+	it('says nobody can use it, once, when "chosen" has no entry, without a call', async () => {
 		open(everyone);
 		radios()[1].click();
 		flushSync();
@@ -115,9 +115,8 @@ describe('the block of who can use a component', () => {
 		expect(document.querySelector('[data-warning="nobody"]')?.textContent).toContain(
 			m.addons_access_nobody()
 		);
-		expect(document.querySelector('[data-warning="outside"]')?.textContent).toContain(
-			m.addons_access_not_you()
-		);
+		// An empty list says it once: "you are not in it" would repeat it (W-5).
+		expect(document.querySelector('[data-warning="outside"]')).toBeNull();
 		expect(preview).not.toHaveBeenCalled();
 	});
 
@@ -307,5 +306,108 @@ describe('the keyboard and the focus of the search field', () => {
 		flushSync();
 		expect(chips().map((c) => c.dataset.entry)).toEqual(['group']);
 		expect(document.activeElement).toBe(field());
+	});
+});
+
+/** Picks the first group of the search, as a person does. */
+async function pickCompta() {
+	type('Com');
+	await wait(300);
+	press('ArrowDown');
+	press('Enter');
+}
+
+describe('a draft keeps what the person did', () => {
+	it('gives the entries back when "Everyone" is chosen and then "Chosen" again (W-4)', async () => {
+		open(everyone);
+		await choose();
+		await pickCompta();
+		expect(chips()).toHaveLength(1);
+
+		// "Everyone" equals what is stored: the page drops the draft, the block keeps the entries.
+		radios()[0].click();
+		flushSync();
+		expect(radios().map((r) => r.checked)).toEqual([true, false]);
+		radios()[1].click();
+		flushSync();
+		expect(chips().map((c) => c.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+			'Groupe Compta'
+		]);
+	});
+});
+
+describe('the count of a draft', () => {
+	it('shows "..." from each change until the answer, never the count of the older draft (W-5)', async () => {
+		const answers: ((value: AddonAccessPreview) => void)[] = [];
+		preview.mockImplementation(
+			() => new Promise<AddonAccessPreview>((resolve) => answers.push(resolve))
+		);
+		open(everyone);
+		await choose();
+		await pickCompta();
+		await wait(PREVIEW_DELAY_MS);
+		expect(document.querySelector('[data-counting]')?.textContent).toBe('…');
+		answers[0]({ people: 1, includesYou: true });
+		await wait(0);
+		expect(document.querySelector('[data-counting]')).toBeNull();
+		expect(document.querySelector('[data-people]')?.textContent?.trim()).toBe(
+			m.addons_access_count({ count: 1 })
+		);
+
+		// The next change: the old count is gone at once, not 300 ms and an answer later.
+		type('sa');
+		await wait(300);
+		press('ArrowDown');
+		press('Enter');
+		expect(document.querySelector('[data-people]')).toBeNull();
+		expect(document.querySelector('[data-counting]')?.textContent).toBe('…');
+	});
+
+	it('leaves the count out, without waiting for it, when it cannot be read', async () => {
+		preview.mockRejectedValue(new Error('down'));
+		open(everyone);
+		await choose();
+		await pickCompta();
+		await wait(PREVIEW_DELAY_MS + 10);
+		expect(document.querySelector('[data-counting]')).toBeNull();
+		expect(document.querySelector('[data-people]')).toBeNull();
+	});
+});
+
+describe('the search field and the list it controls', () => {
+	it('points aria-controls at the list only while the list is there (W-9)', async () => {
+		open(everyone);
+		await choose();
+		type('o');
+		await wait(300);
+		const list = document.querySelector('[role="listbox"]')!;
+		expect(field().getAttribute('aria-controls')).toBe(list.id);
+
+		principals.mockResolvedValue({ principals: [] });
+		type('zzz');
+		await wait(300);
+		expect(document.querySelector('[role="listbox"]')).toBeNull();
+		expect(field().getAttribute('aria-controls')).toBeNull();
+	});
+});
+
+describe('a rule that could not be read (D-1)', () => {
+	it('says so and offers to read again, with no list to change', () => {
+		const onreload = vi.fn();
+		instance = mount(Host, {
+			target: document.body,
+			props: { addon: { ...addon(everyone), access: null }, onreload }
+		});
+		flushSync();
+		expect(text()).toContain(m.addons_access_unreadable());
+		expect(radios()).toHaveLength(0);
+		expect(field()).toBeNull();
+		const retry = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+			(b) => b.textContent?.trim() === m.action_retry()
+		)!;
+		retry.click();
+		flushSync();
+		expect(onreload).toHaveBeenCalledTimes(1);
+		expect(preview).not.toHaveBeenCalled();
 	});
 });

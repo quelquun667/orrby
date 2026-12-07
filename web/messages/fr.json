@@ -4588,6 +4588,8 @@
 	"addons_access_err_gone": "Ce composant n’a pas de liste : il sert le serveur, pas les personnes.",
 	"addons_access_err_too_many": "La liste est trop longue. Utilisez un groupe : 200 groupes et personnes au plus.",
 	"addons_access_err_generic": "La liste n’a pas été enregistrée. Réessayez.",
+	"addons_access_err_not_found": "Ce composant n’existe plus. Rechargez la page.",
+	"addons_access_unreadable": "Impossible de lire qui peut l’utiliser.",
 	"addons_save_access": "Des listes « Qui peut l’utiliser » n’ont pas été enregistrées, et rien d’autre n’a été appliqué. Corrigez la carte signalée, puis enregistrez de nouveau.",
 	"users_addons_title": "Composants",
 	"users_addons_hint": "Ce que chaque personne peut utiliser. Pour changer la liste d’un composant, ouvrez Composants.",

@@ -215,4 +215,156 @@ describe('Administration > Components, who can use each component', () => {
 		expect(saveAddonAccess).not.toHaveBeenCalled();
 		expect(applyAddons).toHaveBeenCalledTimes(1);
 	});
+
+	it('cancelling an add drops its list draft: Save sends no list for a component never added (W-1)', async () => {
+		await add('reminders');
+		await chooseList('reminders');
+		expect(pending.count).toBe(2);
+		undo('reminders');
+		expect(block('reminders')).toBeNull();
+		expect(pending.count).toBe(0);
+
+		await pending.save();
+		await settle();
+		expect(saveAddonAccess).not.toHaveBeenCalled();
+		expect(applyAddons).not.toHaveBeenCalled();
+	});
+
+	it('cancelling an add and adding it again starts from "Everyone", as a card never touched', async () => {
+		await add('reminders');
+		await chooseList('reminders');
+		undo('reminders');
+		await add('reminders');
+		expect(radios('reminders').map((r) => r.checked)).toEqual([true, false]);
+		expect(pending.count).toBe(1);
+	});
+
+	it('reads the menu again after a list is saved, even when no component is added or removed (W-2)', async () => {
+		await chooseList('notes');
+		await pending.save();
+		await settle();
+		expect(saveAddonAccess).toHaveBeenCalledTimes(1);
+		expect(applyAddons).not.toHaveBeenCalled();
+		expect(session.refreshAddons).toHaveBeenCalledTimes(1);
+	});
+
+	it('reads the menu again when one list went through and a later one was refused (W-2)', async () => {
+		await add('reminders');
+		await chooseList('notes');
+		await chooseList('reminders');
+		saveAddonAccess
+			.mockImplementationOnce(async (id: string) => ({ id, access: everyone }))
+			.mockRejectedValueOnce(new ApiError(500, 'internal', 'Internal error.'));
+		await pending.save();
+		await settle();
+		expect(saveAddonAccess).toHaveBeenCalledTimes(2);
+		expect(session.refreshAddons).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not read the menu again when no list went through (W-2)', async () => {
+		await chooseList('notes');
+		saveAddonAccess.mockRejectedValueOnce(new ApiError(500, 'internal', 'Internal error.'));
+		await pending.save();
+		await settle();
+		expect(session.refreshAddons).not.toHaveBeenCalled();
+	});
+
+	it('gives the entries back when "Everyone" and then "chosen" are clicked, and after an Undo of a removal (W-4)', async () => {
+		vi.spyOn(api.teams.access, 'principals').mockResolvedValue({
+			principals: [{ kind: 'group', id: 2, name: 'Compta' }]
+		});
+		await chooseList('notes');
+		const field = card('notes').querySelector<HTMLInputElement>('input[role="combobox"]')!;
+		field.focus();
+		await settle();
+		card('notes').querySelector<HTMLElement>('[role="option"]')!.click();
+		await settle();
+		expect(card('notes').querySelectorAll('[data-entry]')).toHaveLength(1);
+
+		radios('notes')[0].click();
+		await settle();
+		radios('notes')[1].click();
+		await settle();
+		expect(card('notes').querySelectorAll('[data-entry]')).toHaveLength(1);
+		expect(pending.count).toBe(1);
+
+		// Remove the component, then change one's mind: the list draft comes back.
+		const name = m.addon_notes_name();
+		card('notes')
+			.querySelector<HTMLButtonElement>(
+				`button[aria-label="${m.addons_action_remove_named({ name })}"]`
+			)!
+			.click();
+		await settle();
+		document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click();
+		await settle();
+		expect(pending.count).toBe(1);
+		undo('notes');
+		expect(pending.count).toBe(1);
+		expect(card('notes').querySelectorAll('[data-entry]')).toHaveLength(1);
+		await pending.save();
+		await settle();
+		expect(saveAddonAccess).toHaveBeenCalledWith('notes', {
+			everyone: false,
+			users: [],
+			groups: [2]
+		});
+	});
+
+	it('says that the component no longer exists on a 404 addon_not_found, not that it serves the server (W-6)', async () => {
+		await chooseList('notes');
+		saveAddonAccess.mockRejectedValueOnce(
+			new ApiError(404, 'addon_not_found', 'No such component.')
+		);
+		await pending.save();
+		await settle();
+		const refusal = card('notes').querySelector('[data-refusal]')?.textContent;
+		expect(refusal).toContain(m.addons_access_err_not_found());
+		expect(refusal).not.toContain(m.addons_access_err_gone());
+		saveAddonAccess.mockRejectedValueOnce(
+			new ApiError(400, 'addon_for_server', 'Serves the server.')
+		);
+		await pending.save();
+		await settle();
+		expect(card('notes').querySelector('[data-refusal]')?.textContent).toContain(
+			m.addons_access_err_gone()
+		);
+	});
+
+	it('a component of the people whose rule could not be read says so, and reads again on request (D-1)', async () => {
+		const unreadable = list();
+		unreadable.addons[1] = addon('notes', { access: null });
+		const adminAddons = api.adminAddons as unknown as ReturnType<typeof vi.spyOn>;
+		adminAddons.mockResolvedValueOnce(unreadable);
+		pending.discard();
+		void unmount(instance!);
+		document.body.innerHTML = '';
+		instance = mount(Page, { target: document.body });
+		await settle();
+
+		expect(block('notes')?.hasAttribute('data-unreadable')).toBe(true);
+		expect(card('notes').textContent).toContain(m.addons_access_unreadable());
+		expect(radios('notes')).toHaveLength(0);
+		expect(pending.count).toBe(0);
+
+		const reads = adminAddons.mock.calls.length;
+		const retry = [...card('notes').querySelectorAll<HTMLButtonElement>('button')].find(
+			(b) => b.textContent?.trim() === m.action_retry()
+		)!;
+		retry.click();
+		await settle();
+		expect(adminAddons).toHaveBeenCalledTimes(reads + 1);
+		expect(block('notes')?.hasAttribute('data-unreadable')).toBe(false);
+		expect(radios('notes')).toHaveLength(2);
+	});
 });
+
+function undo(id: string) {
+	const name = m[`addon_${id}_name` as 'addon_notes_name']();
+	card(id)
+		.querySelector<HTMLButtonElement>(
+			`button[aria-label="${m.addons_action_undo_named({ name })}"]`
+		)!
+		.click();
+	flushSync();
+}

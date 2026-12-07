@@ -112,6 +112,14 @@ describe('a draft of who can use a component', () => {
 		expect(showsAccess(addon(null), 'running')).toBe(false);
 	});
 
+	it('is shown for a component of the people whose rule could not be read: it decides by the audience (D-1)', () => {
+		const unreadable = { ...addon(everyone), access: null };
+		expect(showsAccess(unreadable, 'running')).toBe(true);
+		expect(showsAccess(unreadable, 'will_add')).toBe(true);
+		expect(showsAccess(unreadable, 'will_remove')).toBe(false);
+		expect(showsAccess({ ...addon(null), access: null }, 'running')).toBe(false);
+	});
+
 	it('marks a running card whose list changed', () => {
 		const a = addon(everyone);
 		const pending = setAccess(noAccess, a, { everyone: false, users: [], groups: [] });
@@ -126,7 +134,8 @@ describe('a draft of who can use a component', () => {
 		expect(refused(422, 'validation', { groups: 'unknown' }).kind).toBe('unknown');
 		expect(refused(422, 'validation', { entries: 'too_many' }).kind).toBe('too_many');
 		expect(refused(400, 'addon_for_server').kind).toBe('gone');
-		expect(refused(404, 'addon_not_found').kind).toBe('gone');
+		// A component this Orrby does not know is not the same as one that serves the server (W-6).
+		expect(refused(404, 'addon_not_found').kind).toBe('not_found');
 		expect(refused(401, 'unauthenticated').kind).toBe('session');
 		expect(accessFailure(new ApiError(0, 'network', 'x')).kind).toBe('network');
 		expect(accessFailure(new Error('boom')).kind).toBe('other');
