@@ -10,7 +10,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { errorMessage } from './errors.ts';
 	import type { Reminder, RemindersApi } from './types';
-	import { formatDue } from './view.ts';
+	import { browserZone, formatDue } from './view.ts';
 
 	/*
 	 * "+ Link" > "Link a reminder", from the details panel of a file or folder:
@@ -96,7 +96,7 @@
 	async function createAndLink() {
 		busy = true;
 		try {
-			const r = await api.createReminder({ title: name.slice(0, 300) || '…' });
+			const r = await api.createReminder({ title: name.slice(0, 300) || '…', homeTz: browserZone() });
 			await api.linkReminder(r.id, nodeId);
 			toast.success(m.reminders_linkdialog_created({ name }));
 			open = false;

@@ -21,7 +21,15 @@
 	import NewReminderDialog from './NewReminderDialog.svelte';
 	import ReminderDetail from './ReminderDetail.svelte';
 	import type { Reminder, ReminderListName, RemindersApi, ReminderSummary } from './types';
-	import { endOfDay, formatDay, formatDue, groupByDay, isOverdue, type Group } from './view.ts';
+	import {
+		browserZone,
+		endOfDay,
+		formatDay,
+		formatDue,
+		groupByDay,
+		isOverdue,
+		type Group
+	} from './view.ts';
 
 	/*
 	 * The screens of the Reminders component, at `/a/reminders` and
@@ -117,7 +125,7 @@
 
 	async function toggle(r: Reminder) {
 		try {
-			const next = await api.updateReminder(r.id, { done: !r.done });
+			const next = await api.updateReminder(r.id, { done: !r.done, homeTz: browserZone() });
 			if (!r.done && next.done)
 				toast.success(
 					m.reminders_done_toast({ title: shownTitle(r, m.device_untitled()) })

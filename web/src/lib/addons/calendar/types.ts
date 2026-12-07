@@ -124,6 +124,8 @@ export interface EventInput extends RuleInput {
 	start?: WallClock;
 	end?: WallClock;
 	tz?: string;
+	/** The browser's zone, sent apart from `tz`: the zone of the floating times a device writes next. */
+	homeTz?: string;
 	/** Not with an occurrence. */
 	repeat?: Repeat;
 	/** The last day of a repeating event ("2026-06-30"); "" takes it away. Not with an occurrence. */

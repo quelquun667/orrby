@@ -575,3 +575,121 @@ describe('the message of the server when the last day is before the first', () =
 		expect(toast.error).toHaveBeenCalledWith('The repeat stops before its first day.');
 	});
 });
+
+describe('what the review of the web asked for (REV160)', () => {
+	const base: CalendarEvent = {
+		...series,
+		occurrence: null,
+		repeat: 'none',
+		until: null,
+		exceptions: undefined,
+		rule: null
+	};
+	const withEvent = (over: Partial<CalendarEvent>) => {
+		const api = fakeApi();
+		api.getEvent.mockImplementation(async () => ({ ...base, ...over }));
+		return api;
+	};
+	const edit: DialogTarget = { kind: 'edit', id: '7', occurrence: null };
+	const browser = Intl.DateTimeFormat().resolvedOptions().timeZone;
+	const save = (dialog: HTMLElement) =>
+		dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+	const choose = async (dialog: HTMLElement, freq: string) => {
+		await setValue(dialog.querySelector<HTMLSelectElement>('#event-repeat')!, freq);
+	};
+	const endRadio = (dialog: HTMLElement, index: number) =>
+		dialog.querySelectorAll<HTMLInputElement>('input[name="event-end"]')[index];
+
+	it('does not send the title of an event that has none until one is typed', async () => {
+		const api = withEvent({ title: '', untitled: true });
+		const { dialog } = await open(edit, api);
+		dialog.querySelector<HTMLFormElement>('form')!.requestSubmit();
+		await settle();
+		expect(api.updateEvent.mock.calls[0][1]).not.toHaveProperty('title');
+	});
+
+	it('sends the title of an untitled event once one is typed', async () => {
+		const api = withEvent({ title: '', untitled: true });
+		const { dialog } = await open(edit, api);
+		await setValue(dialog.querySelector<HTMLInputElement>('#event-title')!, 'Dentist');
+		dialog.querySelector<HTMLFormElement>('form')!.requestSubmit();
+		await settle();
+		expect(api.updateEvent.mock.calls[0][1]).toMatchObject({ title: 'Dentist' });
+	});
+
+	it('keeps Save off for an end "On" without a date and for "After" without a number, and says why', async () => {
+		const { dialog } = await open({ kind: 'new', day: '2026-11-20' });
+		await setValue(dialog.querySelector<HTMLInputElement>('#event-title')!, 'Dentist');
+		await choose(dialog, 'daily');
+		expect(save(dialog).disabled).toBe(false);
+		endRadio(dialog, 1).click();
+		await settle();
+		const until = dialog.querySelector<HTMLInputElement>('#event-until')!;
+		await setValue(until, '');
+		expect(save(dialog).disabled).toBe(true);
+		expect(until.getAttribute('aria-invalid')).toBe('true');
+		expect(dialog.querySelector('#event-until-error')?.textContent).not.toBe('');
+		await setValue(until, '2026-12-01');
+		expect(save(dialog).disabled).toBe(false);
+		endRadio(dialog, 2).click();
+		await settle();
+		const count = dialog.querySelector<HTMLInputElement>('#event-count')!;
+		await setValue(count, '');
+		expect(save(dialog).disabled).toBe(true);
+		expect(count.getAttribute('aria-invalid')).toBe('true');
+		endRadio(dialog, 0).click();
+		await settle();
+		expect(save(dialog).disabled).toBe(false);
+	});
+
+	it('keeps Save off for a repeat the check refuses', async () => {
+		const { dialog } = await open({ kind: 'new', day: '2026-11-20' });
+		await setValue(dialog.querySelector<HTMLInputElement>('#event-title')!, 'Dentist');
+		await choose(dialog, 'daily');
+		await setValue(dialog.querySelector<HTMLInputElement>('#event-interval')!, '0');
+		expect(save(dialog).disabled).toBe(true);
+	});
+
+	it('shows a title cut on the device as read-only', async () => {
+		const { dialog } = await open(edit, withEvent({ truncated: ['title'] }));
+		expect(dialog.querySelector<HTMLInputElement>('#event-title')!.readOnly).toBe(true);
+	});
+
+	it('says the zone of an event written in another zone', async () => {
+		const { dialog } = await open(edit, withEvent({ tz: 'America/New_York' }));
+		expect(dialog.querySelector('[data-slot="event-zone"]')?.textContent?.trim()).toBe(
+			'New York time (America/New_York)'
+		);
+	});
+
+	it('keeps quiet about the zone of an event written in the browser zone', async () => {
+		const { dialog } = await open(edit, withEvent({ tz: browser }));
+		expect(dialog.querySelector('[data-slot="event-zone"]')).toBeNull();
+	});
+
+	it('sends the zone of the browser apart, as homeTz', async () => {
+		const { dialog, api } = await open({ kind: 'new', day: '2026-11-20' });
+		await setValue(dialog.querySelector<HTMLInputElement>('#event-title')!, 'Dentist');
+		dialog.querySelector<HTMLFormElement>('form')!.requestSubmit();
+		await settle();
+		expect(api.createEvent.mock.calls[0][0]).toMatchObject({ homeTz: browser });
+	});
+
+	it('puts the focus on the repeat choice once the device rule is replaced', async () => {
+		const api = withEvent({ ruleForeign: 'FREQ=MONTHLY;BYDAY=MO,TU;BYSETPOS=1' });
+		const { dialog } = await open(edit, api);
+		[...dialog.querySelectorAll<HTMLButtonElement>('button')]
+			.find((b) => b.textContent?.trim() === 'Replace the rule')!
+			.click();
+		await settle();
+		const box = [
+			...document.querySelectorAll<HTMLElement>('[role="dialog"][data-state="open"]')
+		].find((d) => d.textContent?.includes('on all your devices'))!;
+		[...box.querySelectorAll<HTMLButtonElement>('button')]
+			.find((b) => b.textContent?.trim() === 'Replace')!
+			.click();
+		await settle();
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(document.activeElement).toBe(dialog.querySelector('#event-repeat'));
+	});
+});

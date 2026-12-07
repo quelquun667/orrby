@@ -58,6 +58,7 @@
 				title,
 				note,
 				due: hasDate ? { date, time, tz: browserZone() } : null,
+				homeTz: browserZone(),
 				...(hasDate && rule ? ruleInput(rule, false) : {})
 			});
 			open = false;

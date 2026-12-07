@@ -92,6 +92,8 @@ export interface ReminderInput extends RuleInput {
 	title?: string;
 	note?: string;
 	due?: Due | null;
+	/** The browser's zone, sent apart from `due.tz`: the zone of the floating times a device writes next. */
+	homeTz?: string;
 	repeat?: Repeat;
 	done?: boolean;
 }

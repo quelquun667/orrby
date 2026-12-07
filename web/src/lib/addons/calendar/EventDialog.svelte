@@ -244,7 +244,8 @@
 			description,
 			colour,
 			allDay,
-			tz: shown?.tz ?? browserZone()
+			tz: shown?.tz ?? browserZone(),
+			homeTz: browserZone()
 		};
 		try {
 			if (target.kind === 'new') {
