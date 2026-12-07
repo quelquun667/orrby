@@ -33,6 +33,12 @@ update, so nothing changes for anyone until a list is chosen.
   See [Who can use a component](docs/addons.md#who-can-use-a-component) and
   [what a device sees](docs/caldav.md#when-a-component-is-closed-to-you).
 
+### Fixed
+
+- **Right after signing in, the menu shows the components** (Notes,
+  Calendar, Reminders and the others), and My account its export, without
+  reloading the page.
+
 ## [1.6.0] - 2026-12-07
 
 The Calendar and the Reminders sync with phones and computers over CalDAV,
