@@ -50,9 +50,10 @@ var stateExempt = map[string]string{ //nolint:gosec // function names and their 
 // The calls that put a session in a request's context: only next to Enter.
 var sessionCtxExempt = map[string]string{
 	// Exported for the tests of the addon host, which have no request.
-	"internal/api/addons_route.go:ContextWithUser":     "tests",
-	"internal/api/addons_route.go:ContextWithAPIToken": "tests",
-	"internal/api/addons_route.go:ContextWithSession":  "tests",
+	"internal/api/addons_route.go:ContextWithUser":             "tests",
+	"internal/api/addons_route.go:ContextWithAPIToken":         "tests",
+	"internal/api/addons_route.go:ContextWithSession":          "tests",
+	"internal/api/calsync_host.go:ContextWithReadOnlyAPIToken": "tests",
 }
 
 func repoRoot(t *testing.T) string {
