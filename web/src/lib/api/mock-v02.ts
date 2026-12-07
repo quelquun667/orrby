@@ -611,7 +611,8 @@ function doneBefore(request: ApplyAddonsRequest, stop: AddonChange): string {
 export function applyAddons(
 	v02: V02State,
 	request: ApplyAddonsRequest,
-	nowMs: number
+	nowMs: number,
+	dir: AccessDirectory = NO_DIRECTORY
 ): AdminAddonsResponse {
 	checkChanges(request.changes);
 	if (v02.demo === 'busy') {
@@ -687,7 +688,8 @@ export function applyAddons(
 			row.lastError = null;
 		}
 	}
-	return adminAddons(v02);
+	// The names and the count of each rule, as GET /admin/addons gives them.
+	return adminAddons(v02, dir);
 }
 
 /** A space the caller can open and whose folder answers (not a mount that is offline). */

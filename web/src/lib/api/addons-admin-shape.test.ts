@@ -116,4 +116,21 @@ describe('Administration > Components: the mock against the server', () => {
 		]);
 		await expect(api.addonAccess('ldap')).rejects.toMatchObject({ code: 'addon_for_server' });
 	});
+
+	it('names who can use each component after an apply, as GET /admin/addons does (1.7.0)', async () => {
+		const api = mock();
+		const saved = await api.saveAddonAccess('notes', {
+			everyone: false,
+			users: [1],
+			groups: [2]
+		});
+		expect(saved.access.users[0].name).not.toMatch(/^#/);
+		expect(saved.access.groups[0].name).not.toMatch(/^#/);
+		expect(saved.access.people).toBeGreaterThan(0);
+		const applied = await api.applyAddons({ changes: [{ id: 'videopreviews', action: 'add' }] });
+		const listed = await api.adminAddons();
+		const notes = (out: typeof listed) => out.addons.find((a) => a.id === 'notes')?.access;
+		expect(notes(applied)).toEqual(saved.access);
+		expect(notes(listed)).toEqual(saved.access);
+	});
 });

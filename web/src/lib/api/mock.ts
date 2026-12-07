@@ -1641,8 +1641,9 @@ export function createMockApi(options: MockOptions = {}): Api {
 			await delay();
 			const state = read();
 			adminUser(state);
+			const dir = await accessDirectory(state);
 			try {
-				return v02.applyAddons(v02State(state), request, now());
+				return v02.applyAddons(v02State(state), request, now(), dir);
 			} finally {
 				write(state); // a refusal of the demo consumes its flag
 			}
