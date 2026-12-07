@@ -599,7 +599,13 @@ func (a *Addon) Query(ctx context.Context, owner addon.UserID, q addon.SyncQuery
 		return err
 	}
 	if q.Range == nil {
-		refs, err := list(ctx, h.DB(), `owner_id = ? AND uid = ? ORDER BY id`, int64(owner), q.UID)
+		// Neither a time-range nor a UID: every event (vdirsyncer lists a
+		// collection this way, and takes an empty answer for deletions).
+		where, args := `owner_id = ? ORDER BY id`, []any{int64(owner)}
+		if q.UID != "" {
+			where, args = `owner_id = ? AND uid = ? ORDER BY id`, []any{int64(owner), q.UID}
+		}
+		refs, err := list(ctx, h.DB(), where, args...)
 		if err != nil {
 			return err
 		}
