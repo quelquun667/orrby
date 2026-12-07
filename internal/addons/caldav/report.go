@@ -56,7 +56,11 @@ func (c *call) multiget(n *node) {
 		writeError(c.w, errBadXML)
 		return
 	}
-	sel := parsePropSel(n)
+	sel, derr := parsePropSel(n)
+	if derr != nil {
+		writeError(c.w, derr)
+		return
+	}
 	var names []string
 	asked := map[string]bool{}
 	for _, h := range hrefs {
@@ -100,7 +104,11 @@ func (c *call) query(n *node) {
 		writeError(c.w, derr)
 		return
 	}
-	sel := parsePropSel(n)
+	sel, derr := parsePropSel(n)
+	if derr != nil {
+		writeError(c.w, derr)
+		return
+	}
 	ms := newMultistatus(c.w)
 	if plan.none {
 		ms.finish("")
@@ -109,7 +117,8 @@ func (c *call) query(n *node) {
 	ctx := c.r.Context()
 	seen := 0
 	err := c.src.Query(ctx, c.who.ID, plan.q, sel.wantsData() || len(plan.props) > 0, func(it addon.SyncItem) error {
-		if seen++; seen%queryEvery == 0 {
+		// With prop-filters, each candidate costs its text: ctx at each.
+		if seen++; len(plan.props) > 0 || seen%queryEvery == 0 {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -122,8 +131,8 @@ func (c *call) query(n *node) {
 				}
 				return nil // a text that is not a resource matches nothing
 			}
-			if !plan.matches(res) {
-				return nil
+			if ok, err := plan.matches(ctx, res); !ok {
+				return err
 			}
 		}
 		if !sel.wantsData() {
@@ -155,7 +164,11 @@ func (c *call) syncCollection(n *node) {
 	if t := n.child(nsDAV, "sync-token"); t != nil {
 		token = strings.TrimSpace(t.text)
 	}
-	sel := parsePropSel(n)
+	sel, derr := parsePropSel(n)
+	if derr != nil {
+		writeError(c.w, derr)
+		return
+	}
 	ms := newMultistatus(c.w)
 	next, err := c.src.Changes(c.r.Context(), c.who.ID, token, sel.wantsData(), func(ch addon.SyncChange) error {
 		if ch.Gone {

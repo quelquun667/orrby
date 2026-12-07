@@ -209,9 +209,15 @@ type propSel struct {
 // by its name.
 func (s propSel) wantsData() bool { return !s.names && slices.Contains(s.props, pCalendarData) }
 
+// maxProps bounds the properties one D:prop (or D:include) names: each one
+// unknown is a 404 in every response, so 5,000 of them made a PROPFIND of
+// 10,000 items answer 1.4 GB. Clients ask for 2 to 40.
+const maxProps = 200
+
 // parsePropSel reads the D:prop, D:allprop (with D:include) or D:propname
-// child of n; none of them is allprop. Pure.
-func parsePropSel(n *node) propSel {
+// child of n; none of them is allprop. More than maxProps properties is
+// errXMLTooComplex. Pure.
+func parsePropSel(n *node) (propSel, *davError) {
 	names := func(of *node) []pname {
 		var out []pname
 		for _, c := range of.children {
@@ -219,15 +225,21 @@ func parsePropSel(n *node) propSel {
 		}
 		return out
 	}
+	var sel propSel
 	switch {
 	case n.child(nsDAV, "propname") != nil:
-		return propSel{names: true}
+		return propSel{names: true}, nil
 	case n.child(nsDAV, "prop") != nil:
-		return propSel{props: names(n.child(nsDAV, "prop"))}
+		sel = propSel{props: names(n.child(nsDAV, "prop"))}
 	case n.child(nsDAV, "allprop") != nil && n.child(nsDAV, "include") != nil:
-		return propSel{all: true, props: names(n.child(nsDAV, "include"))}
+		sel = propSel{all: true, props: names(n.child(nsDAV, "include"))}
+	default:
+		return propSel{all: true}, nil
 	}
-	return propSel{all: true}
+	if len(sel.props) > maxProps {
+		return propSel{}, errXMLTooComplex
+	}
+	return sel, nil
 }
 
 // propstats answers sel for r: the properties found in 200, the others in
@@ -294,7 +306,11 @@ func (c *call) propfind() {
 			writeError(c.w, errBadXML)
 			return
 		}
-		sel = parsePropSel(n)
+		var derr *davError
+		if sel, derr = parsePropSel(n); derr != nil {
+			writeError(c.w, derr)
+			return
+		}
 	}
 	base := resource{t: c.t, who: c.who}
 	ms := newMultistatus(c.w)

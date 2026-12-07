@@ -91,8 +91,13 @@ func (c *call) put() {
 	body, err := io.ReadAll(http.MaxBytesReader(c.w, c.r.Body, calobj.MaxResource))
 	if err != nil {
 		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
+		switch {
+		case errors.As(err, &tooBig):
 			refuse(errResourceTooBig)
+		case ctx.Err() == nil:
+			// A body that cannot be read (a chunked one cut or malformed):
+			// net/http would answer 200 with nothing.
+			refuse(errBadBody)
 		}
 		return // the client went away
 	}

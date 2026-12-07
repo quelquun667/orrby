@@ -16,9 +16,12 @@ package caldav
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"net/http"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/quelquun667/orrby/internal/addon"
 )
@@ -36,6 +39,77 @@ const allowed = "OPTIONS, GET, HEAD, PUT, DELETE, PROPFIND, PROPPATCH, REPORT"
 type Addon struct {
 	mu   sync.Mutex
 	host addon.Host
+
+	// The heavy requests of each account that run or wait (acquire).
+	slotsMu sync.Mutex
+	slots   map[addon.UserID]*slots
+}
+
+// slots are an account's heavy requests: ch holds one token per request
+// that runs, users counts those that run or wait (the entry goes at 0).
+type slots struct {
+	ch    chan struct{}
+	users int
+}
+
+// A heavy request (REPORT, PROPFIND below the collection) reads every item
+// of a collection and may test each text: an account runs heavyPerAccount
+// of them at once; the next waits heavyWait at most, then gets 503 with
+// Retry-After. A phone and a computer of the same person sync side by
+// side; a loop of one client does not take the server's cores.
+const heavyPerAccount = 2
+
+var heavyWait = 30 * time.Second // a variable for the tests
+
+// acquire waits for one of id's heavy slots, while ctx lives and heavyWait
+// at most: release frees it, ok is false when none came.
+func (a *Addon) acquire(ctx context.Context, id addon.UserID) (release func(), ok bool) {
+	a.slotsMu.Lock()
+	s := a.slots[id]
+	if s == nil {
+		if a.slots == nil {
+			a.slots = map[addon.UserID]*slots{}
+		}
+		s = &slots{ch: make(chan struct{}, heavyPerAccount)}
+		a.slots[id] = s
+	}
+	s.users++
+	a.slotsMu.Unlock()
+	leave := func() {
+		a.slotsMu.Lock()
+		if s.users--; s.users == 0 {
+			delete(a.slots, id)
+		}
+		a.slotsMu.Unlock()
+	}
+	t := time.NewTimer(heavyWait)
+	defer t.Stop()
+	select {
+	case s.ch <- struct{}{}:
+		return func() { <-s.ch; leave() }, true
+	case <-ctx.Done():
+	case <-t.C:
+	}
+	leave()
+	return nil, false
+}
+
+// heavy reports whether r reads a whole collection: a REPORT, or a PROPFIND
+// whose Depth is not 0 (an absent one is 1). Pure.
+func heavy(r *http.Request) bool {
+	return r.Method == "REPORT" || r.Method == "PROPFIND" && strings.TrimSpace(r.Header.Get("Depth")) != "0"
+}
+
+// served reports whether the addon serves method somewhere; any other is
+// 405 on every address of one's own (MKCALENDAR on a new collection's
+// address, where Apple and Thunderbird make a calendar). Pure.
+func served(method string) bool {
+	switch method {
+	case http.MethodOptions, http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete,
+		"PROPFIND", "PROPPATCH", "REPORT":
+		return true
+	}
+	return false
 }
 
 // New returns the addon, not started.
@@ -113,7 +187,16 @@ func (a *Addon) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	t, err := parsePath(r.URL.Path)
 	// Anyone else's address is 404, never 403, whatever the method.
-	if err != nil || (t.kind != targetRoot && t.owner != who.ID) {
+	if err == nil && t.kind != targetRoot && t.owner != who.ID {
+		writeError(w, errNotFound)
+		return
+	}
+	if !served(r.Method) {
+		w.Header().Set("Allow", allowed)
+		writeError(w, errMethod)
+		return
+	}
+	if err != nil {
 		writeError(w, errNotFound)
 		return
 	}
@@ -123,6 +206,17 @@ func (a *Addon) serve(w http.ResponseWriter, r *http.Request) {
 			writeError(w, errNotFound)
 			return
 		}
+	}
+	if heavy(r) {
+		release, ok := a.acquire(r.Context(), who.ID)
+		if !ok {
+			if r.Context().Err() == nil {
+				w.Header().Set("Retry-After", "5")
+				writeError(w, errBusy)
+			}
+			return
+		}
+		defer release()
 	}
 	switch r.Method {
 	case http.MethodOptions:
@@ -175,7 +269,8 @@ func sourceOf(h addon.Host, kind addon.SyncKind) addon.SyncSource {
 // a cut multistatus for a whole one.
 func (c *call) fail(err error, started bool) {
 	if started {
-		if c.r.Context().Err() == nil {
+		// A source removed during the answer is not an error of Orrby.
+		if c.r.Context().Err() == nil && !errors.Is(err, addon.ErrStopped) {
 			c.h.Logger().WarnContext(c.r.Context(), "caldav: answer cut", "error", err.Error())
 		}
 		panic(http.ErrAbortHandler)

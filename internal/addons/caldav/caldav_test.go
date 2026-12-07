@@ -497,7 +497,8 @@ func TestHostileXML(t *testing.T) {
 		t.Errorf("a source was read: %v", e.ev.Calls()[calls:])
 	}
 	// 5,000 elements and a depth of 24 pass.
-	ok := `<D:propfind xmlns:D="DAV:"><D:prop>` + strings.Repeat("<D:x/>", 4998) + `</D:prop></D:propfind>`
+	// 5,000 elements, out of the D:prop (200 properties at most, #71).
+	ok := `<D:propfind xmlns:D="DAV:"><D:prop><D:getetag/></D:prop><D:pad>` + strings.Repeat("<D:x/>", 4996) + `</D:pad></D:propfind>`
 	wantIn(t, e.do("PROPFIND", ev, ok, "Depth", "0"), http.StatusMultiStatus)
 	ok = `<D:propfind xmlns:D="DAV:"><D:prop>` + strings.Repeat("<D:x>", 22) + strings.Repeat("</D:x>", 22) + `</D:prop></D:propfind>`
 	wantIn(t, e.do("PROPFIND", ev, ok, "Depth", "0"), http.StatusMultiStatus)

@@ -1,6 +1,7 @@
 package caldav
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -36,6 +37,14 @@ type propFilter struct {
 // utcForm is the form of a time-range's bounds (RFC 4791 9.9).
 const utcForm = "20060102T150405Z"
 
+// The bounds of a calendar-query's prop-filters: each one reads the text of
+// every candidate, so 2,490 of them took 6.7 s of CPU for one item.
+// Clients send 0 to 2, and a text-match of a few words.
+const (
+	maxPropFilters = 16
+	maxTextMatch   = 1 << 10
+)
+
 // parseFilter reads the C:filter of a calendar-query on a collection of
 // kind: a VCALENDAR comp-filter, then at most one comp-filter of a
 // component, with at most one time-range and prop-filters of text-match or
@@ -68,6 +77,7 @@ func parseFilter(f *node, kind addon.SyncKind) (queryPlan, *davError) {
 		plan.none = true
 		return plan, nil
 	}
+	props := 0
 	for _, c := range inner.children {
 		switch {
 		case c.is(nsCalDAV, "is-not-defined"):
@@ -79,6 +89,9 @@ func parseFilter(f *node, kind addon.SyncKind) (queryPlan, *davError) {
 			}
 			plan.q.Range = r
 		case c.is(nsCalDAV, "prop-filter"):
+			if props++; props > maxPropFilters {
+				return plan, errFilter
+			}
 			pf, err := parsePropFilter(c)
 			if err != nil {
 				return plan, err
@@ -148,6 +161,12 @@ func parsePropFilter(n *node) (propFilter, *davError) {
 		}
 		neg, _ := c.attr("negate-condition")
 		pf.negate = neg == "yes"
+		if len(pf.text) > maxTextMatch {
+			return pf, errFilter
+		}
+		if pf.caseless {
+			pf.text = asciiLower(pf.text) // once, not at each candidate
+		}
 	default: // time-range, param-filter
 		return pf, errFilter
 	}
@@ -155,9 +174,13 @@ func parsePropFilter(n *node) (propFilter, *davError) {
 }
 
 // matches reports whether a component of res (the main one or an
-// occurrence changed) meets every prop-filter. Pure.
-func (p queryPlan) matches(res *calobj.Resource) bool {
+// occurrence changed) meets every prop-filter; ctx is looked at before each
+// component. Pure.
+func (p queryPlan) matches(ctx context.Context, res *calobj.Resource) (bool, error) {
 	for _, comp := range append([]*ical.Component{res.Master}, res.Overrides...) {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
 		all := true
 		for _, f := range p.props {
 			if !f.meets(comp) {
@@ -166,10 +189,10 @@ func (p queryPlan) matches(res *calobj.Resource) bool {
 			}
 		}
 		if all {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 func (f propFilter) meets(c *ical.Component) bool {
@@ -179,10 +202,7 @@ func (f propFilter) meets(c *ical.Component) bool {
 	case propNotDefined:
 		return !c.Has(f.name)
 	}
-	want := f.text
-	if f.caseless {
-		want = asciiLower(want)
-	}
+	want := f.text // folded already when caseless (parsePropFilter)
 	for _, p := range c.All(f.name) {
 		v := p.Text()
 		if f.caseless {

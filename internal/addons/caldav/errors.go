@@ -29,6 +29,8 @@ func refusal(status int, code, element string) *davError {
 // The refusals of the protocol itself; those of a source come with it.
 var (
 	errStopped         = refusal(http.StatusServiceUnavailable, "caldav_stopped", "")
+	errBusy            = refusal(http.StatusServiceUnavailable, "caldav_busy", "")
+	errBadBody         = refusal(http.StatusBadRequest, "caldav_unreadable_body", "")
 	errUnauthenticated = refusal(http.StatusUnauthorized, "unauthenticated", "")
 	errNotFound        = refusal(http.StatusNotFound, "caldav_not_found", "")
 	errMethod          = refusal(http.StatusMethodNotAllowed, "caldav_method_not_allowed", "")
@@ -67,6 +69,10 @@ func asDAVError(err error, collection string) *davError {
 		return fromFields(re.Status, re.Code, re.Element, re.Href, collection)
 	case errors.Is(err, addon.ErrSyncNotFound):
 		return errNotFound
+	case errors.Is(err, addon.ErrStopped):
+		// The Calendar or the Reminders removed during the request: the
+		// collection is gone, not broken.
+		return errStopped
 	case errors.Is(err, addon.ErrSyncTokenInvalid):
 		return errSyncToken
 	}

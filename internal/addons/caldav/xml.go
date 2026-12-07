@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The namespaces.
@@ -183,7 +184,21 @@ type multistatus struct {
 	w       http.ResponseWriter
 	bw      *bufio.Writer
 	started bool
+	sent    int       // bytes put since the last push of the deadline
+	until   time.Time // the latest write deadline the answer may push to
 }
+
+// The write deadline of an answer that streams: the server's WriteTimeout
+// (60 s from the request) would cut a first sync of 32 MiB on a link under
+// 0.55 MB/s, and the client would start again forever. The deadline is
+// pushed writeGrace ahead when the answer starts and at each writeStep
+// bytes, never beyond writeCap after the start. Variables for the tests.
+var (
+	writeGrace = 60 * time.Second
+	writeCap   = 30 * time.Minute
+)
+
+const writeStep = 1 << 20
 
 func newMultistatus(w http.ResponseWriter) *multistatus { return &multistatus{w: w} }
 
@@ -192,6 +207,8 @@ func (m *multistatus) start() {
 		return
 	}
 	m.started = true
+	m.until = time.Now().Add(writeCap)
+	m.push()
 	m.w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	m.w.WriteHeader(http.StatusMultiStatus)
 	m.bw = bufio.NewWriterSize(m.w, 32<<10)
@@ -235,9 +252,29 @@ func (m *multistatus) status(href string, code int) {
 func (m *multistatus) finish(extra string) {
 	m.start()
 	m.put(extra + "</D:multistatus>")
-	_ = m.bw.Flush()
+	if err := m.bw.Flush(); err != nil {
+		panic(http.ErrAbortHandler)
+	}
 }
 
-// put writes s; an error of the connection shows at the flush, and the
-// handler has nothing to do about it.
-func (m *multistatus) put(s string) { _, _ = m.bw.WriteString(s) }
+// put writes s. The first error of the connection (the client gone, the
+// deadline passed) stops the answer: nothing more is generated for no one.
+func (m *multistatus) put(s string) {
+	if m.sent += len(s); m.sent >= writeStep {
+		m.sent = 0
+		m.push()
+	}
+	if _, err := m.bw.WriteString(s); err != nil {
+		panic(http.ErrAbortHandler)
+	}
+}
+
+// push moves the write deadline writeGrace ahead, up to m.until. A writer
+// that cannot (a test's recorder) keeps the server's.
+func (m *multistatus) push() {
+	d := time.Now().Add(writeGrace)
+	if d.After(m.until) {
+		d = m.until
+	}
+	_ = http.NewResponseController(m.w).SetWriteDeadline(d)
+}
