@@ -488,6 +488,7 @@ func (s *Server) runDownload(ctx context.Context, leave func(), d *s3Download, b
 	defer leave()
 	defer close(d.done)
 	err := s.downloadTries(ctx, d, b, obj)
+	defer s.touchSetupCode("") // runs after rs.mu is released: the code's hour starts again
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	switch {

@@ -4,7 +4,53 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestSetupCodeExpired(t *testing.T) {
+	printed := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		after time.Duration
+		want  bool
+	}{
+		{-time.Minute, false},
+		{0, false},
+		{59 * time.Minute, false},
+		{time.Hour - time.Nanosecond, false},
+		{time.Hour, true},
+		{61 * time.Minute, true},
+		{48 * time.Hour, true},
+	} {
+		if got := SetupCodeExpired(printed, printed.Add(c.after)); got != c.want {
+			t.Errorf("SetupCodeExpired after %v = %v, want %v", c.after, got, c.want)
+		}
+	}
+}
+
+// The wall clock decides. A time from time.Now also carries a monotonic
+// reading that stops during a suspend; no test can make the two differ without
+// sleeping the machine, so this one pins what can be: a reading that has the
+// monotonic clock and one that does not give the same answer, whichever side
+// carries it.
+func TestSetupCodeExpiredReadsTheWallClock(t *testing.T) {
+	printed := time.Now() // has a monotonic reading
+	wallOnly := printed.Round(0)
+	for _, c := range []struct {
+		name         string
+		printed, now time.Time
+	}{
+		{"monotonic then wall", printed, wallOnly.Add(time.Hour)},
+		{"wall then monotonic", wallOnly, printed.Add(time.Hour)},
+		{"both monotonic", printed, printed.Add(time.Hour)},
+	} {
+		if !SetupCodeExpired(c.printed, c.now) {
+			t.Errorf("%s: SetupCodeExpired after one hour = false, want true", c.name)
+		}
+		if SetupCodeExpired(c.printed, c.now.Add(-time.Nanosecond)) {
+			t.Errorf("%s: SetupCodeExpired just before one hour = true, want false", c.name)
+		}
+	}
+}
 
 func TestNewSetupCode(t *testing.T) {
 	group := `[` + setupCodeAlphabet + `]{4}`
