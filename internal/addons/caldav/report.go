@@ -152,7 +152,9 @@ func (c *call) query(n *node) {
 // the token, each deletion in 404, then the new token. A token the source
 // refuses is 403 valid-sync-token, and the client loads everything again.
 func (c *call) syncCollection(n *node) {
-	if d := strings.TrimSpace(c.r.Header.Get("Depth")); d != "" && d != "0" {
+	// RFC 6578 asks for Depth: 0, but the caldav Python library sends 1.
+	// None, 0 and 1 mean the same here; infinity and the rest stay refused.
+	if d := strings.ToLower(strings.TrimSpace(c.r.Header.Get("Depth"))); d != "" && d != "0" && d != "1" {
 		writeError(c.w, errBadDepth)
 		return
 	}

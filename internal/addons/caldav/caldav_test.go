@@ -398,8 +398,24 @@ func TestSyncCollection(t *testing.T) {
 	}
 	e.ev.SetFloor(alex, 3)
 	wantErr(t, e.do("REPORT", ev, syncReport(tok)), http.StatusForbidden, "caldav_valid_sync_token", "valid-sync-token")
-	wantErr(t, e.do("REPORT", ev, syncReport(""), "Depth", "1"), http.StatusBadRequest, "caldav_bad_depth", "")
+	// Depth: 0, 1 and none answer the same; infinity and junk stay refused.
+	wantErr(t, e.do("REPORT", ev, syncReport(""), "Depth", "infinity"), http.StatusBadRequest, "caldav_bad_depth", "")
+	wantErr(t, e.do("REPORT", ev, syncReport(""), "Depth", "2"), http.StatusBadRequest, "caldav_bad_depth", "")
 	wantErr(t, e.do("REPORT", ev, strings.Replace(syncReport(""), ">1<", ">infinite<", 1)), http.StatusForbidden, "caldav_unsupported_sync_level", "sync-traversal-supported")
+}
+
+func TestSyncCollectionDepth(t *testing.T) {
+	e := newEnv(t)
+	wantIn(t, e.do(http.MethodPut, ev+"a.ics", event("a@x", "A"), "Content-Type", "text/calendar; charset=utf-8"), http.StatusCreated)
+	plain := e.do("REPORT", ev, syncReport(""))
+	wantIn(t, plain, http.StatusMultiStatus, ev+"a.ics")
+	for _, d := range []string{"0", "1"} {
+		w := e.do("REPORT", ev, syncReport(""), "Depth", d)
+		wantIn(t, w, http.StatusMultiStatus, ev+"a.ics")
+		if w.Body.String() != plain.Body.String() {
+			t.Errorf("Depth %s answers differently from none:\n%s\n%s", d, w.Body.String(), plain.Body.String())
+		}
+	}
 }
 
 func TestGetPutDelete(t *testing.T) {
