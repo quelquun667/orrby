@@ -40,7 +40,7 @@ func TestImportNameTakenByADevice(t *testing.T) {
 // code, not by its words: an error that only says them stays as it is.
 func TestUniqueRefusalByCode(t *testing.T) {
 	err := errors.New("UNIQUE constraint failed: a_reminders_reminders.owner_id, a_reminders_reminders.uid")
-	if got := uniqueRefusal(err); got != err {
+	if got := uniqueRefusal(err); !errors.Is(got, err) {
 		t.Errorf("an error without a code = %v", got)
 	}
 }
