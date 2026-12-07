@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/addon/calobj"
 	"github.com/quelquun667/orrby/internal/api"
 )
 
@@ -70,14 +72,58 @@ func (h *host) SyncGeneration(ctx context.Context) (string, error) {
 	if err := h.live(); err != nil {
 		return "", err
 	}
+	if !h.r.generatorChecked.Load() {
+		prev, renewed, err := checkGenerator(ctx, h.r.db)
+		if err != nil {
+			return "", err
+		}
+		if renewed && prev != "" {
+			h.r.logger.Info("calendar sync: the generated texts changed: a new sync generation, devices load their calendars again",
+				"from", prev, "to", calobj.GeneratorVersion)
+		}
+		h.r.generatorChecked.Store(true)
+	}
 	return syncGeneration(ctx, h.r.db)
+}
+
+// checkGenerator draws a new sync generation when the setting
+// sync.generator is not calobj.GeneratorVersion (a database written by an
+// Orrby whose generated texts were others, or by one before the setting),
+// and records the version: once per version. The texts changed without
+// their revisions; a new generation changes every ETag and token at once.
+func checkGenerator(ctx context.Context, db *sql.DB) (prev string, renewed bool, err error) {
+	want := strconv.Itoa(calobj.GeneratorVersion)
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", false, fmt.Errorf("sync generator: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	err = tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, api.SyncGeneratorSetting).Scan(&prev)
+	switch {
+	case err == nil && prev == want:
+		return prev, false, nil
+	case err != nil && !errors.Is(err, sql.ErrNoRows):
+		return "", false, fmt.Errorf("sync generator: %w", err)
+	}
+	for _, kv := range [][2]string{{api.SyncGeneratorSetting, want}, {api.SyncGenerationSetting, api.NewSyncGeneration()}} {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
+			ON CONFLICT (key) DO UPDATE SET value = excluded.value`, kv[0], kv[1]); err != nil {
+			return "", false, fmt.Errorf("sync generator: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return "", false, fmt.Errorf("sync generator: %w", err)
+	}
+	return prev, true, nil
 }
 
 // syncGeneration reads the setting sync.generation. A database that has
 // none yet (made before 1.6.0) gets one at its first read; two first reads
 // at once agree, the first write wins. A value that is not a generation
 // (written by hand) is replaced the same way. The restore of a server
-// backup writes a new one (api.renewSyncGeneration); nothing else does.
+// backup writes a new one (api.renewSyncGeneration), and so do a database
+// older than its storage at the start, `orrby sync renew`, and a new
+// calobj.GeneratorVersion (checkGenerator).
 func syncGeneration(ctx context.Context, db *sql.DB) (string, error) {
 	read := func() (string, error) {
 		var v string

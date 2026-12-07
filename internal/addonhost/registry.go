@@ -108,6 +108,10 @@ type Options struct {
 
 // Registry knows the compiled addons and runs the added ones.
 type Registry struct {
+	// generatorChecked: sync.generator was compared with
+	// calobj.GeneratorVersion in this process (checkGenerator).
+	generatorChecked atomic.Bool
+
 	db     *sql.DB
 	q      *store.Queries
 	logger *slog.Logger

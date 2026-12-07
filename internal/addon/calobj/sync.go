@@ -189,3 +189,12 @@ func TodoMeets(t TodoTimes, r SyncRange) bool {
 	}
 	return true
 }
+
+// GeneratorVersion is the version of the texts Orrby generates for an
+// event or a reminder written in the web app. An ETag does not see the
+// generator: when its text changes, raise this number, and every server
+// draws a new sync generation at its next start (the setting
+// sync.generator), so devices read the new texts. The tests
+// TestGeneratedTextIsFrozen of the Calendar and the Reminders hold the
+// text of each version.
+const GeneratorVersion = 1
