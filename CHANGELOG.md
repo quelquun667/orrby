@@ -10,6 +10,14 @@ published.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-07
+
+The Calendar and the Reminders sync with phones and computers over CalDAV,
+the setup code expires an hour after its last use, and a restore pauses the
+off-site copy in every case. The core's database does not change (schema
+39); the Calendar and the Reminders migrate, after a copy of the database
+([Upgrade from 1.5.0](docs/upgrade.md#from-150-to-160)).
+
 ### Changed
 
 - **The setup code is good for one hour after its last use.** Past that
@@ -845,7 +853,8 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/quelquun667/orrby/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/quelquun667/orrby/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/quelquun667/orrby/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/quelquun667/orrby/compare/v1.2.0...v1.3.0
