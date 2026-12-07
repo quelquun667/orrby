@@ -11,8 +11,9 @@ import (
 )
 
 // SetupCodeLifetime is how long a setup code is good for after Orrby printed
-// it (owner's decision, 2026-12-07): a log shared to ask for help must not
-// open setup hours later.
+// it, or after it was last used (owner's decision, 2026-12-07): a log shared
+// to ask for help must not open setup hours later, and a long upload or
+// download must not lose its code on the way.
 const SetupCodeLifetime = time.Hour
 
 // SetupCodeExpired reports whether a setup code printed at printed is too old

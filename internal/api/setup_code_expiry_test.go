@@ -99,7 +99,7 @@ func TestSetupCodeExpiresAfterOneHour(t *testing.T) {
 	x.wait(59 * time.Minute)
 	wantStatus(t, x.verify(old, client), http.StatusNoContent)
 
-	x.wait(2 * time.Minute) // 61 minutes
+	x.wait(61 * time.Minute) // 61 minutes after the last use, at 59
 	wantExpired(t, x.verify(old, client))
 	lines := x.lines()
 	fresh := x.srv.SetupCode()
@@ -209,4 +209,61 @@ func TestSetupCodeReplacedCodeIsNotCounted(t *testing.T) {
 		wantExpired(t, x.verify(old, client))
 	}
 	wantStatus(t, x.verify(fresh, client), http.StatusNoContent)
+}
+
+// The hour counts from the last request that sent the right code, not only
+// from the line Orrby printed: a long upload keeps its code alive with every
+// PATCH.
+func TestSetupCodeHourStartsAgainWithEachRightCode(t *testing.T) {
+	x := newExpiringSetup(t)
+	const client = "192.0.2.10:4000"
+	code := x.srv.SetupCode()
+
+	x.wait(50 * time.Minute)
+	wantStatus(t, x.verify(code, client), http.StatusNoContent)
+	x.wait(50 * time.Minute) // 100 minutes after the line, 50 after the last use
+	wantStatus(t, x.verify(code, client), http.StatusNoContent)
+	if got := x.lines(); len(got) != 1 {
+		t.Fatalf("printed = %q, want the startup line only", got)
+	}
+
+	// A wrong code does not start the hour again: only the right one does.
+	x.wait(59 * time.Minute)
+	wantError(t, x.verify("AAAA-AAAA-AAAA", client), http.StatusForbidden, "setup_code_invalid")
+	x.wait(2 * time.Minute) // 61 minutes after the last right code
+	wantExpired(t, x.verify(code, client))
+	if got := x.lines(); len(got) != 2 {
+		t.Fatalf("printed = %q, want one new line", got)
+	}
+}
+
+// While a restore download from a bucket runs, the code does not expire, and
+// its hour starts again when the download ends, with no request in between.
+func TestSetupCodeDoesNotExpireDuringARestoreDownload(t *testing.T) {
+	re, f := s3Env(t)
+	f.put(goodBackup, "good", "etag-1")
+	f.stall, f.stallAfter = true, 1
+	wantStatus(t, re.download(goodBackup), http.StatusAccepted)
+	<-f.stalled
+	code := re.srv.SetupCode()
+
+	re.clock = re.clock.Add(2 * time.Hour)
+	wantStatus(t, re.do(http.MethodGet, "/api/v1/setup/restore", nil), http.StatusOK)
+	if got := re.srv.SetupCode(); got != code {
+		t.Fatalf("the code was replaced during a download: %q, want %q", got, code)
+	}
+
+	// The download ends two hours after the last request.
+	re.clock = re.clock.Add(2 * time.Hour)
+	re.srv.stopDownload("")
+	re.srv.setupMu.Lock()
+	at := re.srv.setupCodeAt
+	re.srv.setupMu.Unlock()
+	if !at.Equal(re.clock) {
+		t.Fatalf("the hour started again at %v, want the end of the download, %v", at, re.clock)
+	}
+	re.clock = re.clock.Add(59 * time.Minute)
+	wantStatus(t, re.do(http.MethodGet, "/api/v1/setup/restore", nil), http.StatusOK)
+	re.clock = re.clock.Add(61 * time.Minute)
+	wantExpired(t, re.do(http.MethodGet, "/api/v1/setup/restore", nil))
 }

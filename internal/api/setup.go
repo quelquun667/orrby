@@ -178,16 +178,38 @@ func (s *Server) PrintSetupCode() {
 	}
 }
 
-// renewSetupCode returns the setup code, "" once setup is done. A code
-// printed auth.SetupCodeLifetime ago or more is replaced first: a new one is
-// drawn and printed like the first, and expired is true. Nothing is drawn
+// touchSetupCode starts the code's hour again, when code is the code in force
+// (code "": whatever it is, if setup is not done).
+func (s *Server) touchSetupCode(code string) {
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	if s.setupCode != "" && (code == "" || s.setupCode == code) {
+		s.setupCodeAt = s.now()
+	}
+}
+
+// renewSetupCode returns the setup code, "" once setup is done. A code that
+// nobody has used for auth.SetupCodeLifetime or more (setupCodeAt: when it
+// was printed, then when a request last sent it) is replaced first: a new
+// one is drawn and printed like the first, and expired is true. It does not
+// expire while a restore download from a bucket runs: the wizard may wait
+// for it for hours, and the hour starts again when it ends. Nothing is drawn
 // while nobody asks, so an idle instance does not fill its log; under
 // setupMu, requests that come together after the hour draw one code only.
 // The limiter on wrong codes is left as it is.
 func (s *Server) renewSetupCode() (code string, expired bool, err error) {
+	// Read before setupMu: runDownload holds restore.mu, then touches the code.
+	downloading := s.downloading() != ""
 	s.setupMu.Lock()
 	defer s.setupMu.Unlock()
-	if s.setupCode == "" || !auth.SetupCodeExpired(s.setupCodeAt, s.now()) {
+	if s.setupCode == "" {
+		return "", false, nil
+	}
+	if downloading {
+		s.setupCodeAt = s.now()
+		return s.setupCode, false, nil
+	}
+	if !auth.SetupCodeExpired(s.setupCodeAt, s.now()) {
 		return s.setupCode, false, nil
 	}
 	fresh, err := auth.NewSetupCode()
@@ -217,8 +239,8 @@ func (s *Server) typedExpiredSetupCode(typed string) bool {
 // code gives its count back, and the client stays in the limiter's table, so
 // a flood of wrong codes from elsewhere cannot push it out.
 //
-// A code printed an hour ago or more is replaced by the first request that
-// passes the limiter, right code or not (renewSetupCode), and that request,
+// A code that nobody has used for an hour or more (a right code sent starts
+// the hour again) is replaced by the first request that passes the limiter, right code or not (renewSetupCode), and that request,
 // like any later one with the replaced code, gets 403 setup_code_expired.
 // The replaced code gives its count back like a right one; any other code
 // stays counted as wrong.
@@ -264,6 +286,7 @@ func (s *Server) requireSetupCode(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	attempt.UndoKeep() // the client keeps its place in the table, see auth.Attempt.UndoKeep
+	s.touchSetupCode(code)
 	return true
 }
 
