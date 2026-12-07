@@ -1816,7 +1816,7 @@
 	"setup_code_label": "Code d’installation",
 	"setup_code_title": "Saisissez le code d’installation",
 	"setup_code_where_docker": "Avec Docker, sur le serveur :",
-	"setup_code_where_line": "La commande n’affiche que la dernière ligne du code : il change à chaque redémarrage d’Orrby, et ne vaut qu’une heure.",
+	"setup_code_where_line": "La commande n’affiche que le dernier code : il change à chaque redémarrage d’Orrby, et ne vaut qu’une heure.",
 	"setup_code_where_other": "Sans Docker, dans les journaux du service, par exemple :",
 	"setup_code_where_title": "Où trouver le code",
 	"setup_code_wrong": "Ce code ne correspond pas. Prenez le plus récent dans les journaux : il change à chaque redémarrage d’Orrby.",

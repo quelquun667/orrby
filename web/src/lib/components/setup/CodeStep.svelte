@@ -32,7 +32,7 @@
 		},
 		{
 			label: m.setup_code_where_other,
-			command: 'journalctl -u orrby | grep setup_code | tail -n 1'
+			command: 'sudo journalctl -u orrby | grep setup_code | tail -n 1'
 		}
 	];
 </script>

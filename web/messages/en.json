@@ -1787,7 +1787,7 @@
 	"setup_code_label": "Setup code",
 	"setup_code_title": "Enter the setup code",
 	"setup_code_where_docker": "With Docker, on the server:",
-	"setup_code_where_line": "The command shows only the latest line with the code: it changes each time Orrby restarts, and is good for one hour.",
+	"setup_code_where_line": "The command shows only the latest code: it changes each time Orrby restarts, and is good for one hour.",
 	"setup_code_where_other": "Without Docker, in the service’s logs, for example:",
 	"setup_code_where_title": "Where to find the code",
 	"setup_code_wrong": "This code does not match. Take the latest one from the logs: it changes each time Orrby restarts.",
