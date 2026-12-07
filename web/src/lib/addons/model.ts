@@ -55,7 +55,13 @@ export const emptyPending: PendingAddons = {};
 /** The fields of GET /admin/addons the page reads: all of them are in the shared shape file. */
 export const FIELDS_READ = [
 	'addons',
+	'addons[].access',
+	'addons[].access.everyone',
+	'addons[].access.groups',
+	'addons[].access.people',
+	'addons[].access.users',
 	'addons[].addedAt',
+	'addons[].audience',
 	'addons[].descriptionKey',
 	'addons[].id',
 	'addons[].idleCost',
