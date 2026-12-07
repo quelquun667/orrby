@@ -127,7 +127,9 @@ describe('Administration > Components: the mock against the server', () => {
 		expect(saved.access.users[0].name).not.toMatch(/^#/);
 		expect(saved.access.groups[0].name).not.toMatch(/^#/);
 		expect(saved.access.people).toBeGreaterThan(0);
-		const applied = await api.applyAddons({ changes: [{ id: 'videopreviews', action: 'add' }] });
+		const applied = await api.applyAddons({
+			changes: [{ id: 'videopreviews', action: 'add' }]
+		});
 		const listed = await api.adminAddons();
 		const notes = (out: typeof listed) => out.addons.find((a) => a.id === 'notes')?.access;
 		expect(notes(applied)).toEqual(saved.access);
