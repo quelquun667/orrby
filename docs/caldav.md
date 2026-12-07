@@ -1,6 +1,6 @@
 # Sync your calendar and reminders (CalDAV)
 
-Last checked: 2026-12-07, on a binary built from the source of this change (`make build`, version `v1.5.0-55-g95e06b79`, schema 39, local storage, a new database, Alex as a user, the components Calendar, Reminders and **Calendar sync (CalDAV)** added), with `curl` 8, vdirsyncer 0.21.0 and the Python library `caldav` 1.6.0. Tried: discovery, sign-in with a token, the account's password refused, a read-only token, sending, reading back and deleting an event, `calendar-query`, `sync-collection`, every refusal and limit of this page (1,300 requests in a minute, 201 properties, 1,001 addresses, 17 filters, a date of 1899, a second UID, 1 MiB + 1, `Depth: infinity`, `MKCALENDAR`), the library's discovery, search by UID and `todo.complete`, vdirsyncer in both directions with its configuration below, `orrby sync renew`, and the log line of a database put back. **Not tried: Apple (iPhone, iPad, Mac), Thunderbird, DAVx⁵ and GNOME**: the machine of the trial has no screen and no phone. What this page says of them is read from their documentation and from files that imitate what they write, and each of them says so below. Not tried either: a reverse proxy in front (nginx, Caddy). The figures of 10,000 series come from the trial of the same day on the same build, and a file of 10,000 weekly events.
+Last checked: 2026-12-07, on a binary built from the source of this change (`make build`, version `v1.5.0-55-g95e06b79`, schema 39, local storage, a new database, Alex as a user, the components Calendar, Reminders and **Calendar sync (CalDAV)** added), with `curl` 8, vdirsyncer 0.21.0 and the Python library `caldav` 1.6.0. Tried: discovery, sign-in with a token, the account's password refused, a read-only token, sending, reading back and deleting an event, `calendar-query`, `sync-collection`, every refusal and limit of this page (1,300 requests in a minute, 201 properties, 1,001 addresses, 17 filters, a date of 1899, a second UID, 1 MiB + 1, `Depth: infinity`, `MKCALENDAR`), the library's discovery, search by UID and `todo.complete`, vdirsyncer in both directions with its configuration below, `orrby sync renew`, and the log line of a database put back. **Not tried: Apple (iPhone, iPad, Mac), Thunderbird, DAVx⁵ and GNOME**: the machine of the trial has no screen and no phone. What this page says of them is read from their documentation and from files that imitate what they write, and each of them says so below. `sync-collection` with `Depth: 1` and the library's `objects_by_sync_token` were tried on a binary rebuilt from the branch a little later (`v1.5.0-63-g2a05ab54`). Not tried either: a reverse proxy in front (nginx, Caddy). The figures of 10,000 series come from the trial of the same day on the same build, and a file of 10,000 weekly events.
 
 With the **Calendar sync (CalDAV)** component, the events of your **Calendar** and the things to do of your **Reminders** open in the calendar and tasks apps of your phone and computer, and what you change there shows in Orrby, and the other way round. An administrator adds it once in **Administration** > **Components** (or `orrby install caldav`), and it needs the Calendar, the Reminders or both. Each person then finds the address and the steps in **My account**, in the block **Sync your calendar**, next to their API tokens.
 
@@ -26,7 +26,7 @@ The addresses below it are `…/principals/<id>/` (you), `…/calendars/<id>/` (
 | Client | Tried here? | Notes |
 | --- | --- | --- |
 | vdirsyncer 0.21.0 | Yes | [Below](#vdirsyncer) |
-| Python library `caldav` 1.6.0 | Yes | [Below](#the-python-library-caldav); `objects_by_sync_token` does not work yet |
+| Python library `caldav` 1.6.0 | Yes | [Below](#the-python-library-caldav) |
 | `curl` | Yes | [Below](#from-a-terminal) |
 | Apple (iPhone, iPad, Mac) | **No** | [Below](#apple-iphone-ipad-mac) |
 | Thunderbird | **No** | [Below](#thunderbird) |
@@ -136,7 +136,7 @@ What to know:
 
 - **`rrule_mode="thisandfuture"` of `todo.complete` fails** (`KeyError: 'RRULE'`) when the text of the reminder starts with a `VTIMEZONE`, as Apple's do and as those Orrby writes for a reminder with a time. Use `rrule_mode="safe"`, which works (tried), and moves the due date to the next occurrence.
 - In `safe` mode, the library works out the next date **from now**, not from the due date, when the rule has no day or month part (every day, every week): a reminder due daily at 09:00 in Paris came back at 15:47 UTC, the time of the call. A reminder with no start date (tasks.org's) gets a start and a time it did not have. Orrby shows exactly what the library wrote.
-- **`objects_by_sync_token` does not work yet**: the library asks for `sync-collection` with `Depth: 1`, and Orrby answers `400 caldav_bad_depth` (RFC 6578 says `Depth: 0`). Use `events.events()`, `search` or `date_search`, or send the request with `Depth: 0` yourself (the [terminal](#from-a-terminal) shows how).
+- **`objects_by_sync_token` works** (tried: the first call gave the event and a token). The library sends `sync-collection` with `Depth: 1`; RFC 6578 says `Depth: 0`, and Orrby takes 1 as 0 (any other depth, `infinity` included, is `400 caldav_bad_depth`).
 - The library writes a `CRITICAL` line at its first request ("Expected some valid XML"): Orrby answers the first, unauthenticated request with `401` and a JSON body; it retries with the token and it works.
 - It cannot `.load()` an event whose lines were folded in the middle of a UTF-8 character (`UnicodeDecodeError`): Orrby gives such a text back byte for byte, and other clients (vdirsyncer) read it.
 
@@ -167,7 +167,7 @@ curl -u alex:$TOKEN -X REPORT -H 'Depth: 1' -H 'Content-Type: application/xml' -
 </C:calendar-query>' $B/calendars/<id>/events/
 ```
 
-What changed since a token (`sync-collection`, `Depth: 0`; empty token for the first time, then the one the answer gave):
+What changed since a token (`sync-collection`, `Depth: 0`, or 1 as the Python library sends it; empty token for the first time, then the one the answer gave):
 
 ```sh
 curl -u alex:$TOKEN -X REPORT -H 'Depth: 0' -H 'Content-Type: application/xml' --data '
