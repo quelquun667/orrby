@@ -31,9 +31,11 @@ afterEach(() => {
 describe('the session right after a sign-in', () => {
 	it('has its components and its flags when the password sign-in returns', async () => {
 		vi.spyOn(api, 'login').mockResolvedValue({ user: alex } as never);
-		const me = vi
-			.spyOn(api, 'me')
-			.mockResolvedValue({ user: alex, addons: added('notes', 'reminders'), canExport: true } as never);
+		const me = vi.spyOn(api, 'me').mockResolvedValue({
+			user: alex,
+			addons: added('notes', 'reminders'),
+			canExport: true
+		} as never);
 		await session.login({ username: 'alex', password: 'x', remember: false });
 		expect(me).toHaveBeenCalledTimes(1);
 		expect(ids()).toEqual(['notes', 'reminders']);
