@@ -285,7 +285,7 @@ describe('the repeat editor in the event box', () => {
 		await settle();
 		const alert = dialog.querySelector('[data-slot="repeat-days"] ~ [role="alert"]');
 		expect(alert?.textContent).toBe('The start must fall on one of the chosen days.');
-		expect(dialog.querySelector('[data-slot="repeat-summary"]')).toBeNull();
+		expect(dialog.querySelector('[data-slot="repeat-summary"]')?.textContent).toBe('');
 		// Save waits for a rule that holds.
 		expect(dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(
 			true

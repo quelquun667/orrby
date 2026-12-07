@@ -145,7 +145,7 @@ describe('the errors of the rule, on their field', () => {
 		expect(q('#t-interval-error').textContent).toBe(
 			'The interval must be a number from 1 to 999.'
 		);
-		expect(summary()).toBeUndefined();
+		expect(summary()).toBe('');
 	});
 
 	it('says a number of times out of range next to it', async () => {

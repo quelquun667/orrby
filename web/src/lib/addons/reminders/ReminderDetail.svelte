@@ -117,7 +117,9 @@
 			current?.ruleForeign != null && !replaceRule
 				? {}
 				: ruleInput(hasDate ? rule : null, replaceRule);
-		void write({ title, note, due, ...ruleFields });
+		// A reminder without a title on the device stays so until one is typed.
+		const titleField = current?.untitled === true && title.trim() === '' ? {} : { title };
+		void write({ ...titleField, note, due, ...ruleFields });
 	}
 
 	async function remove() {

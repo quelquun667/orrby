@@ -523,7 +523,8 @@ func (in *input) apply(d *derived, p parsed, now time.Time) (advanced bool, err 
 	case moved && r.rule != nil:
 		r.rule = restart(*r.rule, oldStart, *r.due)
 	}
-	if r.due == nil && (r.repeat != Once || r.rule != nil) {
+	// A rule only a device understands needs its date as much as one of ours.
+	if r.due == nil && (r.repeat != Once || r.rule != nil || r.ruleForeign != "") {
 		return false, errNeedsDate
 	}
 	if in.Done != nil {

@@ -353,7 +353,11 @@ func (in *input) apply(f *fields, create bool) map[string]string {
 			}
 		}
 	}
-	if in.Title != nil {
+	// An event without a title on the device has the placeholder as its title:
+	// an empty title sent for it (the web's field was never filled) changes
+	// nothing. Emptying a real title stays refused.
+	skipTitle := !create && in.Title != nil && f.title == untitledTitle && strings.TrimSpace(*in.Title) == ""
+	if in.Title != nil && !skipTitle {
 		set("title", line(in.Title, maxTitle, true))
 		f.title = *in.Title
 	}
