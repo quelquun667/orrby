@@ -267,6 +267,7 @@ func (r *Registry) Catalog(ctx context.Context) ([]api.AddonInfo, error) {
 			MemoryBytes:    m.Idle.MemoryBytes,
 			Tasks:          m.Idle.Tasks,
 			NeedsTools:     m.NeedsTools,
+			ForServer:      e.forServer,
 		}
 		if i, ok := stored[e.id]; ok {
 			info.Stored = rows[i].State

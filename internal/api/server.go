@@ -662,6 +662,11 @@ func (s *Server) routes(r chi.Router) {
 		s.mountRoutes(r)
 		r.Get("/addons", s.listAddons)
 		r.Get("/addons/{id}/impact", s.addonImpact)
+		// #78: who can use a component that serves people.
+		r.Get("/addons/{id}/access", s.getAddonAccess)
+		r.Put("/addons/{id}/access", s.putAddonAccess)
+		r.Get("/addons/{id}/access/preview", s.previewAddonAccess)
+		r.Get("/users/{id}/addons", s.userAddons)
 		r.Get("/addons/{id}/settings", s.addonSettings)
 		r.Put("/addons/{id}/settings", s.saveAddonSettings)
 		r.Post("/addons/apply", s.applyAddons)
