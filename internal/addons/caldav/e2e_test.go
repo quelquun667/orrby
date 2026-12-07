@@ -31,16 +31,10 @@ func migrate(t *testing.T, db *sql.DB, id string, migrations fs.FS) {
 }
 
 // From end to end with the real Calendar and Reminders (#68): what a phone
-// does on its first sync, then on a change of its own. It runs once both
-// addons serve a SyncSource; until then it is skipped, and the integration
-// of the calendar sync turns it on.
+// does on its first sync, then on a change of its own.
 func TestEndToEndWithRealAddons(t *testing.T) {
 	cal, rem := calendar.New(), reminders.New()
-	calSrc, okCal := any(cal).(addon.SyncSource)
-	remSrc, okRem := any(rem).(addon.SyncSource)
-	if !okCal || !okRem {
-		t.Skip("the Calendar and the Reminders do not serve a SyncSource on this branch yet: the integration of #68 turns this test on")
-	}
+	var calSrc, remSrc addon.SyncSource = cal, rem
 	db, err := sql.Open("sqlite", "file:caldav-e2e?mode=memory&cache=shared&_pragma=foreign_keys(1)")
 	if err != nil {
 		t.Fatal(err)
