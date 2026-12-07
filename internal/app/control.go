@@ -22,6 +22,7 @@ var (
 	_ control.TwoFactorResetter = controlAdmin{}
 	_ control.PasswordResetter  = controlAdmin{}
 	_ control.SecretsResetter   = controlAdmin{}
+	_ control.SyncRenewer       = controlAdmin{}
 	_ control.Backuper          = controlAdmin{}
 )
 
@@ -61,6 +62,11 @@ func (c controlAdmin) ResetTwoFactor(ctx context.Context, actor, username string
 // (control.PasswordResetter).
 func (c controlAdmin) ResetPassword(ctx context.Context, actor, username string, enable bool) (string, bool, error) {
 	return c.srv.ResetPassword(ctx, actor, username, enable)
+}
+
+// RenewSyncGeneration answers `orrby sync renew` (control.SyncRenewer).
+func (c controlAdmin) RenewSyncGeneration(ctx context.Context, actor string) error {
+	return c.srv.RenewSyncGeneration(ctx, actor)
 }
 
 // ResetSecrets answers `orrby secrets reset --yes` (control.SecretsResetter).

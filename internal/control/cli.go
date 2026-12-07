@@ -142,6 +142,13 @@ func parse(args []string) (command, error) {
 		return c, nil
 	case "backup":
 		return parseBackup(args[1:])
+	case "sync":
+		// orrby sync renew: nothing else.
+		if len(args) != 2 || args[1] != "renew" {
+			return c, usageError{key: "sync_renew_usage"}
+		}
+		c.op = OpSyncRenew
+		return c, nil
 	case "secrets":
 		// orrby secrets reset [--yes]
 		switch {
@@ -249,7 +256,7 @@ func Main(args []string, env Env) int {
 	if c.op == OpBackup || c.op == opBackupCheck {
 		return runBackupCommand(c, path, env, lang)
 	}
-	if c.op == OpPasswordReset || c.op == OpSecretsReset {
+	if c.op == OpPasswordReset || c.op == OpSecretsReset || c.op == OpSyncRenew {
 		return resetAccess(c, path, env, lang)
 	}
 	if c.op == OpList {
@@ -317,8 +324,8 @@ func resetTwoFactor(c command, path string, env Env, lang string) int {
 	return ExitOK
 }
 
-// resetAccess runs `orrby admin reset-password <name>` and `orrby secrets
-// reset`: only the running Orrby does them. The second erases every
+// resetAccess runs `orrby admin reset-password <name>`, `orrby secrets
+// reset` and `orrby sync renew`: only the running Orrby does them. The second erases every
 // secret: it asks to type "reset" in a terminal, and needs --yes otherwise.
 func resetAccess(c command, path string, env Env, lang string) int {
 	req := Request{V: Version, Op: c.op, User: c.user, Enable: c.enable}
@@ -343,6 +350,10 @@ func resetAccess(c command, path string, env Env, lang string) int {
 	}
 	if c.op == OpSecretsReset {
 		_, _ = fmt.Fprintln(env.Stdout, msg(resp.Lang, "secrets_reset", resp.Backup))
+		return ExitOK
+	}
+	if c.op == OpSyncRenew {
+		_, _ = fmt.Fprintln(env.Stdout, msg(resp.Lang, "sync_renewed"))
 		return ExitOK
 	}
 	if resp.Enabled {

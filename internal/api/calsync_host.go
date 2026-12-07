@@ -13,11 +13,20 @@ import (
 	"fmt"
 
 	"github.com/quelquun667/orrby/internal/db/store"
+	"github.com/quelquun667/orrby/internal/storage"
 )
 
 // SyncGenerationSetting is the core's setting that holds the sync
 // generation: 8 lowercase hexadecimal characters.
 const SyncGenerationSetting = "sync.generation"
+
+// SyncGeneratorSetting holds the calobj.GeneratorVersion the sync
+// generation was drawn under (addonhost: renewed when it differs).
+const SyncGeneratorSetting = "sync.generator"
+
+// syncRenewedForSetting holds the storage's sweep marker that a database
+// older than its storage was last given a new sync generation for (C-M1).
+const syncRenewedForSetting = "sync.renewed_for_marker"
 
 // NewSyncGeneration draws a sync generation (4 random bytes, in hex).
 func NewSyncGeneration() string {
@@ -48,9 +57,45 @@ func ValidSyncGeneration(s string) bool {
 func renewSyncGeneration(ctx context.Context, conn *sql.DB) error {
 	if _, err := conn.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
 		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, SyncGenerationSetting, NewSyncGeneration()); err != nil {
-		return fmt.Errorf("restore: renew the sync generation: %w", err)
+		return fmt.Errorf("renew the sync generation: %w", err)
 	}
 	return nil
+}
+
+// RenewSyncGeneration draws a new sync generation, for `orrby sync renew`:
+// after a whole volume is put back, the database and the storage's marker
+// come back together and nothing else can see it. Every device loads its
+// calendars again.
+func (s *Server) RenewSyncGeneration(ctx context.Context, actor string) error {
+	if err := renewSyncGeneration(ctx, s.db); err != nil {
+		return err
+	}
+	s.logger.Info("calendar sync: a new sync generation, devices load their calendars again", "by", actor)
+	return nil
+}
+
+// renewSyncForOlderDatabase gives a database older than its storage (the
+// copy put back by a roll back, a volume put back while the files are on
+// S3: the marker names another database) a new sync generation, once for
+// each marker: its revisions went back, and a device's ETags and tokens
+// would be taken for current ones.
+func (s *Server) renewSyncForOlderDatabase(ctx context.Context, st storage.Storage) {
+	mark, err := readSweepMarker(ctx, st)
+	if err != nil || mark == "" {
+		return
+	}
+	done, err := s.sweepSetting(ctx, syncRenewedForSetting)
+	if err != nil || done == mark {
+		return
+	}
+	if err := renewSyncGeneration(ctx, s.db); err != nil {
+		s.logger.Warn("calendar sync: the new sync generation could not be written", "error", err.Error())
+		return
+	}
+	if err := s.setSweepSetting(ctx, syncRenewedForSetting, mark); err != nil {
+		s.logger.Warn("calendar sync: the new sync generation could not be recorded", "error", err.Error())
+	}
+	s.logger.Warn("calendar sync: the database is older than the storage (a copy put back): a new sync generation, devices load their calendars again")
 }
 
 // RequestTokenReadOnly reports whether ctx is a request made with an API

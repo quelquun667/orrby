@@ -52,6 +52,10 @@ const (
 	// of the database (`orrby secrets reset`): the way out when secret.key
 	// is lost (#303). The answer's Backup names the copy.
 	OpSecretsReset = "secrets_reset"
+	// OpSyncRenew draws a new sync generation for the calendar sync
+	// (`orrby sync renew`): every device loads its calendars again, after
+	// a whole volume was put back (#68).
+	OpSyncRenew = "sync_renew"
 )
 
 // The codes of an answer's error.

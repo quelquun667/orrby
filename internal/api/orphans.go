@@ -390,6 +390,7 @@ func (s *Server) markStorageAtStart(ctx context.Context) {
 		s.logger.Warn("orphan sweep: the marker could not be written at the start", "error", err.Error())
 	case held != "":
 		s.logger.Warn("orphan sweep held", "held", held)
+		s.renewSyncForOlderDatabase(ctx, st)
 	}
 }
 
