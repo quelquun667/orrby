@@ -11,6 +11,8 @@ import { ADDON_GONE_GAP_MS, session } from '#lib/auth/session.svelte.ts';
  *    minute.
  * Once the menu is read, a page `/a/<id>` whose component left it is loaded
  * again: its `load` shows the "not found" page of a component never added.
+ * A signal that falls inside the window of the last read is not lost: one read
+ * is made when the window ends.
  */
 
 /** The tab coming back reads the menu at most once in this time. */
@@ -19,7 +21,13 @@ export const VISIBLE_GAP_MS = 60_000;
 /** The id of the component whose page the path is (`/a/notes`, `/a/notes/x`), or null. */
 export function addonOfPath(pathname: string): string | null {
 	const match = /^\/a\/([^/]+)(?:\/|$)/.exec(pathname);
-	return match ? decodeURIComponent(match[1]) : null;
+	if (!match) return null;
+	try {
+		return decodeURIComponent(match[1]);
+	} catch {
+		// A badly formed address (`/a/%E0%A4%A`) is no component's page.
+		return null;
+	}
 }
 
 /**
@@ -46,15 +54,34 @@ export function watchClosedAddons(options: {
 }): () => void {
 	/** The reads and the page change in flight: a burst of signals leaves the page once. */
 	let running: Promise<void> | null = null;
+	/** The one read waiting for the end of a window (a signal came inside it). */
+	let waiting: { timer: ReturnType<typeof setTimeout>; at: number } | null = null;
 	function after(minGapMs: number): Promise<void> {
 		running ??= (async () => {
 			// Null: the last read is recent enough, nothing was read and nothing changed.
-			if ((await session.refreshAddonsShared(minGapMs)) !== true) return;
+			const read = await session.refreshAddonsShared(minGapMs);
+			if (read === null) waitForWindow(minGapMs);
+			// Not true: nothing was read, or the session is gone (false).
+			if (read !== true) return;
 			await leaveClosedAddon(options.pathname(), options.invalidate);
 		})().finally(() => {
 			running = null;
 		});
 		return running;
+	}
+	function waitForWindow(minGapMs: number) {
+		const wait = session.addonsReadWaitMs(minGapMs);
+		// Read right now (a read was in flight when the signal came, and it ended).
+		if (wait <= 0) return;
+		const at = Date.now() + wait;
+		// One read is waiting: keep the earlier one.
+		if (waiting && waiting.at <= at) return;
+		if (waiting) clearTimeout(waiting.timer);
+		const timer = setTimeout(() => {
+			waiting = null;
+			void after(minGapMs);
+		}, wait + 50);
+		waiting = { timer, at };
 	}
 	// The 404 hook of the client: the session already reads the menu; this leaves the page after it.
 	onAddonNotFound(() => void after(ADDON_GONE_GAP_MS));
@@ -63,6 +90,8 @@ export function watchClosedAddons(options: {
 	};
 	document.addEventListener('visibilitychange', onVisible);
 	return () => {
+		if (waiting) clearTimeout(waiting.timer);
+		waiting = null;
 		document.removeEventListener('visibilitychange', onVisible);
 		// Back to the session's own handler: the menu is read again, no page to leave.
 		onAddonNotFound(() => void session.refreshAddonsShared(ADDON_GONE_GAP_MS));

@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api/index.ts';
 	import type { User, UserAddonsResponse } from '#lib/api/types.ts';
+	import { textOf } from '#lib/addons/text.ts';
 	import * as m from '#lib/paraglide/messages.js';
 
 	/*
@@ -20,19 +21,8 @@
 
 	let readings = $state.raw<Record<number, Reading>>({});
 
-	/** The names of the components that serve people; an id this version does not know is shown as it is. */
-	const NAMES: Record<string, () => string> = {
-		calendar: m.addon_calendar_name,
-		caldav: m.addon_caldav_name,
-		convert: m.addon_convert_name,
-		devices: m.addon_devices_name,
-		history: m.addon_history_name,
-		notes: m.addon_notes_name,
-		reminders: m.addon_reminders_name,
-		videopreviews: m.addon_videopreviews_name,
-		webdav: m.addon_webdav_name
-	};
-	const nameOf = (id: string) => NAMES[id]?.() ?? id;
+	/** The name of a component by its message key (`addon_<id>_name`); an id this version does not know is shown as it is. */
+	const nameOf = (id: string) => textOf(`addon_${id}_name`, id);
 
 	async function read(user: User) {
 		if (readings[user.id]?.state === 'loading') return;
@@ -102,8 +92,17 @@
 								</p>
 							{:else if reading?.state === 'error'}
 								<p role="alert">{m.users_addons_error()}</p>
+								<p>
+									<button
+										type="button"
+										class="min-h-11 rounded-md border border-border px-3 font-semibold hover:bg-muted"
+										onclick={() => void read(user)}
+									>
+										{m.action_retry()}
+									</button>
+								</p>
 							{:else}
-								<p aria-busy="true">{m.users_addons_loading()}</p>
+								<p role="status" aria-busy="true">{m.users_addons_loading()}</p>
 							{/if}
 						</div>
 					</details>

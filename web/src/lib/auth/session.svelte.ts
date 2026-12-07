@@ -143,6 +143,15 @@ class Session {
 		return read;
 	}
 
+	/**
+	 * How long until `refreshAddonsShared(minGapMs)` reads again (0 when it would
+	 * read now). A signal that `refreshAddonsShared` answered null for is not
+	 * lost: the caller asks again once this time has passed.
+	 */
+	addonsReadWaitMs(minGapMs: number): number {
+		return Math.max(0, minGapMs - (Date.now() - this.#sharedAt));
+	}
+
 	async #readAddons(): Promise<boolean> {
 		const mine = ++this.#generation;
 		try {

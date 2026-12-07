@@ -92,7 +92,13 @@ function parseRetryAfter(value: string | null): number | undefined {
  * Turns an error response into an ApiError. A body that is not the
  * documented JSON (a proxy's HTML page, an empty 502) becomes `unknown`.
  */
-export async function parseError(response: Response): Promise<ApiError> {
+export async function parseError(response: Response, address?: string): Promise<ApiError> {
+	const error = await parseErrorBody(response);
+	reportAddonNotFound(error.status, error.code, address ?? response.url);
+	return error;
+}
+
+async function parseErrorBody(response: Response): Promise<ApiError> {
 	const retryAfter = parseRetryAfter(response.headers.get('Retry-After'));
 	const body = await response.json().then(
 		(value) => value as (Partial<ApiErrorBody> & { findings?: CheckFinding[] }) | null,
@@ -133,6 +139,20 @@ export function onPasswordChangeRequired(handler: () => void): void {
 }
 
 let addonNotFound: () => void = () => {};
+
+/**
+ * Tells the 404 `addon_not_found` of a component's route to the hook of
+ * `onAddonNotFound`. Every client of a component calls it (through
+ * `parseError`, or by hand when it reads its answers itself). `address` is
+ * where the request went: the administration routes (`/admin/addons/...`)
+ * answer the same for an unknown id, which is not a component that left. An
+ * empty address (a mock) counts as a component's route.
+ */
+export function reportAddonNotFound(status: number, code: string, address: string): void {
+	if (status !== 404 || code !== 'addon_not_found') return;
+	if (address.includes('/admin/')) return;
+	addonNotFound();
+}
 
 /**
  * Called when a component's route answers 404 `addon_not_found` (#78): the
@@ -266,16 +286,8 @@ export function createHttpApi(
 			throw new ApiError(0, 'network', 'Could not reach the server');
 		}
 		if (!response.ok) {
-			const error = await parseError(response);
+			const error = await parseError(response, `${base}${path}`);
 			if (error.code === 'password_change_required') passwordChangeRequired();
-			// Only the routes of the components themselves: /admin/addons/... also says it for an unknown id.
-			if (
-				error.status === 404 &&
-				error.code === 'addon_not_found' &&
-				path.startsWith('/addons/')
-			) {
-				addonNotFound();
-			}
 			throw error;
 		}
 		return (await bodyOf(response)) as T;
@@ -301,7 +313,7 @@ export function createHttpApi(
 				throw new ApiError(0, 'network', 'Could not reach the server');
 			}
 			if (!response.ok) {
-				const error = await parseError(response);
+				const error = await parseError(response, `${base}${path}`);
 				if (error.code === 'password_change_required') passwordChangeRequired();
 				throw error;
 			}
