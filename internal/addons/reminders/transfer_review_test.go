@@ -133,8 +133,17 @@ func TestEndedRepeatKeepsItsEnd(t *testing.T) {
 		{"until passed", []string{"DUE:20200101T080000Z", "RRULE:FREQ=DAILY;UNTIL=20201231T235959Z"}, Daily, "2020-12-31", 0},
 		{"Trois fois", []string{"DUE:20261210T080000Z", "RRULE:FREQ=DAILY;COUNT=3"}, Daily, "", 3},
 		{"until to come", []string{"DUE:20261210T080000Z", "RRULE:FREQ=WEEKLY;UNTIL=20271231T235959Z"}, Weekly, "2027-12-31", 0},
+		// An UNTIL before the due date: once in the columns, the text keeps
+		// its rule (the web refuses such a rule, before_start).
+		{"until before the due date", []string{"DUE:20270301T080000Z", "RRULE:FREQ=WEEKLY;UNTIL=20270201T000000Z"}, Once, "", 0},
 	} {
 		in := readOne(t, todo(append([]string{"UID:" + c.name, "SUMMARY:" + c.name}, c.lines...)...), now, time.UTC)
+		if c.want == Once {
+			if in.repeat != Once || in.rule != nil || in.ruleForeign != "" || len(in.lost) != 0 {
+				t.Errorf("%s: repeat %q rule %+v foreign %q lost %v", c.name, in.repeat, in.rule, in.ruleForeign, in.lost)
+			}
+			continue
+		}
 		if in.repeat != c.want || len(in.lost) != 0 || in.rule == nil || in.rule.Count != c.count ||
 			c.until != "" && in.rule.Until.Date() != c.until {
 			t.Errorf("%s: repeat %q rule %+v lost %v", c.name, in.repeat, in.rule, in.lost)

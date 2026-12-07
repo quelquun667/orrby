@@ -317,6 +317,10 @@ func deriveTodo(res *calobj.Resource, home *time.Location) (derived, error) {
 	default:
 		r, err := recur.ParseRRULE(rrules[0].Value, d.start, untilReader(d.start, d.loc))
 		switch {
+		case err == nil && r.Until != (Civil{}) && r.Until.Date() < d.start.Date():
+			// An UNTIL before the due date leaves the first occurrence
+			// alone: once in the columns (the web would refuse such a
+			// rule, before_start), the text keeps it, as 1.5.0 read it.
 		case err == nil:
 			d.rule, d.repeat = &r, r.Freq
 		case errors.Is(err, recur.ErrCivil):
