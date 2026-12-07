@@ -10,6 +10,27 @@ published.
 
 ## [Unreleased]
 
+### New
+
+- **Calendar sync (CalDAV)**: a new addon, off until an administrator adds
+  it, syncs the Calendar and the Reminders with phones and computers
+  (iPhone, iPad and Mac, Android with DAVx⁵, Thunderbird and other CalDAV
+  apps). Each person signs in with their username and a personal API
+  token; a read-only token gives a read-only calendar. My account > Sync
+  your calendar gives the address and the steps for each device.
+- **More repeat rules** in the Calendar and the Reminders: every few days,
+  weeks, months or years; on several days of the week; on the second
+  Tuesday or the last Friday of the month; a number of times. Dates now go
+  back to 1900, so birthdays from a phone fit. A rule a device made that
+  Orrby cannot edit is kept as it is, and only its first date shows.
+
+### Changed
+
+- **Importing a calendar or reminders file now keeps the alarms and the
+  guests**, and everything else a device wrote, and the export gives them
+  back. The kept text counts in the 32 MiB of each person's calendar, so a
+  very large import can reach that ceiling sooner.
+
 ### Fixed
 
 - **Restoring into a data folder where an earlier restore had left its

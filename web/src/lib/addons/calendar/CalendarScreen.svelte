@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { shownTitle } from '$lib/addons/shared/repeat';
+	import { shownTitle } from '../shared/repeat';
 	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import MapPinIcon from '@lucide/svelte/icons/map-pin';
@@ -291,7 +291,9 @@
 										</span>
 										<span class="min-w-0 flex-1">
 											<span class="flex items-center gap-1 font-medium">
-												<span class="truncate">{shownTitle(o, m.device_untitled())}</span>
+												<span class="truncate">
+													{shownTitle(o, m.device_untitled())}
+												</span>
 												{#if o.repeat !== 'none'}
 													<RepeatIcon
 														class="size-3.5 shrink-0 text-muted-foreground"
@@ -431,7 +433,9 @@
 											{timeLabel(o, d)}
 										</span>
 									{/if}
-									<span class="truncate font-medium">{shownTitle(o, m.device_untitled())}</span>
+									<span class="truncate font-medium">
+										{shownTitle(o, m.device_untitled())}
+									</span>
 								</button>
 							{/each}
 							{#if list.length > cap}

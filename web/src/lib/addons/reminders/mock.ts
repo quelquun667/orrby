@@ -163,11 +163,7 @@ export function createMockRemindersApi(options: MockOptions = {}): RemindersApi 
 		}
 		if (input.rule !== undefined) {
 			if (row.ruleForeign && !input.replaceRule)
-				throw new ApiError(
-					409,
-					'reminders_foreign_rule',
-					'the rule is the device’s'
-				);
+				throw new ApiError(409, 'reminders_foreign_rule', 'the rule is the device’s');
 			const fields: FieldErrors = input.rule
 				? (checkRule(input.rule, row.due?.date ?? '') as FieldErrors)
 				: {};

@@ -404,6 +404,9 @@ export function ruleFieldsMessage(fields: Record<string, string> | undefined): s
  * The title shown for an event or a reminder: one a device wrote without a
  * title (`untitled`) shows `untitledLabel` ("Untitled") instead (#68).
  */
-export function shownTitle(item: { title: string; untitled?: boolean }, untitledLabel: string): string {
+export function shownTitle(
+	item: { title: string; untitled?: boolean },
+	untitledLabel: string
+): string {
 	return item.untitled === true || item.title.trim() === '' ? untitledLabel : item.title;
 }
