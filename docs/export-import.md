@@ -124,25 +124,23 @@ Tried: a notes zip with a plain file, a file with a header and a nested folder (
 
 ### What is simplified, and what is skipped
 
-Orrby imports the item without what it cannot keep, and the summary lists the item and what was lost:
+Orrby imports the item without what it cannot keep, and the summary lists the item and what was simplified:
 
-| Lost | Why |
+| Simplified | Why |
 |---|---|
-| alarms, attendees, attachments | no notification, no invitation, no attachment in these components |
-| repeat rule | only "every day, week, month, year" is kept: "every 2 weeks" or "on Thursdays" becomes a single event |
-| time zone | a zone Orrby does not know |
-| priority, subtasks, list | a reminder has none |
+| repeat rule | a rule outside the common set (every hour, `BYHOUR`, an odd `BYSETPOS`) is **kept** as the file wrote it, but only its first date shows in Orrby; the common ones (every few days, weeks, months or years, several weekdays, the n-th or last weekday of the month, a number of times) show in full, see [Repeats](caldav.md#repeats) |
+| time zone | a zone Orrby does not know is guessed from the file's zone description, or read in your browser's zone, and the item says so |
 | nested folder | a note deeper than the first folder goes in that first folder |
 
-In the trial, a Google-style event with an alarm and a guest read `Dentist: without alarms, attendees`, a weekly event "every 2 weeks" read `Family dinner: without repeat rule`, and a reminder with a priority read `Renew passport: without priority`.
+**Alarms, attendees, attachments, priority and subtasks are no longer lost** (before 1.6.0 they were listed here): the Calendar and the Reminders keep the text of each item as the file wrote it, with what they do not show, and the export gives it back as it was. A Google-style event with an alarm and a guest imports with nothing listed, and the export has its `VALARM` and its `ATTENDEE` unchanged (checked on 2026-12-07, on a build at `v1.5.0-55-g95e06b79`). What the file wrote counts in the 32 MiB of text of the account (see the limits below). The import goes through the same path as a device's `PUT` ([Sync your calendar and reminders](caldav.md)).
 
-An item is **skipped**, and listed with its reason, when it is empty, unreadable, too big, twice in the file (the first is kept), or, in a notes zip, not a `.md` file.
+An item is **skipped**, and listed with its reason, when it is empty, unreadable, too big, outside the years 1900 to 2999 (`out_of_range`), twice in the file (the first is kept; `duplicate`), or, in a notes zip, not a `.md` file.
 
 A file that is neither a zip of notes nor an iCalendar file is refused (`import_invalid`: "the file is not an iCalendar file" or "not a zip of notes") and nothing is written.
 
 ### Limits
 
-- The file: 256 MiB for notes, 32 MiB for the calendar and the reminders (`import_too_large`). A zip is checked before it is read (number of files, sizes once opened, how much it shrinks) against booby-trapped zips: at most 20,100 files.
+- The file: 256 MiB for notes, 32 MiB for the calendar and the reminders (`import_too_large`). The text kept for each event and reminder (alarms, guests and the rest) counts in the 32 MiB of text of the account, so a very large file can reach that ceiling sooner than before 1.6.0. A zip is checked before it is read (number of files, sizes once opened, how much it shrinks) against booby-trapped zips: at most 20,100 files.
 - Your account keeps its usual ceilings: 20,000 notes and 256 MiB of text, 1,000 notebooks and 10,000 tags; 10,000 events or 10,000 reminders and 32 MiB of text. An import that would go over one answers `import_over_limit`, with what you have, what the file adds and the limit, and **writes nothing**: an import is all or nothing.
 - One import at a time per person and per component.
 - Nobody can export or import another person's data, administrators included.

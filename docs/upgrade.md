@@ -391,6 +391,8 @@ docker run --rm -v orrby_data:/data alpine:3.24 rm /data/files/objects/00/000000
 
 With S3 storage, the marker is the object `<prefix>00000000-0000-0000-0000-000000000000` of the bucket: delete it with the tool you use for the bucket. Checked on 2026-11-29 on a running image: after the rollback the log said `orphan sweep held` with `the storage was last swept by another database`, and the command above removed the marker (the tests of `internal/api/orphans_marker_test.go` cover the sweep itself). A backup made after the last start, put back before the next start or cleanup, matches the marker: the files added after that backup are then deleted 24 hours later.
 
+**Calendar sync (CalDAV)**: after a roll back, the database is older than the storage, which the first start sees (the marker above). Orrby then draws a new sync generation, once, and logs `calendar sync: the database is older than the storage (a copy put back): a new sync generation, devices load their calendars again`; the phones and computers that sync reload their calendars at their next sync, and nothing is to be done. Checked on 2026-12-07 on a binary built at `v1.5.0-55-g95e06b79`: an older copy put over the database, then the start. A whole volume put back with local storage is the case Orrby cannot see: see [Calendar sync after the volume is put back](backup-restore.md#calendar-sync-after-the-volume-is-put-back).
+
 1. Stop Orrby and list the copies:
 
    ```sh

@@ -17,7 +17,8 @@ published.
   (iPhone, iPad and Mac, Android with DAVx⁵, Thunderbird and other CalDAV
   apps). Each person signs in with their username and a personal API
   token; a read-only token gives a read-only calendar. My account > Sync
-  your calendar gives the address and the steps for each device.
+  your calendar gives the address and the steps for each device, and
+  docs/caldav.md says which clients were tried.
 - **More repeat rules** in the Calendar and the Reminders: every few days,
   weeks, months or years; on several days of the week; on the second
   Tuesday or the last Friday of the month; a number of times. Dates now go
@@ -33,6 +34,9 @@ published.
   guests**, and everything else a device wrote, and the export gives them
   back. The kept text counts in the 32 MiB of each person's calendar, so a
   very large import can reach that ceiling sooner.
+- **A reminder due on a day, with no time, stays a day with no time**,
+  as tasks.org writes it, instead of getting 09:00. It is late once its
+  day is over.
 
 ### Fixed
 

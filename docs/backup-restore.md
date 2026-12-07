@@ -436,6 +436,23 @@ Orrby runs as user id 1000 in the container, so everything in `/data` has to bel
 
 The log (`docker logs orrby`) then shows `database ready` and `orrby listening`, with no setup code: Orrby opens on its sign-in page, not on the setup wizard. Sign in and check that your files are there. Accounts, passwords, rights, the names of the spaces and the open sessions come back with the database: a browser that was signed in stays signed in. The archive must come from the same Orrby version or an older one: see [Upgrade and roll back](upgrade.md) for what happens with a newer database. An archive made by an older version is migrated at the first start, like an update: the log then shows `copying the database before migrating` and `database copied before migrating` before `database ready`, and `/data/backups` holds the copy. Restoring a 0.7.0 archive on `main` took the copy `orrby-35-to-36-<date>.db`.
 
+### Calendar sync after the volume is put back
+
+Last checked: 2026-12-07, on a binary built at `v1.5.0-55-g95e06b79` (local storage, then a database put back over a newer one).
+
+With the **Calendar sync (CalDAV)** component, a phone or a computer keeps ETags and tokens that name a state of the calendar. A database put back goes back in time, and a device could take an old state for the current one. Orrby gives every device a new "sync generation" so that all of them load their calendars again; what you do depends on where the files are:
+
+- **Local storage**: the database and the file that marks the storage come back together, and Orrby cannot see it. After the restart, run once, on the server:
+
+  ```sh
+  docker exec orrby orrby sync renew
+  ```
+
+  Without Docker, as the user Orrby runs as, with the same `ORRBY_DATA_DIR`: `orrby sync renew` (the same way as `orrby admin reset-password` in [Accounts and sign-in](accounts.md#locked-out-a-temporary-password); Orrby must be running). It prints `Done: every phone and computer that syncs its calendars loads them again at its next sync.` and logs `calendar sync: a new sync generation, devices load their calendars again`. Tried.
+- **S3 storage**, where the objects stay while the database goes back: nothing to do. At the start, Orrby sees that the storage was last swept by another database and draws a new generation by itself, once, with the line `calendar sync: the database is older than the storage (a copy put back): a new sync generation, devices load their calendars again` (level `WARN`, next to `orphan sweep held`). The trial put an older database over a newer one on local storage, which gave the same line, because the storage's marker then named another database, as it does with S3. A **restore of a whole backup** at the setup does it too, as the code and its tests say (not run again here).
+
+Do it also if you only suspect it: a new generation costs the devices one full reload and nothing else.
+
 ### Restoring a copy made before 1.0
 
 Last checked: 2026-11-29, on an image built from `main` at 9ce2cfe: a 0.7.0 archive restored with `ORRBY_BASE_URL=https://orrby.example` (so over https, the cookies are named `__Host-orrby_session`), then the tests named below.
