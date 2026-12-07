@@ -16,10 +16,13 @@ import (
 const SetupCodeLifetime = time.Hour
 
 // SetupCodeExpired reports whether a setup code printed at printed is too old
-// at now, SetupCodeLifetime or more after it. Times read from time.Now carry
-// the monotonic clock, so a change of the wall clock moves nothing.
+// at now, SetupCodeLifetime or more after it. The wall clock decides, not the
+// monotonic one that times read from time.Now also carry (Round(0) drops it):
+// on Linux the monotonic clock stops while the machine sleeps, so a laptop or
+// a paused VM would keep a code alive for an hour of running time, not of real
+// time. The price: a wall clock set back keeps the code a little longer.
 func SetupCodeExpired(printed, now time.Time) bool {
-	return now.Sub(printed) >= SetupCodeLifetime
+	return now.Round(0).Sub(printed.Round(0)) >= SetupCodeLifetime
 }
 
 // setupCodeAlphabet leaves out 0, 1, I, L and O, which read alike.
