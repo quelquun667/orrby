@@ -128,7 +128,7 @@ func writeItem(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.UserID
 	}
 	var ical any
 	if text != nil {
-		ical = text
+		ical = string(text) // TEXT, as the Calendar writes it: a []byte would be a BLOB
 	}
 	args := []any{r.title, sortKey(r.title), r.note, r.size(), r.dueLocal(), r.tz, r.dueAt, string(r.repeat),
 		r.aDay, r.aMonth, r.doneAt, r.created, r.updated, ical, r.revision, encodeRule(r.rule), r.ruleForeign,
@@ -150,7 +150,17 @@ func writeItem(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.UserID
 			r.uid = strconv.FormatInt(r.id, 10) + "@orrby"
 		}
 		if r.href == "" {
+			// Orrby's choice: its UID's name, unless a device took it for
+			// another reminder; then a name of its id.
 			r.href = calobj.DefaultHref(r.uid, r.id)
+			var taken bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM a_reminders_reminders
+				WHERE owner_id = ? AND href = ?)`, int64(owner), r.href).Scan(&taken); err != nil {
+				return reminder{}, err
+			}
+			if taken {
+				r.href = "orrby-" + strconv.FormatInt(r.id, 10) + ".ics"
+			}
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO a_reminders_reminders (title, title_key, note, text_bytes,
 			due_local, tz, due_at, repeat, anchor_day, anchor_month, done_at, created_at, updated_at, ical, revision,
@@ -199,17 +209,24 @@ func deleteItem(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.UserI
 	return nil
 }
 
+// sqliteConstraintUnique is the extended code of SQLite for a unique index
+// refused (SQLITE_CONSTRAINT_UNIQUE).
+const sqliteConstraintUnique = 2067
+
 // uniqueRefusal is the refusal of a unique index met by two writes at once
 // (the second read before the first wrote), answered as the check before
-// it would have: another reminder's UID, or a name just taken (412).
+// it would have: another reminder's UID, or a name just taken (412). It is
+// known by its extended code, then by its column.
 func uniqueRefusal(err error) error {
+	var coded interface{ Code() int }
+	if !errors.As(err, &coded) || coded.Code() != sqliteConstraintUnique {
+		return err
+	}
 	msg := err.Error()
 	switch {
-	case !strings.Contains(msg, "UNIQUE"):
-		return err
-	case strings.Contains(msg, ".uid"):
+	case strings.Contains(msg, "a_reminders_reminders.uid"):
 		return &calobj.Refusal{Status: 403, Code: "caldav_uid_conflict", Element: nsC + "no-uid-conflict"}
-	case strings.Contains(msg, ".href"):
+	case strings.Contains(msg, "a_reminders_reminders.href"):
 		return preconditionFailed()
 	}
 	return err
@@ -639,7 +656,9 @@ func (a *Addon) Put(ctx context.Context, owner addon.UserID, p addon.SyncPut) (a
 		return addon.SyncPutResult{}, err
 	}
 	if !calobj.ValidHref(p.Href) {
-		return addon.SyncPutResult{}, addon.ErrSyncNotFound
+		// As the Calendar answers it.
+		return addon.SyncPutResult{}, syncError(&calobj.Refusal{Status: 403, Code: "caldav_invalid_object",
+			Element: nsC + "valid-calendar-object-resource"})
 	}
 	res, err := calobj.Parse(ctx, p.Body, kind)
 	if err != nil {
@@ -662,9 +681,8 @@ func (a *Addon) Put(ctx context.Context, owner addon.UserID, p addon.SyncPut) (a
 		if !calobj.Conditions(current, p.IfMatch, p.IfNoneMatch) {
 			return preconditionFailed()
 		}
-		if prev != nil && prev.uid != res.UID {
-			return &calobj.Refusal{Status: 403, Code: "caldav_uid_changed", Element: nsC + "valid-calendar-object-resource"}
-		}
+		// Another reminder's UID first, then a UID changed: the order of
+		// the Calendar, so that both answer a PUT alike.
 		var other string
 		err = tx.QueryRowContext(ctx, `SELECT href FROM a_reminders_reminders WHERE owner_id = ? AND uid = ? AND href <> ?`,
 			int64(owner), res.UID, p.Href).Scan(&other)
@@ -673,6 +691,9 @@ func (a *Addon) Put(ctx context.Context, owner addon.UserID, p addon.SyncPut) (a
 			return &calobj.Refusal{Status: 403, Code: "caldav_uid_conflict", Element: nsC + "no-uid-conflict", Href: other}
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
+		}
+		if prev != nil && prev.uid != res.UID {
+			return &calobj.Refusal{Status: 403, Code: "caldav_uid_changed", Element: nsC + "valid-calendar-object-resource"}
 		}
 		d, err := deriveTodo(res, s.home())
 		if err != nil {

@@ -301,7 +301,17 @@ func insertRow(ctx context.Context, tx *sql.Tx, e *event, href string, cols []an
 		}
 		name := href
 		if name == "" {
+			// Orrby's choice: its UID's name, unless a device took it for
+			// another event; then a name of its id.
 			name = calobj.DefaultHref(uid, id)
+			var taken bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM a_calendar_events
+				WHERE owner_id = ? AND href = ?)`, int64(e.owner), name).Scan(&taken); err != nil {
+				return 0, err
+			}
+			if taken {
+				name = "orrby-" + strconv.FormatInt(id, 10) + ".ics"
+			}
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO a_calendar_events (title, title_key, place, description,
 			colour, text_bytes, all_day, start_local, end_local, tz, start_at, end_at, repeat, anchor_day,
@@ -397,19 +407,25 @@ func itemByHref(ctx context.Context, q querier, owner addon.UserID, href string)
 	return &e, []byte(text.String), nil
 }
 
+// sqliteConstraintUnique is the extended code of SQLite for a unique index
+// refused (SQLITE_CONSTRAINT_UNIQUE).
+const sqliteConstraintUnique = 2067
+
 // uniqueRefusal is the refusal of a unique index met by two writes at once
 // (the second read before the first wrote), answered as the check before
 // it would have: another event's UID (403), or a name just taken (412).
-// Never a 500.
+// Never a 500. It is known by its extended code, then by its column.
 func uniqueRefusal(err error) error {
+	var coded interface{ Code() int }
+	if !errors.As(err, &coded) || coded.Code() != sqliteConstraintUnique {
+		return err
+	}
 	msg := err.Error()
 	switch {
-	case !strings.Contains(msg, "UNIQUE"):
-		return err
-	case strings.Contains(msg, ".uid"):
+	case strings.Contains(msg, "a_calendar_events.uid"):
 		return &addon.SyncError{Status: http.StatusForbidden, Code: "caldav_uid_conflict",
 			Element: nsCalDAV + "no-uid-conflict"}
-	case strings.Contains(msg, ".href"):
+	case strings.Contains(msg, "a_calendar_events.href"):
 		return &addon.SyncError{Status: http.StatusPreconditionFailed, Code: "caldav_precondition_failed"}
 	}
 	return err
