@@ -113,3 +113,25 @@ describe('the counts of the sidebar belong to the account', () => {
 		expect(badges.counts).toEqual({});
 	});
 });
+
+describe('the shared read of the menu (#78)', () => {
+	it('gives the calls that cross the read in flight, inside the gap and past it', async () => {
+		const calls = held();
+		const first = session.refreshAddonsShared(0);
+		// Inside the gap: the read in flight, not null (nothing read).
+		const crossing = session.refreshAddonsShared(5_000);
+		// Past the gap (a read slower than the gap): the same read, no second one.
+		const late = session.refreshAddonsShared(0);
+		expect(calls).toHaveLength(1);
+		expect(crossing).toBe(first);
+		expect(late).toBe(first);
+		calls[0].ok(added('notes'));
+		expect(await crossing).toBe(true);
+		// Once it has answered, a call past the gap reads again.
+		const next = session.refreshAddonsShared(0);
+		expect(calls).toHaveLength(2);
+		calls[1].ok(added('notes', 'calendar'));
+		expect(await next).toBe(true);
+		expect(ids()).toEqual(['notes', 'calendar']);
+	});
+});
