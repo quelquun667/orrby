@@ -169,6 +169,7 @@
 	function codeErrorMessage(error: unknown): string {
 		if (error instanceof ApiError) {
 			if (error.code === 'setup_code_invalid') return m.setup_code_wrong();
+			if (error.code === 'setup_code_expired') return m.setup_code_expired();
 			if (error.code === 'rate_limited') return rateMessage(error);
 			if (error.code === 'network') return m.err_network();
 		}
@@ -210,14 +211,15 @@
 
 	/*
 	 * A setup call refused the code in mid-wizard: Orrby restarted and printed
+	 * a new one, or the code was over an hour old (`expired`) and Orrby printed
 	 * a new one. Back to the code screen, with the answers kept.
 	 */
-	function codeLost() {
+	function codeLost(expired = false) {
 		codeOk = false;
 		flow = 'choose';
 		code = '';
 		codeTouched = false;
-		codeProblem = m.setup_code_changed();
+		codeProblem = expired ? m.setup_code_expired_kept() : m.setup_code_changed();
 		if (mountList.status === 'error') mountList.status = 'idle';
 	}
 
@@ -235,7 +237,11 @@
 		try {
 			return await call(normalizeSetupCode(code));
 		} catch (error) {
-			if (error instanceof ApiError && error.code === 'setup_code_invalid') codeLost();
+			if (
+				error instanceof ApiError &&
+				(error.code === 'setup_code_invalid' || error.code === 'setup_code_expired')
+			)
+				codeLost(error.code === 'setup_code_expired');
 			if (error instanceof ApiError && error.code === 'setup_done' && !options.expectDone)
 				void alreadyDone();
 			throw error;
@@ -265,7 +271,9 @@
 				submitError = m.setup_create_storage_failed();
 			} else if (
 				error instanceof ApiError &&
-				(error.code === 'setup_code_invalid' || error.code === 'setup_done')
+				(error.code === 'setup_code_invalid' ||
+					error.code === 'setup_code_expired' ||
+					error.code === 'setup_done')
 			) {
 				// withCode() already went back to the code screen, or to the app.
 			} else if (error instanceof ApiError && error.code === 'rate_limited') {
@@ -286,7 +294,9 @@
 			mountList.items = (await withCode((code) => api.setupMounts(code))).mounts;
 			mountList.status = 'ready';
 		} catch (error) {
-			const lost = error instanceof ApiError && error.code === 'setup_code_invalid';
+			const lost =
+				error instanceof ApiError &&
+				(error.code === 'setup_code_invalid' || error.code === 'setup_code_expired');
 			mountList.status = lost ? 'idle' : 'error';
 			if (error instanceof ApiError && error.code === 'rate_limited') {
 				toast.error(rateMessage(error));
