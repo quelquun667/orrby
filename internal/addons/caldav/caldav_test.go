@@ -422,10 +422,10 @@ func TestGetPutDelete(t *testing.T) {
 	}
 	wantIn(t, e.do(http.MethodPut, ev+"a.ics", event("a@x", "A2"), "If-Match", etag), http.StatusNoContent)
 	for _, h := range [][]string{{"If-Match", etag}, {"If-Match", "W/" + e.do(http.MethodGet, ev+"a.ics", "").Header().Get("ETag")}, {"If-None-Match", "*"}} {
-		wantErr(t, e.do(http.MethodPut, ev+"a.ics", body, h...), http.StatusPreconditionFailed, "caldav_precondition", "")
+		wantErr(t, e.do(http.MethodPut, ev+"a.ics", body, h...), http.StatusPreconditionFailed, "caldav_precondition_failed", "")
 	}
-	wantErr(t, e.do(http.MethodPut, ev+"new.ics", body, "If-Match", "*"), http.StatusPreconditionFailed, "caldav_precondition", "")
-	wantErr(t, e.do(http.MethodDelete, ev+"a.ics", "", "If-Match", etag), http.StatusPreconditionFailed, "caldav_precondition", "")
+	wantErr(t, e.do(http.MethodPut, ev+"new.ics", body, "If-Match", "*"), http.StatusPreconditionFailed, "caldav_precondition_failed", "")
+	wantErr(t, e.do(http.MethodDelete, ev+"a.ics", "", "If-Match", etag), http.StatusPreconditionFailed, "caldav_precondition_failed", "")
 	if w := e.do(http.MethodDelete, ev+"a.ics", ""); w.Code != http.StatusNoContent {
 		t.Errorf("DELETE: %d", w.Code)
 	}

@@ -19,7 +19,7 @@ import (
 // one sequence per owner as the real sources do, and writes ETags and sync
 // tokens in the contract's forms ("<gen>.<epoch>.<revision>" and
 // urn:orrby:sync:<kind>:<gen>.<epoch>:<seq>). It reads only the UID line of
-// a body; the codes of its refusals are its own (caldav_precondition,
+// a body; the codes of its refusals are its own (caldav_precondition_failed,
 // caldav_uid_conflict, caldav_invalid, caldav_too_large). Fill the exported
 // fields before use; it is safe for concurrent use.
 type SyncSource struct {
@@ -280,7 +280,7 @@ func uidOf(body []byte) string {
 	return ""
 }
 
-var errPrecondition = &addon.SyncError{Status: 412, Code: "caldav_precondition"}
+var errPrecondition = &addon.SyncError{Status: 412, Code: "caldav_precondition_failed"}
 
 // Put writes one item, with the conditions and the UID rule of CalDAV.
 func (s *SyncSource) Put(_ context.Context, owner addon.UserID, p addon.SyncPut) (addon.SyncPutResult, error) {
