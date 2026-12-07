@@ -38,13 +38,28 @@ type addonMenuEntryJSON struct {
 // addedAddons lists the addons added on this instance, for GET /auth/me:
 // running ("added") or in error, in the order of the registry, each with
 // the sidebar entries of its manifest. Always lists, never null, so the web
-// app can range over them.
-func (s *Server) addedAddons(_ context.Context) ([]addedAddonJSON, error) {
+// app can range over them. An addon closed to the signed-in account is
+// left out, in error or not (#78): the rules are read once (addonGate). A
+// request without an account lists none.
+func (s *Server) addedAddons(ctx context.Context) ([]addedAddonJSON, error) {
 	out := []addedAddonJSON{}
 	if s.addons == nil {
 		return out, nil
 	}
+	u, ok := RequestUser(ctx)
+	if !ok {
+		return out, nil
+	}
+	gate, err := s.addonGateFor(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
 	for _, a := range s.addons.Added() {
+		if ok, err := gate.allowed(ctx, a.ID); err != nil {
+			return nil, err
+		} else if !ok {
+			continue
+		}
 		state := "added"
 		if a.InError {
 			state = "error"

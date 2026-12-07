@@ -74,6 +74,23 @@ func (s *Server) serveAddon(w http.ResponseWriter, r *http.Request) {
 	if s.addons != nil {
 		h, state = s.addons.Route(id)
 	}
+	// #78: a component closed to the account answers as one never added,
+	// before anything else (in error, waiting for Tools, exports off): the
+	// same 404 addon_not_found, whoever asks and however (session, bearer
+	// token, Basic on the drive and calendar addresses). The rule is read
+	// at each request; a read error is a 500, never "allowed".
+	if state != AddonAbsent {
+		u, _ := RequestUser(r.Context())
+		ok, err := s.AddonAllowed(r.Context(), u.ID, id)
+		if err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+		if !ok {
+			WriteAddonNotFound(w)
+			return
+		}
+	}
 	switch {
 	case state == AddonInError:
 		writeError(w, http.StatusServiceUnavailable, "addon_in_error",

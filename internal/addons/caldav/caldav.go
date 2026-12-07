@@ -202,7 +202,13 @@ func (a *Addon) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	c := &call{h: h, who: who, t: t, w: w, r: r}
 	if t.kind == targetCollection || t.kind == targetItem {
-		if c.src = sourceOf(h, t.coll); c.src == nil {
+		src, err := sourceOf(r.Context(), h, who.ID, t.coll)
+		if err != nil {
+			h.Logger().ErrorContext(r.Context(), "caldav: the collections of an account", "error", err.Error())
+			writeError(w, errInternal)
+			return
+		}
+		if c.src = src; c.src == nil {
 			writeError(w, errNotFound)
 			return
 		}
@@ -254,14 +260,19 @@ func (a *Addon) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 // sourceOf returns the running source of the collection kind, nil when its
-// addon does not run now.
-func sourceOf(h addon.Host, kind addon.SyncKind) addon.SyncSource {
-	for _, s := range h.CalendarSync() {
+// addon does not run now or is closed to the account owner (#78): its
+// collection then answers as one whose addon is not added.
+func sourceOf(ctx context.Context, h addon.Host, owner addon.UserID, kind addon.SyncKind) (addon.SyncSource, error) {
+	list, err := h.CalendarSyncFor(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range list {
 		if s.SyncKind() == kind {
-			return s
+			return s, nil
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // fail answers err, a refusal or an error of a source, unless the answer

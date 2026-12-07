@@ -235,7 +235,11 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		resp.NextCursor = &c
 	}
 	if qv.Get("cursor") == "" {
-		resp.Addons, resp.Unavailable = s.searchAddons(r.Context(), u, q)
+		var err error
+		if resp.Addons, resp.Unavailable, err = s.searchAddons(r.Context(), u, q); err != nil {
+			s.internalError(w, r, err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -906,13 +910,18 @@ func (s *scanSource) next(ctx context.Context, after searchPos, max int) ([]sear
 
 // searchAddons asks each added addon that searches, at the same time, and
 // waits searchAddonTimeout at most: groups in the order of the addons, and
-// the ids of those that did not answer in time (or failed).
-func (s *Server) searchAddons(ctx context.Context, u store.User, q string) ([]addonSearchGroupJSON, []string) {
+// the ids of those that did not answer in time (or failed). An addon closed
+// to u is not asked, nor listed as unavailable (#78): the rules are read
+// once for the request (addonGate), and a read error is returned.
+func (s *Server) searchAddons(ctx context.Context, u store.User, q string) ([]addonSearchGroupJSON, []string, error) {
 	groups, unavailable := []addonSearchGroupJSON{}, []string{}
 	if s.searchers == nil {
-		return groups, unavailable
+		return groups, unavailable, nil
 	}
-	list := s.searchers()
+	list, err := s.openSearchers(ctx, u.ID, s.searchers())
+	if err != nil {
+		return nil, nil, err
+	}
 	type answer struct {
 		items []AddonSearchItem
 		ok    bool
@@ -958,5 +967,28 @@ func (s *Server) searchAddons(ctx context.Context, u store.User, q string) ([]ad
 		}
 		groups = append(groups, addonSearchGroupJSON{Addon: a.AddonID(), Items: items})
 	}
-	return groups, unavailable
+	return groups, unavailable, nil
+}
+
+// openSearchers keeps the searchers of the addons the account may use (#78),
+// in their order, on the rules read once.
+func (s *Server) openSearchers(ctx context.Context, userID int64, list []Searcher) ([]Searcher, error) {
+	if len(list) == 0 {
+		return list, nil
+	}
+	gate, err := s.addonGateFor(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Searcher, 0, len(list))
+	for _, a := range list {
+		ok, err := gate.allowed(ctx, a.AddonID())
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			out = append(out, a)
+		}
+	}
+	return out, nil
 }

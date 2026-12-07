@@ -150,7 +150,10 @@ func (s *Server) nodeLinks(w http.ResponseWriter, r *http.Request) {
 // something: the answer never depends on links viewer may not see.
 func (s *Server) linksOn(ctx context.Context, viewer int64, nodeID string, readable bool) (nodeLinksResponse, error) {
 	resp := nodeLinksResponse{Groups: []linkGroupJSON{}, Unavailable: []string{}}
-	addons := s.linkingAddons()
+	addons, err := s.openLinking(ctx, viewer, s.linkingAddons())
+	if err != nil {
+		return resp, err
+	}
 	if len(addons) == 0 {
 		return resp, nil
 	}
@@ -213,6 +216,31 @@ func linkPath(addonID, objectID, p string) string {
 type linkAnswer struct {
 	objects map[string]LinkedObject
 	ok      bool
+}
+
+// openLinking keeps the addons of list the account may use (#78), in their
+// order, on the rules read once: the links of an addon closed to viewer are
+// neither shown nor asked about, and it is not listed as unavailable, even
+// on a file someone else shares with them.
+func (s *Server) openLinking(ctx context.Context, viewer int64, list []LinkingAddon) ([]LinkingAddon, error) {
+	if len(list) == 0 {
+		return list, nil
+	}
+	gate, err := s.addonGateFor(ctx, viewer)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]LinkingAddon, 0, len(list))
+	for _, a := range list {
+		ok, err := gate.allowed(ctx, a.ID)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			out = append(out, a)
+		}
+	}
+	return out, nil
 }
 
 // askLinked asks each addon about its object ids (ids[addon id]), all at
@@ -309,6 +337,12 @@ func (s *Server) markLinked(ctx context.Context, viewer int64, nodes []*nodeJSON
 	}
 	if len(made) == 0 {
 		return nil
+	}
+	// Only now, when viewer linked something here: the rules cost a read
+	// that most listings never need (#78).
+	running, err := s.openLinking(ctx, viewer, running)
+	if err != nil {
+		return err
 	}
 	objects := map[string][]string{}
 	for _, m := range made {
