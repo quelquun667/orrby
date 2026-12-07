@@ -77,7 +77,9 @@ describe('the clients of the components tell the 404 of a component that left', 
 			'addon_not_found',
 			'https://orrby.test/api/v1/admin/addons/nope/impact'
 		);
-		await createNotesApi(fetchFn).tags().catch(() => undefined);
+		await createNotesApi(fetchFn)
+			.tags()
+			.catch(() => undefined);
 		expect(hook).not.toHaveBeenCalled();
 	});
 });
