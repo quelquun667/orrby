@@ -96,7 +96,10 @@
 	async function createAndLink() {
 		busy = true;
 		try {
-			const r = await api.createReminder({ title: name.slice(0, 300) || '…', homeTz: browserZone() });
+			const r = await api.createReminder({
+				title: name.slice(0, 300) || '…',
+				homeTz: browserZone()
+			});
 			await api.linkReminder(r.id, nodeId);
 			toast.success(m.reminders_linkdialog_created({ name }));
 			open = false;

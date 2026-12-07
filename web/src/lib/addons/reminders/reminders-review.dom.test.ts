@@ -38,7 +38,10 @@ async function openWith(over: Partial<Reminder>) {
 		title: 'Poubelles',
 		due: { date: '2026-11-21', time: '09:00', tz: browser }
 	});
-	const updateReminder = vi.fn<RemindersApi['updateReminder']>(async () => ({ ...made, ...over }));
+	const updateReminder = vi.fn<RemindersApi['updateReminder']>(async () => ({
+		...made,
+		...over
+	}));
 	const api: RemindersApi = {
 		...mock,
 		getReminder: async () => ({ ...made, ...over }),
@@ -49,10 +52,14 @@ async function openWith(over: Partial<Reminder>) {
 		props: { api, files, now: () => NOW, initial: made.id }
 	});
 	await settle(5);
-	return { updateReminder, detail: document.querySelector<HTMLElement>('[data-slot="reminder-detail"]')! };
+	return {
+		updateReminder,
+		detail: document.querySelector<HTMLElement>('[data-slot="reminder-detail"]')!
+	};
 }
 
-const hasDate = () => document.querySelector<HTMLInputElement>('#edit-has-date, input[type="checkbox"]')!;
+const hasDate = () =>
+	document.querySelector<HTMLInputElement>('#edit-has-date, input[type="checkbox"]')!;
 const saveButton = () => document.querySelector<HTMLButtonElement>('form button[type="submit"]')!;
 const setValue = async (el: HTMLInputElement | HTMLSelectElement, value: string) => {
 	el.value = value;
