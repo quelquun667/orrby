@@ -71,6 +71,10 @@ type Resource struct {
 	UID       string            // the UID, its TEXT value
 	Master    *ical.Component   // the component without RECURRENCE-ID
 	Overrides []*ical.Component // with RECURRENCE-ID, in the order of the text
+	// Duplicates are, in a file Split cuts, the main components of the
+	// same UID after the first: left out of Cal, for the caller to skip
+	// (dataport.Duplicate). Never set by Parse.
+	Duplicates []*ical.Component
 }
 
 // mainComponents are the components a calendar collection holds one type
@@ -242,7 +246,8 @@ var errSplitTooMany = errors.New("calobj: too many components in the file")
 // changed wherever they are, a copy of the VTIMEZONEs they name, and the
 // calendar's own properties but METHOD (an export of Google holds
 // METHOD:PUBLISH). The lines are kept as read. Components of another type
-// are left out.
+// are left out. A second main component of a UID is not kept: it comes in
+// Duplicates of the first one's resource, which keeps the first.
 //
 // Split does not judge the resources: the caller passes each through the
 // path of a PUT (Parse of its Encode), which refuses those a PUT would. A
@@ -310,20 +315,25 @@ func Split(ctx context.Context, r io.Reader, kind string, fn func(*Resource) err
 			return err
 		}
 		res := &Resource{UID: g.uid, Cal: &ical.Component{Name: "VCALENDAR", Props: head}}
-		for _, id := range tzids(g.comps) {
-			if z := zones[id]; z != nil {
-				res.Cal.Children = append(res.Cal.Children, clone(z))
-			}
-		}
+		var kept []*ical.Component
 		for _, c := range g.comps {
-			res.Cal.Children = append(res.Cal.Children, c)
 			switch {
 			case c.Has("RECURRENCE-ID"):
 				res.Overrides = append(res.Overrides, c)
 			case res.Master == nil:
 				res.Master = c
+			default:
+				res.Duplicates = append(res.Duplicates, c)
+				continue
+			}
+			kept = append(kept, c)
+		}
+		for _, id := range tzids(kept) {
+			if z := zones[id]; z != nil {
+				res.Cal.Children = append(res.Cal.Children, clone(z))
 			}
 		}
+		res.Cal.Children = append(res.Cal.Children, kept...)
 		if err := fn(res); err != nil {
 			return err
 		}

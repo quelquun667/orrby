@@ -247,6 +247,10 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 	var room int64
 	seen := 0
 	err = calobj.Split(ctx, f, kind, func(part *calobj.Resource) error {
+		for _, c := range part.Duplicates {
+			// A second to-do of a UID: the first one is kept, as 1.5.0 did.
+			res.Skip(dataport.Name(c.Text("SUMMARY")), dataport.Duplicate)
+		}
 		if part.Master == nil {
 			// Only occurrences of a to-do the file does not hold: a PUT
 			// refuses it too.

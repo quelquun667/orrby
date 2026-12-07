@@ -21,10 +21,10 @@ func vtodo(lines ...string) string {
 }
 
 // TestReadTodoLimits: a to-do over the reader's limits is skipped
-// too_large; two to-dos of one identifier make one resource a PUT refuses
-// (two main components), skipped invalid (#68: the first was kept before
-// 1.6); a to-do without a title is now kept, "Untitled"; past
-// dataport.MaxListed the skipped ones are only counted.
+// too_large; of two to-dos of one identifier the first is kept and the
+// second skipped duplicate, as in 1.5.0; a to-do without a title is now
+// kept, "Untitled"; past dataport.MaxListed the skipped ones are only
+// counted.
 func TestReadTodoLimits(t *testing.T) {
 	parts := []string{
 		vtodo("UID:a", "SUMMARY:First"),
@@ -40,10 +40,13 @@ func TestReadTodoLimits(t *testing.T) {
 	}
 	e := newImportEnv(t)
 	res := e.importICS(alex, "merge", todos(parts...))
-	if res.Added != 1 || len(res.Skipped) != dataport.MaxListed || res.More != 2 ||
-		res.Skipped[0] != (dataport.Skipped{Name: "First", Reason: dataport.Invalid}) ||
+	if res.Added != 2 || len(res.Skipped) != dataport.MaxListed || res.More != 2 ||
+		res.Skipped[0] != (dataport.Skipped{Name: "Second", Reason: dataport.Duplicate}) ||
 		res.Skipped[1] != (dataport.Skipped{Name: "Big", Reason: dataport.TooLarge}) {
 		t.Errorf("result %+v", res)
+	}
+	if n := e.countRows(`SELECT count(*) FROM a_reminders_reminders WHERE uid = 'a' AND title = 'First'`); n != 1 {
+		t.Errorf("the first to-do of the UID: %d rows", n)
 	}
 	assertConsistent(t, e.db, alex)
 }

@@ -239,6 +239,10 @@ func reasonOf(err error) string {
 func splitICS(ctx context.Context, r io.Reader, keep int) (*importFile, error) {
 	file := &importFile{}
 	err := calobj.Split(ctx, r, string(addon.SyncEvents), func(res *calobj.Resource) error {
+		for _, c := range res.Duplicates {
+			// A second event of a UID: the first one is kept.
+			file.skip(c.Text("SUMMARY"), dataport.Duplicate)
+		}
 		name := ""
 		if res.Master != nil {
 			name = res.Master.Text("SUMMARY")
