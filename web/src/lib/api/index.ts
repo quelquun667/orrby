@@ -115,6 +115,7 @@ function demoAddonsFromUrl():
 export {
 	ApiError,
 	isCancelled,
+	onAddonNotFound,
 	onConfirmRequired,
 	onPasswordChangeRequired,
 	retryAfterConfirm
