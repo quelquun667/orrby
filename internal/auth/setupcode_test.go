@@ -4,7 +4,28 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestSetupCodeExpired(t *testing.T) {
+	printed := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		after time.Duration
+		want  bool
+	}{
+		{-time.Minute, false},
+		{0, false},
+		{59 * time.Minute, false},
+		{time.Hour - time.Nanosecond, false},
+		{time.Hour, true},
+		{61 * time.Minute, true},
+		{48 * time.Hour, true},
+	} {
+		if got := SetupCodeExpired(printed, printed.Add(c.after)); got != c.want {
+			t.Errorf("SetupCodeExpired after %v = %v, want %v", c.after, got, c.want)
+		}
+	}
+}
 
 func TestNewSetupCode(t *testing.T) {
 	group := `[` + setupCodeAlphabet + `]{4}`

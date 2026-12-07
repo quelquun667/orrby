@@ -6,8 +6,21 @@ import (
 	"fmt"
 	"math/big"
 	"strings"
+	"time"
 	"unicode"
 )
+
+// SetupCodeLifetime is how long a setup code is good for after Orrby printed
+// it (owner's decision, 2026-12-07): a log shared to ask for help must not
+// open setup hours later.
+const SetupCodeLifetime = time.Hour
+
+// SetupCodeExpired reports whether a setup code printed at printed is too old
+// at now, SetupCodeLifetime or more after it. Times read from time.Now carry
+// the monotonic clock, so a change of the wall clock moves nothing.
+func SetupCodeExpired(printed, now time.Time) bool {
+	return now.Sub(printed) >= SetupCodeLifetime
+}
 
 // setupCodeAlphabet leaves out 0, 1, I, L and O, which read alike.
 const setupCodeAlphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"

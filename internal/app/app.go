@@ -275,6 +275,7 @@ func Run(ctx context.Context, o Options) (err error) {
 	}
 	apiServer, err := api.NewServer(api.Options{
 		Logger:         logger,
+		PrintSetupCode: func(code string) { logSetupCode(logger, code, cfg.BaseURL) },
 		DB:             database,
 		BaseURL:        cfg.BaseURL,
 		MountsDir:      cfg.MountsDir,
@@ -387,7 +388,7 @@ func Run(ctx context.Context, o Options) (err error) {
 			addr = o.Listener.Addr().String()
 		}
 		logger.Info("orrby listening", "version", o.Version, "addr", addr)
-		logSetupCode(logger, apiServer.SetupCode(), cfg.BaseURL)
+		apiServer.PrintSetupCode()
 		if o.Listener != nil {
 			serveErr <- srv.Serve(o.Listener)
 			return
