@@ -125,7 +125,7 @@
 			maxlength={64}
 			{disabled}
 			aria-expanded={open && searched}
-			aria-controls={listId}
+			aria-controls={open && searched && offered.length > 0 ? listId : undefined}
 			aria-autocomplete="list"
 			aria-activedescendant={open && active >= 0 ? optionId(active) : undefined}
 			bind:value={query}

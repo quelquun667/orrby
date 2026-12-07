@@ -4530,6 +4530,8 @@
 	"addons_access_err_gone": "This component has no list: it serves the server, not people.",
 	"addons_access_err_too_many": "The list is too long. Use a group: 200 groups and people at most.",
 	"addons_access_err_generic": "The list was not saved. Try again.",
+	"addons_access_err_not_found": "This component no longer exists. Reload the page.",
+	"addons_access_unreadable": "Cannot read who can use it.",
 	"addons_save_access": "Some \"Who can use it\" lists were not saved, and nothing else was applied. Correct the marked card, then save again.",
 	"users_addons_title": "Components",
 	"users_addons_hint": "What each person can use. To change the list of a component, open Components.",

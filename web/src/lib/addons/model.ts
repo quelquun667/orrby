@@ -478,9 +478,14 @@ export type PendingAccess = Readonly<Record<AddonId, AccessDraft>>;
 
 export const noAccess: PendingAccess = {};
 
-/** A card shows the block when it serves people and is added, or is being added. */
+/**
+ * A card shows the block when it serves people and is added, or is being
+ * added. It decides by `audience`, never by `access`: a component of the
+ * people whose list could not be read (`access` null, after a save) still has
+ * its block, which says so (D-1).
+ */
 export function showsAccess(addon: AdminAddon, status: CardStatus): boolean {
-	if (addon.audience !== 'people' || addon.access === null) return false;
+	if (addon.audience !== 'people') return false;
 	return (
 		status === 'will_add' ||
 		(isAdded(addon) && status !== 'will_remove' && status !== 'will_erase')
@@ -568,8 +573,10 @@ export function removeEntry(draft: AccessDraft, kind: 'user' | 'group', id: numb
 /** Why a list was not saved, for its card. */
 export type AccessFailure =
 	| { kind: 'session' }
-	/** 404 `addon_not_found` or 400 `addon_for_server`: this Orrby has no list for it. */
+	/** 400 `addon_for_server`: this component serves the server, it has no list. */
 	| { kind: 'gone' }
+	/** 404 `addon_not_found`: this Orrby does not know the component (any more). */
+	| { kind: 'not_found' }
 	/** 422 `validation`: an account or a group that does not exist any more. */
 	| { kind: 'unknown' }
 	/** 422 `validation`: more than 200 entries. */
@@ -583,8 +590,8 @@ export function accessFailure(error: unknown): AccessFailure {
 	if (!(error instanceof ApiError)) return { kind: 'other' };
 	if (error.status === 401) return { kind: 'session' };
 	if (error.code === 'cancelled') return { kind: 'cancelled' };
-	if (error.code === 'addon_not_found' || error.code === 'addon_for_server')
-		return { kind: 'gone' };
+	if (error.code === 'addon_not_found') return { kind: 'not_found' };
+	if (error.code === 'addon_for_server') return { kind: 'gone' };
 	if (error.code === 'validation') {
 		if (error.fields?.entries === 'too_many') return { kind: 'too_many' };
 		if (error.fields?.users === 'unknown' || error.fields?.groups === 'unknown') {
