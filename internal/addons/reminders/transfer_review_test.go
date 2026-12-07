@@ -133,6 +133,9 @@ func TestEndedRepeatKeepsItsEnd(t *testing.T) {
 		{"until passed", []string{"DUE:20200101T080000Z", "RRULE:FREQ=DAILY;UNTIL=20201231T235959Z"}, Daily, "2020-12-31", 0},
 		{"Trois fois", []string{"DUE:20261210T080000Z", "RRULE:FREQ=DAILY;COUNT=3"}, Daily, "", 3},
 		{"until to come", []string{"DUE:20261210T080000Z", "RRULE:FREQ=WEEKLY;UNTIL=20271231T235959Z"}, Weekly, "2027-12-31", 0},
+		// A day alone as UNTIL, on a series with a time (some devices write it
+		// so): that day is the last one, not the day before.
+		{"until by day", []string{"DUE:20261210T080000Z", "RRULE:FREQ=WEEKLY;UNTIL=20271231"}, Weekly, "2027-12-31", 0},
 		// An UNTIL before the due date: once in the columns, the text keeps
 		// its rule (the web refuses such a rule, before_start).
 		{"until before the due date", []string{"DUE:20270301T080000Z", "RRULE:FREQ=WEEKLY;UNTIL=20270201T000000Z"}, Once, "", 0},
