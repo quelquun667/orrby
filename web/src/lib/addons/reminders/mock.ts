@@ -18,7 +18,7 @@ import type {
 	RemindersApi
 } from './types';
 
-const at = (due: Due) => new Date(`${due.date}T${due.time}:00Z`).toISOString();
+const at = (due: Due) => new Date(`${due.date}T${due.time ?? '00:00'}:00Z`).toISOString();
 
 function daysIn(y: number, m: number) {
 	return new Date(Date.UTC(y, m + 1, 0)).getUTCDate();

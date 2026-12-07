@@ -75,8 +75,9 @@ func (a *Addon) Handler() http.Handler {
 type (
 	dueJSON struct {
 		Date string `json:"date"`
-		Time string `json:"time"`
-		TZ   string `json:"tz"`
+		// Time is null for a date without a time.
+		Time *string `json:"time"`
+		TZ   string  `json:"tz"`
 	}
 	reminderJSON struct {
 		ID      string   `json:"id"`
@@ -154,7 +155,11 @@ func toJSON(r reminder, full bool) reminderJSON {
 		j.Zone = r.shape.Zone
 	}
 	if r.due != nil {
-		j.Due = &dueJSON{Date: r.due.Date(), Time: r.due.Clock(), TZ: r.tz}
+		j.Due = &dueJSON{Date: r.due.Date(), TZ: r.tz}
+		if !r.dateOnly {
+			clock := r.due.Clock()
+			j.Due.Time = &clock
+		}
 	}
 	if full {
 		j.Note = &r.note
@@ -289,7 +294,9 @@ func isHiddenFormat(r rune) bool {
 // parsed is what check makes of the due field.
 type parsed struct {
 	due *Civil
-	loc *time.Location
+	// dateOnly: the due date came without a time (time null).
+	dateOnly bool
+	loc      *time.Location
 	// home is the browser's zone (input.HomeTZ), "" when not sent.
 	home string
 }
@@ -324,7 +331,12 @@ func (in *input) check(w http.ResponseWriter, create bool) (parsed, bool) {
 		}
 	}
 	if in.Due.set && in.Due.v != nil {
-		c, err := ParseCivil(in.Due.v.Date, in.Due.v.Time)
+		clock, dateOnly := "00:00", in.Due.v.Time == nil
+		if !dateOnly {
+			clock = *in.Due.v.Time
+		}
+		c, err := ParseCivil(in.Due.v.Date, clock)
+		p.dateOnly = dateOnly
 		if err != nil {
 			fields["due"] = "invalid"
 		}
@@ -470,10 +482,10 @@ func (in *input) apply(d *derived, p parsed, now time.Time) (advanced bool, err 
 	if in.Due.set {
 		switch {
 		case p.due == nil && r.due != nil:
-			r.due, r.tz, r.dueAt, r.aDay, r.aMonth = nil, "", sql.NullInt64{}, 0, 0
-		case p.due != nil && (r.due == nil || *r.due != *p.due || r.tz != p.loc.String()):
+			r.due, r.dateOnly, r.tz, r.dueAt, r.aDay, r.aMonth = nil, false, "", sql.NullInt64{}, 0, 0
+		case p.due != nil && (r.due == nil || *r.due != *p.due || r.dateOnly != p.dateOnly || r.tz != p.loc.String()):
 			due := *p.due
-			r.due, r.tz, d.loc, d.start = &due, p.loc.String(), p.loc, due
+			r.due, r.dateOnly, r.tz, d.loc, d.start = &due, p.dateOnly, p.loc.String(), p.loc, due
 			r.dueAt = sql.NullInt64{Int64: msOf(Instant(due, p.loc)), Valid: true}
 			r.aDay, r.aMonth = due.Day, int(due.Month)
 			moved = true

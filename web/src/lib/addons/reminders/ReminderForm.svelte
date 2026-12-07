@@ -135,11 +135,20 @@
 				type="time"
 				class={field}
 				disabled={!hasDate}
-				required={hasDate}
+				aria-describedby={hasDate && time === '' ? `${idPrefix}-no-time` : undefined}
 				bind:value={time}
 			/>
 		</label>
 	</div>
+	{#if hasDate && time === ''}
+		<p
+			id="{idPrefix}-no-time"
+			class="-mt-2 text-xs text-muted-foreground"
+			data-slot="reminder-no-time"
+		>
+			{m.reminders_no_time()}
+		</p>
+	{/if}
 	{#if zoneNote && hasDate}
 		<p class="-mt-2 text-xs text-muted-foreground" data-slot="reminder-zone">{zoneNote}</p>
 	{/if}

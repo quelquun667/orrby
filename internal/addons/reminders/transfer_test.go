@@ -182,7 +182,7 @@ func TestRemindersFromOtherApps(t *testing.T) {
 		t.Fatalf("apple: %d", len(apple))
 	}
 	bread := apple[0]
-	if bread.title != "Acheter du pain" || bread.due == nil || bread.due.String() != "2026-12-05T09:00" ||
+	if bread.title != "Acheter du pain" || bread.due == nil || !bread.dateOnly || bread.due.String() != "2026-12-05T00:00" ||
 		bread.tz != "Europe/Paris" || len(bread.lost) != 0 || !slices.Contains(bread.shape.Kept, "priority") || bread.doneAt.Valid {
 		t.Errorf("bread %+v", bread)
 	}

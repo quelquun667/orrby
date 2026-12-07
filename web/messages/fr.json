@@ -2528,6 +2528,7 @@
 	"reminders_field_has_date": "Date et heure",
 	"reminders_field_date": "Date",
 	"reminders_field_time": "Heure",
+	"reminders_no_time": "Sans heure",
 	"reminders_create": "Créer",
 	"reminders_create_failed": "Impossible de créer le rappel.",
 	"reminders_saved": "Enregistré",

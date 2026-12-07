@@ -45,7 +45,7 @@
 		note = '';
 		hasDate = true;
 		date = due.date;
-		time = due.time;
+		time = due.time ?? '';
 		rule = null;
 		replaceRule = false;
 	});
@@ -57,7 +57,7 @@
 			const created = await api.createReminder({
 				title,
 				note,
-				due: hasDate ? { date, time, tz: browserZone() } : null,
+				due: hasDate ? { date, time: time || null, tz: browserZone() } : null,
 				homeTz: browserZone(),
 				...(hasDate && rule ? ruleInput(rule, false) : {})
 			});

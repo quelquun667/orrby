@@ -132,7 +132,7 @@ func TestCorpusMergeKeepsEverything(t *testing.T) {
 	changes := map[string]input{
 		"title": {Title: &title},
 		"note":  {Note: &note},
-		"due":   {Due: optDue{set: true, v: &dueJSON{Date: "2026-12-20", Time: "10:30", TZ: "Europe/Paris"}}},
+		"due":   {Due: optDue{set: true, v: &dueJSON{Date: "2026-12-20", Time: clockOf("10:30"), TZ: "Europe/Paris"}}},
 		"done":  {Done: &done},
 		"undo":  {Done: &undone},
 	}
@@ -155,7 +155,7 @@ func TestCorpusMergeKeepsEverything(t *testing.T) {
 			after := before
 			var p parsed
 			if in.Due.v != nil {
-				c, _ := ParseCivil(in.Due.v.Date, in.Due.v.Time)
+				c, _ := ParseCivil(in.Due.v.Date, *in.Due.v.Time)
 				p = parsed{due: &c, loc: paris(t)}
 			}
 			advanced, err := in.apply(&after, p, now)
@@ -525,7 +525,7 @@ func TestTickRepeatingFourWays(t *testing.T) {
 	// Apple: the reminder advanced, and a done copy.
 	e.mustPut(alex, "plantes.ics", readCorpus(t, "apple-reminder-advanced.ics"))
 	e.mustPut(alex, "plantes-fait.ics", readCorpus(t, "apple-reminder-done-copy.ics"))
-	if j := e.jsonOf(alex, "plantes.ics"); j.Done || j.Due.Date != "2026-12-14" || j.Due.Time != "09:00" {
+	if j := e.jsonOf(alex, "plantes.ics"); j.Done || j.Due.Date != "2026-12-14" || j.Due.Time == nil || *j.Due.Time != "09:00" {
 		t.Errorf("Apple's: %+v", j)
 	}
 	if j := e.jsonOf(alex, "plantes-fait.ics"); !j.Done {
@@ -572,10 +572,10 @@ func TestDueFromStart(t *testing.T) {
 	e := newEnv(t)
 	e.mustPut(alex, "valise.ics", readCorpus(t, "thunderbird-todo-subtask.ics"))
 	j := e.jsonOf(alex, "valise.ics")
-	if j.Due == nil || j.Due.Date != "2026-03-20" || j.Due.Time != "09:00" || !slices.Contains(j.Kept, "other") {
+	if j.Due == nil || j.Due.Date != "2026-03-20" || j.Due.Time != nil || !slices.Contains(j.Kept, "other") {
 		t.Fatalf("due %+v kept %v", j.Due, j.Kept)
 	}
-	e.must(alex, http.MethodPatch, "/reminders/"+j.ID, `{"due":{"date":"2026-03-21","time":"09:00","tz":"`+j.Due.TZ+`"}}`, http.StatusOK, &j)
+	e.must(alex, http.MethodPatch, "/reminders/"+j.ID, `{"due":{"date":"2026-03-21","time":null,"tz":"`+j.Due.TZ+`"}}`, http.StatusOK, &j)
 	it, _ := e.get(alex, "valise.ics")
 	text := string(it.Data)
 	if !strings.Contains(text, "DTSTART;VALUE=DATE:20260321\r\n") || strings.Contains(text, "DUE") ||

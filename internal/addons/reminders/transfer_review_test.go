@@ -59,8 +59,8 @@ func readOne(t *testing.T, body string, _ time.Time, home *time.Location) *incom
 }
 
 // A due date without a time, in a file without X-WR-TIMEZONE (Apple's
-// to-dos), is 9:00 in the zone the browser sends (?tz=), else in UTC; a
-// zone no one knows is ignored.
+// to-dos), stays a date without a time, at the start of its day in the zone
+// the browser sends (?tz=), else in UTC; a zone no one knows is ignored.
 func TestDateOnlyDueInBrowserZone(t *testing.T) {
 	b, err := fs.ReadFile(os.DirFS("../../addon/ical/testdata"), "apple.ics")
 	if err != nil {
@@ -72,10 +72,10 @@ func TestDateOnlyDueInBrowserZone(t *testing.T) {
 	}
 	paris, _ := time.LoadLocation("Europe/Paris")
 	now := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
-	if bread := readOne(t, apple, now, paris); bread.due.String() != "2026-12-05T09:00" || bread.tz != "Europe/Paris" {
+	if bread := readOne(t, apple, now, paris); !bread.dateOnly || bread.due.String() != "2026-12-05T00:00" || bread.tz != "Europe/Paris" {
 		t.Errorf("bread in Paris: %s %s", bread.due, bread.tz)
 	}
-	if bread := readOne(t, apple, now, time.UTC); bread.due.String() != "2026-12-05T09:00" || bread.tz != "UTC" {
+	if bread := readOne(t, apple, now, time.UTC); !bread.dateOnly || bread.due.String() != "2026-12-05T00:00" || bread.tz != "UTC" {
 		t.Errorf("bread without a zone: %s %s", bread.due, bread.tz)
 	}
 
@@ -87,9 +87,9 @@ func TestDateOnlyDueInBrowserZone(t *testing.T) {
 		Reminders []reminderJSON `json:"reminders"`
 	}
 	e.must(alex, http.MethodGet, "/reminders", "", http.StatusOK, &list)
-	if len(list.Reminders) != 1 || list.Reminders[0].Due == nil || list.Reminders[0].Due.Time != "09:00" ||
+	if len(list.Reminders) != 1 || list.Reminders[0].Due == nil || list.Reminders[0].Due.Time != nil ||
 		list.Reminders[0].Due.TZ != "Europe/Paris" {
-		t.Errorf("not 9:00 in Paris: %+v", list.Reminders)
+		t.Errorf("not a date without a time in Paris: %+v", list.Reminders)
 	}
 	if out := e.exportICS(alex); !strings.Contains(out, "DUE;VALUE=DATE:20261205") {
 		t.Errorf("the date as Apple wrote it is not given back:\n%s", out)

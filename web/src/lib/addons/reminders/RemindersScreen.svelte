@@ -25,7 +25,7 @@
 		browserZone,
 		endOfDay,
 		formatDay,
-		formatDue,
+		formatWhen,
 		groupByDay,
 		isOverdue,
 		type Group
@@ -131,7 +131,7 @@
 					m.reminders_done_toast({ title: shownTitle(r, m.device_untitled()) })
 				);
 			else if (!r.done && next.dueAt)
-				toast.success(m.reminders_next({ when: formatDue(next.dueAt, getLocale()) }));
+				toast.success(m.reminders_next({ when: formatWhen(next, getLocale()) }));
 			await load();
 		} catch (error) {
 			toast.error(errorMessage(error) ?? m.reminders_save_failed());
@@ -349,7 +349,7 @@
 															? 'font-semibold text-destructive'
 															: ''}
 													>
-														{formatDue(r.dueAt, getLocale())}
+														{formatWhen(r, getLocale())}
 													</span>
 												{/if}
 												{#if r.repeat !== 'none'}

@@ -29,19 +29,23 @@ type querier interface {
 
 // reminder is a row of a_reminders_reminders.
 type reminder struct {
-	id      int64
-	owner   addon.UserID
-	title   string
-	note    string
-	due     *Civil // nil: no date
-	tz      string
-	dueAt   sql.NullInt64
-	repeat  Repeat
-	aDay    int
-	aMonth  int
-	doneAt  sql.NullInt64
-	created int64
-	updated int64
+	id    int64
+	owner addon.UserID
+	title string
+	note  string
+	due   *Civil // nil: no date
+	// dateOnly is a due date without a time (DUE;VALUE=DATE, or no time
+	// set in the web): due is at the start of its day, stored as
+	// "2006-01-02", overdue once its day is over.
+	dateOnly bool
+	tz       string
+	dueAt    sql.NullInt64
+	repeat   Repeat
+	aDay     int
+	aMonth   int
+	doneAt   sql.NullInt64
+	created  int64
+	updated  int64
 	// The calendar object resource (#68).
 	uid      string
 	href     string
@@ -80,7 +84,14 @@ func scan(s scanner) (reminder, error) {
 	}
 	r.owner, r.repeat = addon.UserID(owner), Repeat(rep)
 	if due.Valid {
-		c, err := parseStored(due.String)
+		var c Civil
+		var err error
+		if len(due.String) == 10 {
+			c, err = ParseCivil(due.String, "00:00")
+			r.dateOnly = true
+		} else {
+			c, err = parseStored(due.String)
+		}
 		if err != nil {
 			return reminder{}, err
 		}
@@ -286,6 +297,9 @@ func (r reminder) dueLocal() sql.NullString {
 	if r.due == nil {
 		return sql.NullString{}
 	}
+	if r.dateOnly {
+		return sql.NullString{String: r.due.Date(), Valid: true}
+	}
 	return sql.NullString{String: r.due.String(), Valid: true}
 }
 
@@ -377,18 +391,54 @@ type summary struct {
 }
 
 // summarize counts the caller's reminders: overdue (due at now or before,
-// not done), and the lists, with until the end of the caller's day.
+// not done; a date without a time once its day is over in its zone), and
+// the lists, with until the end of the caller's day.
 func summarize(ctx context.Context, q querier, owner addon.UserID, now, until int64) (summary, error) {
 	var s summary
-	err := q.QueryRowContext(ctx, `SELECT
-		COALESCE(SUM(done_at IS NULL AND due_at <= ?), 0),
+	days, err := todayStarts(ctx, q, owner, now)
+	if err != nil {
+		return s, err
+	}
+	err = q.QueryRowContext(ctx, `SELECT
+		COALESCE(SUM(done_at IS NULL AND CASE WHEN length(due_local) = 10
+			THEN due_at < (SELECT value FROM json_each(?) WHERE key = tz) ELSE due_at <= ? END), 0),
 		COALESCE(SUM(done_at IS NULL AND due_at < ?), 0),
 		COALESCE(SUM(done_at IS NULL), 0),
 		COALESCE(SUM(done_at IS NULL AND due_at IS NOT NULL), 0),
 		COALESCE(SUM(done_at IS NOT NULL), 0)
-		FROM a_reminders_reminders WHERE owner_id = ?`, now, until, int64(owner)).
+		FROM a_reminders_reminders WHERE owner_id = ?`, days, now, until, int64(owner)).
 		Scan(&s.Overdue, &s.Today, &s.Todo, &s.Scheduled, &s.Done)
 	return s, err
+}
+
+// todayStarts is, as a JSON object, the start of today (Unix ms) in each
+// zone of owner's open reminders without a time: one is overdue when its
+// day (its start, due_at) began before today in its zone.
+func todayStarts(ctx context.Context, q querier, owner addon.UserID, now int64) (string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT DISTINCT tz FROM a_reminders_reminders
+		WHERE owner_id = ? AND done_at IS NULL AND length(due_local) = 10`, int64(owner))
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = rows.Close() }()
+	days := map[string]int64{}
+	for rows.Next() {
+		var tz string
+		if err := rows.Scan(&tz); err != nil {
+			return "", err
+		}
+		loc, ok := loadZone(tz)
+		if !ok {
+			loc = time.UTC
+		}
+		t := time.UnixMilli(now).In(loc)
+		days[tz] = msOf(Instant(Civil{Year: t.Year(), Month: t.Month(), Day: t.Day()}, loc))
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	b, err := json.Marshal(days)
+	return string(b), err
 }
 
 // ownerMatch restricts an FTS5 query to the reminders of one account and to

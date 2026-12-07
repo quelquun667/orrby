@@ -29,9 +29,10 @@ const prodID = "-//Orrby//Reminders//EN"
 // maxImport bounds the body of an import, written to the core's spool.
 const maxImport = 32 << 20
 
-// dateOnlyClock is the time of a due date without one (DUE;VALUE=DATE):
-// Orrby's reminders always have a time.
-var dateOnlyClock = [2]int{9, 0}
+// dateOnlyClock is the clock a due date without a time (DUE;VALUE=DATE)
+// is read at: the start of its day, so its dueAt sorts it first in its day.
+// The reminder keeps dateOnly: no time is shown nor written.
+var dateOnlyClock = [2]int{0, 0}
 
 // zoneYears is how far past its due date the zone of a reminder is
 // written when its series has no end.

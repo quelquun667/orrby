@@ -2484,6 +2484,7 @@
 	"reminders_field_has_date": "Date and time",
 	"reminders_field_date": "Date",
 	"reminders_field_time": "Time",
+	"reminders_no_time": "No time",
 	"reminders_create": "Create",
 	"reminders_create_failed": "The reminder could not be created.",
 	"reminders_saved": "Saved",

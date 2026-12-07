@@ -306,6 +306,9 @@ func deriveTodo(res *calobj.Resource, home *time.Location) (derived, error) {
 			return derived{}, err
 		}
 		d.start, d.loc, d.shape.Zone, d.shape.Floating = c, loc, zone, floating
+		if dt, err := ical.ParseDateTime(p); err == nil {
+			d.dateOnly = dt.DateOnly
+		}
 		due := c
 		d.due, d.tz, d.aDay, d.aMonth = &due, loc.String(), c.Day, int(c.Month)
 	}
@@ -461,6 +464,14 @@ func untilUTC(u Civil, loc *time.Location) string {
 	return ical.UTC(time.Date(u.Year, u.Month, u.Day, 23, 59, 59, 0, loc)).Format()
 }
 
+// rule0 is *r, or the zero rule.
+func rule0(r *recur.Rule) recur.Rule {
+	if r == nil {
+		return recur.Rule{}
+	}
+	return *r
+}
+
 // generate writes the text of a reminder written in Orrby (ical NULL),
 // from its columns alone: the same columns give the same bytes. DTSTAMP is
 // its last change; its zone runs from the year of its due date to that of
@@ -474,7 +485,7 @@ func generate(r reminder) []byte {
 	w.Line("CALSCALE", "GREGORIAN")
 	rule := r.effectiveRule()
 	loc := time.UTC
-	if r.due != nil {
+	if r.due != nil && !r.dateOnly { // a date needs no zone
 		if z, ok := loadZone(r.tz); ok {
 			loc = z
 			from, to := r.due.Year, r.due.Year+zoneYears
@@ -495,9 +506,18 @@ func generate(r reminder) []byte {
 	w.Text("DESCRIPTION", r.note)
 	if r.due != nil {
 		d := ical.Local(r.due.Year, r.due.Month, r.due.Day, r.due.Hour, r.due.Minute, r.tz)
+		until := untilUTC(rule0(rule).Until, loc)
+		if r.dateOnly {
+			// DUE;VALUE=DATE, and a DTSTART and an UNTIL of the same type
+			// (RFC 5545).
+			d = ical.Date(r.due.Year, r.due.Month, r.due.Day)
+			if u := rule0(rule).Until; u != (Civil{}) {
+				until = ical.Date(u.Year, u.Month, u.Day).Format()
+			}
+		}
 		if rule != nil {
 			put(w, "DTSTART", d)
-			w.Line("RRULE", rule.RRULE(untilUTC(rule.Until, loc)))
+			w.Line("RRULE", rule.RRULE(until))
 		}
 		put(w, "DUE", d)
 	}
@@ -566,11 +586,16 @@ func ensureZone(res *calobj.Resource, loc *time.Location, year int) {
 }
 
 // writeTime writes c (on loc's clock) into the property name, in its form:
-// a date stays a date at dateOnlyClock, a UTC time stays UTC, a floating
-// time floating, a TZID is kept when sameZone; otherwise TZID=<IANA> and
-// its VTIMEZONE.
-func writeTime(res *calobj.Resource, m *ical.Component, name string, c Civil, loc *time.Location, sameZone bool) {
+// a date without a time (dateOnly) as a DATE, a UTC time stays UTC, a
+// floating time floating, a TZID is kept when sameZone; otherwise
+// TZID=<IANA> and its VTIMEZONE (a date given a time included).
+func writeTime(res *calobj.Resource, m *ical.Component, name string, c Civil, loc *time.Location, sameZone, dateOnly bool) {
 	i := propIndex(m, name)
+	if i < 0 && dateOnly {
+		m.Props = append(m.Props, ical.Prop{Name: name, Value: ical.Date(c.Year, c.Month, c.Day).Format(),
+			Params: map[string][]string{"VALUE": {"DATE"}}})
+		return
+	}
 	if i < 0 {
 		v := ical.Local(c.Year, c.Month, c.Day, c.Hour, c.Minute, loc.String())
 		m.Props = append(m.Props, ical.Prop{Name: name, Value: v.Format(), Params: map[string][]string{"TZID": {loc.String()}}})
@@ -585,7 +610,9 @@ func writeTime(res *calobj.Resource, m *ical.Component, name string, c Civil, lo
 	}
 	v := ical.DateTime{Year: c.Year, Month: c.Month, Day: c.Day, Hour: c.Hour, Minute: c.Minute}
 	switch {
-	case d.DateOnly && c.Hour == dateOnlyClock[0] && c.Minute == dateOnlyClock[1] && sameZone:
+	case dateOnly:
+		delete(params, "TZID")
+		params["VALUE"] = []string{"DATE"}
 		v = ical.Date(c.Year, c.Month, c.Day)
 	case d.UTC:
 		v = ical.UTC(Instant(c, loc))
@@ -600,6 +627,21 @@ func writeTime(res *calobj.Resource, m *ical.Component, name string, c Civil, lo
 		ensureZone(res, loc, c.Year)
 	}
 	p.Value, p.Params, p.Raw = v.Format(), params, ""
+}
+
+// sameType gives the property name the value type of the due date (RFC
+// 5545: DTSTART and DUE are both dates or both date-times): a date-time
+// becomes its date; a date becomes the start of its day in loc.
+func sameType(res *calobj.Resource, m *ical.Component, name string, dateOnly bool, loc *time.Location) {
+	i := propIndex(m, name)
+	if i < 0 {
+		return
+	}
+	d, err := ical.ParseDateTime(m.Props[i])
+	if err != nil || d.DateOnly == dateOnly {
+		return
+	}
+	writeTime(res, m, name, Civil{Year: d.Year, Month: d.Month, Day: d.Day}, loc, false, dateOnly)
 }
 
 // shiftTime moves the property name by delta, in its own form.
@@ -719,7 +761,7 @@ func mergeTodo(res *calobj.Resource, before, after derived, now time.Time, advan
 		changed = true
 	}
 	moved := (before.due == nil) != (after.due == nil) ||
-		after.due != nil && (*after.due != *before.due || after.tz != before.tz)
+		after.due != nil && (*after.due != *before.due || after.dateOnly != before.dateOnly || after.tz != before.tz)
 	switch {
 	case after.due == nil && before.due != nil:
 		removeProps(m, "DUE", "DTSTART", "RRULE", "RDATE", "EXRULE", "EXDATE")
@@ -731,11 +773,11 @@ func mergeTodo(res *calobj.Resource, before, after derived, now time.Time, advan
 			loc = l
 		}
 		if before.due == nil {
-			writeTime(res, m, "DUE", *after.due, loc, false)
+			writeTime(res, m, "DUE", *after.due, loc, false, after.dateOnly)
 		} else {
 			target := before.dueProp
 			delta := Instant(*after.due, loc).Sub(Instant(before.start, before.loc))
-			writeTime(res, m, target, *after.due, loc, after.tz == before.tz)
+			writeTime(res, m, target, *after.due, loc, after.tz == before.tz, after.dateOnly)
 			if target == "DUE" {
 				zones := &ical.Zones{}
 				for _, c := range res.Cal.Children {
@@ -744,6 +786,7 @@ func mergeTodo(res *calobj.Resource, before, after derived, now time.Time, advan
 					}
 				}
 				shiftTime(m, "DTSTART", delta, res.Cal, zones, before.loc)
+				sameType(res, m, "DTSTART", after.dateOnly, loc)
 			}
 		}
 		if advanced {
@@ -754,7 +797,10 @@ func mergeTodo(res *calobj.Resource, before, after derived, now time.Time, advan
 		}
 		changed, timing = true, true
 	}
-	if after.due != nil && (!sameRule(before.rule, after.rule, after.start) || before.ruleForeign != after.ruleForeign) {
+	// A rule is written again when the due date gains or loses its time:
+	// its UNTIL takes the type of the due date (RFC 5545).
+	if after.due != nil && (!sameRule(before.rule, after.rule, after.start) || before.ruleForeign != after.ruleForeign ||
+		after.dateOnly != before.dateOnly && after.rule != nil) {
 		loc := after.loc
 		if l, ok := loadZone(after.tz); ok {
 			loc = l

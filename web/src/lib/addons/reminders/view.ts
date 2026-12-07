@@ -32,9 +32,27 @@ export function defaultDue(now: Date): Due {
 	return { date: localDate(t), time: '09:00', tz: browserZone() };
 }
 
-/** Due now or before, and not done. */
+/** "2026-11-20", the date of `now` on the clock of `tz`; the browser's date when the zone is unknown. */
+export function dateIn(now: Date, tz: string): string {
+	try {
+		const parts = new Intl.DateTimeFormat('en-CA', {
+			timeZone: tz,
+			year: 'numeric',
+			month: '2-digit',
+			day: '2-digit'
+		}).formatToParts(now);
+		const part = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+		return `${part('year')}-${part('month')}-${part('day')}`;
+	} catch {
+		return localDate(now);
+	}
+}
+
+/** Due now or before, and not done; a date without a time once its day is over in its zone. */
 export function isOverdue(r: Reminder, now: Date): boolean {
-	return !r.done && r.dueAt !== null && Date.parse(r.dueAt) <= now.getTime();
+	if (r.done || r.dueAt === null) return false;
+	if (r.due && r.due.time === null) return r.due.date < dateIn(now, r.due.tz);
+	return Date.parse(r.dueAt) <= now.getTime();
 }
 
 export type GroupKey = 'overdue' | 'today' | 'tomorrow' | 'later' | 'nodate' | 'done';
@@ -51,7 +69,7 @@ export function groupOf(r: Reminder, now: Date): { key: GroupKey; date?: string 
 	if (r.done) return { key: 'done' };
 	if (r.dueAt === null) return { key: 'nodate' };
 	if (isOverdue(r, now)) return { key: 'overdue' };
-	const day = localDate(new Date(r.dueAt));
+	const day = r.due && r.due.time === null ? r.due.date : localDate(new Date(r.dueAt));
 	if (day === localDate(now)) return { key: 'today' };
 	const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
 	if (day === localDate(tomorrow)) return { key: 'tomorrow' };
@@ -98,6 +116,19 @@ export function formatDue(dueAt: string, locale: string): string {
 		hour: '2-digit',
 		minute: '2-digit'
 	}).format(new Date(dueAt));
+}
+
+/** The due date of a reminder as the lists show it: `formatDue`, or "Thu 20 Nov" for a date without a time. */
+export function formatWhen(r: Pick<Reminder, 'due' | 'dueAt'>, locale: string): string {
+	if (r.due && r.due.time === null) {
+		const [y, m, d] = r.due.date.split('-').map(Number);
+		return new Intl.DateTimeFormat(locale, {
+			weekday: 'short',
+			day: 'numeric',
+			month: 'short'
+		}).format(new Date(y, m - 1, d));
+	}
+	return r.dueAt ? formatDue(r.dueAt, locale) : '';
 }
 
 /** "Thursday 20 November" for the heading of a later date. */

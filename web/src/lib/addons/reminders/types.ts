@@ -60,8 +60,8 @@ export type Repeat = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
 export interface Due {
 	/** "2026-11-20". */
 	date: string;
-	/** "09:00", 24-hour. */
-	time: string;
+	/** "09:00", 24-hour; null for a date without a time (`dueAt` is then the start of its day in `tz`). */
+	time: string | null;
 	/** IANA zone, "Europe/Paris". */
 	tz: string;
 }

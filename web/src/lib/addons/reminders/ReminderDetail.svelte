@@ -52,7 +52,7 @@
 	let ruleInvalid = $state(false);
 	/** The date keeps the zone it was written in until it changes: say it when it is not the browser's. */
 	const zoneNote = $derived(
-		current?.due && date === current.due.date && time === current.due.time
+		current?.due && date === current.due.date && (time || null) === current.due.time
 			? otherZoneNote(current.due.tz, browserZone())
 			: null
 	);
@@ -67,7 +67,7 @@
 		hasDate = r.due !== null;
 		const due = r.due ?? defaultDue(now());
 		date = due.date;
-		time = due.time;
+		time = due.time ?? '';
 		rule = r.rule !== undefined ? r.rule : ruleFromRepeat(r.repeat, null, due.date);
 		replaceRule = false;
 	}
@@ -107,7 +107,10 @@
 
 	function save(event: SubmitEvent) {
 		event.preventDefault();
-		const due = hasDate ? { date, time, tz: current?.due?.tz ?? browserZone() } : null;
+		// An empty time is a date without a time (time null).
+		const due = hasDate
+			? { date, time: time || null, tz: current?.due?.tz ?? browserZone() }
+			: null;
 		// The zone of the reminder is kept unless the date changes: then it is the browser's.
 		if (due && (due.date !== current?.due?.date || due.time !== current?.due?.time)) {
 			due.tz = browserZone();
