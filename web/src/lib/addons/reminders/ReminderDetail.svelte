@@ -55,7 +55,10 @@
 	 * it is not the browser's. A date alone has no hour to place in a zone.
 	 */
 	const zoneNote = $derived(
-		current?.due && time !== '' && date === current.due.date && (time || null) === current.due.time
+		current?.due &&
+			time !== '' &&
+			date === current.due.date &&
+			(time || null) === current.due.time
 			? otherZoneNote(current.due.tz, browserZone())
 			: null
 	);
