@@ -109,13 +109,14 @@ describe('addons in the mock', () => {
 		const { addons, toolsAvailable } = await mock().adminAddons();
 		expect(toolsAvailable).toBe(false);
 		expect(addons.map((a) => [a.id, a.state])).toEqual([
+			['caldav', null],
 			['notes', 'added'],
 			['history', 'added'],
 			['videopreviews', null],
 			['devices', null],
 			['ntfsimport', null]
 		]);
-		expect(addons[2]).toMatchObject({
+		expect(addons.find((a) => a.id === 'videopreviews')).toMatchObject({
 			nameKey: 'addon_videopreviews_name',
 			needsTools: true,
 			addedAt: null,
@@ -157,6 +158,7 @@ describe('addons in the mock', () => {
 		).rejects.toMatchObject({ status: 422, code: 'addon_confirm_mismatch' });
 		// Nothing changed, not even the first change of the list.
 		expect((await api.adminAddons()).addons.map((a) => a.state)).toEqual([
+			null,
 			'added',
 			'added',
 			'waiting_tools',
@@ -166,9 +168,10 @@ describe('addons in the mock', () => {
 
 		await api.applyAddons({ changes: [{ id: 'notes', action: 'remove', data: 'keep' }] });
 		expect((await api.me()).addons.map((a) => a.id)).toEqual(['history', 'videopreviews']);
-		expect((await api.adminAddons()).addons[0].state).toBe('removed');
+		const notes = async () => (await api.adminAddons()).addons.find((a) => a.id === 'notes')!;
+		expect((await notes()).state).toBe('removed');
 
-		const { addedAt } = (await api.adminAddons()).addons[0];
+		const { addedAt } = await notes();
 		await api.applyAddons({
 			changes: [
 				{
@@ -181,7 +184,7 @@ describe('addons in the mock', () => {
 				}
 			]
 		});
-		expect((await api.adminAddons()).addons[0]).toMatchObject({ state: null, addedAt: null });
+		expect(await notes()).toMatchObject({ state: null, addedAt: null });
 	});
 
 	it('refuses an empty, repeated or malformed list, and an unknown id', async () => {

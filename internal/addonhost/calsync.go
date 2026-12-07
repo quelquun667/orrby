@@ -10,6 +10,7 @@ import (
 	"github.com/quelquun667/orrby/internal/addon"
 	"github.com/quelquun667/orrby/internal/addon/calobj"
 	"github.com/quelquun667/orrby/internal/api"
+	"github.com/quelquun667/orrby/internal/inflight"
 )
 
 // syncSources are the addons whose addon.SyncSource the core hands to the
@@ -98,6 +99,12 @@ func checkGenerator(ctx context.Context, db *sql.DB) (prev string, renewed bool,
 		return "", false, fmt.Errorf("sync generator: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	// Asked under the write lock (BEGIN IMMEDIATE), as inflight.Gate.RunTx
+	// asks: a change that ended this request committed before it is seen
+	// here, and none commits until this one is over (#329, #352).
+	if err := inflight.Cause(ctx); err != nil {
+		return "", false, err
+	}
 	err = tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, api.SyncGeneratorSetting).Scan(&prev)
 	switch {
 	case err == nil && prev == want:
