@@ -41,9 +41,21 @@
 
 	const offered = $derived(found.filter((p) => !exclude(p)));
 
-	/** Puts the focus in the field (after a chosen group or person is removed). */
+	/** The field is being focused by the page, not by the person: its list stays shut. */
+	let quiet = false;
+
+	/**
+	 * Puts the focus in the field (after a chosen group or person is removed).
+	 * The list does not open by itself: it opens when the person types or
+	 * presses the down arrow.
+	 */
 	export function focus() {
-		input?.focus();
+		quiet = true;
+		try {
+			input?.focus();
+		} finally {
+			quiet = false;
+		}
 	}
 
 	async function search(text: string) {
@@ -130,7 +142,9 @@
 			aria-activedescendant={open && active >= 0 ? optionId(active) : undefined}
 			bind:value={query}
 			oninput={typed}
-			onfocus={opened}
+			onfocus={() => {
+				if (!quiet) opened();
+			}}
 			onblur={() => {
 				open = false;
 				active = -1;
