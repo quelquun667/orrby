@@ -111,7 +111,7 @@ func (e *adminEnv) accessLines() []string {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []string
 	for rows.Next() {
 		var kind, id, actor, details string
