@@ -195,6 +195,9 @@ type importItem struct {
 	name string
 	body []byte
 	res  *calobj.Resource
+	// noUID: the file gave the event no UID; it has one drawn from its
+	// text (calobj.ImportUID) until byText finds it already there.
+	noUID bool
 }
 
 // importFile is what splitICS found: the resources in the order of the
@@ -244,6 +247,10 @@ func splitICS(ctx context.Context, r io.Reader, keep int) (*importFile, error) {
 				return nil
 			}
 		}
+		noUID := res.UID == "" && res.Master != nil
+		if noUID {
+			res.SetUID(calobj.ImportUID(res.Encode()))
+		}
 		body := res.Encode()
 		again, err := calobj.Parse(ctx, body, string(addon.SyncEvents))
 		if err != nil {
@@ -255,7 +262,7 @@ func splitICS(ctx context.Context, r io.Reader, keep int) (*importFile, error) {
 		}
 		file.total++
 		if len(file.items) < keep {
-			file.items = append(file.items, importItem{name: name, body: body, res: again})
+			file.items = append(file.items, importItem{name: name, body: body, res: again, noUID: noUID})
 		}
 		return nil
 	})
@@ -325,6 +332,11 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 			lost = append(lost, dataport.LostTimezone)
 		}
 		res.Simplify(it.name, lost)
+		if it.noUID {
+			if it, d, err = byText(ctx, tx, owner, it, d, home); err != nil {
+				return nil, err
+			}
+		}
 		prev, text, err := itemByUID(ctx, tx, owner, it.res.UID)
 		if err != nil {
 			return nil, err
@@ -374,6 +386,48 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 		return nil, err
 	}
 	return res, nil
+}
+
+// byText gives an event the file wrote without a UID the UID of owner's
+// event with its title, times and zone, among those whose UID Orrby made
+// (made in Orrby, or imported without one): the match of 1.5.0, so that a
+// file without UIDs imported twice is already there the second time.
+// None found: it keeps the UID drawn from its text.
+func byText(ctx context.Context, q querier, owner addon.UserID, it importItem, d derived,
+	home *time.Location) (importItem, derived, error) {
+	rows, err := q.QueryContext(ctx, `SELECT `+columns+`, coalesce(uid, '') FROM a_calendar_events
+		WHERE owner_id = ? AND title = ? AND uid GLOB '*@orrby' ORDER BY id`, int64(owner), d.f.title)
+	if err != nil {
+		return it, d, err
+	}
+	uid := ""
+	for rows.Next() {
+		var other string
+		e, err := scanEvent(rows, &other)
+		if err != nil {
+			_ = rows.Close()
+			return it, d, err
+		}
+		if e.times == d.f.times {
+			uid = other
+			break
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return it, d, err
+	}
+	if uid == "" || uid == it.res.UID {
+		return it, d, nil
+	}
+	it.res.SetUID(uid)
+	it.body = it.res.Encode()
+	again, err := calobj.Parse(ctx, it.body, string(addon.SyncEvents))
+	if err != nil {
+		return it, d, err
+	}
+	it.res = again
+	d, err = deriveEvent(again, home)
+	return it, d, err
 }
 
 // itemByUID reads owner's event of this UID, nil when none.

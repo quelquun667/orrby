@@ -33,7 +33,10 @@ func TestReadTodoLimits(t *testing.T) {
 		vtodo("UID:c", "SUMMARY:"),
 	}
 	for i := range dataport.MaxListed {
-		parts = append(parts, vtodo("SUMMARY:no uid "+strconv.Itoa(i)))
+		// Occurrences without their to-do: a PUT refuses them. (A to-do
+		// without a UID is imported again, as in 1.5.0: TestImportWithoutUID.)
+		parts = append(parts, vtodo("UID:orphan-"+strconv.Itoa(i), "RECURRENCE-ID:20261210T090000Z",
+			"SUMMARY:orphan "+strconv.Itoa(i)))
 	}
 	e := newImportEnv(t)
 	res := e.importICS(alex, "merge", todos(parts...))

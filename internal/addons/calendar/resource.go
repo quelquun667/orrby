@@ -149,6 +149,12 @@ type zoneReader struct {
 }
 
 func newZoneReader(cal *ical.Component, home *time.Location) *zoneReader {
+	// A calendar that names its own zone (X-WR-TIMEZONE, as Google writes
+	// it) has its floating times and whole days read there, as the import
+	// of 1.5.0 read them.
+	if loc, ok := recur.LoadZone(cal.Text("X-WR-TIMEZONE")); ok {
+		home = loc
+	}
 	z := &zoneReader{vtz: map[string]*ical.Component{}, home: home, guess: map[string]*time.Location{}}
 	for _, c := range cal.Children {
 		if c.Name != "VTIMEZONE" {
@@ -874,7 +880,7 @@ func mergeEvent(res *calobj.Resource, before, after derived, home *time.Location
 	// as moments: they are written again in the new form.
 	moved := before.f.tz != after.f.tz || before.f.allDay != after.f.allDay
 	if !sameRepeat(before, after) || moved && after.hasRule && after.rule.Until != (recur.Civil{}) {
-		setRule(m, after, floating && after.f.tz == home.String())
+		setRule(m, after, floating && after.f.tz == z.home.String())
 		changed, timing = true, true
 	}
 	if !keepsExceptions(before.series(), after.series()) {

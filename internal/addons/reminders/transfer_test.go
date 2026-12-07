@@ -199,3 +199,56 @@ func TestRemindersFromOtherApps(t *testing.T) {
 		t.Errorf("bins %+v", bins)
 	}
 }
+
+// TestImportReadsTheCalendarZone: a file that names its zone in
+// X-WR-TIMEZONE, as Google writes it, has its floating due times read
+// there, as the import of 1.5.0 read them.
+func TestImportReadsTheCalendarZone(t *testing.T) {
+	e := newImportEnv(t)
+	file := "BEGIN:VCALENDAR\r\nPRODID:-//Google Inc//Google Calendar 70.9054//EN\r\nVERSION:2.0\r\n" +
+		"X-WR-CALNAME:Alex\r\nX-WR-TIMEZONE:America/New_York\r\nBEGIN:VTODO\r\nUID:todo-1@google.com\r\n" +
+		"DTSTAMP:20261201T000000Z\r\nSUMMARY:Appeler\r\nDUE:20261210T090000\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+	if res := e.importICS(alex, "merge", file); res.Added != 1 {
+		t.Fatalf("import = %+v", res)
+	}
+	var tz, due string
+	if err := e.db.QueryRowContext(t.Context(), `SELECT tz, due_local FROM a_reminders_reminders
+		WHERE owner_id = ? AND title = 'Appeler'`, int64(alex)).Scan(&tz, &due); err != nil {
+		t.Fatal(err)
+	}
+	if tz != "America/New_York" || due != "2026-12-10T09:00" {
+		t.Errorf("tz %q due %q, want America/New_York 2026-12-10T09:00", tz, due)
+	}
+	assertConsistent(t, e.db, alex)
+}
+
+// TestImportWithoutUID: a to-do written without a UID is imported, not
+// skipped, under a UID drawn for it; the same file imported again is
+// already there, and so is a reminder made in Orrby with the same title
+// and note (the match of 1.5.0). Occurrences without their to-do are
+// skipped as a PUT refuses them.
+func TestImportWithoutUID(t *testing.T) {
+	e := newImportEnv(t)
+	file := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nSUMMARY:Sans identifiant\r\nDESCRIPTION:une note\r\n" +
+		"END:VTODO\r\nEND:VCALENDAR\r\n"
+	if res := e.importICS(alex, "merge", file); res.Added != 1 || len(res.Skipped) != 0 {
+		t.Fatalf("first import = %+v", res)
+	}
+	if res := e.importICS(alex, "merge", file); res.Added != 0 || res.Unchanged != 1 || len(res.Skipped) != 0 {
+		t.Errorf("second import = %+v, want already there", res)
+	}
+	e.create(alex, `{"title":"Fait ici"}`)
+	same := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nSUMMARY:Fait ici\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+	if res := e.importICS(alex, "merge", same); res.Added != 0 || res.Unchanged != 1 {
+		t.Errorf("import of a reminder made in Orrby = %+v, want already there", res)
+	}
+	orphan := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:only-one@example.com\r\n" +
+		"RECURRENCE-ID:20261210T090000Z\r\nSUMMARY:Seule\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+	if res := e.importICS(alex, "merge", orphan); res.Added != 0 || len(res.Skipped) != 1 {
+		t.Errorf("import of occurrences without their to-do = %+v, want skipped", res)
+	}
+	if n := e.owned(alex); n != 2 {
+		t.Errorf("%d reminders, want 2", n)
+	}
+	assertConsistent(t, e.db, alex)
+}

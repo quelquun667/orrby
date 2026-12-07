@@ -250,6 +250,16 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 	var room int64
 	seen := 0
 	err = calobj.Split(ctx, f, kind, func(part *calobj.Resource) error {
+		if part.Master == nil {
+			// Only occurrences of a to-do the file does not hold: a PUT
+			// refuses it too.
+			name := ""
+			if len(part.Overrides) > 0 {
+				name = dataport.Name(part.Overrides[0].Text("SUMMARY"))
+			}
+			res.Skip(name, dataport.Invalid)
+			return nil
+		}
 		name := dataport.Name(part.Master.Text("SUMMARY"))
 		if part.Master.TooLarge {
 			res.Skip(name, dataport.TooLarge)
@@ -258,6 +268,12 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 		if seen++; seen > MaxRemindersPerAccount {
 			return &dataport.OverLimit{Unit: dataport.UnitReminders, Existing: countBefore, Adding: int64(seen),
 				Limit: MaxRemindersPerAccount}
+		}
+		noUID := part.UID == ""
+		if noUID {
+			// Drawn from its text, as the Calendar does; byText may give
+			// it the UID of a reminder already there instead.
+			part.SetUID(calobj.ImportUID(part.Encode()))
 		}
 		body := part.Encode()
 		one, err := calobj.Parse(ctx, body, kind)
@@ -281,6 +297,11 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 			lost = append(lost, dataport.LostTimezone)
 		}
 		res.Simplify(name, lost)
+		if noUID {
+			if body, one, d, err = byText(ctx, tx, owner, body, one, d, s.home()); err != nil {
+				return err
+			}
+		}
 		prev, err := scanOne(tx.QueryRowContext(ctx, `SELECT `+columns+` FROM a_reminders_reminders
 			WHERE owner_id = ? AND uid = ?`, int64(owner), one.UID))
 		if err != nil {
@@ -336,6 +357,33 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 		return nil, err
 	}
 	return res, nil
+}
+
+// byText gives a to-do the file wrote without a UID the UID of owner's
+// reminder with its title and note, among those whose UID Orrby made
+// (made in Orrby, or imported without one): the match of 1.5.0, so that a
+// file without UIDs imported twice is already there the second time.
+// None found: it keeps the UID drawn from its text.
+func byText(ctx context.Context, tx *sql.Tx, owner addon.UserID, body []byte, one *calobj.Resource, d derived,
+	home *time.Location) ([]byte, *calobj.Resource, derived, error) {
+	var uid string
+	err := tx.QueryRowContext(ctx, `SELECT uid FROM a_reminders_reminders
+		WHERE owner_id = ? AND title = ? AND note = ? AND uid GLOB '*@orrby' ORDER BY id LIMIT 1`,
+		int64(owner), d.title, d.note).Scan(&uid)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && uid == one.UID {
+		return body, one, d, nil
+	}
+	if err != nil {
+		return body, one, d, err
+	}
+	one.SetUID(uid)
+	body = one.Encode()
+	again, err := calobj.Parse(ctx, body, kind)
+	if err != nil {
+		return body, one, d, err
+	}
+	d, err = deriveTodo(again, home)
+	return body, again, d, err
 }
 
 // scanOne scans one row; nil when there is none.
