@@ -2,8 +2,10 @@
 // at a time or over whole days, that may repeat every day, week, month or
 // year at the same time on the wall clock, with one occurrence changed or
 // deleted on its own, found by their text, and linked to files and folders
-// without writing a path into them. It does not sync with other calendars
-// (no CalDAV) in this version.
+// without writing a path into them. It is a sync source (addon.SyncSource)
+// that the caldav addon serves to phones and computers: an event a device
+// wrote keeps its text byte for byte, its columns drawn from it (sync.go,
+// resource.go).
 //
 // It reaches the core only through addon.Host: its tables are
 // a_calendar_*, created by its own goose migrations, and the links live in
@@ -50,6 +52,7 @@ var (
 	_ addon.Router     = (*Addon)(nil)
 	_ addon.LinkTarget = (*Addon)(nil)
 	_ addon.Searcher   = (*Addon)(nil)
+	_ addon.SyncSource = (*Addon)(nil)
 )
 
 // Manifest describes the Calendar addon. It answers requests only: no task
@@ -59,11 +62,13 @@ func (a *Addon) Manifest() addon.Manifest {
 		ID:             ID,
 		NameKey:        "addon_calendar_name",
 		DescriptionKey: "addon_calendar_description",
-		Version:        "0.1.0",
+		Version:        "0.2.0",
 		Tables: []addon.Table{
 			{Name: "a_calendar_events"},
 			{Name: "a_calendar_exceptions"},
 			{Name: "a_calendar_search", Module: "fts5"},
+			{Name: "a_calendar_sync"},
+			{Name: "a_calendar_gone"},
 		},
 		Menu: []addon.MenuEntry{
 			{ID: "calendar", LabelKey: "addon_calendar_menu", Path: "/a/calendar", Icon: "calendar-days"},

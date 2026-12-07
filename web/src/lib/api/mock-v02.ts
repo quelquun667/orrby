@@ -49,6 +49,14 @@ interface CatalogAddon {
 /** The addons of v0.2, sorted by id. */
 export const ADDON_CATALOG: readonly CatalogAddon[] = [
 	{
+		id: 'caldav',
+		version: '0.1.0',
+		idleCost: { memoryBytes: 0, tasks: 0 },
+		needsTools: false,
+		menu: [],
+		links: false
+	},
+	{
 		id: 'notes',
 		version: '0.2.0',
 		idleCost: { memoryBytes: 2 * MIB, tasks: 0 },

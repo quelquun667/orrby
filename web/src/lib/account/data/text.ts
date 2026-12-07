@@ -139,6 +139,8 @@ export function skipReasonText(reason: string): string {
 			return m.my_data_skip_not_markdown();
 		case 'duplicate':
 			return m.my_data_skip_duplicate();
+		case 'out_of_range':
+			return m.my_data_skip_out_of_range();
 		case 'unsafe_name':
 			return m.my_data_skip_unsafe_name();
 		case 'invalid_name':

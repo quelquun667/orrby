@@ -34,6 +34,9 @@ const (
 	// Duplicate is a second element of an identifier in the same file:
 	// the first one is kept.
 	Duplicate = "duplicate"
+	// OutOfRange is an element with a date before 1900 or after 2999,
+	// which the Calendar and the Reminders do not take (#68).
+	OutOfRange = "out_of_range"
 )
 
 // The details an import may lose.

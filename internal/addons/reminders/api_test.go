@@ -112,7 +112,7 @@ func TestTablesAreExactlyTheManifest(t *testing.T) {
 			t.Errorf("table %s of the manifest is missing", tb.Name)
 		}
 	}
-	if len(m.Tables) != 3 {
+	if len(m.Tables) != 5 {
 		t.Errorf("manifest lists %d tables", len(m.Tables))
 	}
 }

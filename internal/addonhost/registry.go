@@ -108,6 +108,10 @@ type Options struct {
 
 // Registry knows the compiled addons and runs the added ones.
 type Registry struct {
+	// generatorChecked: sync.generator was compared with
+	// calobj.GeneratorVersion in this process (checkGenerator).
+	generatorChecked atomic.Bool
+
 	db     *sql.DB
 	q      *store.Queries
 	logger *slog.Logger
@@ -181,9 +185,11 @@ type running struct {
 	// migrationFailed: in error at its migrations (Boot then keeps the
 	// older copies taken before the addons migrated).
 	migrationFailed bool
-	// requires is its manifest's Requires (set once started).
-	requires []string
-	handler  http.Handler // nil without Router, or in error
+	// requires is its manifest's Requires (set once started), and
+	// requiresAny its RequiresAny.
+	requires    []string
+	requiresAny []string
+	handler     http.Handler // nil without Router, or in error
 	// gate counts the requests handler serves, so that a removal lets them
 	// finish (nil without handler).
 	gate  *gate
@@ -310,6 +316,10 @@ func (r *Registry) startLocked(ctx context.Context, e *entry, settings string, p
 			return
 		}
 	}
+	if len(m.RequiresAny) > 0 && !r.anyRunning(m.RequiresAny) {
+		fail("requires", fmt.Errorf("none of %s is running", strings.Join(m.RequiresAny, ", ")))
+		return
+	}
 	if err := safe(log, "migrations", func() error { return r.migrate(ctx, e.addon, m, prior) }); err != nil {
 		fail("migrations", err)
 		return
@@ -320,6 +330,7 @@ func (r *Registry) startLocked(ctx context.Context, e *entry, settings string, p
 	h.loopback = addon.LoopbackAllowed(e.id, m)
 	h.directory = addon.DirectoryAllowed(e.id, m)
 	h.dirOp = func(op addon.DirectoryOp) bool { return addon.DirectoryOpAllowed(e.id, m, op) }
+	h.calsync = addon.CalendarSyncAllowed(e.id, m)
 	// stop undoes a start that failed. When the step overran its time its
 	// goroutine still runs (pending closes when it returns): the Host then
 	// refuses new work at once, but Stop is called only after the step
@@ -370,7 +381,8 @@ func (r *Registry) startLocked(ctx context.Context, e *entry, settings string, p
 		g = newGate()
 		handler = g.guard(handler)
 	}
-	e.cur.Store(&running{state: api.AddonRunning, requires: m.Requires, handler: handler, gate: g, host: h, group: group})
+	e.cur.Store(&running{state: api.AddonRunning, requires: m.Requires, requiresAny: m.RequiresAny,
+		handler: handler, gate: g, host: h, group: group})
 	r.recordError(e.id, "")
 	log.Info("addon started", "version", m.Version)
 }
@@ -524,15 +536,32 @@ func (r *Registry) failRunningLocked(e *entry, reason string) {
 	r.recordError(e.id, reason)
 }
 
-// failDependentsLocked puts in error the running addons that require e, the
-// last started first; r.mu is held.
+// failDependentsLocked puts in error the running addons that require e, and
+// those whose RequiresAny lists e when no other of that list still runs (e
+// no longer does), the last started first; r.mu is held.
 func (r *Registry) failDependentsLocked(e *entry, reason string) {
 	for i := len(r.order) - 1; i >= 0; i-- {
 		d := r.order[i]
-		if dr := d.cur.Load(); dr != nil && dr.state == api.AddonRunning && slices.Contains(dr.requires, e.id) {
+		dr := d.cur.Load()
+		if dr == nil || dr.state != api.AddonRunning {
+			continue
+		}
+		if slices.Contains(dr.requires, e.id) || slices.Contains(dr.requiresAny, e.id) && !r.anyRunning(dr.requiresAny) {
 			r.failRunningLocked(d, reason)
 		}
 	}
+}
+
+// anyRunning reports whether at least one of the addons ids runs.
+func (r *Registry) anyRunning(ids []string) bool {
+	for _, id := range ids {
+		if d := r.byID[id]; d != nil {
+			if run := d.cur.Load(); run != nil && run.state == api.AddonRunning {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Stop stops the running addons, in the reverse order of their start. The

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -333,7 +334,8 @@ func (r *Registry) checkPlan(p Plan) error {
 }
 
 // ordered returns the plan's changes with each add moved after the adds, in
-// the same plan, of the addons it requires (Manifest.Requires), so that the
+// the same plan, of the addons it requires (Manifest.Requires and
+// RequiresAny: every one of the list the plan adds), so that the
 // plan [dep, base] starts base first. The other changes keep their order. A
 // cycle is cut where it closes: the addon started before the one it requires
 // then fails on its Requires, as at boot.
@@ -357,7 +359,7 @@ func (r *Registry) ordered(p Plan) []Change {
 			var m addon.Manifest
 			// A manifest that panics requires nothing here; its start fails.
 			_ = safe(r.logger.With("addon", e.id), "manifest", func() error { m = e.addon.Manifest(); return nil })
-			for _, need := range m.Requires {
+			for _, need := range slices.Concat(m.Requires, m.RequiresAny) {
 				if d, ok := adds[need]; ok {
 					visit(d)
 				}

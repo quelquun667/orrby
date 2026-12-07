@@ -24,6 +24,7 @@ var messages = map[string]map[string]string{
                                               give a local account a temporary password (to change at sign-in);
                                               --enable also enables it if an administrator disabled it
   orrby secrets reset [--yes]                 erase every saved secret and make a new key (secret.key lost)
+  orrby sync renew                            make every device load its calendars again (a volume put back)
   orrby backup --out <file> [--passphrase-file <file>]
                                               write a backup of the whole server, encrypted with a passphrase
                                               (the file, else ORRBY_BACKUP_PASSPHRASE, else asked)
@@ -85,6 +86,8 @@ With Docker: docker exec orrby orrby list (stopped: docker compose run --rm orrb
 		"password_reset":           "Temporary password of %s (shown once, to change at the next sign-in): %s\nTheir sessions and API tokens have ended.",
 		"user_not_local":           "%s signs in through the directory or single sign-on: its password is changed there. Nothing was changed.",
 		"secrets_reset_usage":      "Write: orrby secrets reset [--yes].",
+		"sync_renew_usage":         "Write: orrby sync renew.",
+		"sync_renewed":             "Done: every phone and computer that syncs its calendars loads them again at its next sync.",
 		"backup_usage":             "Write: orrby backup --out <file> [--passphrase-file <file>], or orrby backup check --in <file> [--passphrase-file <file>].",
 		"secrets_reset_needs_yes":  "This erases every saved secret (S3 keys, directory and SSO secrets). Add --yes to confirm.",
 		"secrets_reset_prompt":     "Every saved secret (S3 keys, directory and SSO secrets) will be erased and must be entered again. Type reset to go on: ",
@@ -132,6 +135,7 @@ With Docker: docker exec orrby orrby list (stopped: docker compose run --rm orrb
                                               donne un mot de passe temporaire à un compte local (à changer à la connexion) ;
                                               --enable le réactive aussi si un administrateur l'a désactivé
   orrby secrets reset [--yes]                 efface tous les secrets enregistrés et crée une nouvelle clé (secret.key perdue)
+  orrby sync renew                            fait recharger leurs calendriers à tous les appareils (un volume remis)
   orrby backup --out <fichier> [--passphrase-file <fichier>]
                                               écrit une sauvegarde du serveur entier, chiffrée par une phrase de passe
                                               (le fichier, sinon ORRBY_BACKUP_PASSPHRASE, sinon demandée)
@@ -195,6 +199,8 @@ Avec Docker : docker exec orrby orrby list (arrêté : docker compose run --rm o
 		"password_reset":           "Mot de passe temporaire de %s (affiché une seule fois, à changer à la prochaine connexion) : %s\nSes sessions et ses jetons d'API sont fermés.",
 		"user_not_local":           "%s se connecte par l'annuaire ou la connexion unique : son mot de passe se change là-bas. Rien n'a été modifié.",
 		"secrets_reset_usage":      "Écrivez : orrby secrets reset [--yes].",
+		"sync_renew_usage":         "Écrivez : orrby sync renew.",
+		"sync_renewed":             "C'est fait : chaque téléphone et ordinateur qui synchronise ses calendriers les recharge à sa prochaine synchronisation.",
 		"backup_usage":             "Écrivez : orrby backup --out <fichier> [--passphrase-file <fichier>], ou orrby backup check --in <fichier> [--passphrase-file <fichier>].",
 		"secrets_reset_needs_yes":  "Cela efface tous les secrets enregistrés (clés S3, secrets de l'annuaire et du SSO). Ajoutez --yes pour confirmer.",
 		"secrets_reset_prompt":     "Tous les secrets enregistrés (clés S3, secrets de l'annuaire et du SSO) seront effacés et devront être saisis à nouveau. Tapez reset pour continuer : ",

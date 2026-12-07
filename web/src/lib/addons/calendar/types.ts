@@ -1,3 +1,5 @@
+import type { DeviceFields, RuleInput } from '../shared/repeat';
+
 /*
  * The API contract of the Calendar addon (internal/addons/calendar), served
  * under /api/v1/addons/calendar/ once an admin has added it, behind a session.
@@ -13,7 +15,7 @@
  * event stays at the same local time across a change of the clocks. An event
  * over whole days (`allDay`) has its first and last days in `start` and `end`
  * (time "00:00"); its moments run from the midnight that starts the first day
- * to the one that ends the last. Years 2000 to 2999; an event lasts a year
+ * to the one that ends the last. Years 1900 to 2999; an event lasts a year
  * and a day at most.
  *
  * A repeating event: each occurrence has a key, its start on the wall clock as
@@ -52,6 +54,15 @@
  *  GET    /search?q=&limit=               searchEvents  EventList
  */
 
+/**
+ * From 1.6.0 (#68): 409 `calendar_foreign_rule` (`rule` or `repeat` changed
+ * over a device's rule without `replaceRule`), 409 `calendar_truncated`
+ * (`error.field`: a field cut to its column changed), and 422 `validation`
+ * on the fields of `RepeatField` (`rule` and `repeat` together:
+ * `rule` `conflict`).
+ */
+export type CalendarSyncErrorCode = 'calendar_foreign_rule' | 'calendar_truncated';
+
 export type Repeat = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
 
 export type Colour = 'teal' | 'blue' | 'green' | 'amber' | 'red' | 'violet' | 'grey';
@@ -63,7 +74,7 @@ export interface WallClock {
 	time: string;
 }
 
-export interface CalendarEvent {
+export interface CalendarEvent extends DeviceFields {
 	/** A random integer below 2^53, as a string. */
 	id: string;
 	/** The key of one occurrence of a repeating event; null otherwise. */
@@ -104,7 +115,7 @@ export interface EventList {
 	events: CalendarEvent[];
 }
 
-export interface EventInput {
+export interface EventInput extends RuleInput {
 	title?: string;
 	place?: string;
 	description?: string;
@@ -113,6 +124,8 @@ export interface EventInput {
 	start?: WallClock;
 	end?: WallClock;
 	tz?: string;
+	/** The browser's zone, sent apart from `tz`: the zone of the floating times a device writes next. */
+	homeTz?: string;
 	/** Not with an occurrence. */
 	repeat?: Repeat;
 	/** The last day of a repeating event ("2026-06-30"); "" takes it away. Not with an occurrence. */

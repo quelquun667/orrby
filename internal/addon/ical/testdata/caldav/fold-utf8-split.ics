@@ -1,0 +1,12 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Example//Test corpus//EN
+BEGIN:VEVENT
+UID:fold-utf8@example.com
+DTSTAMP:20260301T100000Z
+DTSTART:20260330T100000Z
+SUMMARY:Pliage
+DESCRIPTION:Une description pli√©e au milieu du caract√®re qui suit : xxxx√
+ © accentu√©
+END:VEVENT
+END:VCALENDAR

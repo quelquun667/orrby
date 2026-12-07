@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/addon/calobj"
 	"github.com/quelquun667/orrby/internal/addon/dataport"
 )
 
@@ -156,39 +157,110 @@ func TestRemindersImportReplaceAndRefusals(t *testing.T) {
 	}
 }
 
-// TestRemindersFromOtherApps reads the to-dos of Apple and Thunderbird.
+// TestRemindersFromOtherApps reads the to-dos of Apple and Thunderbird
+// through the path of a PUT: what Orrby does not show (a priority,
+// sub-tasks, a list) is kept in the text, no longer listed as lost (#68).
 func TestRemindersFromOtherApps(t *testing.T) {
 	now := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
-	read := func(name string) *icsFile {
+	read := func(name string) []*incoming {
 		b, err := fs.ReadFile(os.DirFS("../../addon/ical/testdata"), name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		f, err := readICS(bytes.NewReader(b), 100, now, time.UTC)
+		var out []*incoming
+		err = calobj.Split(t.Context(), bytes.NewReader(b), kind, func(r *calobj.Resource) error {
+			out = append(out, readOne(t, string(r.Encode()), now, time.UTC))
+			return nil
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return f
+		return out
 	}
 	apple := read("apple.ics")
-	if len(apple.items) != 1 {
-		t.Fatalf("apple: %d", len(apple.items))
+	if len(apple) != 1 {
+		t.Fatalf("apple: %d", len(apple))
 	}
-	bread := apple.items[0]
-	if bread.title != "Acheter du pain" || bread.due == nil || bread.due.String() != "2026-12-05T09:00" ||
-		bread.tz != "Europe/Paris" || !slices.Equal(bread.lost, []string{dataport.LostPriority}) || bread.doneAt.Valid {
+	bread := apple[0]
+	if bread.title != "Acheter du pain" || bread.due == nil || !bread.dateOnly || bread.due.String() != "2026-12-05T00:00" ||
+		bread.tz != "Europe/Paris" || len(bread.lost) != 0 || !slices.Contains(bread.shape.Kept, "priority") || bread.doneAt.Valid {
 		t.Errorf("bread %+v", bread)
 	}
 	tb := read("thunderbird.ics")
-	if len(tb.items) != 2 {
-		t.Fatalf("thunderbird: %d", len(tb.items))
+	if len(tb) != 2 {
+		t.Fatalf("thunderbird: %d", len(tb))
 	}
-	done, bins := tb.items[0], tb.items[1]
+	done, bins := tb[0], tb[1]
 	if !done.doneAt.Valid || done.doneAt.Int64 != time.Date(2026, 12, 2, 9, 59, 0, 0, time.UTC).UnixMilli() ||
 		done.due.String() != "2026-12-03T17:00" || len(done.lost) != 0 {
 		t.Errorf("done %+v", done)
 	}
-	if bins.repeat != Weekly || !slices.Equal(bins.lost, []string{dataport.LostSubtasks, dataport.LostList}) {
+	if bins.repeat != Weekly || len(bins.lost) != 0 || !slices.Contains(bins.shape.Kept, "subtasks") {
 		t.Errorf("bins %+v", bins)
+	}
+}
+
+// TestImportReadsTheCalendarZone: a file that names its zone in
+// X-WR-TIMEZONE, as Google writes it, has its floating due times read
+// there, as the import of 1.5.0 read them.
+func TestImportReadsTheCalendarZone(t *testing.T) {
+	e := newImportEnv(t)
+	file := "BEGIN:VCALENDAR\r\nPRODID:-//Google Inc//Google Calendar 70.9054//EN\r\nVERSION:2.0\r\n" +
+		"X-WR-CALNAME:Alex\r\nX-WR-TIMEZONE:America/New_York\r\nBEGIN:VTODO\r\nUID:todo-1@google.com\r\n" +
+		"DTSTAMP:20261201T000000Z\r\nSUMMARY:Appeler\r\nDUE:20261210T090000\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+	if res := e.importICS(alex, "merge", file); res.Added != 1 {
+		t.Fatalf("import = %+v", res)
+	}
+	var tz, due string
+	if err := e.db.QueryRowContext(t.Context(), `SELECT tz, due_local FROM a_reminders_reminders
+		WHERE owner_id = ? AND title = 'Appeler'`, int64(alex)).Scan(&tz, &due); err != nil {
+		t.Fatal(err)
+	}
+	if tz != "America/New_York" || due != "2026-12-10T09:00" {
+		t.Errorf("tz %q due %q, want America/New_York 2026-12-10T09:00", tz, due)
+	}
+	assertConsistent(t, e.db, alex)
+}
+
+// TestImportWithoutUID: a to-do written without a UID is imported, not
+// skipped, under a UID drawn for it; the same file imported again is
+// already there, and so is a reminder made in Orrby with the same title
+// and note (the match of 1.5.0). Occurrences without their to-do are
+// skipped as a PUT refuses them.
+func TestImportWithoutUID(t *testing.T) {
+	e := newImportEnv(t)
+	file := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nSUMMARY:Sans identifiant\r\nDESCRIPTION:une note\r\n" +
+		"END:VTODO\r\nEND:VCALENDAR\r\n"
+	if res := e.importICS(alex, "merge", file); res.Added != 1 || len(res.Skipped) != 0 {
+		t.Fatalf("first import = %+v", res)
+	}
+	if res := e.importICS(alex, "merge", file); res.Added != 0 || res.Unchanged != 1 || len(res.Skipped) != 0 {
+		t.Errorf("second import = %+v, want already there", res)
+	}
+	e.create(alex, `{"title":"Fait ici"}`)
+	same := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nSUMMARY:Fait ici\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+	if res := e.importICS(alex, "merge", same); res.Added != 0 || res.Unchanged != 1 {
+		t.Errorf("import of a reminder made in Orrby = %+v, want already there", res)
+	}
+	orphan := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:only-one@example.com\r\n" +
+		"RECURRENCE-ID:20261210T090000Z\r\nSUMMARY:Seule\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+	if res := e.importICS(alex, "merge", orphan); res.Added != 0 || len(res.Skipped) != 1 {
+		t.Errorf("import of occurrences without their to-do = %+v, want skipped", res)
+	}
+	if n := e.owned(alex); n != 2 {
+		t.Errorf("%d reminders, want 2", n)
+	}
+	assertConsistent(t, e.db, alex)
+}
+
+// TestImportSkipsOutOfRange: a to-do due before 1900 is skipped with the
+// reason dataport.OutOfRange, which the import summary says in words.
+func TestImportSkipsOutOfRange(t *testing.T) {
+	e := newImportEnv(t)
+	file := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:old-1@example.com\r\nSUMMARY:Ancien\r\n" +
+		"DUE;VALUE=DATE:18991231\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+	res := e.importICS(alex, "merge", file)
+	if res.Added != 0 || len(res.Skipped) != 1 || res.Skipped[0].Reason != dataport.OutOfRange {
+		t.Errorf("import = %+v, want skipped %s", res, dataport.OutOfRange)
 	}
 }

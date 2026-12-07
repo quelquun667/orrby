@@ -286,3 +286,75 @@ func TestExportImportOtherAccount(t *testing.T) {
 		t.Error("the moved occurrence did not come with the copy")
 	}
 }
+
+// TestImportReadsTheCalendarZone: a file written as Google writes it
+// names its zone in X-WR-TIMEZONE; its UTC, floating and whole-day times
+// are read there, as the import of 1.5.0 read them, not in the zone of
+// the collection.
+func TestImportReadsTheCalendarZone(t *testing.T) {
+	e := newImportEnv(t)
+	file := "BEGIN:VCALENDAR\r\nPRODID:-//Google Inc//Google Calendar 70.9054//EN\r\nVERSION:2.0\r\n" +
+		"CALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nX-WR-CALNAME:Alex\r\nX-WR-TIMEZONE:America/New_York\r\n" +
+		"BEGIN:VEVENT\r\nDTSTART:20261210T150000Z\r\nDTEND:20261210T160000Z\r\nDTSTAMP:20261201T000000Z\r\n" +
+		"UID:utc-1@google.com\r\nSUMMARY:En UTC\r\nEND:VEVENT\r\n" +
+		"BEGIN:VEVENT\r\nDTSTART:20261211T090000\r\nDTEND:20261211T100000\r\nDTSTAMP:20261201T000000Z\r\n" +
+		"UID:floating-1@google.com\r\nSUMMARY:Flottant\r\nEND:VEVENT\r\n" +
+		"BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20261212\r\nDTEND;VALUE=DATE:20261213\r\nDTSTAMP:20261201T000000Z\r\n" +
+		"UID:day-1@google.com\r\nSUMMARY:Journée\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+	if res := e.importFile(alex, "merge", file, http.StatusOK); res.Added != 3 {
+		t.Fatalf("import = %+v", res)
+	}
+	for title, want := range map[string]string{"En UTC": "2026-12-10T10:00", "Flottant": "2026-12-11T09:00",
+		"Journée": "2026-12-12T00:00"} {
+		var tz, start string
+		if err := e.db.QueryRowContext(t.Context(), `SELECT tz, start_local FROM a_calendar_events
+			WHERE owner_id = ? AND title = ?`, int64(alex), title).Scan(&tz, &start); err != nil {
+			t.Fatal(err)
+		}
+		if tz != "America/New_York" || start != want {
+			t.Errorf("%s: tz %q start %q, want America/New_York %s", title, tz, start, want)
+		}
+	}
+	assertConsistent(t, e.db, alex)
+}
+
+// TestImportWithoutUID: an event written without a UID is imported, not
+// skipped, under a UID drawn for it; the same file imported again is
+// already there, and so is an event made in Orrby with the same title,
+// times and zone (the match of 1.5.0).
+func TestImportWithoutUID(t *testing.T) {
+	e := newImportEnv(t)
+	file := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nSUMMARY:Sans identifiant\r\n" +
+		"DTSTART;TZID=Europe/Paris:20261210T090000\r\nDTEND;TZID=Europe/Paris:20261210T100000\r\n" +
+		"END:VEVENT\r\nEND:VCALENDAR\r\n"
+	if res := e.importFile(alex, "merge", file, http.StatusOK); res.Added != 1 || len(res.Skipped) != 0 {
+		t.Fatalf("first import = %+v", res)
+	}
+	if res := e.importFile(alex, "merge", file, http.StatusOK); res.Added != 0 || res.Unchanged != 1 || len(res.Skipped) != 0 {
+		t.Errorf("second import = %+v, want already there", res)
+	}
+	e.newEvent(alex, `{"title":"Fait ici","start":{"date":"2026-12-11","time":"09:00"},
+		"end":{"date":"2026-12-11","time":"10:00"},"tz":"Europe/Paris"}`)
+	same := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nSUMMARY:Fait ici\r\n" +
+		"DTSTART;TZID=Europe/Paris:20261211T090000\r\nDTEND;TZID=Europe/Paris:20261211T100000\r\n" +
+		"END:VEVENT\r\nEND:VCALENDAR\r\n"
+	if res := e.importFile(alex, "merge", same, http.StatusOK); res.Added != 0 || res.Unchanged != 1 {
+		t.Errorf("import of an event made in Orrby = %+v, want already there", res)
+	}
+	if n := e.events(alex); n != 2 {
+		t.Errorf("%d events, want 2", n)
+	}
+	assertConsistent(t, e.db, alex)
+}
+
+// TestImportSkipsOutOfRange: an event dated before 1900 is skipped with
+// the reason dataport.OutOfRange, which the import summary says in words.
+func TestImportSkipsOutOfRange(t *testing.T) {
+	e := newImportEnv(t)
+	file := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:old-1@example.com\r\nSUMMARY:Ancien\r\n" +
+		"DTSTART;VALUE=DATE:18991231\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+	res := e.importFile(alex, "merge", file, http.StatusOK)
+	if res.Added != 0 || len(res.Skipped) != 1 || res.Skipped[0].Reason != dataport.OutOfRange {
+		t.Errorf("import = %+v, want skipped %s", res, dataport.OutOfRange)
+	}
+}

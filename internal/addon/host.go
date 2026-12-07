@@ -62,6 +62,11 @@ type Account struct {
 	// marker, api.RequestIsTokenOf), set by Caller only. A token never
 	// acts as an administrator.
 	ByToken bool
+	// ReadOnly: the request was made with an API token that may only read
+	// (scope "read"), set by Caller only (#68). The core already refuses
+	// such a token every method that writes; an addon reads it to say so
+	// (CalDAV's current-user-privilege-set).
+	ReadOnly bool
 	// Session is an opaque handle of the session of the request, set by
 	// Caller only: an addon that keeps a connection open after the request
 	// (a WebSocket) checks it again with Host.SessionAlive.
@@ -351,6 +356,18 @@ type Host interface {
 	// allows it to (ldap, sso, ntfsimport); any other addon gets
 	// ErrNoDirectory.
 	Directory() (Directory, error)
+	// CalendarSync returns the sync sources of the addons that run now, in
+	// their registration order (#68): granted only to an addon whose
+	// Manifest declares CapCalendarSync and whose id the core allows it to
+	// (CalendarSyncAllowed: only "caldav"); empty for any other. Read it
+	// again at each request: an addon removed takes its source with it.
+	CalendarSync() []SyncSource
+	// SyncGeneration is the server's sync generation (the core's setting
+	// sync.generation): 8 lowercase hexadecimal characters, drawn once and
+	// drawn again by each successful restore of a server backup, never at a
+	// restart. It enters every ETag and sync token, so that a client
+	// synced before a restore loads everything again.
+	SyncGeneration(ctx context.Context) (string, error)
 	// ValidName reports whether the core accepts name for a file or a
 	// folder: the rules of the files API (not empty, not "." nor "..", no
 	// "/", no control or hidden format character, no space at either end,

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownTitle } from '../shared/repeat';
 	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import MapPinIcon from '@lucide/svelte/icons/map-pin';
@@ -290,7 +291,9 @@
 										</span>
 										<span class="min-w-0 flex-1">
 											<span class="flex items-center gap-1 font-medium">
-												<span class="truncate">{o.title}</span>
+												<span class="truncate">
+													{shownTitle(o, m.device_untitled())}
+												</span>
 												{#if o.repeat !== 'none'}
 													<RepeatIcon
 														class="size-3.5 shrink-0 text-muted-foreground"
@@ -417,9 +420,9 @@
 									type="button"
 									class="rounded flex min-w-0 items-center gap-1 border-s-[3px] px-1 py-0.5 text-start text-xs hover:brightness-95 pointer-coarse:py-1.5"
 									style={chip(o)}
-									title={`${rangeLabel(o, d)} · ${o.title}`}
+									title={`${rangeLabel(o, d)} · ${shownTitle(o, m.device_untitled())}`}
 									aria-label={m.calendar_event_label({
-										title: o.title,
+										title: shownTitle(o, m.device_untitled()),
 										day: fullDay(d),
 										time: rangeLabel(o, d)
 									})}
@@ -430,7 +433,9 @@
 											{timeLabel(o, d)}
 										</span>
 									{/if}
-									<span class="truncate font-medium">{o.title}</span>
+									<span class="truncate font-medium">
+										{shownTitle(o, m.device_untitled())}
+									</span>
 								</button>
 							{/each}
 							{#if list.length > cap}

@@ -52,6 +52,12 @@ type SecretsResetter interface {
 	ResetSecrets(ctx context.Context, actor string) (string, error)
 }
 
+// SyncRenewer is the Admin that answers OpSyncRenew: the API server's
+// RenewSyncGeneration.
+type SyncRenewer interface {
+	RenewSyncGeneration(ctx context.Context, actor string) error
+}
+
 const (
 	// maxRequest bounds a request (the settings of --config included).
 	maxRequest = 1 << 20
@@ -231,7 +237,7 @@ func (s *Server) do(actor string, req Request) Response {
 		return Response{Impact: &res, From: from, NoData: res.NoData, AddedAt: at}
 	case OpTwoFactorReset:
 		return s.resetTwoFactor(ctx, actor, req)
-	case OpPasswordReset, OpSecretsReset:
+	case OpPasswordReset, OpSecretsReset, OpSyncRenew:
 		return s.resetAccess(ctx, actor, req)
 	case OpInstall:
 		if len(req.Config) > 0 {
@@ -292,11 +298,22 @@ func (s *Server) resetTwoFactor(ctx context.Context, actor string, req Request) 
 	}
 }
 
-// resetAccess answers OpPasswordReset and OpSecretsReset.
+// resetAccess answers OpPasswordReset, OpSecretsReset and OpSyncRenew.
 func (s *Server) resetAccess(ctx context.Context, actor string, req Request) Response {
 	if req.ID != "" || req.Erase || req.Confirm != "" || len(req.Config) > 0 ||
 		(req.Op == OpPasswordReset) != (req.User != "") {
 		return Response{Error: &Error{Code: CodeBadRequest, Message: req.Op + " takes a user only, or nothing"}}
+	}
+	if req.Op == OpSyncRenew {
+		rs, ok := s.o.Admin.(SyncRenewer)
+		if !ok {
+			return Response{Error: &Error{Code: CodeBadRequest, Message: "sync renew is not available"}}
+		}
+		if err := rs.RenewSyncGeneration(ctx, actor); err != nil {
+			s.o.Logger.Error("control socket: sync renew", "by", actor, "error", err.Error())
+			return Response{Error: &Error{Code: CodeInternal, Message: "the renewal failed (see the server log)"}}
+		}
+		return Response{}
 	}
 	if req.Op == OpSecretsReset {
 		rs, ok := s.o.Admin.(SecretsResetter)

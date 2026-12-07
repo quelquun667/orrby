@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/addon/calobj"
 	"github.com/quelquun667/orrby/internal/addon/recur"
 )
 
@@ -108,6 +110,19 @@ type (
 		// Saving "all" with another start, a change of "all day" or another
 		// repeat drops them (keepsExceptions); the answer then says 0.
 		Exceptions *int `json:"exceptions,omitempty"`
+		// The repeat as a rule (#68), null when none; ruleForeign the
+		// RRULE of a device outside the subset, shown by its first date.
+		Rule        *recur.Rule `json:"rule"`
+		RuleForeign *string     `json:"ruleForeign"`
+		// What the text of a device holds that Orrby does not show:
+		// untitled (title is then ""), the fields cut (read only in the
+		// web), what is kept (alarms, attendees...), the zone (known,
+		// guessed, unknown) and a floating time.
+		Untitled  bool     `json:"untitled"`
+		Truncated []string `json:"truncated"`
+		Kept      []string `json:"kept"`
+		Zone      string   `json:"zone"`
+		Floating  bool     `json:"floating"`
 	}
 	linkJSON struct {
 		LinkID int64           `json:"linkId"`
@@ -140,7 +155,39 @@ func toJSON(e event, f fields, key string, moved, full bool) eventJSON {
 	if full {
 		j.Description = &f.description
 	}
+	if r, ok := storedRuleOf(e); ok {
+		j.Rule = &r
+	}
+	if e.foreign != "" {
+		j.RuleForeign = &e.foreign
+	}
+	j.Untitled = e.shape.Untitled && f.title == untitledTitle
+	if j.Untitled {
+		j.Title = ""
+	}
+	j.Truncated, j.Kept = nonNil(e.shape.Truncated), nonNil(e.shape.Kept)
+	j.Zone, j.Floating = orDefault(e.shape.Zone, "known"), e.shape.Floating
 	return j
+}
+
+// nonNil is list, [] for none.
+func nonNil(list []string) []string {
+	if list == nil {
+		return []string{}
+	}
+	return list
+}
+
+// storedRuleOf is the rule of a repeating event as the API shows it: with
+// its Count or Until; a row before 1.6 as recur.LegacyRule.
+func storedRuleOf(e event) (recur.Rule, bool) {
+	switch {
+	case !e.series().repeats():
+		return recur.Rule{}, false
+	case e.hasRule:
+		return e.rule, true
+	}
+	return recur.Series{Start: e.start, Rule: recur.LegacyRule(e.repeat, e.until)}.Canon(), true
 }
 
 // withExceptions sets the number of exceptions of a repeating event e in j.
@@ -167,6 +214,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 type errorDetail struct {
 	Code    string            `json:"code"`
 	Message string            `json:"message"`
+	Field   string            `json:"field,omitempty"`
 	Fields  map[string]string `json:"fields,omitempty"`
 }
 
@@ -241,8 +289,28 @@ type input struct {
 	TZ          *string       `json:"tz"`
 	Repeat      *recur.Repeat `json:"repeat"`
 	// Until is the last day of a repeating event ("2026-06-30"); "" takes
-	// the end away.
+	// the end away. Repeat and Until are those of an older page: with Rule
+	// in the same request, 422 rule conflict.
 	Until *string `json:"until"`
+	// Rule is the repeat (#68): a RepeatRule, or null for none.
+	Rule json.RawMessage `json:"rule"`
+	// ReplaceRule lets Rule (or Repeat) replace the rule of a device.
+	ReplaceRule bool `json:"replaceRule"`
+	// HomeTZ is the browser's zone, sent apart from tz: it becomes the
+	// collection's zone (home_tz), that of the floating times and whole
+	// days a device writes next. Nothing else changes it.
+	HomeTZ *string `json:"homeTz"`
+}
+
+// homeTZ is the zone in.HomeTZ names, "" when none (apply checked it).
+func (in *input) homeTZ() string {
+	if in.HomeTZ == nil {
+		return ""
+	}
+	if loc, ok := recur.LoadZone(*in.HomeTZ); ok {
+		return loc.String()
+	}
+	return ""
 }
 
 // isHiddenFormat reports an invisible format character (Unicode Cf) other
@@ -285,7 +353,11 @@ func (in *input) apply(f *fields, create bool) map[string]string {
 			}
 		}
 	}
-	if in.Title != nil {
+	// An event without a title on the device has the placeholder as its title:
+	// an empty title sent for it (the web's field was never filled) changes
+	// nothing. Emptying a real title stays refused.
+	skipTitle := !create && in.Title != nil && f.title == untitledTitle && strings.TrimSpace(*in.Title) == ""
+	if in.Title != nil && !skipTitle {
 		set("title", line(in.Title, maxTitle, true))
 		f.title = *in.Title
 	}
@@ -339,6 +411,11 @@ func (in *input) apply(f *fields, create bool) map[string]string {
 			f.tz = loc.String()
 		}
 	}
+	if in.HomeTZ != nil {
+		if _, ok := recur.LoadZone(*in.HomeTZ); !ok {
+			bad["homeTz"] = "invalid"
+		}
+	}
 	if len(bad) == 0 {
 		set(checkTimes(f.times))
 	}
@@ -371,39 +448,216 @@ func failWrite(w http.ResponseWriter, h addon.Host, err error) {
 		writeFields(w, fe)
 		return
 	}
+	var ce conflictError
+	if errors.As(err, &ce) {
+		writeJSON(w, http.StatusConflict, struct {
+			Error errorDetail `json:"error"`
+		}{errorDetail{Code: ce.code, Message: ce.message, Field: ce.field}})
+		return
+	}
 	fail(w, h, err)
 }
 
-// setSeries puts the repeat of in on e and works out what follows from its
-// fields: the anchors of the series are the day and month of its first
-// occurrence, and the moments are those of that occurrence.
-func setSeries(e *event, in *input) map[string]string {
+// conflictError is a 409 found inside a transaction: a device's rule
+// changed without replaceRule, a field cut changed.
+type conflictError struct{ code, message, field string }
+
+func (c conflictError) Error() string { return "calendar: " + c.code }
+
+// applyRule puts the repeat of in on d, whose repeat was before's: a rule
+// (RepeatRule or null), or the repeat and until of an older page, which
+// change nothing when they say what is there. A device's rule is replaced
+// only with replaceRule.
+func applyRule(d *derived, in *input, before derived) error {
+	if in.Rule != nil && (in.Repeat != nil || in.Until != nil) {
+		return fieldErrors{"rule": "conflict"}
+	}
+	untilNow := ""
+	if before.hasRule && before.until != (recur.Civil{}) {
+		untilNow = before.until.Date()
+	}
+	older := in.Repeat != nil && *in.Repeat != before.repeat() || in.Until != nil && *in.Until != untilNow
+	if in.Rule == nil && !older {
+		follow(d, before)
+		return finishRule(d)
+	}
+	if before.foreign != "" && !in.ReplaceRule {
+		return conflictError{code: "calendar_foreign_rule", message: "the repeat was set on a device"}
+	}
+	d.foreign, d.foreignUntil = "", recur.Civil{}
+	if in.Rule != nil {
+		if string(in.Rule) == "null" {
+			d.hasRule, d.rule = false, recur.Rule{}
+			return finishRule(d)
+		}
+		var r recur.Rule
+		if err := json.Unmarshal(in.Rule, &r); err != nil {
+			return fieldErrors{"rule": "invalid"}
+		}
+		if bad := recur.CheckRule(r, d.f.start); len(bad) > 0 {
+			return fieldErrors(bad)
+		}
+		// WeekStart and a yearly Clamp are not in the JSON: those of the
+		// rule in place stay, a new rule takes Monday and the last day.
+		r.WeekStart = time.Monday
+		if r.Freq == recur.Yearly {
+			r.Clamp = true
+		}
+		if before.hasRule && before.rule.Freq == r.Freq {
+			r.WeekStart = before.rule.WeekStart
+			if r.Freq == recur.Yearly {
+				r.Clamp = before.rule.Clamp
+			}
+		}
+		d.rule, d.hasRule = r, true
+		return finishRule(d)
+	}
 	if in.Repeat != nil {
 		if !in.Repeat.Valid() {
-			return map[string]string{"repeat": "invalid"}
+			return fieldErrors{"repeat": "invalid"}
 		}
-		e.repeat = *in.Repeat
+		if *in.Repeat != before.repeat() {
+			d.rule, d.hasRule = recur.LegacyRule(*in.Repeat, recur.Civil{}), *in.Repeat != recur.Once
+		}
 	}
-	if in.Until != nil {
-		e.until = recur.Civil{}
+	if in.Until != nil && d.hasRule {
+		var u recur.Civil
 		if *in.Until != "" {
-			u, err := recur.ParseCivil(*in.Until, "00:00")
-			if err != nil {
-				return map[string]string{"until": "invalid"}
+			var err error
+			if u, err = recur.ParseCivil(*in.Until, "00:00"); err != nil {
+				return fieldErrors{"until": "invalid"}
 			}
-			e.until = u
+		}
+		d.rule.Until, d.rule.Count = u, 0
+	}
+	follow(d, before)
+	return finishRule(d)
+}
+
+// follow keeps a rule on the start when only the start moves: the weekday
+// or the day of the month that was the start's becomes the new start's,
+// as the anchors of a row before 1.6 did.
+func follow(d *derived, before derived) {
+	if !d.hasRule || !before.hasRule || d.f.start == before.f.start {
+		return
+	}
+	old := before.f.start
+	switch {
+	case d.rule.Freq == recur.Weekly && len(d.rule.Days) == 1 && d.rule.Days[0] == naive(old).Weekday():
+		d.rule.Days = nil
+	case d.rule.Freq == recur.Monthly && d.rule.Nth == 0 && d.rule.MonthDay == old.Day:
+		d.rule.MonthDay = 0
+	}
+}
+
+// finishRule puts d's rule in its canonical form and works out its last
+// day; an end before the start is refused.
+func finishRule(d *derived) error {
+	if !d.hasRule || d.rule.Freq == recur.Once || !d.rule.Freq.Valid() {
+		d.hasRule, d.rule, d.until = false, recur.Rule{}, recur.Civil{}
+		return nil
+	}
+	d.rule = recur.Series{Start: d.f.start, Rule: d.rule}.Canon()
+	if d.rule.Until != (recur.Civil{}) && d.rule.Until.Date() < d.f.start.Date() {
+		return fieldErrors{"until": "before_start"}
+	}
+	d.until = lastDayOf(d.f.start, d.rule)
+	return nil
+}
+
+// state is an event as a change starts from: what its columns or its text
+// say (d), and its text read (res, nil without one).
+type state struct {
+	d   derived
+	res *calobj.Resource
+}
+
+// current reads the state of e: its exceptions, and its text drawn again
+// in the zone its columns were drawn in (read_tz), never the collection's
+// zone of now: the page sends back the columns, and a text read otherwise
+// would look moved (its EXDATE and RECURRENCE-ID then dropped).
+func current(ctx context.Context, q querier, e event) (state, error) {
+	xs, err := exceptionsOf(ctx, q, e.id)
+	if err != nil {
+		return state{}, err
+	}
+	if !e.kept {
+		d := derivedOf(e, xs)
+		d.sameXs = true
+		return state{d: d}, nil
+	}
+	text, err := textOf(ctx, q, e)
+	if err != nil {
+		return state{}, err
+	}
+	res, err := calobj.Parse(ctx, text, string(addon.SyncEvents))
+	if err != nil {
+		return state{}, err
+	}
+	d, err := deriveEvent(res, e.readZone())
+	return state{d: d, res: res}, err
+}
+
+// save writes a change made in the web: on the columns of an event
+// without text, else merged into its text, the columns then drawn again
+// from the result, which must say what was asked. The text is read and
+// merged in the zone of e (read_tz), as current read it. homeTZ, the
+// browser's zone, becomes the collection's.
+func save(ctx context.Context, tx *sql.Tx, h addon.Host, e *event, cur state, after derived,
+	homeTZ string) (event, error) {
+	now := h.Now()
+	home := e.readZone()
+	if cur.res == nil {
+		after.updated = msOf(now)
+		return writeItem(ctx, tx, h, e.owner, e, after, writeOpts{ceilings: true, homeTZ: homeTZ})
+	}
+	res, err := merge(cur.res, cur.d, after, home, now)
+	if err != nil {
+		return event{}, err
+	}
+	text := res.Encode()
+	again, err := calobj.Parse(ctx, text, string(addon.SyncEvents))
+	if err != nil {
+		return event{}, err
+	}
+	d, err := deriveEvent(again, home)
+	if err != nil {
+		return event{}, err
+	}
+	if d.f != after.f || !sameRepeat(d, after) || !sameExceptions(d.xs, after.xs) {
+		h.Logger().Error("calendar: a change does not read back from its text", "event", e.id)
+		return event{}, errors.New("calendar: merge diverged")
+	}
+	return writeItem(ctx, tx, h, e.owner, e, d, writeOpts{text: text, ceilings: true, homeTZ: homeTZ})
+}
+
+// sameExceptions compares two lists of exceptions in order of key.
+func sameExceptions(a, b []exception) bool {
+	return slices.EqualFunc(a, b, sameException)
+}
+
+// withException is xs with x in place of the exception of its key.
+func withException(xs []exception, x exception) []exception {
+	m := map[string]exception{}
+	for _, y := range xs {
+		m[y.occurrence] = y
+	}
+	m[x.occurrence] = x
+	return sortedExceptions(m)
+}
+
+// merge is mergeEvent; a test makes it lose a line, to see save refuse.
+var merge = mergeEvent
+
+// truncatedChanged refuses a change of a field Orrby shows cut.
+func truncatedChanged(before derived, after fields) error {
+	for _, name := range before.shape.Truncated {
+		changed := name == "title" && after.title != before.f.title || name == "place" && after.place != before.f.place ||
+			name == "description" && after.description != before.f.description
+		if changed {
+			return conflictError{code: "calendar_truncated", message: "the full text is on your device", field: name}
 		}
 	}
-	if !e.series().repeats() {
-		// Only a repeating event has a last day.
-		e.until = recur.Civil{}
-	}
-	if field, code := checkUntil(e.series()); field != "" {
-		return map[string]string{field: code}
-	}
-	e.aDay, e.aMonth = e.start.Day, int(e.start.Month)
-	start, end := e.moments()
-	e.startAt, e.endAt = msOf(start), msOf(end)
 	return nil
 }
 
@@ -418,24 +672,18 @@ func (a *Addon) createRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		writeFields(w, bad)
 		return
 	}
-	if bad := setSeries(&e, &in); len(bad) > 0 {
-		writeFields(w, bad)
+	d := derivedOf(e, nil)
+	if err := applyRule(&d, &in, d); err != nil {
+		failWrite(w, h, err)
 		return
 	}
 	err := inTx(r.Context(), h, func(tx *sql.Tx) error {
-		size := e.textBytes()
-		if err := checkCeilings(r.Context(), tx, caller.ID, 1, size); err != nil {
-			return err
-		}
-		if err := h.RequireRoom(r.Context(), size+rowOverhead); err != nil {
-			return err
-		}
-		id, err := insertEvent(r.Context(), tx, e)
-		e.id = id
+		var err error
+		e, err = writeItem(r.Context(), tx, h, caller.ID, nil, d, writeOpts{ceilings: true, homeTZ: in.homeTZ()})
 		return err
 	})
 	if err != nil {
-		fail(w, h, err)
+		failWrite(w, h, err)
 		return
 	}
 	out := toJSON(e, e.fields, "", false, true)
@@ -507,14 +755,16 @@ func (a *Addon) getRoute(w http.ResponseWriter, r *http.Request, h addon.Host, c
 
 // updateRoute serves PATCH /events/{id}: the whole event ("all"), or with
 // ?occurrence= one occurrence of a repeating event on its own ("this one").
+// An event with a text kept takes the change in its text (mergeEvent).
 func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
 	var in input
 	if !decode(w, r, &in) {
 		return
 	}
+	ctx := r.Context()
 	var out eventJSON
-	err := inTx(r.Context(), h, func(tx *sql.Tx) error {
-		e, err := ownedEvent(r.Context(), tx, caller, r.PathValue("id"), Edit)
+	err := inTx(ctx, h, func(tx *sql.Tx) error {
+		e, err := ownedEvent(ctx, tx, caller, r.PathValue("id"), Edit)
 		if err != nil {
 			return err
 		}
@@ -522,37 +772,54 @@ func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		if err != nil {
 			return err
 		}
-		now := msOf(h.Now())
+		cur, err := current(ctx, tx, e)
+		if err != nil {
+			return err
+		}
+		after := cur.d
 		if key != "" {
-			out, err = updateOne(r.Context(), tx, h, e, key, c, &in, now)
-			return err
+			switch {
+			case in.Rule != nil:
+				return fieldErrors{"rule": "not_for_one"}
+			case in.Repeat != nil:
+				return fieldErrors{"repeat": "not_for_one"}
+			case in.Until != nil:
+				return fieldErrors{"until": "not_for_one"}
+			}
+			f, _, err := occurrenceFields(ctx, tx, e, key, c)
+			if err != nil {
+				return err
+			}
+			if bad := in.apply(&f, false); len(bad) > 0 {
+				return fieldErrors(bad)
+			}
+			x := exception{occurrence: key, fields: f, updated: msOf(h.Now())}
+			after.xs, after.up = withException(cur.d.xs, x), []exception{x}
+			saved, err := save(ctx, tx, h, &e, cur, after, in.homeTZ())
+			if err != nil {
+				return err
+			}
+			out = toJSON(saved, f, key, true, true)
+			return withExceptions(ctx, tx, &out, saved)
 		}
-		old, before := e.series(), e.textBytes()
-		if bad := in.apply(&e.fields, false); len(bad) > 0 {
+		if bad := in.apply(&after.f, false); len(bad) > 0 {
 			return fieldErrors(bad)
 		}
-		if bad := setSeries(&e, &in); len(bad) > 0 {
-			return fieldErrors(bad)
-		}
-		e.updated = now
-		if grow := e.textBytes() - before; grow > 0 {
-			if err := checkCeilings(r.Context(), tx, caller.ID, 0, grow); err != nil {
-				return err
-			}
-			if err := h.RequireRoom(r.Context(), grow); err != nil {
-				return err
-			}
-		}
-		if !keepsExceptions(old, e.series()) {
-			if err := deleteExceptions(r.Context(), tx, e.id); err != nil {
-				return err
-			}
-		}
-		if err := saveEvent(r.Context(), tx, e); err != nil {
+		if err := truncatedChanged(cur.d, after.f); err != nil {
 			return err
 		}
-		out = toJSON(e, e.fields, "", false, true)
-		return withExceptions(r.Context(), tx, &out, e)
+		if err := applyRule(&after, &in, cur.d); err != nil {
+			return err
+		}
+		if !keepsExceptions(cur.d.series(), after.series()) {
+			after.xs, after.sameXs = nil, false
+		}
+		saved, err := save(ctx, tx, h, &e, cur, after, in.homeTZ())
+		if err != nil {
+			return err
+		}
+		out = toJSON(saved, saved.fields, "", false, true)
+		return withExceptions(ctx, tx, &out, saved)
 	})
 	if err != nil {
 		failWrite(w, h, err)
@@ -561,49 +828,13 @@ func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 	writeJSON(w, http.StatusOK, out)
 }
 
-// updateOne changes one occurrence of e on its own: the repeat belongs to
-// the event, not to one of its occurrences.
-func updateOne(ctx context.Context, tx *sql.Tx, h addon.Host, e event, key string, c recur.Civil, in *input, now int64) (eventJSON, error) {
-	if in.Repeat != nil {
-		return eventJSON{}, fieldErrors{"repeat": "not_for_one"}
-	}
-	if in.Until != nil {
-		return eventJSON{}, fieldErrors{"until": "not_for_one"}
-	}
-	f, found, err := occurrenceFields(ctx, tx, e, key, c)
-	if err != nil {
-		return eventJSON{}, err
-	}
-	before := int64(0)
-	if found {
-		before = f.textBytes()
-	}
-	if bad := in.apply(&f, false); len(bad) > 0 {
-		return eventJSON{}, fieldErrors(bad)
-	}
-	if grow := f.textBytes() - before; grow > 0 || !found {
-		if err := checkCeilings(ctx, tx, e.owner, 0, grow); err != nil {
-			return eventJSON{}, err
-		}
-		if err := h.RequireRoom(ctx, max(grow, 0)+rowOverhead); err != nil {
-			return eventJSON{}, err
-		}
-	}
-	start, end := f.moments()
-	x := exception{eventID: e.id, owner: e.owner, occurrence: key, fields: f,
-		startAt: msOf(start), endAt: msOf(end), updated: now}
-	if err := putException(ctx, tx, x); err != nil {
-		return eventJSON{}, err
-	}
-	out := toJSON(e, f, key, true, true)
-	return out, withExceptions(ctx, tx, &out, e)
-}
-
 // deleteRoute serves DELETE /events/{id}: the whole event and its links,
-// or with ?occurrence= one occurrence of a repeating event.
+// with a trace for the devices, or with ?occurrence= one occurrence of a
+// repeating event (an EXDATE in a text kept).
 func (a *Addon) deleteRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
-	err := inTx(r.Context(), h, func(tx *sql.Tx) error {
-		e, err := ownedEvent(r.Context(), tx, caller, r.PathValue("id"), Delete)
+	ctx := r.Context()
+	err := inTx(ctx, h, func(tx *sql.Tx) error {
+		e, err := ownedEvent(ctx, tx, caller, r.PathValue("id"), Delete)
 		if err != nil {
 			return err
 		}
@@ -611,22 +842,21 @@ func (a *Addon) deleteRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		if err != nil {
 			return err
 		}
-		if key != "" {
-			return putException(r.Context(), tx, exception{eventID: e.id, owner: e.owner, occurrence: key,
-				cancelled: true, fields: fields{colour: Colours[0]}, updated: msOf(h.Now())})
+		if key == "" {
+			return deleteItem(ctx, tx, h, e)
 		}
-		if err := deleteExceptions(r.Context(), tx, e.id); err != nil {
+		cur, err := current(ctx, tx, e)
+		if err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(r.Context(), `DELETE FROM a_calendar_events WHERE id = ? AND owner_id = ?`,
-			e.id, int64(caller.ID)); err != nil {
-			return err
-		}
-		// The links go with the event, in the same transaction.
-		return h.Links().UnlinkObjectIn(r.Context(), tx, strconv.FormatInt(e.id, 10))
+		x := exception{occurrence: key, cancelled: true, fields: fields{colour: Colours[0]}, updated: msOf(h.Now())}
+		after := cur.d
+		after.xs, after.up = withException(cur.d.xs, x), []exception{x}
+		_, err = save(ctx, tx, h, &e, cur, after, "")
+		return err
 	})
 	if err != nil {
-		fail(w, h, err)
+		failWrite(w, h, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -294,7 +294,8 @@ type impactFacts struct {
 	Uncounted bool
 	// Links and Secrets are its node_links rows and addon.<id>.* secrets.
 	Links, Secrets int64
-	// RequiredBy lists the added addons that require it.
+	// RequiredBy lists the added addons that require it, and those whose
+	// RequiresAny lists it while no other of that list runs.
 	RequiredBy []string
 	// Running and Tasks: it runs, with that many background tasks.
 	Running bool
@@ -349,7 +350,11 @@ func (r *Registry) Impact(ctx context.Context, id string) (api.AddonImpact, erro
 		f.Running = true
 	}
 	for _, d := range r.order {
-		if d != e && d.cur.Load() != nil && slices.Contains(r.manifestOf(d).Requires, id) {
+		if d == e || d.cur.Load() == nil {
+			continue
+		}
+		dm := r.manifestOf(d)
+		if slices.Contains(dm.Requires, id) || slices.Contains(dm.RequiresAny, id) && !r.otherRunning(dm.RequiresAny, id) {
 			f.RequiredBy = append(f.RequiredBy, d.id)
 		}
 	}

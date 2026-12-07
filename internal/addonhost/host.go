@@ -59,6 +59,8 @@ type host struct {
 	// what it may do there; both set from its manifest before Start.
 	directory bool
 	dirOp     func(addon.DirectoryOp) bool
+	// calsync: the addon is granted Host.CalendarSync (#68).
+	calsync bool
 	// stopped is set when the addon is stopped or put in error: the Host
 	// then answers ErrStopped and starts no task.
 	stopped atomic.Bool
@@ -101,6 +103,7 @@ func (h *host) Caller(ctx context.Context) (addon.Account, bool) {
 	a := accountOf(u)
 	a.Session = hex.EncodeToString(api.RequestSession(ctx))
 	a.ByToken = api.RequestIsTokenOf(ctx, u.ID)
+	a.ReadOnly = api.RequestTokenReadOnly(ctx, u.ID)
 	return a, true
 }
 

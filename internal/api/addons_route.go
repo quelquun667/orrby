@@ -217,7 +217,9 @@ func (a *addonResponse) Unwrap() http.ResponseWriter { return a.ResponseWriter }
 // them.
 func addonRequest(r *http.Request) *http.Request {
 	out := r.WithContext(r.Context())
-	dav := isDAVPath(r.URL.Path)
+	// The drive's addon reads the API token of its Basic Authorization;
+	// the caldav addon does not: the core signed the person in (#68).
+	dav := davAddonOf(r.URL.Path) == "webdav"
 	out.Header = make(http.Header, len(r.Header))
 	for k, v := range r.Header {
 		if addonHeaderAllowed(k, dav) {

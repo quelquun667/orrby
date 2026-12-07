@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownTitle } from '../shared/repeat';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import RepeatIcon from '@lucide/svelte/icons/repeat';
@@ -20,7 +21,15 @@
 	import NewReminderDialog from './NewReminderDialog.svelte';
 	import ReminderDetail from './ReminderDetail.svelte';
 	import type { Reminder, ReminderListName, RemindersApi, ReminderSummary } from './types';
-	import { endOfDay, formatDay, formatDue, groupByDay, isOverdue, type Group } from './view.ts';
+	import {
+		browserZone,
+		endOfDay,
+		formatDay,
+		formatWhen,
+		groupByDay,
+		isOverdue,
+		type Group
+	} from './view.ts';
 
 	/*
 	 * The screens of the Reminders component, at `/a/reminders` and
@@ -116,10 +125,13 @@
 
 	async function toggle(r: Reminder) {
 		try {
-			const next = await api.updateReminder(r.id, { done: !r.done });
-			if (!r.done && next.done) toast.success(m.reminders_done_toast({ title: r.title }));
+			const next = await api.updateReminder(r.id, { done: !r.done, homeTz: browserZone() });
+			if (!r.done && next.done)
+				toast.success(
+					m.reminders_done_toast({ title: shownTitle(r, m.device_untitled()) })
+				);
 			else if (!r.done && next.dueAt)
-				toast.success(m.reminders_next({ when: formatDue(next.dueAt, getLocale()) }));
+				toast.success(m.reminders_next({ when: formatWhen(next, getLocale()) }));
 			await load();
 		} catch (error) {
 			toast.error(errorMessage(error) ?? m.reminders_save_failed());
@@ -295,8 +307,12 @@
 										role="checkbox"
 										aria-checked={r.done}
 										aria-label={r.done
-											? m.reminders_mark_todo({ title: r.title })
-											: m.reminders_mark_done({ title: r.title })}
+											? m.reminders_mark_todo({
+													title: shownTitle(r, m.device_untitled())
+												})
+											: m.reminders_mark_done({
+													title: shownTitle(r, m.device_untitled())
+												})}
 										class="mt-2 grid size-5 shrink-0 place-items-center rounded-full border-2 {r.done
 											? 'border-primary bg-primary text-primary-foreground'
 											: late
@@ -321,7 +337,7 @@
 												? 'text-muted-foreground line-through'
 												: ''}"
 										>
-											{r.title}
+											{shownTitle(r, m.device_untitled())}
 										</span>
 										{#if r.dueAt || r.excerpt}
 											<span
@@ -333,7 +349,7 @@
 															? 'font-semibold text-destructive'
 															: ''}
 													>
-														{formatDue(r.dueAt, getLocale())}
+														{formatWhen(r, getLocale())}
 													</span>
 												{/if}
 												{#if r.repeat !== 'none'}

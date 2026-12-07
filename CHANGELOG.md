@@ -17,6 +17,13 @@ published.
   asks for a new one, which Orrby prints in its logs like the first: a log
   shared to ask for help no longer opens setup later. Read the newest code
   with `docker logs orrby 2>&1 | grep setup_code | tail -n 1`.
+- **Importing a calendar or reminders file now keeps the alarms and the
+  guests**, and everything else a device wrote, and the export gives them
+  back. The kept text counts in the 32 MiB of each person's calendar, so a
+  very large import can reach that ceiling sooner.
+- **A reminder due on a day, with no time, stays a day with no time**,
+  as tasks.org writes it, instead of getting 09:00. It is late once its
+  day is over.
 
 ### Fixed
 
@@ -24,6 +31,24 @@ published.
   pause mark** (`restored-pause-pending`; the log said "remove the mark of
   the pause after a restore") now pauses the off-site copy at the first
   start too. Before, the copy could go on without its pause.
+
+### New
+
+- **Calendar sync (CalDAV)**: a new addon, off until an administrator adds
+  it, syncs the Calendar and the Reminders with phones and computers
+  (iPhone, iPad and Mac, Android with DAVx⁵, Thunderbird and other CalDAV
+  apps). Each person signs in with their username and a personal API
+  token; a read-only token gives a read-only calendar. My account > Sync
+  your calendar gives the address and the steps for each device, and
+  docs/caldav.md says which clients were tried.
+- **More repeat rules** in the Calendar and the Reminders: every few days,
+  weeks, months or years; on several days of the week; on the second
+  Tuesday or the last Friday of the month; a number of times. Dates now go
+  back to 1900, so birthdays from a phone fit. A rule a device made that
+  Orrby cannot edit is kept as it is, and only its first date shows.
+- **`orrby sync renew`**, for administrators: after putting back a whole
+  volume, it makes every device reload its calendars. Orrby does it alone
+  at start when it sees that its database went back in time.
 
 ## [1.5.0] - 2026-12-06
 

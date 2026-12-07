@@ -1,14 +1,17 @@
 <script lang="ts">
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { Repeat } from './types';
+	import RepeatEditor from '../shared/RepeatEditor.svelte';
+	import type { DeviceFields, RepeatRule } from '../shared/repeat.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
-	import { MAX_NOTE_BYTES, noteBytes, REPEATS } from './view.ts';
+	import { MAX_NOTE_BYTES, noteBytes } from './view.ts';
 
 	/*
 	 * The fields of a reminder, shared by the "New reminder" dialog and the
 	 * open reminder: title, note, date and time (or none), repeat. A repeat
-	 * needs a date, so it is off while there is none.
+	 * needs a date, so it is off while there is none. What the device wrote
+	 * and Orrby only shows (`device`) is read-only: a title or a note cut
+	 * short, a repeat Orrby does not understand.
 	 */
 	let {
 		title = $bindable(''),
@@ -16,7 +19,11 @@
 		hasDate = $bindable(true),
 		date = $bindable(''),
 		time = $bindable('09:00'),
-		repeat = $bindable<Repeat>('none'),
+		rule = $bindable<RepeatRule | null>(null),
+		replaceRule = $bindable(false),
+		ruleInvalid = $bindable(false),
+		zoneNote = null,
+		device = null,
 		idPrefix
 	}: {
 		title: string;
@@ -24,18 +31,29 @@
 		hasDate: boolean;
 		date: string;
 		time: string;
-		repeat: Repeat;
+		rule: RepeatRule | null;
+		replaceRule?: boolean;
+		/** Out: the repeat editor holds a refused rule. */
+		ruleInvalid?: boolean;
+		/** The zone of the date, said under the fields when it is not the browser's. */
+		zoneNote?: string | null;
+		/** What the server says of the reminder's origin (an open reminder only). */
+		device?: DeviceFields | null;
 		/** Makes the ids of the fields unique on the page. */
 		idPrefix: string;
 	} = $props();
 
-	const repeatLabel: Record<Repeat, () => string> = {
-		none: m.reminders_repeat_none,
-		daily: m.reminders_repeat_daily,
-		weekly: m.reminders_repeat_weekly,
-		monthly: m.reminders_repeat_monthly,
-		yearly: m.reminders_repeat_yearly
+	const truncated = $derived(device?.truncated ?? []);
+	const untitled = $derived(device?.untitled === true);
+	const keptLabel: Record<string, () => string> = {
+		alarms: m.device_kept_alarms,
+		attendees: m.device_kept_attendees,
+		attachments: m.device_kept_attachments,
+		other: m.device_kept_other
 	};
+	/** A rule only the device understands needs its date: it stays until the rule is replaced. */
+	const dateLocked = $derived(device?.ruleForeign != null && !replaceRule);
+	const kept = $derived((device?.kept ?? []).map((p) => keptLabel[p]?.() ?? p).join(', '));
 
 	// The server counts bytes: say so once the note nears the ceiling.
 	const used = $derived(noteBytes(note));
@@ -48,7 +66,14 @@
 <div class="grid gap-3">
 	<label class="grid gap-1 text-sm font-medium" for="{idPrefix}-title">
 		{m.reminders_field_title()}
-		<Input id="{idPrefix}-title" maxlength={300} required bind:value={title} />
+		<Input
+			id="{idPrefix}-title"
+			maxlength={300}
+			required={!untitled}
+			readonly={truncated.includes('title')}
+			placeholder={untitled ? m.device_untitled() : undefined}
+			bind:value={title}
+		/>
 	</label>
 	<label class="grid gap-1 text-sm font-medium" for="{idPrefix}-note">
 		{m.reminders_field_note()}
@@ -57,6 +82,7 @@
 			rows="3"
 			class="min-h-16 rounded-md border border-input bg-secondary px-2 py-1.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 pointer-coarse:text-base"
 			aria-invalid={over}
+			readonly={truncated.includes('description')}
 			bind:value={note}></textarea>
 		{#if used > MAX_NOTE_BYTES * 0.8}
 			<span
@@ -72,19 +98,29 @@
 			type="checkbox"
 			class="size-4 accent-primary"
 			bind:checked={hasDate}
+			disabled={dateLocked}
+			aria-describedby={dateLocked ? `${idPrefix}-date-locked` : undefined}
 			onchange={() => {
-				if (!hasDate) repeat = 'none';
+				if (!hasDate) {
+					rule = null;
+					replaceRule = false;
+				}
 			}}
 		/>
 		{m.reminders_field_has_date()}
 	</label>
+	{#if dateLocked}
+		<p id="{idPrefix}-date-locked" class="-mt-2 text-xs text-muted-foreground">
+			{m.reminders_has_date_locked()}
+		</p>
+	{/if}
 	<div class="grid grid-cols-2 gap-2">
 		<label class="grid gap-1 text-sm" for="{idPrefix}-date">
 			{m.reminders_field_date()}
 			<input
 				id="{idPrefix}-date"
 				type="date"
-				min="2000-01-01"
+				min="1900-01-01"
 				max="2999-12-31"
 				class={field}
 				disabled={!hasDate}
@@ -99,17 +135,48 @@
 				type="time"
 				class={field}
 				disabled={!hasDate}
-				required={hasDate}
+				aria-describedby={hasDate && time === '' ? `${idPrefix}-no-time` : undefined}
 				bind:value={time}
 			/>
 		</label>
 	</div>
-	<label class="grid gap-1 text-sm" for="{idPrefix}-repeat">
-		{m.reminders_repeat_label()}
-		<select id="{idPrefix}-repeat" class={field} disabled={!hasDate} bind:value={repeat}>
-			{#each REPEATS as r (r)}
-				<option value={r}>{repeatLabel[r]()}</option>
-			{/each}
-		</select>
-	</label>
+	{#if hasDate && time === ''}
+		<p
+			id="{idPrefix}-no-time"
+			class="-mt-2 text-xs text-muted-foreground"
+			data-slot="reminder-no-time"
+		>
+			{m.reminders_no_time()}
+		</p>
+	{/if}
+	{#if zoneNote && hasDate}
+		<p class="-mt-2 text-xs text-muted-foreground" data-slot="reminder-zone">{zoneNote}</p>
+	{/if}
+	<RepeatEditor
+		bind:rule
+		bind:replaceRule
+		bind:invalid={ruleInvalid}
+		start={date}
+		foreign={device?.ruleForeign ?? null}
+		disabled={!hasDate}
+		{idPrefix}
+	/>
+	{#if truncated.length > 0 || kept !== '' || device?.zone === 'guessed' || device?.zone === 'unknown' || device?.floating}
+		<div class="grid gap-1 text-xs text-muted-foreground" data-slot="device-notes">
+			{#if truncated.length > 0}
+				<p>{m.device_truncated()}</p>
+			{/if}
+			{#if kept !== ''}
+				<p>{m.device_kept({ parts: kept })}</p>
+			{/if}
+			{#if device?.zone === 'guessed'}
+				<p>{m.device_zone_guessed()}</p>
+			{:else if device?.zone === 'unknown'}
+				<p>{m.device_zone_unknown()}</p>
+			{/if}
+			{#if device?.floating}
+				<p>{m.device_floating()}</p>
+			{/if}
+		</div>
+	{/if}
 </div>

@@ -15,9 +15,12 @@
 	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
 	import LinkPicker from '../shared/LinkPicker.svelte';
+	import RepeatEditor from '../shared/RepeatEditor.svelte';
+	import { checkRule, ruleFromRepeat, ruleInput, type RepeatRule } from '../shared/repeat.ts';
+	import { otherZoneNote } from '../shared/zone.ts';
 	import { errorMessage } from './errors.ts';
 	import type { CalendarFiles } from './files-port.ts';
-	import type { CalendarApi, CalendarEvent, Colour, EventLink, Repeat, WallClock } from './types';
+	import type { CalendarApi, CalendarEvent, Colour, EventLink, WallClock } from './types';
 	import {
 		browserZone,
 		COLOURS,
@@ -27,7 +30,6 @@
 		MAX_DESCRIPTION_BYTES,
 		midnight,
 		moveSeries,
-		REPEATS,
 		textBytes
 	} from './view.ts';
 
@@ -73,9 +75,12 @@
 	let startTime = $state('09:00');
 	let endDate = $state('');
 	let endTime = $state('10:00');
-	let repeat = $state<Repeat>('none');
-	/** The last day of a repeating event, "" for none. */
-	let until = $state('');
+	/** The repeat Orrby understands; null: it does not repeat. */
+	let rule = $state<RepeatRule | null>(null);
+	/** The device's rule is replaced by `rule` on saving. */
+	let replaceRule = $state(false);
+	/** The repeat editor holds a refused rule (an end chosen and left empty, say). */
+	let repeatInvalid = $state(false);
 	let scope = $state<'one' | 'all'>('one');
 	let busy = $state(false);
 	let links = $state.raw<EventLink[]>([]);
@@ -85,6 +90,16 @@
 
 	const editing = $derived(target.kind === 'edit');
 	const oneOfMany = $derived(shown !== null && shown.occurrence !== null);
+	/** The device's own repeat, which Orrby shows but does not edit. */
+	const foreign = $derived(shown?.ruleForeign ?? null);
+	const truncated = $derived(shown?.truncated ?? []);
+	const untitled = $derived(shown?.untitled === true);
+	/** The event keeps its own zone: its fields read in it, which may not be the browser's. */
+	const zoneNote = $derived(editing ? otherZoneNote(shown?.tz, browserZone()) : null);
+	const ruleErrors = $derived(rule ? checkRule(rule, startDate) : {});
+	const ruleInvalid = $derived(
+		repeatInvalid || (!(foreign !== null && !replaceRule) && Object.keys(ruleErrors).length > 0)
+	);
 
 	function fill(e: CalendarEvent | null, day: string) {
 		shown = e;
@@ -98,8 +113,11 @@
 		startTime = e?.allDay ? '09:00' : times.start.time;
 		endDate = times.end.date;
 		endTime = e?.allDay ? '10:00' : times.end.time;
-		repeat = e?.repeat ?? 'none';
-		until = e?.until ?? '';
+		rule =
+			e?.rule !== undefined
+				? e.rule
+				: ruleFromRepeat(e?.repeat ?? 'none', e?.until ?? null, times.start.date);
+		replaceRule = false;
 		scope = 'one';
 		links = [];
 	}
@@ -158,15 +176,30 @@
 	const lost = $derived.by(() => {
 		if (!shown || target.kind !== 'edit' || (oneOfMany && scope === 'one')) return 0;
 		const start: WallClock = { date: startDate, time: allDay ? '00:00' : startTime };
-		return losesExceptions(shown, { allDay, repeat, start }) ? (shown.exceptions ?? 0) : 0;
+		// What an occurrence changed on its own hangs on the shape of the repeat
+		// (how often, which days), not on how it ends.
+		const shape = (r: RepeatRule | null | undefined) =>
+			r ? JSON.stringify([r.freq, r.interval, r.days, r.monthly]) : 'none';
+		const was =
+			shown.rule !== undefined
+				? shown.rule
+				: ruleFromRepeat(shown.repeat, null, shown.start.date);
+		const reshaped = shown.repeat !== 'none' && shape(rule) !== shape(was);
+		return reshaped || losesExceptions(shown, { allDay, repeat: shown.repeat, start })
+			? (shown.exceptions ?? 0)
+			: 0;
 	});
 
 	/** What deleting touches: one date, the whole series, or an event that does not repeat. */
 	const deleting = $derived<'one' | 'series' | 'event'>(
-		oneOfMany && scope === 'one' ? 'one' : shown && shown.repeat !== 'none' ? 'series' : 'event'
+		oneOfMany && scope === 'one'
+			? 'one'
+			: shown && (shown.repeat !== 'none' || shown.ruleForeign)
+				? 'series'
+				: 'event'
 	);
 	const confirmText = $derived.by(() => {
-		const name = shown?.title ?? title;
+		const name = shown?.title || title || m.device_untitled();
 		if (deleting === 'one') {
 			const day = new Intl.DateTimeFormat(getLocale(), {
 				weekday: 'long',
@@ -205,12 +238,14 @@
 		let start: WallClock = { date: startDate, time: allDay ? '00:00' : startTime };
 		let end: WallClock = { date: endDate, time: allDay ? '00:00' : endTime };
 		const fields = {
-			title,
+			// An event without a title on the device stays so until one is typed.
+			...(untitled && title.trim() === '' ? {} : { title }),
 			place,
 			description,
 			colour,
 			allDay,
-			tz: shown?.tz ?? browserZone()
+			tz: shown?.tz ?? browserZone(),
+			homeTz: browserZone()
 		};
 		try {
 			if (target.kind === 'new') {
@@ -218,8 +253,7 @@
 					...fields,
 					start,
 					end,
-					repeat,
-					...(repeat !== 'none' && until !== '' ? { until } : {})
+					...(rule ? { rule } : {})
 				});
 				if (linkTo) await api.linkEvent(made.id, linkTo.nodeId);
 			} else if (oneOfMany && scope === 'one') {
@@ -234,8 +268,8 @@
 					...fields,
 					start,
 					end,
-					repeat,
-					until: repeat === 'none' ? '' : until
+					// A rule only the device understands is left alone until replaced.
+					...(foreign !== null && !replaceRule ? {} : ruleInput(rule, replaceRule))
 				});
 			}
 			toast.success(
@@ -299,13 +333,13 @@
 				? m.calendar_link_gone()
 				: m.calendar_link_unavailable();
 
-	const repeatLabel: Record<Repeat, () => string> = {
-		none: m.calendar_repeat_none,
-		daily: m.calendar_repeat_daily,
-		weekly: m.calendar_repeat_weekly,
-		monthly: m.calendar_repeat_monthly,
-		yearly: m.calendar_repeat_yearly
+	const keptLabel: Record<string, () => string> = {
+		alarms: m.device_kept_alarms,
+		attendees: m.device_kept_attendees,
+		attachments: m.device_kept_attachments,
+		other: m.device_kept_other
 	};
+	const keptText = (parts: string[]) => parts.map((p) => keptLabel[p]?.() ?? p).join(', ');
 	const colourLabel: Record<Colour, () => string> = {
 		teal: m.calendar_colour_teal,
 		blue: m.calendar_colour_blue,
@@ -346,7 +380,14 @@
 				{:else}
 					<label class="grid gap-1 text-sm font-medium" for="event-title">
 						{m.calendar_field_title()}
-						<Input id="event-title" maxlength={300} required bind:value={title} />
+						<Input
+							id="event-title"
+							maxlength={300}
+							required={!untitled}
+							readonly={truncated.includes('title')}
+							placeholder={untitled ? m.device_untitled() : undefined}
+							bind:value={title}
+						/>
 					</label>
 					<label class="flex items-center gap-2 text-sm font-medium">
 						<input
@@ -362,7 +403,7 @@
 							<input
 								id="event-start-date"
 								type="date"
-								min="2000-01-01"
+								min="1900-01-01"
 								max="2999-12-31"
 								required
 								class={field}
@@ -390,7 +431,7 @@
 							<input
 								id="event-end-date"
 								type="date"
-								min="2000-01-01"
+								min="1900-01-01"
 								max="2999-12-31"
 								required
 								class={field}
@@ -411,45 +452,28 @@
 							/>
 						</label>
 					</div>
-					<div class="grid grid-cols-2 gap-2">
-						<label class="grid gap-1 text-sm" for="event-repeat">
-							{m.calendar_repeat_label()}
-							<select
-								id="event-repeat"
-								class={field}
-								disabled={oneOfMany && scope === 'one'}
-								bind:value={repeat}
-							>
-								{#each REPEATS as r (r)}
-									<option value={r}>{repeatLabel[r]()}</option>
-								{/each}
-							</select>
-						</label>
-						{#if repeat !== 'none'}
-							<label class="grid gap-1 text-sm" for="event-until">
-								{m.calendar_field_until()}
-								<input
-									id="event-until"
-									type="date"
-									min={oneOfMany ? '2000-01-01' : startDate}
-									max="2999-12-31"
-									class={field}
-									disabled={oneOfMany && scope === 'one'}
-									aria-describedby="event-until-hint"
-									bind:value={until}
-								/>
-							</label>
-							<p
-								id="event-until-hint"
-								class="col-span-2 text-xs text-muted-foreground"
-							>
-								{m.calendar_until_hint()}
-							</p>
-						{/if}
-					</div>
+					{#if zoneNote}
+						<p class="-mt-2 text-xs text-muted-foreground" data-slot="event-zone">
+							{zoneNote}
+						</p>
+					{/if}
+					<RepeatEditor
+						bind:rule
+						bind:replaceRule
+						bind:invalid={repeatInvalid}
+						start={startDate}
+						{foreign}
+						disabled={oneOfMany && scope === 'one'}
+						idPrefix="event"
+					/>
 					<label class="grid gap-1 text-sm font-medium" for="event-place">
 						{m.calendar_field_place()}
-						<Input id="event-place" maxlength={300} bind:value={place} />
+						<Input
+							id="event-place"
+							maxlength={300}
+							readonly={truncated.includes('place')}
+							bind:value={place}
+						/>
 					</label>
 					<fieldset class="grid gap-1 text-sm">
 						<legend class="mb-1 font-medium">{m.calendar_field_colour()}</legend>
@@ -479,6 +503,7 @@
 							rows="3"
 							class="min-h-16 rounded-md border border-input bg-secondary px-2 py-1.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 pointer-coarse:text-base"
 							aria-invalid={tooLong}
+							readonly={truncated.includes('description')}
 							bind:value={description}></textarea>
 						{#if tooLong}
 							<span role="alert" class="text-xs text-destructive">
@@ -486,6 +511,27 @@
 							</span>
 						{/if}
 					</label>
+					{#if truncated.length > 0 || (shown?.kept?.length ?? 0) > 0 || shown?.zone === 'guessed' || shown?.zone === 'unknown' || shown?.floating}
+						<div
+							class="grid gap-1 text-xs text-muted-foreground"
+							data-slot="device-notes"
+						>
+							{#if truncated.length > 0}
+								<p>{m.device_truncated()}</p>
+							{/if}
+							{#if shown?.kept?.length}
+								<p>{m.device_kept({ parts: keptText(shown.kept) })}</p>
+							{/if}
+							{#if shown?.zone === 'guessed'}
+								<p>{m.device_zone_guessed()}</p>
+							{:else if shown?.zone === 'unknown'}
+								<p>{m.device_zone_unknown()}</p>
+							{/if}
+							{#if shown?.floating}
+								<p>{m.device_floating()}</p>
+							{/if}
+						</div>
+					{/if}
 					{#if oneOfMany}
 						<fieldset
 							class="grid gap-1 rounded-md border p-3 text-sm"
@@ -621,7 +667,11 @@
 				</Dialog.Close>
 				<Button
 					type="submit"
-					disabled={busy || phase !== 'ready' || title.trim() === '' || tooLong}
+					disabled={busy ||
+						phase !== 'ready' ||
+						(title.trim() === '' && !untitled) ||
+						tooLong ||
+						ruleInvalid}
 				>
 					{editing ? m.action_save() : m.calendar_create()}
 				</Button>

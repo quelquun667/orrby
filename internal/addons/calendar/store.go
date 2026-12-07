@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/addon/calobj"
 	"github.com/quelquun667/orrby/internal/addon/recur"
 )
 
@@ -45,12 +47,60 @@ type event struct {
 	aDay, aMonth     int
 	startAt, endAt   int64
 	created, updated int64
+	// uid and href name it in its collection (#68); revision is the seq of
+	// the collection at its last write.
+	uid, href string
+	revision  int64
+	// rule is its repeat (hasRule; a row written before 1.6 has none and
+	// repeats as recur.LegacyRule), foreign the RRULE of a device outside
+	// the subset, lastEnd the end of its last occurrence (nil: no known
+	// end), shape what Orrby does not show of its text, kept whether its
+	// text is kept (ical not NULL).
+	rule    recur.Rule
+	hasRule bool
+	foreign string
+	lastEnd *int64
+	shape   calobj.Shape
+	kept    bool
+	// readTZ is the zone its columns were drawn in from its text (deriveEvent's
+	// home), "" for UTC: the same text is always read there again.
+	readTZ string
+}
+
+// readZone is the zone e's text is read in (readTZ).
+func (e event) readZone() *time.Location {
+	if loc, ok := recur.LoadZone(e.readTZ); ok {
+		return loc
+	}
+	return time.UTC
 }
 
 // series is the event's repeat on its times.
 func (e event) series() series {
 	return series{times: e.times, repeat: e.repeat, anchorDay: e.aDay, anchorMonth: time.Month(e.aMonth),
-		until: e.until}
+		until: e.until, rule: e.rule, hasRule: e.hasRule}
+}
+
+// storedRule is a recur.Rule as the column rule keeps it: every field,
+// WeekStart and a yearly Clamp included (the JSON of the API has neither).
+type storedRule recur.Rule
+
+// ruleColumn is the rule column of a rule: "" when none.
+func ruleColumn(r recur.Rule, on bool) string {
+	if !on {
+		return ""
+	}
+	b, _ := json.Marshal(storedRule(r)) // plain fields always marshal
+	return string(b)
+}
+
+// shapeColumn is the shape column: "" for nothing to say.
+func shapeColumn(s calobj.Shape) string {
+	b, _ := json.Marshal(s) // plain fields always marshal
+	if string(b) == "{}" {
+		return ""
+	}
+	return string(b)
 }
 
 // exception is a row of a_calendar_exceptions: one occurrence of a series
@@ -67,7 +117,8 @@ type exception struct {
 
 // columns are the columns scanEvent reads, in its order.
 const columns = `id, owner_id, title, place, description, colour, all_day, start_local, end_local, tz,
-	start_at, end_at, repeat, anchor_day, anchor_month, created_at, updated_at, repeat_until`
+	start_at, end_at, repeat, anchor_day, anchor_month, created_at, updated_at, repeat_until, uid, href, revision,
+	rule, rule_foreign, last_end_at, shape, read_tz, ical IS NOT NULL`
 
 // scanner is a *sql.Row or *sql.Rows.
 type scanner interface{ Scan(dest ...any) error }
@@ -75,14 +126,32 @@ type scanner interface{ Scan(dest ...any) error }
 func scanEvent(s scanner, extra ...any) (event, error) {
 	var e event
 	var owner int64
-	var start, end, rep, until string
+	var start, end, rep, until, rule, shape string
+	var uid, href sql.NullString
+	var lastEnd sql.NullInt64
 	dest := append([]any{&e.id, &owner, &e.title, &e.place, &e.description, &e.colour, &e.allDay, &start, &end,
-		&e.tz, &e.startAt, &e.endAt, &rep, &e.aDay, &e.aMonth, &e.created, &e.updated, &until}, extra...)
+		&e.tz, &e.startAt, &e.endAt, &rep, &e.aDay, &e.aMonth, &e.created, &e.updated, &until, &uid, &href,
+		&e.revision, &rule, &e.foreign, &lastEnd, &shape, &e.readTZ, &e.kept}, extra...)
 	if err := s.Scan(dest...); err != nil {
 		return event{}, err
 	}
 	e.owner, e.repeat = addon.UserID(owner), recur.Repeat(rep)
+	e.uid, e.href = uid.String, href.String
+	if lastEnd.Valid {
+		e.lastEnd = &lastEnd.Int64
+	}
 	var err error
+	if rule != "" {
+		if err = json.Unmarshal([]byte(rule), (*storedRule)(&e.rule)); err != nil {
+			return event{}, err
+		}
+		e.hasRule = true
+	}
+	if shape != "" {
+		if err = json.Unmarshal([]byte(shape), &e.shape); err != nil {
+			return event{}, err
+		}
+	}
 	if e.start, err = recur.ParseStored(start); err != nil {
 		return event{}, err
 	}
@@ -233,42 +302,6 @@ func checkCeilings(ctx context.Context, q querier, owner addon.UserID, addCount 
 // sortKey is the key a title is sorted by.
 func sortKey(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
 
-// insertEvent inserts e with a new random id, drawn again on the rare
-// collision, and returns the id.
-func insertEvent(ctx context.Context, q querier, e event) (int64, error) {
-	for range 8 {
-		id := newEventID()
-		res, err := q.ExecContext(ctx, `INSERT INTO a_calendar_events
-			(id, owner_id, title, title_key, place, description, colour, text_bytes, all_day, start_local, end_local,
-			 tz, start_at, end_at, repeat, anchor_day, anchor_month, created_at, updated_at, repeat_until)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
-			id, int64(e.owner), e.title, sortKey(e.title), e.place, e.description, e.colour, e.textBytes(), e.allDay,
-			e.start.String(), e.end.String(), e.tz, e.startAt, e.endAt, string(e.repeat), e.aDay, e.aMonth,
-			e.created, e.updated, untilText(e))
-		if err != nil {
-			return 0, err
-		}
-		if k, err := res.RowsAffected(); err != nil {
-			return 0, err
-		} else if k == 1 {
-			return id, nil
-		}
-	}
-	return 0, errors.New("calendar: no free id")
-}
-
-// saveEvent writes every field of e back.
-func saveEvent(ctx context.Context, q querier, e event) error {
-	_, err := q.ExecContext(ctx, `UPDATE a_calendar_events SET title = ?, title_key = ?, place = ?, description = ?,
-		colour = ?, text_bytes = ?, all_day = ?, start_local = ?, end_local = ?, tz = ?, start_at = ?, end_at = ?,
-		repeat = ?, anchor_day = ?, anchor_month = ?, updated_at = ?, repeat_until = ?
-		WHERE id = ? AND owner_id = ?`,
-		e.title, sortKey(e.title), e.place, e.description, e.colour, e.textBytes(), e.allDay, e.start.String(),
-		e.end.String(), e.tz, e.startAt, e.endAt, string(e.repeat), e.aDay, e.aMonth, e.updated, untilText(e),
-		e.id, int64(e.owner))
-	return err
-}
-
 // exceptionOf reads the exception of one occurrence (ok false when there is
 // none).
 func exceptionOf(ctx context.Context, q querier, eventID int64, key string) (exception, bool, error) {
@@ -282,7 +315,9 @@ func exceptionOf(ctx context.Context, q querier, eventID int64, key string) (exc
 
 // putException writes the exception of one occurrence, refusing the
 // MaxExceptionsPerEvent+1-th of a series.
-func putException(ctx context.Context, q querier, x exception) error {
+// An exception of an event whose text is kept counts no bytes: they are in
+// the text.
+func putException(ctx context.Context, q querier, x exception, kept bool) error {
 	var n int64
 	if err := q.QueryRowContext(ctx, `SELECT count(*) FROM a_calendar_exceptions WHERE event_id = ? AND occurrence <> ?`,
 		x.eventID, x.occurrence).Scan(&n); err != nil {
@@ -306,8 +341,16 @@ func putException(ctx context.Context, q querier, x exception) error {
 		end_local = excluded.end_local, tz = excluded.tz, start_at = excluded.start_at, end_at = excluded.end_at,
 		updated_at = excluded.updated_at`,
 		x.eventID, int64(x.owner), x.occurrence, x.cancelled, x.title, x.place, x.description, x.colour,
-		x.textBytes(), x.allDay, start, end, x.tz, startAt, endAt, x.updated)
+		bytesOf(x, kept), x.allDay, start, end, x.tz, startAt, endAt, x.updated)
 	return err
+}
+
+// bytesOf is what x counts against the ceiling of text.
+func bytesOf(x exception, kept bool) int64 {
+	if kept {
+		return 0
+	}
+	return x.textBytes()
 }
 
 // deleteExceptions deletes every exception of a series.

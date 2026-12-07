@@ -20,8 +20,14 @@ func TestFloatingEventInBrowserZone(t *testing.T) {
 	if res := e.importFile(alex, "merge?tz=Europe/Paris", floating, http.StatusOK); res.Added != 1 {
 		t.Fatalf("import = %+v", res)
 	}
-	if out := e.export(alex); !strings.Contains(out, "DTSTART;TZID=Europe/Paris:20261210T090000") {
-		t.Errorf("not 9:00 in Paris:\n%s", out)
+	// Adapted (#68): the export gives the text back as written; the
+	// event reads 9:00 in Paris.
+	if out := e.export(alex); !strings.Contains(out, "DTSTART:20261210T090000") {
+		t.Errorf("the text is not given back:\n%s", out)
+	}
+	if n := e.countRows(`SELECT count(*) FROM a_calendar_events WHERE tz = 'Europe/Paris'
+		AND start_local = '2026-12-10T09:00'`); n != 1 {
+		t.Errorf("not 9:00 in Paris: %d", n)
 	}
 	e = newImportEnv(t)
 	e.importFile(alex, "merge?tz=Mars/Base", floating, http.StatusOK)

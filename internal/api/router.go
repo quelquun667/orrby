@@ -64,6 +64,25 @@ func newRouter(logger *slog.Logger, frontend fs.FS, s *Server) http.Handler {
 	r.Handle("/internal", http.NotFoundHandler())
 	r.Handle("/internal/*", http.NotFoundHandler())
 
+	// #68: the discovery of the calendar sync (RFC 6764), whatever the
+	// method, without a sign-in.
+	wellKnown := func(w http.ResponseWriter, _ *http.Request) {
+		added := false
+		if s != nil && s.addons != nil {
+			_, state := s.addons.Route("caldav")
+			added = state == AddonRunning || state == AddonInError
+		}
+		status, location := wellKnownCalDAV(added)
+		if location != "" {
+			w.Header().Set("Location", location)
+			w.WriteHeader(status)
+			return
+		}
+		writeError(w, status, "not_found", "No calendar sync here.")
+	}
+	r.HandleFunc("/.well-known/caldav", wellKnown)
+	r.HandleFunc("/.well-known/caldav/", wellKnown)
+
 	front := frontendHandler(frontend)
 	r.Get("/*", front.ServeHTTP)
 	r.Head("/*", front.ServeHTTP)
@@ -78,6 +97,16 @@ func newRouter(logger *slog.Logger, frontend fs.FS, s *Server) http.Handler {
 		s.loopback.Store(&h)
 	}
 	return r
+}
+
+// wellKnownCalDAV answers /.well-known/caldav (RFC 6764): 301 to the
+// calendar sync's address once the caldav addon is added, even in error (a
+// path, not a URL: nothing to rewrite behind a proxy), 404 otherwise. Pure.
+func wellKnownCalDAV(added bool) (status int, location string) {
+	if !added {
+		return http.StatusNotFound, ""
+	}
+	return http.StatusMovedPermanently, calDAVAddonPath + "/"
 }
 
 // #276

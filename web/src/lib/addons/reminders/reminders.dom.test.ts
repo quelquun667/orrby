@@ -1,5 +1,5 @@
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Api } from '#lib/api/types.ts';
 import { session } from '#lib/auth/session.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
@@ -205,6 +205,32 @@ describe('the New reminder dialog', () => {
 		expect(openDialog()).toBeNull();
 		expect(titles()).toContain('Appeler Alex');
 		expect(document.querySelector<HTMLInputElement>('#edit-title')!.value).toBe('Appeler Alex');
+	});
+});
+
+describe('the New reminder dialog, with a date and no time', () => {
+	it('sends the date with a time of null, not an empty one', async () => {
+		const create = vi.spyOn(api, 'createReminder');
+		await open();
+		const opener = buttonNamed(m.reminders_new());
+		opener.click();
+		await settle(10);
+		const set = async (id: string, value: string) => {
+			const input = document.getElementById(id) as HTMLInputElement;
+			input.value = value;
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+			input.dispatchEvent(new Event('change', { bubbles: true }));
+			await settle();
+		};
+		await set('new-title', 'Renouveler le passeport');
+		await set('new-time', '');
+		openDialog()!.querySelector('form')!.requestSubmit();
+		await settle(10);
+		expect(create).toHaveBeenCalledTimes(1);
+		const due = create.mock.calls[0][0].due;
+		expect(due).not.toBeNull();
+		expect(due!.time).toBeNull();
+		expect(due!.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 	});
 });
 

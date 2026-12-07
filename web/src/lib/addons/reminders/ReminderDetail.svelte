@@ -10,10 +10,12 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as m from '#lib/paraglide/messages.js';
 	import LinkPicker from '../shared/LinkPicker.svelte';
+	import { otherZoneNote } from '../shared/zone.ts';
 	import { errorMessage } from './errors.ts';
 	import type { RemindersFiles } from './files-port.ts';
 	import ReminderForm from './ReminderForm.svelte';
-	import type { Reminder, ReminderLink, RemindersApi, Repeat } from './types';
+	import { checkRule, ruleFromRepeat, ruleInput, type RepeatRule } from '../shared/repeat.ts';
+	import type { Reminder, ReminderLink, RemindersApi } from './types';
 	import { browserZone, defaultDue, MAX_NOTE_BYTES, noteBytes } from './view.ts';
 
 	/*
@@ -45,7 +47,21 @@
 	let hasDate = $state(false);
 	let date = $state('');
 	let time = $state('09:00');
-	let repeat = $state<Repeat>('none');
+	let rule = $state<RepeatRule | null>(null);
+	let replaceRule = $state(false);
+	let ruleInvalid = $state(false);
+	/**
+	 * The date keeps the zone it was written in until it changes: say it when
+	 * it is not the browser's. A date alone has no hour to place in a zone.
+	 */
+	const zoneNote = $derived(
+		current?.due &&
+			time !== '' &&
+			date === current.due.date &&
+			(time || null) === current.due.time
+			? otherZoneNote(current.due.tz, browserZone())
+			: null
+	);
 	let busy = $state(false);
 	let links = $state.raw<ReminderLink[]>([]);
 	let picking = $state(false);
@@ -57,8 +73,9 @@
 		hasDate = r.due !== null;
 		const due = r.due ?? defaultDue(now());
 		date = due.date;
-		time = due.time;
-		repeat = r.repeat;
+		time = due.time ?? '';
+		rule = r.rule !== undefined ? r.rule : ruleFromRepeat(r.repeat, null, due.date);
+		replaceRule = false;
 	}
 
 	async function loadLinks() {
@@ -96,12 +113,22 @@
 
 	function save(event: SubmitEvent) {
 		event.preventDefault();
-		const due = hasDate ? { date, time, tz: current?.due?.tz ?? browserZone() } : null;
+		// An empty time is a date without a time (time null).
+		const due = hasDate
+			? { date, time: time || null, tz: current?.due?.tz ?? browserZone() }
+			: null;
 		// The zone of the reminder is kept unless the date changes: then it is the browser's.
 		if (due && (due.date !== current?.due?.date || due.time !== current?.due?.time)) {
 			due.tz = browserZone();
 		}
-		void write({ title, note, due, repeat: hasDate ? repeat : 'none' });
+		// A rule only the device understands is left alone until replaced.
+		const ruleFields =
+			current?.ruleForeign != null && !replaceRule
+				? {}
+				: ruleInput(hasDate ? rule : null, replaceRule);
+		// A reminder without a title on the device stays so until one is typed.
+		const titleField = current?.untitled === true && title.trim() === '' ? {} : { title };
+		void write({ ...titleField, note, due, homeTz: browserZone(), ...ruleFields });
 	}
 
 	async function remove() {
@@ -198,13 +225,22 @@
 					bind:hasDate
 					bind:date
 					bind:time
-					bind:repeat
+					bind:rule
+					bind:replaceRule
+					bind:ruleInvalid
+					{zoneNote}
+					device={current}
 					idPrefix="edit"
 				/>
 				<div>
 					<Button
 						type="submit"
-						disabled={busy || title.trim() === '' || noteBytes(note) > MAX_NOTE_BYTES}
+						disabled={busy ||
+							(title.trim() === '' && current?.untitled !== true) ||
+							noteBytes(note) > MAX_NOTE_BYTES ||
+							(hasDate &&
+								rule !== null &&
+								(ruleInvalid || Object.keys(checkRule(rule, date)).length > 0))}
 					>
 						{m.action_save()}
 					</Button>

@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -18,11 +19,30 @@ import (
 // davAddonPath is the address of the drive: the routes of the webdav addon.
 const davAddonPath = "/api/v1/addons/webdav"
 
-// davMethods are WebDAV's methods (RFC 4918) besides HTTP's. chi answers 405
-// to a method it does not know before any route or middleware: they are
-// registered once, before any router is built, so that they reach the
-// token checks (loadAPIToken) and then the addon's handler.
-var davMethods = []string{"PROPFIND", "PROPPATCH", "MKCOL", "COPY", "MOVE", "LOCK", "UNLOCK"}
+// calDAVAddonPath is the address of the calendar sync (#68): the routes of
+// the caldav addon, signed in to as the drive is.
+const calDAVAddonPath = "/api/v1/addons/caldav"
+
+// davAddonPaths are the addresses that take a username and an API token in
+// Basic, and nothing else (#279, #68).
+var davAddonPaths = []string{davAddonPath, calDAVAddonPath}
+
+// The limit of the calendar sync's requests per token (#68): a first sync
+// of 10,000 items by multigets of 50 is 200 requests, and a client that
+// reads them one by one (GET) takes at most 9 minutes. It stops a client
+// that loops, not one that works.
+const (
+	calDAVMaxPerToken = 1200
+	calDAVWindow      = time.Minute
+)
+
+// davMethods are WebDAV's methods (RFC 4918) besides HTTP's, with CalDAV's
+// REPORT and MKCALENDAR (RFC 3253, RFC 4791). chi answers 405 to a method
+// it does not know before any route or middleware: they are registered
+// once, before any router is built, so that they reach the token checks
+// (loadAPIToken) and then the addon's handler, which refuses MKCALENDAR
+// itself.
+var davMethods = []string{"PROPFIND", "PROPPATCH", "MKCOL", "COPY", "MOVE", "LOCK", "UNLOCK", "REPORT", "MKCALENDAR"}
 
 func init() {
 	for _, m := range davMethods {
@@ -34,14 +54,24 @@ func init() {
 // WebDAV client asks for the username and the token.
 const davRealm = `Basic realm="Orrby", charset="UTF-8"`
 
-// isDAVPath reports whether p, a request's decoded path, is the drive's
-// address: exactly the addon's prefix, or under it, and clean (no dot
-// segment nor doubled slash, which serveAddon refuses anyway). Pure.
-func isDAVPath(p string) bool {
+// isDAVPath reports whether p, a request's decoded path, is the drive's or
+// the calendar sync's address (davAddonOf). Pure.
+func isDAVPath(p string) bool { return davAddonOf(p) != "" }
+
+// davAddonOf returns the addon whose address p, a request's decoded path,
+// is: "webdav", "caldav", or "" for any other. The address is exactly the
+// addon's prefix, or under it, and clean (no dot segment nor doubled
+// slash, which serveAddon refuses anyway). Pure.
+func davAddonOf(p string) string {
 	if !cleanPath(p) {
-		return false
+		return ""
 	}
-	return p == davAddonPath || strings.HasPrefix(p, davAddonPath+"/")
+	for _, prefix := range davAddonPaths {
+		if p == prefix || strings.HasPrefix(p, prefix+"/") {
+			return strings.TrimPrefix(prefix, "/api/v1/addons/")
+		}
+	}
+	return ""
 }
 
 // davBasicToken returns the username and the token of an `Authorization:

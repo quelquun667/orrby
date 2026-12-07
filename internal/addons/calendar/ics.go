@@ -79,16 +79,6 @@ func identity(e event, uid string) string {
 	return strconv.FormatInt(e.id, 10) + "@orrby"
 }
 
-// orrbyID reads "<id>@orrby".
-func orrbyID(uid string) (int64, bool) {
-	s, ok := strings.CutSuffix(uid, "@orrby")
-	if !ok {
-		return 0, false
-	}
-	id, err := strconv.ParseInt(s, 10, 64)
-	return id, err == nil && id > 0 && strconv.FormatInt(id, 10) == s
-}
-
 // value is c as a DATE (allDay) or a DATE-TIME on the wall clock of tz.
 func value(c recur.Civil, allDay bool, tz string) ical.DateTime {
 	if allDay {
@@ -110,6 +100,18 @@ func writeICS(out io.Writer, list []exported, now time.Time) error {
 	w.Line("PRODID", prodID)
 	w.Line("CALSCALE", "GREGORIAN")
 	w.Line("METHOD", "PUBLISH")
+	writeZones(w, list, now)
+	for _, x := range list {
+		writeEvent(w, x, now)
+	}
+	w.End("VCALENDAR")
+	return w.Flush()
+}
+
+// writeZones writes a VTIMEZONE for every zone a time of list uses, over
+// the years it is used; a series without end up to ten years past now (or
+// its start when now is zero).
+func writeZones(w *ical.Writer, list []exported, now time.Time) {
 	years := map[string][2]int{}
 	note := func(tz string, ys ...int) {
 		r, ok := years[tz]
@@ -148,11 +150,37 @@ func writeICS(out io.Writer, list []exported, now time.Time) error {
 			ical.WriteZone(w, loc, years[tz][0], min(years[tz][1], recur.MaxYear))
 		}
 	}
-	for _, x := range list {
-		writeEvent(w, x, now)
+}
+
+// ruleValue is the RRULE of a repeating event: its rule, canonical, its
+// last day written as UNTIL (a DATE over whole days, else the end of the
+// day in UTC).
+func ruleValue(e event) string {
+	r := recur.Series{Start: e.start, Rule: e.rule}.Canon()
+	if !e.hasRule {
+		r = recur.Series{Start: e.start, Rule: recur.LegacyRule(e.repeat, e.until)}.Canon()
 	}
-	w.End("VCALENDAR")
-	return w.Flush()
+	simple := recur.Series{Start: e.start, Rule: recur.LegacyRule(r.Freq, r.Until)}.Canon()
+	if sameRule(r, simple) {
+		// A rule the pages before 1.6 could write keeps the line Orrby
+		// wrote for it then (ical.SimpleRule): the same text, read back as
+		// the same rule.
+		var until *ical.DateTime
+		if s := e.series(); s.hasEnd() {
+			u := ical.Date(s.until.Year, s.until.Month, s.until.Day)
+			if !e.allDay {
+				last := recur.Civil{Year: s.until.Year, Month: s.until.Month, Day: s.until.Day, Hour: 23, Minute: 59}
+				u = ical.UTC(recur.Instant(last, e.zone()).Add(59 * time.Second))
+			}
+			until = &u
+		}
+		return ical.SimpleRule(strings.ToUpper(string(r.Freq)), e.start.Month, e.start.Day, until)
+	}
+	u := ""
+	if r.Until != (recur.Civil{}) {
+		u = untilValue(e.times, r.Until, false)
+	}
+	return r.RRULE(u)
 }
 
 func writeICSFields(w *ical.Writer, f fields) {
@@ -183,18 +211,7 @@ func writeEvent(w *ical.Writer, x exported, now time.Time) {
 	put(w, "LAST-MODIFIED", ical.UTC(time.UnixMilli(e.updated)))
 	writeTimes(w, e.times)
 	if s.repeats() {
-		var until *ical.DateTime
-		if s.hasEnd() {
-			u := ical.Date(s.until.Year, s.until.Month, s.until.Day)
-			if !e.allDay {
-				// The end of the last day on the wall clock, in UTC as the
-				// RFC asks of a start with a zone.
-				last := recur.Civil{Year: s.until.Year, Month: s.until.Month, Day: s.until.Day, Hour: 23, Minute: 59}
-				u = ical.UTC(recur.Instant(last, e.zone()).Add(59 * time.Second))
-			}
-			until = &u
-		}
-		w.Line("RRULE", ical.SimpleRule(strings.ToUpper(string(e.repeat)), e.start.Month, e.start.Day, until))
+		w.Line("RRULE", ruleValue(e))
 	}
 	writeICSFields(w, e.fields)
 	var moved []exception
@@ -735,4 +752,28 @@ func readICSIn(ctx context.Context, r io.Reader, keep int, fallback *time.Locati
 		}
 	}
 	return file, nil
+}
+
+// sameEvent reports whether in holds what cur holds: fields, repeat, last
+// day, and the occurrences changed or deleted on their own that still
+// belong to the series (those past its last day are not written out).
+func sameEvent(cur exported, in *incoming) bool {
+	e := cur.e
+	if e.fields != in.f || e.repeat != in.repeat || untilText(e) != untilText(event{until: in.until}) {
+		return false
+	}
+	s := e.series()
+	n := 0
+	for _, xc := range cur.xs {
+		key, err := recur.ParseStored(xc.occurrence)
+		if err != nil || !s.repeats() || s.ended(key) {
+			continue
+		}
+		n++
+		got, ok := in.xs[xc.occurrence]
+		if !ok || got.cancelled != xc.cancelled || !xc.cancelled && got.fields != xc.fields {
+			return false
+		}
+	}
+	return n == len(in.xs)
 }

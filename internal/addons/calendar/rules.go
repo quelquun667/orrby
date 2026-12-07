@@ -145,6 +145,33 @@ type series struct {
 	// wall clock of its zone (time 00:00); the zero Civil when it repeats
 	// without end.
 	until recur.Civil
+	// rule is the repeat (#68); hasRule false: a row written before 1.6,
+	// which repeats as recur.LegacyRule.
+	rule    recur.Rule
+	hasRule bool
+}
+
+// rs is the series as recur walks it: its rule (recur.LegacyRule for a
+// row written before 1.6) up to its last day, without Count, so that each
+// step costs the same.
+func (s series) rs() recur.Series {
+	r := s.rule
+	if !s.hasRule {
+		r = recur.LegacyRule(s.repeat, s.until)
+	}
+	r.Count, r.Until = 0, s.until
+	return recur.Series{Start: s.start, Rule: r}
+}
+
+// pattern is the canonical rule of s without its end: two series with the
+// same start and pattern make the same starts, so they share exceptions.
+func (s series) pattern() recur.Rule {
+	if !s.repeats() {
+		return recur.Rule{}
+	}
+	r := s.rs().Canon()
+	r.Count, r.Until = 0, recur.Civil{}
+	return r
 }
 
 // repeats reports a series that comes back.
@@ -172,45 +199,15 @@ func checkUntil(s series) (field, code string) {
 	return "", ""
 }
 
-// skipTo returns an occurrence of s on or before the first one that starts
-// on day d (a naive midnight), and never before the first occurrence, so
-// that walking the series from it reaches d in a few steps whatever the
-// years in between. It follows NextCivil: the k-th monthly occurrence is k
-// months after the first, on its anchor day or the last day of a shorter
-// month.
-func (s series) skipTo(d time.Time) recur.Civil {
-	c := s.start
-	first := time.Date(c.Year, c.Month, c.Day, 0, 0, 0, 0, time.UTC)
-	if !d.After(first) {
-		return c
-	}
-	switch s.repeat {
-	case recur.Daily, recur.Weekly:
-		step := 1
-		if s.repeat == recur.Weekly {
-			step = 7
-		}
-		if days := int(d.Sub(first).Hours() / 24); days > step {
-			c = c.AddDays((days/step - 1) * step)
-		}
-	case recur.Monthly:
-		if months := (d.Year()-c.Year)*12 + int(d.Month()-c.Month); months > 1 {
-			m := int(c.Month) - 1 + months - 1
-			y, mon := c.Year+m/12, time.Month(m%12+1)
-			c.Year, c.Month, c.Day = y, mon, min(s.anchorDay, recur.DaysIn(y, mon))
-		}
-	case recur.Yearly:
-		if years := d.Year() - c.Year; years > 1 {
-			y := c.Year + years - 1
-			c.Year, c.Month, c.Day = y, s.anchorMonth, min(s.anchorDay, recur.DaysIn(y, s.anchorMonth))
-		}
-	}
-	return c
-}
+// next is the occurrence after c, past MaxYear when there is none.
+func (s series) next(c recur.Civil) recur.Civil { return stepOf(s.rs(), c) }
 
-// next is the occurrence after c.
-func (s series) next(c recur.Civil) recur.Civil {
-	return recur.NextCivil(c, s.repeat, s.anchorDay, s.anchorMonth)
+// stepOf is the occurrence of rs after c, past MaxYear when there is none.
+func stepOf(rs recur.Series, c recur.Civil) recur.Civil {
+	if n, ok := rs.Next(c); ok {
+		return n
+	}
+	return recur.Civil{Year: recur.MaxYear + 1}
 }
 
 // isOccurrence reports whether the series starts an occurrence at c, the
@@ -222,18 +219,7 @@ func (s series) isOccurrence(c recur.Civil) bool {
 	if s.ended(c) {
 		return false
 	}
-	day := time.Date(c.Year, c.Month, c.Day, 0, 0, 0, 0, time.UTC)
-	o := s.skipTo(day.AddDate(0, 0, -1))
-	for range 64 {
-		switch {
-		case o == c:
-			return true
-		case naive(o).After(naive(c)) || o.Year > recur.MaxYear:
-			return false
-		}
-		o = s.next(o)
-	}
-	return false
+	return s.rs().IsOccurrence(c)
 }
 
 // occurrence is one time an event happens: key is its start on the wall
@@ -258,6 +244,7 @@ func minuteKey(c recur.Civil) int64 { return naive(c).Unix() / 60 }
 // from it, not all those of the window.
 type cursor struct {
 	s        series
+	walk     recur.Series // s.rs(), built once
 	loc      *time.Location
 	from, to time.Time
 	// skip are the minute keys (minuteKey) of the occurrences left out,
@@ -273,7 +260,7 @@ type cursor struct {
 // walk returns a cursor on the first occurrence of s that shows in
 // [from, to) and is not in skip (sorted minute keys).
 func (s series) walk(from, to time.Time, skip []int64) *cursor {
-	k := &cursor{s: s, loc: s.zone(), from: from, to: to, skip: skip}
+	k := &cursor{s: s, walk: s.rs(), loc: s.zone(), from: from, to: to, skip: skip}
 	if !s.repeats() {
 		start, end := s.momentsIn(k.loc)
 		k.done = true
@@ -286,7 +273,7 @@ func (s series) walk(from, to time.Time, skip []int64) *cursor {
 	// An occurrence that starts more than its span before the window ends
 	// before it: start the walk a day earlier still, for the zones.
 	lo := from.In(k.loc).Add(-s.span())
-	k.c = s.skipTo(time.Date(lo.Year(), lo.Month(), lo.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -1))
+	k.c = k.walk.SkipTo(recur.Civil{Year: lo.Year(), Month: lo.Month(), Day: lo.Day()}.AddDays(-1))
 	k.next()
 	return k
 }
@@ -309,7 +296,7 @@ func (k *cursor) next() {
 		if !start.Before(k.to) {
 			break
 		}
-		k.c = k.s.next(c)
+		k.c = stepOf(k.walk, c)
 		if meets(start, end, k.from, k.to) && !k.skipped(c) {
 			k.steps++
 			k.cur = occurrence{key: c.String(), t: t, start: start, end: end}
@@ -350,5 +337,6 @@ func (s series) expand(from, to time.Time, skip map[string]bool, limit int) []oc
 // keeps them, and so does a new last day: those past it no longer show,
 // and show again if the series is made longer.
 func keepsExceptions(old, updated series) bool {
-	return old.start == updated.start && old.allDay == updated.allDay && old.repeat == updated.repeat
+	return old.start == updated.start && old.allDay == updated.allDay && old.repeat == updated.repeat &&
+		sameRule(old.pattern(), updated.pattern())
 }
