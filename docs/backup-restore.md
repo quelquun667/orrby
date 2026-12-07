@@ -24,7 +24,11 @@ The page shows the size to expect before encryption (6.8 MB for server A) and, w
 
 ### What the archive holds
 
-One file, encrypted with a passphrase (the age format, the same as the archive of [Export and import your data](export-import.md)). Inside, in this order and nothing else:
+One file, encrypted with a passphrase (the age format, the same as the archive of [Export and import your data](export-import.md)).
+
+Encrypting the archive, and opening it again to check or restore it, takes **about 256 MiB of memory** for a moment: the passphrase goes through scrypt (work factor 18, 128 x 8 x 2^18 bytes). Every backup takes it once, a scheduled one or the one Orrby runs two minutes after a start to make up for a missed time included. On a server with little memory, leave that much free.
+
+Inside, in this order and nothing else:
 
 - the **database** (a consistent copy taken when the backup starts): accounts, rights, settings, the names and settings of the spaces, share links, the data of the components;
 - **`secret.key`**, so that the secrets of the vault (S3 keys, the secrets of single sign-on and of the directory, the keys behind two-step sign-in) are not lost on a new machine;
