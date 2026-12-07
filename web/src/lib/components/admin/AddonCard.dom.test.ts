@@ -21,7 +21,9 @@ function card(memoryBytes: number, tasks: number): AdminAddon {
 		lastError: null,
 		idleCost: { memoryBytes, tasks },
 		needsTools: false,
-		addedAt: '2026-11-26T10:00:00Z'
+		addedAt: '2026-11-26T10:00:00Z',
+		audience: 'server',
+		access: null
 	};
 }
 

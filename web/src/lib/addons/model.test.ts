@@ -46,6 +46,8 @@ function addon(
 		idleCost: { memoryBytes: 1024, tasks: 0 },
 		needsTools: false,
 		addedAt: state === null ? null : AT,
+		audience: 'people',
+		access: { everyone: true, users: [], groups: [], people: 1 },
 		...extra
 	};
 }

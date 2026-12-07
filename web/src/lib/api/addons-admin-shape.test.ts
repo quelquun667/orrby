@@ -75,9 +75,20 @@ describe('Administration > Components: the mock against the server', () => {
 
 	it('answers who can use a component with the keys of types.ts (1.7.0)', async () => {
 		const api = mock();
-		const everyone = ['access', 'access.everyone', 'access.groups', 'access.people', 'access.users', 'id'];
+		const everyone = [
+			'access',
+			'access.everyone',
+			'access.groups',
+			'access.people',
+			'access.users',
+			'id'
+		];
 		expect(sortedPaths(await api.addonAccess('notes'))).toEqual(everyone);
-		const saved = await api.saveAddonAccess('notes', { everyone: false, users: [1], groups: [2] });
+		const saved = await api.saveAddonAccess('notes', {
+			everyone: false,
+			users: [1],
+			groups: [2]
+		});
 		expect(saved.access.everyone).toBe(false);
 		expect(sortedPaths(saved)).toEqual([
 			'access',
@@ -94,9 +105,15 @@ describe('Administration > Components: the mock against the server', () => {
 			'id'
 		]);
 		expect(
-			sortedPaths(await api.previewAddonAccess('notes', { everyone: true, users: [], groups: [] }))
+			sortedPaths(
+				await api.previewAddonAccess('notes', { everyone: true, users: [], groups: [] })
+			)
 		).toEqual(['includesYou', 'people']);
-		expect(sortedPaths(await api.userAddons(1))).toEqual(['addons', 'addons[].allowed', 'addons[].id']);
+		expect(sortedPaths(await api.userAddons(1))).toEqual([
+			'addons',
+			'addons[].allowed',
+			'addons[].id'
+		]);
 		await expect(api.addonAccess('ldap')).rejects.toMatchObject({ code: 'addon_for_server' });
 	});
 });

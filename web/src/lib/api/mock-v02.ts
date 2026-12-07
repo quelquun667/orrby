@@ -991,8 +991,10 @@ function accessTarget(id: AddonId): void {
 	}
 }
 
-function accessInvalid(field: string, code: string): ApiError {
-	return new ApiError(422, 'validation', 'Some fields are invalid.', { fields: { [field]: code } });
+function accessInvalid(field: string, code: FieldErrors[string]): ApiError {
+	return new ApiError(422, 'validation', 'Some fields are invalid.', {
+		fields: { [field]: code }
+	});
 }
 
 /** A request read as the server reads it: duplicates dropped, lists sorted. */
@@ -1053,11 +1055,7 @@ export function addonAccessOf(
 }
 
 /** GET /admin/addons/{id}/access. */
-export function addonAccess(
-	v02: V02State,
-	id: AddonId,
-	dir: AccessDirectory
-): AddonAccessResponse {
+export function addonAccess(v02: V02State, id: AddonId, dir: AccessDirectory): AddonAccessResponse {
 	accessTarget(id);
 	return { id, access: addonAccessOf(v02, id, dir) as AddonAccess };
 }

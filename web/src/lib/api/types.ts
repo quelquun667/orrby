@@ -61,6 +61,10 @@ export type FieldCode =
 	 * A setting of a component, refused by `PUT /admin/addons/{id}/settings`:
 	 * the i18n message key that says why (`addon_history_settings_*`).
 	 */
+	// 1.7.0: PUT /admin/addons/{id}/access.
+	| 'with_entries'
+	| 'too_many'
+	| 'unknown'
 	| AddonSettingsProblem;
 
 export type AddonSettingsProblem =
@@ -334,6 +338,8 @@ export type ServerErrorCode =
 	| 'zip_too_large'
 	| 'thumbnail_unavailable'
 	| 'addon_not_found'
+	/** 1.7.0: a component that serves the server has no rule of who can use it. */
+	| 'addon_for_server'
 	| 'addon_in_error'
 	| 'addon_busy'
 	| 'addon_confirm_mismatch'
