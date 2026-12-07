@@ -3,6 +3,7 @@ import { reopenPasswordNotice } from '#lib/auth/password-notice.ts';
 import {
 	api,
 	ApiError,
+	onAddonNotFound,
 	onPasswordChangeRequired,
 	type AddedAddon,
 	type LoginChallenge,
@@ -119,6 +120,29 @@ class Session {
 		return read;
 	}
 
+	/** The shared read of the menu, while one is in flight. */
+	#sharedRead: Promise<boolean> | null = null;
+	/** When the last shared read started (ms). */
+	#sharedAt = -Infinity;
+
+	/**
+	 * `refreshAddons` for the signals that come in bursts (a 404 `addon_not_found`
+	 * on several calls, the tab coming back to the front): the calls that cross
+	 * share the read in flight, and a read that started less than `minGapMs`
+	 * ago is not made again (#78). Returns what `refreshAddons` returns; true
+	 * when nothing was read (the last read is recent enough).
+	 */
+	refreshAddonsShared(minGapMs: number): Promise<boolean> {
+		if (this.#sharedRead) return this.#sharedRead;
+		if (Date.now() - this.#sharedAt < minGapMs) return Promise.resolve(true);
+		this.#sharedAt = Date.now();
+		const read = this.refreshAddons().finally(() => {
+			this.#sharedRead = null;
+		});
+		this.#sharedRead = read;
+		return read;
+	}
+
 	async #readAddons(): Promise<boolean> {
 		const mine = ++this.#generation;
 		try {
@@ -178,6 +202,11 @@ class Session {
 }
 
 export const session = new Session();
+
+// A 404 `addon_not_found` from a component's route (removed, or closed to this
+// account, #78): the menu is read again, at most once every 5 s, once for a burst.
+export const ADDON_GONE_GAP_MS = 5000;
+onAddonNotFound(() => void session.refreshAddonsShared(ADDON_GONE_GAP_MS));
 
 // A 403 `password_change_required` from any call: the layout leads to Account.
 onPasswordChangeRequired(() => {

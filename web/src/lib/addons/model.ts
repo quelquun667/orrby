@@ -1,5 +1,9 @@
 import { ApiError } from '#lib/api/client.ts';
 import type {
+	AddonAccess,
+	AddonAccessGroup,
+	AddonAccessPerson,
+	AddonAccessRequest,
 	AddonChange,
 	AddonId,
 	FieldErrors,
@@ -363,12 +367,15 @@ export type CardStatus =
 export function cardStatus(
 	addon: AdminAddon,
 	pending: PendingAddons,
-	settings: PendingSettings = noSettings
+	settings: PendingSettings = noSettings,
+	access: PendingAccess = noAccess
 ): CardStatus {
 	const choice = pending[addon.id];
 	if (choice?.action === 'add') return 'will_add';
 	if (choice?.action === 'remove') return choice.data === 'erase' ? 'will_erase' : 'will_remove';
-	if (addon.state === 'added') return addon.id in settings ? 'will_configure' : 'running';
+	if (addon.state === 'added') {
+		return addon.id in settings || addon.id in access ? 'will_configure' : 'running';
+	}
 	if (addon.state === 'error') return 'error';
 	if (addon.state === 'waiting_tools') return 'waiting_tools';
 	if (addon.state === 'removed') return 'removed';
@@ -411,6 +418,8 @@ export type SaveFailure =
 	| { kind: 'bad_request' }
 	/** Settings not saved: a draft not valid (nothing was sent) or refused by the server; the fields say which. */
 	| { kind: 'settings' }
+	/** A "Who can use it" list was not saved: nothing else was sent; its card says why. */
+	| { kind: 'access' }
 	/** 500: the server says which step failed and what was done; shown as is. */
 	| { kind: 'server'; message: string }
 	| { kind: 'network' }
@@ -437,5 +446,145 @@ export function saveFailure(error: unknown): SaveFailure {
 	if (error.status >= 500 && error.message.trim() !== '') {
 		return { kind: 'server', message: error.message };
 	}
+	return { kind: 'other' };
+}
+
+/*
+ * Who can use a component (#78, 1.7.0): a draft per component that serves
+ * people, kept by the page like the settings. "Save" sends it
+ * (PUT /admin/addons/{id}/access) BEFORE the adds and the removals, so a
+ * component added with a list is never open to everyone, even for an
+ * instant (contract, difference 6). A draft equal to what is stored is not
+ * pending: nothing is sent for a card nobody touched.
+ */
+
+/** The accounts and groups of one rule together (the server refuses more). */
+export const MAX_ACCESS_ENTRIES = 200;
+
+/** A rule being edited: the lists keep their names, and survive a switch to "Everyone" (they are not sent then). */
+export interface AccessDraft {
+	everyone: boolean;
+	users: AddonAccessPerson[];
+	groups: AddonAccessGroup[];
+}
+
+export type PendingAccess = Readonly<Record<AddonId, AccessDraft>>;
+
+export const noAccess: PendingAccess = {};
+
+/** A card shows the block when it serves people and is added, or is being added. */
+export function showsAccess(addon: AdminAddon, status: CardStatus): boolean {
+	if (addon.audience !== 'people' || addon.access === null) return false;
+	return (
+		status === 'will_add' ||
+		(isAdded(addon) && status !== 'will_remove' && status !== 'will_erase')
+	);
+}
+
+/** What is stored, as a draft. */
+export function accessDraftOf(access: AddonAccess): AccessDraft {
+	return { everyone: access.everyone, users: access.users, groups: access.groups };
+}
+
+/** The body of PUT /admin/addons/{id}/access: "Everyone" sends no entry (the server refuses both). */
+export function accessRequest(draft: AccessDraft): AddonAccessRequest {
+	return draft.everyone
+		? { everyone: true, users: [], groups: [] }
+		: {
+				everyone: false,
+				users: draft.users.map((u) => u.id),
+				groups: draft.groups.map((g) => g.id)
+			};
+}
+
+/** How many accounts and groups the draft lists (what the limit counts). */
+export function accessEntries(draft: AccessDraft): number {
+	return draft.users.length + draft.groups.length;
+}
+
+function sameIds(a: readonly { id: number }[], b: readonly { id: number }[]): boolean {
+	return a.length === b.length && a.every((x) => b.some((y) => y.id === x.id));
+}
+
+/** Both draft the same rule: the same mode, and, when chosen, the same accounts and groups. */
+export function sameAccess(a: AccessDraft, b: AccessDraft): boolean {
+	if (a.everyone !== b.everyone) return false;
+	return a.everyone || (sameIds(a.users, b.users) && sameIds(a.groups, b.groups));
+}
+
+/** The block tells the page its draft: the new one replaces the old, null or one equal to what is stored drops it. Same object when nothing changes. */
+export function setAccess(
+	pending: PendingAccess,
+	addon: Pick<AdminAddon, 'id' | 'access'>,
+	draft: AccessDraft | null
+): PendingAccess {
+	if (
+		draft === null ||
+		(addon.access !== null && sameAccess(draft, accessDraftOf(addon.access)))
+	) {
+		return dropAccess(pending, addon.id);
+	}
+	return { ...pending, [addon.id]: draft };
+}
+
+export function dropAccess(pending: PendingAccess, id: AddonId): PendingAccess {
+	if (!(id in pending)) return pending;
+	const next = { ...pending };
+	delete next[id];
+	return next;
+}
+
+/** The ids with a pending list, in the order they are sent. */
+export function accessToSend(pending: PendingAccess): AddonId[] {
+	return Object.keys(pending).sort();
+}
+
+/** The draft with a group or an account added; the same draft when it is there already or the limit is reached. */
+export function addEntry(
+	draft: AccessDraft,
+	entry: { kind: 'user'; person: AddonAccessPerson } | { kind: 'group'; group: AddonAccessGroup }
+): AccessDraft {
+	if (accessEntries(draft) >= MAX_ACCESS_ENTRIES) return draft;
+	if (entry.kind === 'user') {
+		if (draft.users.some((u) => u.id === entry.person.id)) return draft;
+		return { ...draft, everyone: false, users: [...draft.users, entry.person] };
+	}
+	if (draft.groups.some((g) => g.id === entry.group.id)) return draft;
+	return { ...draft, everyone: false, groups: [...draft.groups, entry.group] };
+}
+
+export function removeEntry(draft: AccessDraft, kind: 'user' | 'group', id: number): AccessDraft {
+	return kind === 'user'
+		? { ...draft, users: draft.users.filter((u) => u.id !== id) }
+		: { ...draft, groups: draft.groups.filter((g) => g.id !== id) };
+}
+
+/** Why a list was not saved, for its card. */
+export type AccessFailure =
+	| { kind: 'session' }
+	/** 404 `addon_not_found` or 400 `addon_for_server`: this Orrby has no list for it. */
+	| { kind: 'gone' }
+	/** 422 `validation`: an account or a group that does not exist any more. */
+	| { kind: 'unknown' }
+	/** 422 `validation`: more than 200 entries. */
+	| { kind: 'too_many' }
+	| { kind: 'network' }
+	/** The confirmation window was closed (#329). */
+	| { kind: 'cancelled' }
+	| { kind: 'other' };
+
+export function accessFailure(error: unknown): AccessFailure {
+	if (!(error instanceof ApiError)) return { kind: 'other' };
+	if (error.status === 401) return { kind: 'session' };
+	if (error.code === 'cancelled') return { kind: 'cancelled' };
+	if (error.code === 'addon_not_found' || error.code === 'addon_for_server')
+		return { kind: 'gone' };
+	if (error.code === 'validation') {
+		if (error.fields?.entries === 'too_many') return { kind: 'too_many' };
+		if (error.fields?.users === 'unknown' || error.fields?.groups === 'unknown') {
+			return { kind: 'unknown' };
+		}
+	}
+	if (error.code === 'network') return { kind: 'network' };
 	return { kind: 'other' };
 }

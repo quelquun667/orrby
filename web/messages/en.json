@@ -4515,5 +4515,56 @@
 	"account_sync_readonly_note": "A read-only token gives a read-only calendar. Your Orrby password is never asked here.",
 	"account_sync_https_note": "Apple devices ask for an https address.",
 	"addon_caldav_name": "Calendar sync (CalDAV)",
-	"addon_caldav_description": "Sync Calendar and Reminders with phones and computers."
+	"addon_caldav_description": "Sync Calendar and Reminders with phones and computers.",
+	"addons_access_title": "Who can use it",
+	"addons_access_choice_chosen": "Chosen groups and people",
+	"addons_access_add": "Add a group or a person",
+	"addons_access_none_found": "No group or person matches.",
+	"addons_access_remove_named": "Remove {name}",
+	"addons_access_missing": "Absent from the directory",
+	"addons_access_nobody": "Nobody can use it. Add a group or a person, or choose Everyone.",
+	"addons_access_not_you": "You are not in this list: once saved, you will no longer see this component. You can still change the list here.",
+	"addons_access_help": "People left out no longer see it anywhere. Their data is kept, and they can still export it from My account.",
+	"addons_access_limit": "200 groups and people at most. Use a group.",
+	"addons_access_err_unknown": "A person or group in the list no longer exists. Remove it, then save again.",
+	"addons_access_err_gone": "This component has no list: it serves the server, not people.",
+	"addons_access_err_too_many": "The list is too long. Use a group: 200 groups and people at most.",
+	"addons_access_err_generic": "The list was not saved. Try again.",
+	"addons_save_access": "Some \"Who can use it\" lists were not saved, and nothing else was applied. Correct the marked card, then save again.",
+	"users_addons_title": "Components",
+	"users_addons_hint": "What each person can use. To change the list of a component, open Components.",
+	"users_addons_can": "Can use: {names}",
+	"users_addons_cannot": "No access: {names}",
+	"users_addons_none": "No component for people is added.",
+	"users_addons_error": "This person’s components could not be loaded.",
+	"users_addons_loading": "Loading…",
+	"users_addons_change": "Change in Components",
+	"addons_access_count": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} person can use it",
+				"countPlural=other": "{countText} people can use it"
+			}
+		}
+	],
+	"addons_access_results": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} result",
+				"countPlural=other": "{countText} results"
+			}
+		}
+	]
 }

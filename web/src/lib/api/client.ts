@@ -132,6 +132,17 @@ export function onPasswordChangeRequired(handler: () => void): void {
 	passwordChangeRequired = handler;
 }
 
+let addonNotFound: () => void = () => {};
+
+/**
+ * Called when a component's route answers 404 `addon_not_found` (#78): the
+ * component was removed, or closed to this account, since the page last read
+ * `/auth/me`. The session store reads the menu again.
+ */
+export function onAddonNotFound(handler: () => void): void {
+	addonNotFound = handler;
+}
+
 /** How many confirmations were made in this page: a request refused after a newer one replays without asking. */
 let confirmations = 0;
 
@@ -257,6 +268,14 @@ export function createHttpApi(
 		if (!response.ok) {
 			const error = await parseError(response);
 			if (error.code === 'password_change_required') passwordChangeRequired();
+			// Only the routes of the components themselves: /admin/addons/... also says it for an unknown id.
+			if (
+				error.status === 404 &&
+				error.code === 'addon_not_found' &&
+				path.startsWith('/addons/')
+			) {
+				addonNotFound();
+			}
 			throw error;
 		}
 		return (await bodyOf(response)) as T;

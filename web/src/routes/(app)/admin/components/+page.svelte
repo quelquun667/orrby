@@ -6,16 +6,22 @@
 	import { resolve } from '$app/paths';
 	import { api, ApiError, type AdminAddon, type AdminAddonsResponse } from '#lib/api/index.ts';
 	import {
+		accessFailure,
+		accessRequest,
+		accessToSend,
 		buildRequest,
 		cancelChoice,
 		cardStatus,
 		countChanges,
+		dropAccess,
 		dropSettings,
 		droppedErases,
 		emptyPending,
 		invalidSettings,
+		noAccess,
 		noSettings,
 		saveFailure,
+		setAccess,
 		setRemove,
 		setSettings,
 		settingsFailure,
@@ -24,7 +30,10 @@
 		shouldPollTools,
 		split,
 		TOOLS_POLL_MS,
+		showsAccess,
 		toggleAdd,
+		type AccessDraft,
+		type PendingAccess,
 		type PendingAddons,
 		type PendingSettings,
 		type SaveFailure,
@@ -34,6 +43,7 @@
 	import { settingsFormFor } from '#lib/addons/registry.ts';
 	import { textOf } from '#lib/addons/text.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
+	import AddonAccessBlock from '#lib/components/admin/AddonAccessBlock.svelte';
 	import AddonCard from '#lib/components/admin/AddonCard.svelte';
 	import AddonRemoveDialog from '#lib/components/admin/AddonRemoveDialog.svelte';
 	import ToolsUnneeded from '#lib/components/admin/ToolsUnneeded.svelte';
@@ -50,7 +60,10 @@
 	 * (POST /admin/addons/apply), and leaving with changes opens the leave
 	 * dialog, as on the other settings pages. The settings of a component
 	 * (its form under the card) are pending changes too: "Save" sends them
-	 * (PUT /admin/addons/{id}/settings) after the adds and the removals. Only a
+	 * (PUT /admin/addons/{id}/settings) after the adds and the removals. "Who can
+	 * use it" (#78) is a pending change too, and its lists are sent FIRST
+	 * (PUT /admin/addons/{id}/access), before the adds: a component added with a
+	 * list is never open to everyone, even for an instant. Only a
 	 * running component has a form, so there is nothing to order between a
 	 * component added and its settings in the same save; removing a component
 	 * drops its pending settings. Removing asks what becomes of
@@ -69,12 +82,19 @@
 	/** Goes up for a component when its form has to read its settings again (saved, or dropped). */
 	let generations = $state.raw<Record<string, number>>({});
 
+	/** The "Who can use it" drafts that differ from what is stored. */
+	let access = $state.raw<PendingAccess>(noAccess);
+	/** Why the server refused a list, per component, as a sentence for its card. */
+	let accessRefusals = $state.raw<Record<string, string>>({});
+
 	let removing = $state<AdminAddon | null>(null);
 	let removeOpen = $state(false);
 
 	const addons = $derived(list?.addons ?? []);
 	const lists = $derived(split(addons));
-	const total = $derived(countChanges(choices) + settingsToSend(settings).length);
+	const total = $derived(
+		countChanges(choices) + settingsToSend(settings).length + accessToSend(access).length
+	);
 
 	/** The session is gone: set once, so the calls still in flight say it only once. */
 	let gone = false;
@@ -215,6 +235,56 @@
 	}
 
 	/**
+	 * Sends the pending lists of who can use a component, one after the other,
+	 * before anything is added. The first one refused stops everything: its
+	 * card says why, nothing else was sent, what went through is not pending
+	 * any more. True when all went through.
+	 */
+	async function saveAccess(): Promise<boolean> {
+		for (const id of accessToSend(access)) {
+			try {
+				const saved = await api.saveAddonAccess(id, accessRequest(access[id]));
+				access = dropAccess(access, id);
+				// The card shows what the server stored: the names and the count.
+				if (list) {
+					list = {
+						...list,
+						addons: list.addons.map((a) =>
+							a.id === id ? { ...a, access: saved.access } : a
+						)
+					};
+				}
+			} catch (error) {
+				const why = accessFailure(error);
+				if (why.kind === 'session') {
+					await expired();
+					return false;
+				}
+				if (why.kind === 'cancelled') {
+					failure = { kind: 'cancelled' };
+					return false;
+				}
+				failure = { kind: 'access' };
+				accessRefusals = {
+					...accessRefusals,
+					[id]:
+						why.kind === 'unknown'
+							? m.addons_access_err_unknown()
+							: why.kind === 'too_many'
+								? m.addons_access_err_too_many()
+								: why.kind === 'gone'
+									? m.addons_access_err_gone()
+									: why.kind === 'network'
+										? m.err_network()
+										: m.addons_access_err_generic()
+				};
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
 	 * Sends the pending settings, one component after the other. What is
 	 * refused stays pending, its form shows why; true when all went through.
 	 */
@@ -250,14 +320,17 @@
 	}
 
 	/**
-	 * Applies the adds and removals first, then the settings: a draft not valid
-	 * stops everything before any call (its form shows the fields), and a failed
-	 * apply sends no settings, the page said what failed.
+	 * Sends the lists of who can use a component first, then applies the adds
+	 * and removals, then the settings: a draft not valid stops everything
+	 * before any call (its form shows the fields), a list refused stops
+	 * before anything is added, and a failed apply sends no settings, the page
+	 * said what failed.
 	 */
 	async function save() {
 		if (!list || total === 0) return;
 		failure = null;
 		refusals = {};
+		accessRefusals = {};
 		const invalid = invalidSettings(settings);
 		if (invalid.length > 0) {
 			for (const id of invalid) refuse(id, { fields: settings[id].errors });
@@ -265,9 +338,13 @@
 			return;
 		}
 		const choicesCount = countChanges(choices);
+		const listsCount = accessToSend(access).length;
+		if (listsCount > 0 && !(await saveAccess())) return;
 		if (choicesCount > 0 && !(await applyChoices())) return;
 		if (!(await saveSettings())) return;
-		toast.success(choicesCount > 0 ? m.addons_saved() : m.addon_history_settings_saved());
+		toast.success(
+			choicesCount > 0 || listsCount > 0 ? m.addons_saved() : m.addon_history_settings_saved()
+		);
 	}
 
 	function discard() {
@@ -278,7 +355,24 @@
 		}
 		settings = noSettings;
 		refusals = {};
+		access = noAccess;
+		accessRefusals = {};
 		failure = null;
+	}
+
+	/** An access block tells the page its draft: the page keeps it only while it differs from what is stored. */
+	function setList(addon: AdminAddon, draft: AccessDraft) {
+		const next = setAccess(access, addon, draft);
+		if (next === access) return;
+		const added = !(addon.id in access);
+		access = next;
+		// Changing the list again clears what was refused.
+		if (addon.id in accessRefusals) {
+			accessRefusals = Object.fromEntries(
+				Object.entries(accessRefusals).filter(([key]) => key !== addon.id)
+			);
+		}
+		if (added) pending.nudge();
 	}
 
 	/** A settings form tells what it holds: a pending change of the page, or nothing. */
@@ -327,7 +421,10 @@
 		if (!removing) return;
 		const next = setRemove(choices, removing, data, typed);
 		// Its form goes away with the choice: its settings are not kept.
-		if (next !== choices) settings = dropSettings(settings, removing.id);
+		if (next !== choices) {
+			settings = dropSettings(settings, removing.id);
+			access = dropAccess(access, removing.id);
+		}
 		choices = next;
 		pending.nudge();
 	}
@@ -397,6 +494,8 @@
 				<p>{m.addons_save_unknown_tables()}</p>
 			{:else if failure.kind === 'settings'}
 				<p>{m.addons_save_settings()}</p>
+			{:else if failure.kind === 'access'}
+				<p>{m.addons_save_access()}</p>
 			{:else if failure.kind === 'bad_request'}
 				<p>{m.addons_save_bad_request()}</p>
 			{:else if failure.kind === 'network'}
@@ -442,7 +541,7 @@
 						{#each group.items as addon (addon.id)}
 							<AddonCard
 								{addon}
-								status={cardStatus(addon, choices, settings)}
+								status={cardStatus(addon, choices, settings, access)}
 								busy={pending.saving}
 								toolsChecking={list?.toolsChecking ?? false}
 								toolsStalled={stalled}
@@ -454,9 +553,19 @@
 									pending.nudge();
 								}}
 							>
-								{@const shown = cardStatus(addon, choices, settings)}
+								{@const shown = cardStatus(addon, choices, settings, access)}
 								{@const loader =
 									addon.state === 'added' ? settingsFormFor(addon.id) : undefined}
+								<!-- Who can use it: for a component that serves people, added or being added. -->
+								{#if showsAccess(addon, shown)}
+									<AddonAccessBlock
+										{addon}
+										draft={access[addon.id] ?? null}
+										refusal={accessRefusals[addon.id] ?? null}
+										disabled={pending.saving}
+										onchange={(draft) => setList(addon, draft)}
+									/>
+								{/if}
 								<!-- Its settings, loaded when the card shows them (never for Notes and video previews). -->
 								{#if loader && (shown === 'running' || shown === 'will_configure')}
 									<!-- `loader` does not depend on the choices: a new promise would mount the form again and lose its draft. -->
