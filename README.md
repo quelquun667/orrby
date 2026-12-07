@@ -117,7 +117,7 @@ ORRBY_IMAGE_TAG=dev docker compose -f deploy/docker-compose.yml up -d
 docker logs orrby 2>&1 | grep setup_code | tail -n 1   # the setup code the wizard asks for
 ```
 
-On a fresh instance, Orrby prints a one-time setup code in its logs (the `setup_code` field), and the setup wizard asks for it first: only someone who can read the server's logs can create the first administrator. The code changes at each restart until setup is done, and is good for one hour: past that, Orrby prints a new one when the wizard is used. With `ORRBY_BASE_URL` set, the same log line has a `setup_url` link that fills the code in.
+On a fresh instance, Orrby prints a one-time setup code in its logs (the `setup_code` field), and the setup wizard asks for it first: only someone who can read the server's logs can create the first administrator. The code changes at each restart until setup is done, and is good for one hour after its last use: past that, Orrby prints a new one when the wizard is used. With `ORRBY_BASE_URL` set, the same log line has a `setup_url` link that fills the code in.
 
 ## Configuration
 

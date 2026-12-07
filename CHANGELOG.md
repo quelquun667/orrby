@@ -12,7 +12,8 @@ published.
 
 ### Changed
 
-- **The setup code is good for one hour.** Past that, the setup wizard
+- **The setup code is good for one hour after its last use.** Past that
+  (and never during a restore download from a bucket), the setup wizard
   asks for a new one, which Orrby prints in its logs like the first: a log
   shared to ask for help no longer opens setup later. Read the newest code
   with `docker logs orrby 2>&1 | grep setup_code | tail -n 1`.

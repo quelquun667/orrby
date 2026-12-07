@@ -218,7 +218,7 @@ The `grep` is needed: every request is logged too. `tail -n 1` keeps the newest 
 
 Open `http://<server-ip>:8080`, type the code (`YB5T-BSXG-QUJT` here), and follow the wizard. The code changes every time Orrby restarts, until setup is done: read the latest one. If you restart Orrby in the middle of the wizard, it takes you back to the code screen.
 
-The code is good for one hour after Orrby printed it, so a log shared to ask for help does not open setup later. Past that hour, the next setup request gets `The setup code has expired. Orrby printed a new one in its logs.`, and the log gets a new line like the first, with a new code (and a new `setup_url`). The wizard takes you back to the code screen and keeps your answers: run the same command again. Nothing is printed while nobody opens the wizard.
+The code is good for one hour after its last use (the first hour counts from the line Orrby printed; each request that sends the right code starts the hour again, and it does not expire while a restore is downloading from a bucket), so a log shared to ask for help does not open setup later. Without a request for an hour, the next setup request gets `The setup code has expired. Orrby printed a new one in its logs.`, and the log gets a new line like the first, with a new code (and a new `setup_url`). The wizard takes you back to the code screen and keeps your answers: run the same command again. Nothing is printed while nobody opens the wizard.
 
 With `ORRBY_BASE_URL` set, the same line also has a `setup_url`, a link that fills the code in. The code is in the part of the link after `#`, which the browser never sends to a server or a proxy:
 
