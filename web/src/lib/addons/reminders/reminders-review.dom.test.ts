@@ -121,6 +121,35 @@ describe('the open reminder', () => {
 		expect(saveButton().disabled).toBe(true);
 	});
 
+	it('keeps Save off when the end of a repeat already saved is emptied, in each mode, and keeps the mode', async () => {
+		const rule = { freq: 'daily' as const, interval: 1, days: [], monthly: null };
+		const ends = () =>
+			[...document.querySelectorAll<HTMLInputElement>('input[name="edit-end"]')].map(
+				(r) => r.checked
+			);
+		await openWith({ repeat: 'daily', rule: { ...rule, until: null, count: 6 } });
+		const count = document.querySelector<HTMLInputElement>('#edit-count')!;
+		expect(ends()).toEqual([false, false, true]);
+		await setValue(count, '');
+		expect(saveButton().disabled).toBe(true);
+		expect(ends()).toEqual([false, false, true]);
+		expect(count.disabled).toBe(false);
+		expect(count.getAttribute('aria-invalid')).toBe('true');
+		await setValue(count, '4');
+		expect(saveButton().disabled).toBe(false);
+		await unmount(instance!);
+		instance = null;
+		document.body.innerHTML = '';
+		await openWith({ repeat: 'daily', rule: { ...rule, until: '2026-12-31', count: null } });
+		const until = document.querySelector<HTMLInputElement>('#edit-until')!;
+		expect(ends()).toEqual([false, true, false]);
+		await setValue(until, '');
+		expect(saveButton().disabled).toBe(true);
+		expect(ends()).toEqual([false, true, false]);
+		expect(until.disabled).toBe(false);
+		expect(until.getAttribute('aria-invalid')).toBe('true');
+	});
+
 	it('keeps Save off for a repeat the check refuses', async () => {
 		await openWith({});
 		await setValue(document.querySelector<HTMLSelectElement>('#edit-repeat')!, 'daily');

@@ -413,7 +413,11 @@
 							: undefined}
 						disabled={disabled || endMode !== 'date'}
 						value={rule.until ?? ''}
-						oninput={(e) => patch({ until: e.currentTarget.value || null })}
+						oninput={(e) => {
+							// Emptying the field keeps the mode: it is refused, never "Never".
+							picked = 'date';
+							patch({ until: e.currentTarget.value || null });
+						}}
 					/>
 				</div>
 				{#if message('rule.until')}
@@ -447,13 +451,16 @@
 							: undefined}
 						disabled={disabled || endMode !== 'count'}
 						value={rule.count ?? ''}
-						oninput={(e) =>
+						oninput={(e) => {
+							// Emptying the field keeps the mode: it is refused, never "Never".
+							picked = 'count';
 							patch({
 								count:
 									e.currentTarget.value === ''
 										? null
 										: e.currentTarget.valueAsNumber
-							})}
+							});
+						}}
 					/>
 					<span>{m.repeat_ed_end_times()}</span>
 				</div>

@@ -642,6 +642,49 @@ describe('what the review of the web asked for (REV160)', () => {
 		expect(save(dialog).disabled).toBe(false);
 	});
 
+	it('keeps Save off when the end of a series already saved is emptied, in each mode, and keeps the mode', async () => {
+		const rule = {
+			freq: 'weekly' as const,
+			interval: 1,
+			days: ['TU' as const, 'TH' as const],
+			monthly: null
+		};
+		// After [n] times, on a rule that has a count.
+		const counted = withEvent({
+			repeat: 'weekly',
+			rule: { ...rule, until: null, count: 6 },
+			exceptions: 0
+		});
+		const first = await open(edit, counted);
+		const count = first.dialog.querySelector<HTMLInputElement>('#event-count')!;
+		expect(endRadio(first.dialog, 2).checked).toBe(true);
+		await setValue(count, '');
+		expect(save(first.dialog).disabled).toBe(true);
+		expect(endRadio(first.dialog, 2).checked).toBe(true);
+		expect(endRadio(first.dialog, 0).checked).toBe(false);
+		expect(count.disabled).toBe(false);
+		expect(count.getAttribute('aria-invalid')).toBe('true');
+		await setValue(count, '4');
+		expect(save(first.dialog).disabled).toBe(false);
+		// On [date], on a rule that has a last day.
+		document.body.innerHTML = '';
+		const dated = withEvent({
+			repeat: 'weekly',
+			rule: { ...rule, until: '2026-12-31', count: null },
+			until: '2026-12-31',
+			exceptions: 0
+		});
+		const second = await open(edit, dated);
+		const until = second.dialog.querySelector<HTMLInputElement>('#event-until')!;
+		expect(endRadio(second.dialog, 1).checked).toBe(true);
+		await setValue(until, '');
+		expect(save(second.dialog).disabled).toBe(true);
+		expect(endRadio(second.dialog, 1).checked).toBe(true);
+		expect(endRadio(second.dialog, 0).checked).toBe(false);
+		expect(until.disabled).toBe(false);
+		expect(until.getAttribute('aria-invalid')).toBe('true');
+	});
+
 	it('keeps Save off for a repeat the check refuses', async () => {
 		const { dialog } = await open({ kind: 'new', day: '2026-11-20' });
 		await setValue(dialog.querySelector<HTMLInputElement>('#event-title')!, 'Dentist');
