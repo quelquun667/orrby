@@ -274,6 +274,10 @@ type input struct {
 	Rule        optRule `json:"rule"`
 	ReplaceRule bool    `json:"replaceRule"`
 	Done        *bool   `json:"done"`
+	// HomeTZ is the browser's zone, sent apart from the due date's: it
+	// becomes the collection's zone (home_tz), that of the floating times
+	// and dates a device writes next. Nothing else changes it.
+	HomeTZ *string `json:"homeTz"`
 }
 
 // isHiddenFormat reports an invisible format character (Unicode Cf) other
@@ -286,6 +290,8 @@ func isHiddenFormat(r rune) bool {
 type parsed struct {
 	due *Civil
 	loc *time.Location
+	// home is the browser's zone (input.HomeTZ), "" when not sent.
+	home string
 }
 
 // check validates in for a creation (create) or a change; it writes the
@@ -327,6 +333,13 @@ func (in *input) check(w http.ResponseWriter, create bool) (parsed, bool) {
 			fields["tz"] = "invalid"
 		}
 		p.due, p.loc = &c, loc
+	}
+	if in.HomeTZ != nil {
+		if loc, ok := loadZone(*in.HomeTZ); ok {
+			p.home = loc.String()
+		} else {
+			fields["homeTz"] = "invalid"
+		}
 	}
 	if in.Repeat != nil && !in.Repeat.Valid() {
 		fields["repeat"] = "invalid"
@@ -599,8 +612,8 @@ func (a *Addon) createRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		if err := purgeGone(r.Context(), tx, caller.ID, h.Now()); err != nil {
 			return err
 		}
-		if p.loc != nil {
-			return setHome(r.Context(), tx, caller.ID, p.loc.String())
+		if p.home != "" {
+			return setHome(r.Context(), tx, caller.ID, p.home)
 		}
 		return nil
 	})
@@ -697,8 +710,8 @@ func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		if err := purgeGone(r.Context(), tx, caller.ID, h.Now()); err != nil {
 			return err
 		}
-		if p.loc != nil {
-			return setHome(r.Context(), tx, caller.ID, p.loc.String())
+		if p.home != "" {
+			return setHome(r.Context(), tx, caller.ID, p.home)
 		}
 		return nil
 	})

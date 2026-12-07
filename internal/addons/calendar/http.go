@@ -296,6 +296,21 @@ type input struct {
 	Rule json.RawMessage `json:"rule"`
 	// ReplaceRule lets Rule (or Repeat) replace the rule of a device.
 	ReplaceRule bool `json:"replaceRule"`
+	// HomeTZ is the browser's zone, sent apart from tz: it becomes the
+	// collection's zone (home_tz), that of the floating times and whole
+	// days a device writes next. Nothing else changes it.
+	HomeTZ *string `json:"homeTz"`
+}
+
+// homeTZ is the zone in.HomeTZ names, "" when none (apply checked it).
+func (in *input) homeTZ() string {
+	if in.HomeTZ == nil {
+		return ""
+	}
+	if loc, ok := recur.LoadZone(*in.HomeTZ); ok {
+		return loc.String()
+	}
+	return ""
 }
 
 // isHiddenFormat reports an invisible format character (Unicode Cf) other
@@ -390,6 +405,11 @@ func (in *input) apply(f *fields, create bool) map[string]string {
 			bad["tz"] = "invalid"
 		} else {
 			f.tz = loc.String()
+		}
+	}
+	if in.HomeTZ != nil {
+		if _, ok := recur.LoadZone(*in.HomeTZ); !ok {
+			bad["homeTz"] = "invalid"
 		}
 	}
 	if len(bad) == 0 {
@@ -549,8 +569,10 @@ type state struct {
 }
 
 // current reads the state of e: its exceptions, and its text drawn again
-// in the collection's zone home when it has one.
-func current(ctx context.Context, q querier, e event, home *time.Location) (state, error) {
+// in the zone its columns were drawn in (read_tz), never the collection's
+// zone of now: the page sends back the columns, and a text read otherwise
+// would look moved (its EXDATE and RECURRENCE-ID then dropped).
+func current(ctx context.Context, q querier, e event) (state, error) {
 	xs, err := exceptionsOf(ctx, q, e.id)
 	if err != nil {
 		return state{}, err
@@ -568,21 +590,24 @@ func current(ctx context.Context, q querier, e event, home *time.Location) (stat
 	if err != nil {
 		return state{}, err
 	}
-	d, err := deriveEvent(res, home)
+	d, err := deriveEvent(res, e.readZone())
 	return state{d: d, res: res}, err
 }
 
 // save writes a change made in the web: on the columns of an event
 // without text, else merged into its text, the columns then drawn again
-// from the result, which must say what was asked.
-func save(ctx context.Context, tx *sql.Tx, h addon.Host, e *event, cur state, after derived, homeTZ string,
-	home *time.Location) (event, error) {
+// from the result, which must say what was asked. The text is read and
+// merged in the zone of e (read_tz), as current read it. homeTZ, the
+// browser's zone, becomes the collection's.
+func save(ctx context.Context, tx *sql.Tx, h addon.Host, e *event, cur state, after derived,
+	homeTZ string) (event, error) {
 	now := h.Now()
+	home := e.readZone()
 	if cur.res == nil {
 		after.updated = msOf(now)
 		return writeItem(ctx, tx, h, e.owner, e, after, writeOpts{ceilings: true, homeTZ: homeTZ})
 	}
-	res, err := mergeEvent(cur.res, cur.d, after, home, now)
+	res, err := merge(cur.res, cur.d, after, home, now)
 	if err != nil {
 		return event{}, err
 	}
@@ -617,14 +642,8 @@ func withException(xs []exception, x exception) []exception {
 	return sortedExceptions(m)
 }
 
-// homeOf is the zone a web write carries (in.TZ), the collection's zone
-// when it carries none.
-func homeOf(in *input, f fields, s syncState) (string, *time.Location) {
-	if in.TZ == nil {
-		return "", s.home()
-	}
-	return f.tz, f.zone()
-}
+// merge is mergeEvent; a test makes it lose a line, to see save refuse.
+var merge = mergeEvent
 
 // truncatedChanged refuses a change of a field Orrby shows cut.
 func truncatedChanged(before derived, after fields) error {
@@ -656,7 +675,7 @@ func (a *Addon) createRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 	}
 	err := inTx(r.Context(), h, func(tx *sql.Tx) error {
 		var err error
-		e, err = writeItem(r.Context(), tx, h, caller.ID, nil, d, writeOpts{ceilings: true, homeTZ: d.f.tz})
+		e, err = writeItem(r.Context(), tx, h, caller.ID, nil, d, writeOpts{ceilings: true, homeTZ: in.homeTZ()})
 		return err
 	})
 	if err != nil {
@@ -749,11 +768,7 @@ func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		if err != nil {
 			return err
 		}
-		s, err := readSync(ctx, tx, caller.ID)
-		if err != nil {
-			return err
-		}
-		cur, err := current(ctx, tx, e, s.home())
+		cur, err := current(ctx, tx, e)
 		if err != nil {
 			return err
 		}
@@ -776,8 +791,7 @@ func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 			}
 			x := exception{occurrence: key, fields: f, updated: msOf(h.Now())}
 			after.xs, after.up = withException(cur.d.xs, x), []exception{x}
-			homeTZ, home := homeOf(&in, f, s)
-			saved, err := save(ctx, tx, h, &e, cur, after, homeTZ, home)
+			saved, err := save(ctx, tx, h, &e, cur, after, in.homeTZ())
 			if err != nil {
 				return err
 			}
@@ -796,8 +810,7 @@ func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		if !keepsExceptions(cur.d.series(), after.series()) {
 			after.xs, after.sameXs = nil, false
 		}
-		homeTZ, home := homeOf(&in, after.f, s)
-		saved, err := save(ctx, tx, h, &e, cur, after, homeTZ, home)
+		saved, err := save(ctx, tx, h, &e, cur, after, in.homeTZ())
 		if err != nil {
 			return err
 		}
@@ -828,18 +841,14 @@ func (a *Addon) deleteRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		if key == "" {
 			return deleteItem(ctx, tx, h, e)
 		}
-		s, err := readSync(ctx, tx, caller.ID)
-		if err != nil {
-			return err
-		}
-		cur, err := current(ctx, tx, e, s.home())
+		cur, err := current(ctx, tx, e)
 		if err != nil {
 			return err
 		}
 		x := exception{occurrence: key, cancelled: true, fields: fields{colour: Colours[0]}, updated: msOf(h.Now())}
 		after := cur.d
 		after.xs, after.up = withException(cur.d.xs, x), []exception{x}
-		_, err = save(ctx, tx, h, &e, cur, after, "", s.home())
+		_, err = save(ctx, tx, h, &e, cur, after, "")
 		return err
 	})
 	if err != nil {

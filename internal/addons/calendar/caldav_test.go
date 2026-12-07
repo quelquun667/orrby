@@ -256,7 +256,11 @@ func assertConsistent(t *testing.T, db *sql.DB, owner addon.UserID) {
 		if !r.text.Valid {
 			text = generate(r.e, xs)
 		}
-		d, err := deriveEvent(parse(t, text), s.home())
+		home := s.home()
+		if r.text.Valid {
+			home = r.e.readZone() // the zone its columns were drawn in
+		}
+		d, err := deriveEvent(parse(t, text), home)
 		if err != nil {
 			t.Fatalf("event %d: %v\n%s", r.e.id, err, text)
 		}

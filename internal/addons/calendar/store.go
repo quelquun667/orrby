@@ -62,6 +62,17 @@ type event struct {
 	lastEnd *int64
 	shape   calobj.Shape
 	kept    bool
+	// readTZ is the zone its columns were drawn in from its text (deriveEvent's
+	// home), "" for UTC: the same text is always read there again.
+	readTZ string
+}
+
+// readZone is the zone e's text is read in (readTZ).
+func (e event) readZone() *time.Location {
+	if loc, ok := recur.LoadZone(e.readTZ); ok {
+		return loc
+	}
+	return time.UTC
 }
 
 // series is the event's repeat on its times.
@@ -107,7 +118,7 @@ type exception struct {
 // columns are the columns scanEvent reads, in its order.
 const columns = `id, owner_id, title, place, description, colour, all_day, start_local, end_local, tz,
 	start_at, end_at, repeat, anchor_day, anchor_month, created_at, updated_at, repeat_until, uid, href, revision,
-	rule, rule_foreign, last_end_at, shape, ical IS NOT NULL`
+	rule, rule_foreign, last_end_at, shape, read_tz, ical IS NOT NULL`
 
 // scanner is a *sql.Row or *sql.Rows.
 type scanner interface{ Scan(dest ...any) error }
@@ -120,7 +131,7 @@ func scanEvent(s scanner, extra ...any) (event, error) {
 	var lastEnd sql.NullInt64
 	dest := append([]any{&e.id, &owner, &e.title, &e.place, &e.description, &e.colour, &e.allDay, &start, &end,
 		&e.tz, &e.startAt, &e.endAt, &rep, &e.aDay, &e.aMonth, &e.created, &e.updated, &until, &uid, &href,
-		&e.revision, &rule, &e.foreign, &lastEnd, &shape, &e.kept}, extra...)
+		&e.revision, &rule, &e.foreign, &lastEnd, &shape, &e.readTZ, &e.kept}, extra...)
 	if err := s.Scan(dest...); err != nil {
 		return event{}, err
 	}

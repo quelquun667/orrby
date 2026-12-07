@@ -60,7 +60,8 @@ func readSync(ctx context.Context, q querier, owner addon.UserID) (syncRow, erro
 }
 
 // home is the zone of the collection's floating times and dates: the
-// browser's of the last change made in the web, else UTC.
+// browser's, sent apart by the page (input.HomeTZ), else UTC. A text kept
+// is read again in the zone of its columns (tz), never in this one.
 func (s syncRow) home() *time.Location {
 	if loc, ok := loadZone(s.homeTZ); ok {
 		return loc
@@ -68,7 +69,7 @@ func (s syncRow) home() *time.Location {
 	return time.UTC
 }
 
-// setHome keeps the zone of a change made in the web as the collection's.
+// setHome keeps the browser's zone, sent by the page, as the collection's.
 func setHome(ctx context.Context, q querier, owner addon.UserID, tz string) error {
 	if _, err := readSync(ctx, q, owner); err != nil {
 		return err
@@ -470,7 +471,7 @@ func (a *Addon) Query(ctx context.Context, owner addon.UserID, q addon.SyncQuery
 		if err != nil {
 			return err
 		}
-		if todoMeets(ctx, text, s.home(), rng) {
+		if todoMeets(ctx, text, columnsDerived(r).loc, rng) { // read where its columns were
 			kept = append(kept, r)
 		}
 	}

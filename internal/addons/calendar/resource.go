@@ -69,6 +69,9 @@ type derived struct {
 	up     []exception
 	// created and updated in Unix ms; 0 when the text does not say.
 	created, updated int64
+	// home is the zone the text was read in (deriveEvent's), "" for
+	// columns written in the web: the read_tz of the row.
+	home string
 }
 
 // repeat is the repeat column of d.
@@ -126,7 +129,7 @@ func (d derived) lastEnd() *int64 {
 // occurrences (recur.LegacyRule), now written as a rule.
 func derivedOf(e event, xs []exception) derived {
 	d := derived{uid: e.uid, f: e.fields, rule: e.rule, hasRule: e.hasRule, foreign: e.foreign, until: e.until,
-		shape: e.shape, xs: xs, created: e.created, updated: e.updated}
+		shape: e.shape, xs: xs, created: e.created, updated: e.updated, home: e.readTZ}
 	if !e.hasRule && e.series().repeats() {
 		d.rule = recur.Series{Start: e.start, Rule: recur.LegacyRule(e.repeat, e.until)}.Canon()
 		d.hasRule = true
@@ -496,7 +499,7 @@ func keptOf(res *calobj.Resource) []string {
 // errTooManyExceptions.
 func deriveEvent(res *calobj.Resource, home *time.Location) (derived, error) {
 	z := newZoneReader(res.Cal, home)
-	d := derived{uid: res.UID}
+	d := derived{uid: res.UID, home: home.String()}
 	var err error
 	if d.f, err = z.readFields(res.Master, nil, &d.shape); err != nil {
 		return derived{}, err

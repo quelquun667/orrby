@@ -6,7 +6,10 @@
 -- rule (recur.Rule in JSON, '' for the rows before 1.6: the repeat column
 -- alone), rule_foreign the RRULE of a device outside the subset Orrby
 -- shows, last_end_at the end of the last occurrence (NULL: no known end),
--- shape what Orrby does not show of the text (calobj.Shape in JSON).
+-- shape what Orrby does not show of the text (calobj.Shape in JSON),
+-- read_tz the zone its columns were drawn in from that text: the
+-- collection's zone at that write, kept so that a later zone of the
+-- collection does not read the same text otherwise ('' for none: UTC).
 --
 -- a_calendar_sync holds, per account, the collection: its epoch (drawn
 -- again when the Calendar is erased and added back), its seq, the floor of
@@ -24,6 +27,7 @@ ALTER TABLE a_calendar_events ADD COLUMN rule TEXT NOT NULL DEFAULT '';
 ALTER TABLE a_calendar_events ADD COLUMN rule_foreign TEXT NOT NULL DEFAULT '';
 ALTER TABLE a_calendar_events ADD COLUMN last_end_at INTEGER;
 ALTER TABLE a_calendar_events ADD COLUMN shape TEXT NOT NULL DEFAULT '';
+ALTER TABLE a_calendar_events ADD COLUMN read_tz TEXT NOT NULL DEFAULT '' CHECK (length(read_tz) <= 64);
 UPDATE a_calendar_events SET uid = id || '@orrby' WHERE uid IS NULL;
 UPDATE a_calendar_events SET href = CASE
     WHEN length(CAST(uid AS BLOB)) <= 200 AND uid NOT GLOB '*[^A-Za-z0-9@._~-]*' THEN uid || '.ics'
@@ -58,6 +62,7 @@ DROP TABLE a_calendar_gone;
 DROP TABLE a_calendar_sync;
 DROP INDEX a_calendar_by_revision;
 DROP INDEX a_calendar_by_href;
+ALTER TABLE a_calendar_events DROP COLUMN read_tz;
 ALTER TABLE a_calendar_events DROP COLUMN shape;
 ALTER TABLE a_calendar_events DROP COLUMN last_end_at;
 ALTER TABLE a_calendar_events DROP COLUMN rule_foreign;

@@ -139,7 +139,9 @@ type writeOpts struct {
 	// ceilings checks the account's ceilings and the disk (an import
 	// checks its totals at the end instead).
 	ceilings bool
-	// homeTZ, from a web write, becomes the collection's zone.
+	// homeTZ becomes the collection's zone: the browser's, sent apart by
+	// the page (input.HomeTZ), or the zone of a first import. Never the
+	// zone of the event written.
 	homeTZ string
 }
 
@@ -147,7 +149,7 @@ type writeOpts struct {
 func rowOf(d derived) event {
 	e := event{fields: d.f, repeat: d.repeat(), uid: d.uid, rule: d.rule, hasRule: d.hasRule, foreign: d.foreign,
 		lastEnd: d.lastEnd(), shape: d.shape, created: d.created, updated: d.updated,
-		aDay: d.f.start.Day, aMonth: int(d.f.start.Month)}
+		aDay: d.f.start.Day, aMonth: int(d.f.start.Month), readTZ: d.home}
 	e.until = d.series().until
 	start, end := d.f.moments()
 	e.startAt, e.endAt = msOf(start), msOf(end)
@@ -250,7 +252,7 @@ func writeItem(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.UserID
 	}
 	cols := []any{e.title, sortKey(e.title), e.place, e.description, e.colour, size, e.allDay, e.start.String(),
 		e.end.String(), e.tz, e.startAt, e.endAt, string(e.repeat), e.aDay, e.aMonth, e.created, e.updated,
-		untilText(e), e.revision, ruleColumn(e.rule, e.hasRule), e.foreign, lastEnd, shapeColumn(e.shape), text}
+		untilText(e), e.revision, ruleColumn(e.rule, e.hasRule), e.foreign, lastEnd, shapeColumn(e.shape), e.readTZ, text}
 	if prev == nil {
 		if e.id, err = insertRow(ctx, tx, &e, o.href, cols); err != nil {
 			return event{}, err
@@ -258,7 +260,8 @@ func writeItem(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.UserID
 	} else if _, err := tx.ExecContext(ctx, `UPDATE a_calendar_events SET title = ?, title_key = ?, place = ?,
 		description = ?, colour = ?, text_bytes = ?, all_day = ?, start_local = ?, end_local = ?, tz = ?,
 		start_at = ?, end_at = ?, repeat = ?, anchor_day = ?, anchor_month = ?, created_at = ?, updated_at = ?,
-		repeat_until = ?, revision = ?, rule = ?, rule_foreign = ?, last_end_at = ?, shape = ?, ical = ?, uid = ?
+		repeat_until = ?, revision = ?, rule = ?, rule_foreign = ?, last_end_at = ?, shape = ?, read_tz = ?, ical = ?,
+		uid = ?
 		WHERE id = ? AND owner_id = ?`, append(cols, e.uid, e.id, int64(owner))...); err != nil {
 		return event{}, uniqueRefusal(err)
 	}
@@ -303,8 +306,8 @@ func insertRow(ctx context.Context, tx *sql.Tx, e *event, href string, cols []an
 		res, err := tx.ExecContext(ctx, `INSERT INTO a_calendar_events (title, title_key, place, description,
 			colour, text_bytes, all_day, start_local, end_local, tz, start_at, end_at, repeat, anchor_day,
 			anchor_month, created_at, updated_at, repeat_until, revision, rule, rule_foreign, last_end_at, shape,
-			ical, uid, id, owner_id, href)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			read_tz, ical, uid, id, owner_id, href)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (id) DO NOTHING`, append(cols, uid, id, int64(e.owner), name)...)
 		if err != nil {
 			return 0, uniqueRefusal(err)
