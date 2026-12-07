@@ -260,6 +260,74 @@ An event refused by a device stays on the device, with the error: nothing is los
 - `Depth: infinity` is refused. The answer to a `PROPFIND` of a whole collection is sent as it is read, so a big calendar costs no memory: in the trial of 10,000 weekly series (2 MiB), a `calendar-query` over a year answered in 0.2 s and the `PROPFIND` of the collection in 0.1 s, and the memory did not rise.
 - A whole calendar of text counts in the same ceilings as in the web: 10,000 events or reminders and 32 MiB of text per account. An import of 10,000 series took 4.3 s and raised the server's memory by about 90 MiB for a moment: import such a file on a server with room.
 
+## When a component is closed to you
+
+An administrator can limit Calendar, Reminders and Calendar sync to chosen groups and people ([Who can use a component](addons.md#who-can-use-a-component)). Orrby then sends your device no deletion: it refuses it access. Nothing is erased on the device, and nothing on Orrby.
+
+- **Calendar sync closed to you.** Every request with your user name and a token, under `/api/v1/addons/caldav/` (`PROPFIND`, `REPORT`, `GET`, `PUT`, `DELETE`), answers `404` with `{"error":{"code":"addon_not_found","message":"No such component."}}` (`Content-Type: application/json`), the same bytes as when Calendar sync was never added. Without a token it answers `401` with `WWW-Authenticate`, as before, and `/.well-known/caldav` still answers `301`. A device cannot tell whether the component was never added or is closed to you.
+- **Calendar sync open, Calendar or Reminders closed.** A `PROPFIND` with `Depth: 1` on your calendars lists only the other collection (`207`): in the trial, only `reminders/`. A request on the path of the closed collection (`GET` of an event, `REPORT` on `events/`) answers `404` with `<O:code>caldav_not_found</O:code>`, the same as a collection that does not exist. With both closed, the list has no collection. A `MKCALENDAR` is refused, as it always is.
+- **Opened again**, the device finds everything as it left it: the ETags and the tokens did not change, so nothing is sent or downloaded twice.
+
+What vdirsyncer 0.21.0 prints, in the configuration of [vdirsyncer](#vdirsyncer) above with `collections = ["from a", "from b"]` (the text is the program's, stdout and stderr together; what is typed is not repeated, so the question and what follows share a line; the address is that of the trial). the person is Sam, and the sync worked before Calendar was closed to him:
+
+`vdirsyncer sync`, Calendar closed, exit code 1. Reminders go through, Calendar fails:
+
+```
+Syncing sam/reminders
+Syncing sam/events
+error: Unknown error occurred for sam/events: Not Found
+error: Use `-vdebug` to see the full traceback.
+```
+
+`vdirsyncer discover`, Calendar closed, answering `n` to the question, exit code 1:
+
+```
+Discovering collections for pair sam
+sam_local:
+  - "events"
+  - "reminders"
+sam_orrby:
+  - "reminders" ("Reminders")
+warning: No collection "events" found for storage sam_orrby.
+Should vdirsyncer attempt to create it? [y/N]: critical: Unable to find or create collection "events" for storage "sam_orrby". Please create the collection yourself.
+```
+
+The same, answering `y`, exit code 1: vdirsyncer tries to create `events` at Orrby, and Orrby refuses (`MKCALENDAR`), so nothing is created:
+
+```
+Discovering collections for pair sam
+sam_local:
+  - "events"
+  - "reminders"
+sam_orrby:
+  - "reminders" ("Reminders")
+warning: No collection "events" found for storage sam_orrby.
+Should vdirsyncer attempt to create it? [y/N]: error: 405, message='Method Not Allowed', url='http://127.0.0.1:18771/api/v1/addons/caldav/calendars/3/events'
+critical: Unable to find or create collection "events" for storage "sam_orrby". Please create the collection yourself.
+```
+
+`vdirsyncer sync` with Calendar open again, exit code 0 (no `discover` needed, the list it kept had not changed; nothing is copied):
+
+```
+Syncing sam/reminders
+Syncing sam/events
+```
+
+Calendar sync itself closed to Sam, `vdirsyncer sync`, exit code 1:
+
+```
+Syncing sam/events
+Syncing sam/reminders
+error: Unknown error occurred for sam/events: Not Found
+error: Use `-vdebug` to see the full traceback.
+error: Unknown error occurred for sam/reminders: Not Found
+error: Use `-vdebug` to see the full traceback.
+```
+
+The message is vdirsyncer's, and it is not specific: "Not Found" is all it can say. What it means here is that the collection is closed to you or does not exist, and the way out is to ask an administrator for the access. The 8 local `.ics` files (5 events and 3 reminders) had the same SHA-256 before the closing, during, and after the reopening: vdirsyncer erased nothing, and Orrby saw nothing created or lost. After the reopening, `vdirsyncer discover` (answering `y`) finds `events` ("Calendar") and `reminders` ("Reminders") again and saves `collections = ["events", "reminders"]`, and the next two `sync` copy nothing.
+
+Last checked for this section: 2026-12-07, on a binary built from the source of this change (`v1.6.0-30-g3098fb61`), with vdirsyncer 0.21.0 and `curl`. Not tried: Apple (iPhone, iPad, Mac), DAVx⁵ and Thunderbird: what they do with a `404` on a calendar they already know is not known here.
+
 ## Behind a reverse proxy
 
 Pass `/.well-known/caldav` to Orrby as well as `/`: on a host that also serves another application (Nextcloud, for instance), that address may go elsewhere. Do not change the path, pass the methods `PROPFIND`, `PROPPATCH`, `REPORT`, `MKCALENDAR`, `OPTIONS`, `PUT` and `DELETE` and the headers `Authorization`, `Depth`, `If-Match` and `If-None-Match` as they are, and accept a body of 1 MiB or more. The examples of [Installation](installation.md#behind-a-reverse-proxy) do. Tried on 2026-12-07 with `nginx:alpine` and `caddy:2-alpine` in front of the 1.6.0 image, their examples copied with only the host and the port changed, in plain http: through each, `/.well-known/caldav` answered `301` (to `GET` and to `PROPFIND`), `PROPFIND` and `REPORT` answered `207`, a `PUT` of 1 MiB answered `201` and came back byte for byte, a `PUT` of 1 MiB and one byte got Orrby's own `413 caldav_resource_too_large`, and vdirsyncer made a whole round through Caddy (a first sync, a change on each side, a second sync that did nothing).

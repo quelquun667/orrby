@@ -6,20 +6,22 @@ Components (addons in the code) are optional features shipped inside Orrby but a
 
 The components of this build, as the page names them and as `orrby list` names them:
 
-| Page name | `orrby list` name | What it does | More |
-| --- | --- | --- | --- |
-| Notes | `notes` | Markdown notes | [Notes](#notes) |
-| Reminders | `reminders` | Things to do, with a date and a repeat | [Reminders](#reminders) |
-| Calendar | `calendar` | Your own events | [Calendar](#calendar) |
-| Calendar sync (CalDAV) | `caldav` | Calendar and Reminders on your phone and computer | [caldav.md](caldav.md) |
-| Devices | `devices` | Send a file from one of your devices to another | [Devices](#devices) |
-| Video previews | `videopreviews` | A poster for each video; needs the Tools service | [Video previews](#video-previews) |
-| Convert | `convert` | Convert pictures and videos; needs the Tools service | [Convert](#convert-the-tools-containers-limits) |
-| Version history | `history` | Earlier versions of files, folders as they were | [Version history](#version-history) |
-| Network drive (WebDAV) | `webdav` | Mount Orrby as a drive | [webdav.md](webdav.md) |
-| Directory (AD/LDAP) | `ldap` | Sign in with and sync a directory | [directory.md](directory.md) |
-| Single sign-on (SSO) | `sso` | Sign in with OpenID Connect | [sso.md](sso.md) |
-| Import Windows rights | `ntfsimport` | Copy the permissions of a Windows share | [windows-rights.md](windows-rights.md) |
+| Page name | `orrby list` name | What it does | Who can use it | More |
+| --- | --- | --- | --- | --- |
+| Notes | `notes` | Markdown notes | yes | [Notes](#notes) |
+| Reminders | `reminders` | Things to do, with a date and a repeat | yes | [Reminders](#reminders) |
+| Calendar | `calendar` | Your own events | yes | [Calendar](#calendar) |
+| Calendar sync (CalDAV) | `caldav` | Calendar and Reminders on your phone and computer | yes | [caldav.md](caldav.md) |
+| Devices | `devices` | Send a file from one of your devices to another | yes | [Devices](#devices) |
+| Video previews | `videopreviews` | A poster for each video; needs the Tools service | yes | [Video previews](#video-previews) |
+| Convert | `convert` | Convert pictures and videos; needs the Tools service | yes | [Convert](#convert-the-tools-containers-limits) |
+| Version history | `history` | Earlier versions of files, folders as they were | yes | [Version history](#version-history) |
+| Network drive (WebDAV) | `webdav` | Mount Orrby as a drive | yes | [webdav.md](webdav.md) |
+| Directory (AD/LDAP) | `ldap` | Sign in with and sync a directory | no | [directory.md](directory.md) |
+| Single sign-on (SSO) | `sso` | Sign in with OpenID Connect | no | [sso.md](sso.md) |
+| Import Windows rights | `ntfsimport` | Copy the permissions of a Windows share | no | [windows-rights.md](windows-rights.md) |
+
+"Who can use it" says whether an administrator can limit the component to chosen groups and people: [Who can use a component](#who-can-use-a-component).
 
 ## What a component is
 
@@ -31,7 +33,7 @@ Administrators see the components in Administration, tab "Components", under two
 
 _Screenshot of 2026-11-29, 1440 x 1500, in-memory API (`npm run dev:mock`, `/admin/components?mock=ready`)._
 
-A component that is not added shows nowhere else in the app: no sidebar entry, no screen (its address `/a/<id>` is the "Page not found" page), no action on files, no result in the search palette. An added one brings its sidebar entry, its screens and its actions; the sidebar entries come from the list of added components that the app reads at sign-in and after each change.
+A component that is not added, or that an administrator closed to you ([Who can use a component](#who-can-use-a-component)), shows nowhere else in the app: no sidebar entry, no screen (its address `/a/<id>` is the "Page not found" page), no action on files, no result in the search palette. An added one brings its sidebar entry, its screens and its actions; the sidebar entries come from the list of added components that the app reads at sign-in and after each change.
 
 "Add" and "Remove" on a card only mark the change: the "Unsaved changes" bar counts them, and nothing is applied until "Save". Leaving the page with changes opens the dialog "Leave without saving?" with its three buttons, as on the other settings pages.
 
@@ -112,6 +114,146 @@ A component removed with its data kept shows "Erase the data" next to "Add". It 
 When there is nothing left to erase (another administrator, or `orrby uninstall --erase`, erased it in the meantime), the save is refused, nothing is changed, and the page reads the list again: "<Name> has no data left to erase: it was erased already, ..." (409 `addon_no_data`).
 
 An erase is sent with the state its card had when it was chosen (`"from": "removed"`, or `"added"` from the removal dialog). When the component was added again in the meantime (another administrator, `orrby install`), erasing would also delete what was created since: the whole save is refused before the copy, nothing is changed (409 `addon_changed`, log line `addon change refused`), and the page reads the list again, drops that erase and names the component: "Notes was added again since you chose to erase its data". The erase also carries the card's `addedAt` (none when the component had no row, only some data left): a component that was added again, given data and removed again in the meantime is in the same state, but adding it back moved its `addedAt` forward (a second at least), so the save is refused the same way and nothing added meanwhile is erased. The command does the same with the state and the `addedAt` read when it counted the data; a change saved while Orrby is stopped keeps those of the database, and the start refuses it (log line `pending addon change not applied`) when they differ. An erase saved while an install of the same component also waits for the start is refused at once, nothing saved (`<name> waits to be added at the next start`): that start sets its `addedAt`, unknown before.
+
+## Who can use a component
+
+Last checked: 2026-12-07, on a binary built from the source of this change (`v1.6.0-30-g3098fb61`, schema 40, local storage, a new database, `TZ=Europe/Paris`), with Alex (group Accounting), Sam (group Sales) and an administrator in no group, and the components Notes, Calendar, Reminders and Calendar sync (CalDAV) added. Two trials, with `curl` and, for CalDAV, vdirsyncer 0.21.0. The first one covered the behaviour: every path of a closed component compared with the same path of a component that was never added (status, headers except `Date`, body), the errors, the journal, the archive and its import, a list kept through a removal and dropped by an erase, an account and a group deleted while they were the last entry of a list, vdirsyncer, and 1,000 requests with and without a list. The second one ran again every command of [With the API](#with-the-api). Not tried: Apple (iPhone, iPad, Mac), DAVx⁵ and Thunderbird; a network drive (WebDAV) mounted by a client while its component is closed; a restore of a backup (covered by the tests only); the screens of this section in a browser (their words are those of `web/messages/en.json`); Video previews, Convert and Version history closed to someone, a closed component in error or waiting for the Tools service, and the closing of a Devices socket (read from the code and its tests: Tools did not run in the trial).
+
+Every component that people use has a list of who can use it. The components that serve the server (Directory, Single sign-on and Import Windows rights) have none: they are for administrators, and closing sign-in to someone would cut them off.
+
+| Component | Who can use it |
+| --- | --- |
+| Notes, Calendar, Reminders, Calendar sync (CalDAV), Video previews, Convert, Devices, Version history, Network drive (WebDAV) | the list on the card |
+| Directory (AD/LDAP), Single sign-on (SSO), Import Windows rights | no list |
+
+### Choose who
+
+In Administration > Components, each card of a component for people has a block **Who can use it**, with two choices:
+
+- **Everyone**: every account, the default. After an update to this version every component is on it, and nothing changes for anyone.
+- **Chosen groups and people**: **Add a group or a person** searches the groups and the accounts by name; each one chosen is a button with its cross (**Remove** and its name). A list holds 200 groups and people at most (**200 groups and people at most. Use a group.**); a group counts as one, whatever its members. Local groups, groups of the directory and groups filled by single sign-on all count the same.
+
+The block says how many people the list reaches: **3 people can use it**. It counts the accounts that are not disabled, once each, whether they are listed or members of a listed group. An empty list says **Nobody can use it. Add a group or a person, or choose Everyone.**, and that is allowed.
+
+A group that came from the directory and that the directory no longer has is marked **Absent from the directory**, and stays in the list.
+
+When you leave yourself out, the block warns: **You are not in this list: once saved, you will no longer see this component. You can still change the list here.** Administrators follow the list like everyone else, so an administrator who is not on it does not see the component in their menu, nor can they use it. Changing the list stays open to them, in Administration, whatever the list says.
+
+The choice is part of the page's changes: nothing is sent before **Save**, and leaving with a list changed opens the dialog of three buttons, like the rest of the page. On **Save**, the lists go first and the additions and removals after, so a component added with a list is never open to everyone, even for a moment; the list can be chosen on a card that is about to be added. If a list is refused (a person or a group that no longer exists, or more than 200), nothing else is applied, the card says why and you save again. A list takes effect at the next request of each person, a session, a token or a device alike; a request already begun (a long `REPORT`, a `PUT` of a big file) finishes.
+
+**Users** shows the result for one person, in their page, **Components**: **Can use: ...** and **No access: ...**, with **Change in Components** to go and edit.
+
+### What a person left out sees
+
+For the person, a component closed to them is a component that was never added. Every path answers what it would answer if the component were not there, the same status, the same code and the same body:
+
+- **The menu and the address.** No entry in the sidebar. `/a/notes` shows "Page not found". A page of the component that is open when you save is gone at its next call to the server (the badge of Reminders asks every 60 seconds), and the menu loses the entry at the same time.
+- **Search and links.** The Ctrl+K palette does not search the component and does not list it as unavailable. A file's panel has no group for it, and a file or a folder shows no link that this component made (the badge of a linked file, in the explorer, ignores its links too).
+- **The API.** Everything under `/api/v1/addons/<id>/` answers `404` `addon_not_found` ("No such component."), by session, by API token and by Basic (CalDAV and the drive), and before any other answer: even a component in error, or waiting for the Tools service, gives this `404`, never `503 addon_in_error`. `GET /api/v1/auth/me` does not list it. The component's own export, `/api/v1/addons/<id>/export`, answers the same `404`.
+- **Tasks.** A conversion already running when the list changes finishes, and its result is an ordinary file of the folder. A task that is only waiting, retried with **Retry** or started again after a restart is refused at its start: the Activity panel says "The component that runs this task is no longer available. Retry once it is added again."
+- **Devices.** The browser that is connected to Devices is disconnected at the next check, which runs every 10 seconds (read from the code, not run). A person who can no longer use Devices counts as signed out for that check. If the database cannot be read, a Devices socket that is already open stays open until the database is back, as a session does: this is on purpose, because closing the sockets after a few errors would also close the legitimate ones when the database is only busy.
+- **CalDAV.** See [When a component is closed to you](caldav.md#when-a-component-is-closed-to-you). `/.well-known/caldav` still answers `301` as soon as Calendar sync is added: the request has no account yet, and what follows answers `404`.
+
+A person who may use the component sees nothing of this, and nothing in their answers changes.
+
+The three components that do not keep their data by person are as follows. Take a shared folder, with Alex allowed and Sam left out:
+
+- **Video previews.** The poster of a video belongs to the file: Sam sees the same poster as Alex in the grid and in the viewer, as he sees the thumbnail of a photo. Sam does not see the duration nor the state of the preview. The rest of this choice is not written here yet.
+- **Convert.** Sam has no **Convert** in a file's menu, and the route answers `404`. The files Alex converted are files of the folder and stay. Alex converts as before.
+- **Version history.** Orrby keeps the versions of every file, including the ones Sam changes. Sam sees neither **Versions** nor **Activity** and restores nothing. Alex sees and restores all of them, those that came from a change of Sam too.
+
+### What is kept
+
+Closing a component erases nothing: its tables, its links to files, the files a device was sending, its search index and its settings stay, and the work in the background that looks after them goes on (the index of Notes, the 24-hour deletion of what Devices holds, the posters of the videos). Opening it again gives everything back, ETags included: a phone that syncs again reloads nothing.
+
+The person can still take their data out. **My account** > **My data** > the whole archive includes the part of a closed component ([Export and import your data](accounts.md#export-and-import-your-data)). A new import of that archive does not fill it: the part of the closed component is answered `not_added`, like a component that is not there, and the other parts go on. This is the case of a closed component in error or waiting for the Tools service too.
+
+**Remove** keeps the list with the data: adding the component again finds the list, and the component does not open to everyone. **Erase the data** erases the list as well: the component comes back as a component that was never added, on **Everyone**.
+
+A list never opens by accident. When an account or a group that was the last entry of a list is deleted, the list is not turned into **Everyone**: it becomes **Nobody can use it** (the card says it). A list can exist for a component that is not added yet: it applies as soon as the component is added. A group or an account deleted does not write a line `addon.access` in the journal: its own line (`user.delete`, `group.delete`) does.
+
+### What the journal says
+
+**Administration** > **Journal** writes one line for each change of a list, action `addon.access`, with the person who saved it and before and after: "{admin} opened the component {name} to everyone", "limited the component {name} to chosen groups and people", "opened the component {name} to the group {group}" and "closed the component {name} to the group {group}", and the same for a person. A save that changes nothing writes nothing. When it changes several things, the lines come in this order: the mode, then the groups, then the people.
+
+### What it costs
+
+Orrby keeps nothing in memory for this: it reads the list at every request of a component, which is why a change counts at the next request. Measured on 2026-12-07 (1,000 requests in a row on one connection, a machine at a load of 2 to 3 on 4 cores): `GET /api/v1/addons/notes/notes` answered in 0.38 ms (median) and 0.51 ms (95th percentile) with **Everyone**, and 0.48 ms and 0.64 ms with a list of 200 entries (150 accounts and 50 groups) in which the account is only a member of a listed group, the dearest case; a `PROPFIND` on a CalDAV calendar went from 0.52 ms to 0.86 ms for both its components (two lists read). That is about 0.1 ms and 0.34 ms more. The gate itself, measured on its own, takes 20 µs with **Everyone** and 239 µs with a list of 200 entries and an account in 50 groups.
+
+### What a person left out can guess
+
+A person left out gets the same answer as for a component that was never added: the same bytes, headers included (only `Date` differs), on every path of the trial, each compared with `diff`, by session, by token and by Basic. The time of the answer is not hidden: a component that is added but closed may answer a little later than one that was never added, since Orrby reads the list. A person who measures it can guess that the component **is added**; they cannot learn anything of what it holds, who may use it, nor whether they ever could.
+
+### With the API
+
+Administration > Components uses these routes; they are for administrators, by session only (an API token gets `403` `token_not_allowed`). Last checked: 2026-12-07, each command below run on the binary above (Orrby at `http://127.0.0.1:18773`, `<cookie>` the session of an administrator, `Origin` as a browser sends it).
+
+Read the list, then see how many people a draft would reach without saving it (`group=1` is the id of the group; `user=` is the id of an account; repeat them):
+
+```sh
+curl -b <cookie> -H 'Origin: http://127.0.0.1:18773' \
+  http://127.0.0.1:18773/api/v1/admin/addons/notes/access
+curl -b <cookie> -H 'Origin: http://127.0.0.1:18773' \
+  'http://127.0.0.1:18773/api/v1/admin/addons/notes/access/preview?everyone=false&group=1'
+```
+
+```
+{"id":"notes","access":{"everyone":true,"users":[],"groups":[],"people":3}}
+{"people":1,"includesYou":false}
+```
+
+Save a list. The body gives the ids; the answer gives the names. Two entries that are the same are kept once:
+
+```sh
+curl -b <cookie> -X PUT -H 'Origin: http://127.0.0.1:18773' -H 'Content-Type: application/json' \
+  -d '{"everyone":false,"users":[],"groups":[1]}' \
+  http://127.0.0.1:18773/api/v1/admin/addons/notes/access
+```
+
+```
+{"id":"notes","access":{"everyone":false,"users":[],"groups":[{"id":1,"name":"Accounting","source":"local"}],"people":1}}
+```
+
+See what one account can use, among the components that are added:
+
+```sh
+curl -b <cookie> -H 'Origin: http://127.0.0.1:18773' \
+  http://127.0.0.1:18773/api/v1/admin/users/3/addons
+```
+
+```
+{"addons":[{"id":"caldav","allowed":true},{"id":"calendar","allowed":true},{"id":"notes","allowed":false},{"id":"reminders","allowed":true}]}
+```
+
+`GET /api/v1/admin/addons` gives each component two more fields: `audience` (`"people"` or `"server"`) and `access` (the list, `null` for a component of the server). What Sam gets from Notes once it is closed to him, by cookie or by token (`Bearer`):
+
+```
+$ curl -i -b <sam's cookie> http://127.0.0.1:18773/api/v1/addons/notes/notes
+HTTP/1.1 404 Not Found
+Cache-Control: no-store
+Content-Type: application/json
+...
+Content-Length: 68
+
+{"error":{"code":"addon_not_found","message":"No such component."}}
+```
+
+Refusals, with their status and code:
+
+| What was sent | Answer |
+| --- | --- |
+| an identifier that is not a component of this build | `404` `addon_not_found`, "No such component." |
+| a component of the server (`ldap`, `sso`, `ntfsimport`) | `400` `addon_for_server`, "This component serves the server: it has no list of who can use it." |
+| an unknown field, a JSON that does not read, a preview parameter that is not a number | `400` `bad_request` |
+| `everyone: true` with entries | `422` `validation`, `{"everyone":"with_entries"}` |
+| more than 200 entries (`users` and `groups` together), in a `PUT` or in a preview, refused before anything is read | `422` `validation`, `{"entries":"too_many"}` |
+| an account that does not exist, or the id 0 | `422` `validation`, `{"users":"unknown"}` |
+| a group that does not exist | `422` `validation`, `{"groups":"unknown"}` |
+| an account that does not exist (`/admin/users/<id>/addons`) | `404` `not_found`, "No such user." |
+| an API token | `403` `token_not_allowed`, "An API token cannot be used here." |
+| an account that is not an administrator | `403` `forbidden`, "Only administrators can do this." |
+
+A disabled account can stay in a list (the page marks it **disabled**): it is not counted in the number of people. A list can hold an account that was deleted since: it is dropped from the list at the deletion.
 
 ## Commands
 

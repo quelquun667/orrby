@@ -25,6 +25,8 @@ Everything under `/api/v1`, the routes of the components (`/api/v1/addons/<id>/.
 - a route is never removed;
 - the error code of a case never changes (the body of an error is always `{"error": {"code": "...", "message": "..."}}`).
 
+One thing depends on a setting: `GET /api/v1/auth/me` lists only the components the account may use ([Who can use a component](addons.md#who-can-use-a-component)), and the routes of a component answer `404` `addon_not_found` to an account left out, as for a component that is not added. While every component is on **Everyone**, the default after an update, no answer changes, byte for byte, except the two fields that `GET /api/v1/admin/addons` gains (`audience` and `access`): those are additions.
+
 New fields, new routes, new error codes for new cases and new values of an existing field can come in any 1.x version. A change that would break a client waits for an `/api/v2`, and `/api/v1` stays served at least until the next major version.
 
 What this asks of a client:
