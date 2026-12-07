@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -17,12 +18,23 @@ type expiringSetup struct {
 	mu      sync.Mutex
 	clock   time.Time
 	printed []string
+	// slowOnce, when set, makes the next reading of the clock take slowCheck:
+	// the expiry check of the first request after the hour, which gives the
+	// other requests time to reach it too (see TestSetupCodeRenewedOnceUnderConcurrency).
+	slowOnce atomic.Bool
 }
+
+// slowCheck is long enough for every request of a concurrent test to be
+// waiting on the renewal by the time the first one finishes its check.
+const slowCheck = 50 * time.Millisecond
 
 func newExpiringSetup(t *testing.T) *expiringSetup {
 	t.Helper()
 	x := &expiringSetup{testEnv: newEnv(t), clock: time.Now()}
 	x.srv.now = func() time.Time {
+		if x.slowOnce.CompareAndSwap(true, false) {
+			time.Sleep(slowCheck)
+		}
 		x.mu.Lock()
 		defer x.mu.Unlock()
 		return x.clock
@@ -111,10 +123,17 @@ func TestSetupCodeNotRenewedWithoutRequest(t *testing.T) {
 		t.Fatalf("SetupCode() = %q, want %q until a request comes", got, old)
 	}
 	// A wrong code renews it too, and is answered "expired".
-	wantExpired(t, x.verify("AAAA-AAAA-AAAA", "192.0.2.10:4000"))
+	const client = "192.0.2.10:4000"
+	wantExpired(t, x.verify("AAAA-AAAA-AAAA", client))
 	if got := x.lines(); len(got) != 2 {
 		t.Fatalf("printed = %q, want one new line", got)
 	}
+	// That wrong code stays counted: it is neither the replaced code nor the
+	// new one, so one try fewer is left before the limiter answers 429.
+	for range setupCodeMaxPerIP - 1 {
+		wantError(t, x.verify("AAAA-AAAA-AAAA", client), http.StatusForbidden, "setup_code_invalid")
+	}
+	wantError(t, x.verify("AAAA-AAAA-AAAA", client), http.StatusTooManyRequests, "rate_limited")
 }
 
 // Requests that come together after the hour draw a single new code.
@@ -122,6 +141,7 @@ func TestSetupCodeRenewedOnceUnderConcurrency(t *testing.T) {
 	x := newExpiringSetup(t)
 	old := x.srv.SetupCode()
 	x.wait(61 * time.Minute)
+	x.slowOnce.Store(true) // the first expiry check lasts, the others queue behind it
 	const n = 24
 	answers := make([]string, n)
 	var wg sync.WaitGroup
@@ -164,4 +184,19 @@ func TestSetupCodeRenewalKeepsTheLimiter(t *testing.T) {
 	for range setupCodeMaxPerIP {
 		wantStatus(t, x.verify(fresh, other), http.StatusNoContent)
 	}
+}
+
+// The replaced code gives its count back like a right one: an installer whose
+// browser, or second tab, keeps sending it is never locked out of the new code.
+func TestSetupCodeReplacedCodeIsNotCounted(t *testing.T) {
+	x := newExpiringSetup(t)
+	const client = "192.0.2.10:4000"
+	old := x.srv.SetupCode()
+	x.wait(61 * time.Minute)
+	wantExpired(t, x.verify(old, client)) // renews the code
+	fresh := x.srv.SetupCode()
+	for range setupCodeMaxPerIP {
+		wantExpired(t, x.verify(old, client))
+	}
+	wantStatus(t, x.verify(fresh, client), http.StatusNoContent)
 }
