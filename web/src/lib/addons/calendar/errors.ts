@@ -9,8 +9,7 @@ import { ruleFieldsMessage } from '../shared/repeat.ts';
 /** The message of a ceiling or field error, or null for any other error. */
 export function errorMessage(error: unknown): string | null {
 	if (!(error instanceof ApiError)) return null;
-	// The 1.6.0 codes (#68) are not in ErrorCode of api/types.ts yet.
-	switch (error.code as string) {
+	switch (error.code) {
 		case 'calendar_too_many':
 			return m.calendar_limit_count();
 		case 'calendar_too_many_exceptions':

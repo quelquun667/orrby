@@ -6,7 +6,7 @@
  * time zones. Fictional data only.
  */
 import { ApiError } from '#lib/api/client.ts';
-import type { ErrorCode, FieldErrors } from '#lib/api/types.ts';
+import type { FieldErrors } from '#lib/api/types.ts';
 import { checkRule, ruleFromRepeat } from '../shared/repeat.ts';
 import { fold } from './view.ts';
 import type {
@@ -165,7 +165,7 @@ export function createMockRemindersApi(options: MockOptions = {}): RemindersApi 
 			if (row.ruleForeign && !input.replaceRule)
 				throw new ApiError(
 					409,
-					'reminders_foreign_rule' as ErrorCode,
+					'reminders_foreign_rule',
 					'the rule is the device’s'
 				);
 			const fields: FieldErrors = input.rule

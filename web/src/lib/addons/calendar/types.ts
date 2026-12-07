@@ -15,7 +15,7 @@ import type { DeviceFields, RuleInput } from '../shared/repeat';
  * event stays at the same local time across a change of the clocks. An event
  * over whole days (`allDay`) has its first and last days in `start` and `end`
  * (time "00:00"); its moments run from the midnight that starts the first day
- * to the one that ends the last. Years 2000 to 2999; an event lasts a year
+ * to the one that ends the last. Years 1900 to 2999; an event lasts a year
  * and a day at most.
  *
  * A repeating event: each occurrence has a key, its start on the wall clock as

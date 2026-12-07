@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { shownTitle } from '$lib/addons/shared/repeat';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import RepeatIcon from '@lucide/svelte/icons/repeat';
@@ -117,7 +118,7 @@
 	async function toggle(r: Reminder) {
 		try {
 			const next = await api.updateReminder(r.id, { done: !r.done });
-			if (!r.done && next.done) toast.success(m.reminders_done_toast({ title: r.title }));
+			if (!r.done && next.done) toast.success(m.reminders_done_toast({ title: shownTitle(r, m.device_untitled()) }));
 			else if (!r.done && next.dueAt)
 				toast.success(m.reminders_next({ when: formatDue(next.dueAt, getLocale()) }));
 			await load();
@@ -295,8 +296,8 @@
 										role="checkbox"
 										aria-checked={r.done}
 										aria-label={r.done
-											? m.reminders_mark_todo({ title: r.title })
-											: m.reminders_mark_done({ title: r.title })}
+											? m.reminders_mark_todo({ title: shownTitle(r, m.device_untitled()) })
+											: m.reminders_mark_done({ title: shownTitle(r, m.device_untitled()) })}
 										class="mt-2 grid size-5 shrink-0 place-items-center rounded-full border-2 {r.done
 											? 'border-primary bg-primary text-primary-foreground'
 											: late
@@ -321,7 +322,7 @@
 												? 'text-muted-foreground line-through'
 												: ''}"
 										>
-											{r.title}
+											{shownTitle(r, m.device_untitled())}
 										</span>
 										{#if r.dueAt || r.excerpt}
 											<span
