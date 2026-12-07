@@ -6,7 +6,8 @@
  * time zones. Fictional data only.
  */
 import { ApiError } from '#lib/api/client.ts';
-import type { FieldErrors } from '#lib/api/types.ts';
+import type { ErrorCode, FieldErrors } from '#lib/api/types.ts';
+import { checkRule, ruleFromRepeat } from '../shared/repeat.ts';
 import { fold } from './view.ts';
 import type {
 	Due,
@@ -64,6 +65,10 @@ export function createMockRemindersApi(options: MockOptions = {}): RemindersApi 
 	const stamp = () => now().toISOString();
 	function make(input: ReminderInput): Row {
 		const due = input.due ?? null;
+		const rule =
+			input.rule !== undefined
+				? input.rule
+				: ruleFromRepeat(input.repeat ?? 'none', null, due?.date ?? '');
 		return {
 			id: String(nextId++),
 			owner: 'alex',
@@ -71,7 +76,15 @@ export function createMockRemindersApi(options: MockOptions = {}): RemindersApi 
 			note: input.note ?? '',
 			due,
 			dueAt: due ? at(due) : null,
-			repeat: input.repeat ?? 'none',
+			repeat: rule?.freq ?? input.repeat ?? 'none',
+			// What the server says of where the reminder comes from (#68).
+			rule,
+			ruleForeign: null,
+			untitled: false,
+			truncated: [],
+			kept: [],
+			zone: 'known',
+			floating: false,
 			done: false,
 			doneAt: null,
 			created: stamp(),
@@ -99,6 +112,18 @@ export function createMockRemindersApi(options: MockOptions = {}): RemindersApi 
 			{ title: 'Acheter du pain' }
 		];
 		for (const input of seed) rows.push(make(input));
+		// Sent by a phone: a rule Orrby does not edit, a title it cut, alarms it keeps.
+		const phone = make({
+			title: 'Bilan trimestriel',
+			due: { date: day(5), time: '10:00', tz: 'UTC' }
+		});
+		phone.ruleForeign = 'FREQ=MONTHLY;BYDAY=MO,TU;BYSETPOS=1';
+		phone.kept = ['alarms'];
+		phone.truncated = ['title'];
+		rows.push(phone);
+		const nameless = make({ due: { date: day(1), time: '08:30', tz: 'UTC' } });
+		nameless.untitled = true;
+		rows.push(nameless);
 	}
 
 	const notFound = () => new ApiError(404, 'not_found', 'not found');
@@ -136,7 +161,25 @@ export function createMockRemindersApi(options: MockOptions = {}): RemindersApi 
 			row.dueAt = input.due ? at(input.due) : null;
 			row.anchorDay = input.due ? Number(input.due.date.slice(8)) : 0;
 		}
-		if (input.repeat !== undefined) row.repeat = input.repeat;
+		if (input.rule !== undefined) {
+			if (row.ruleForeign && !input.replaceRule)
+				throw new ApiError(
+					409,
+					'reminders_foreign_rule' as ErrorCode,
+					'the rule is the device’s'
+				);
+			const fields: FieldErrors = input.rule
+				? (checkRule(input.rule, row.due?.date ?? '') as FieldErrors)
+				: {};
+			if (Object.keys(fields).length > 0)
+				throw new ApiError(422, 'validation', 'invalid fields', { fields });
+			row.rule = input.rule;
+			row.repeat = input.rule?.freq ?? 'none';
+			if (input.replaceRule) row.ruleForeign = null;
+		} else if (input.repeat !== undefined) {
+			row.repeat = input.repeat;
+			row.rule = ruleFromRepeat(input.repeat, null, row.due?.date ?? '');
+		}
 		if (row.due === null && row.repeat !== 'none')
 			throw new ApiError(422, 'validation', 'invalid fields', {
 				fields: { repeat: 'needs_date' }

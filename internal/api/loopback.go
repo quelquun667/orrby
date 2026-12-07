@@ -64,7 +64,8 @@ var loopbackHeaders = []string{
 	"Tus-Resumable", "Upload-Length", "Upload-Offset", "Upload-Metadata", "Upload-Defer-Length",
 }
 
-// newDAVOrigin records r, a request let in with the token secret in Basic.
+// newDAVOrigin records r, a request let in with the token secret in Basic
+// on the drive's address: the calendar sync's has no loopback (#68).
 func newDAVOrigin(r *http.Request, secret string) *davOrigin {
 	o := &davOrigin{secret: secret, remoteAddr: r.RemoteAddr, host: r.Host, header: http.Header{}}
 	// Not r's context: the loopback outlives the client's cut (#292).

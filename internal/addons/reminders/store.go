@@ -5,12 +5,15 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/addon/calobj"
+	"github.com/quelquun667/orrby/internal/addon/recur"
 )
 
 // errNotFound: the reminder does not exist or the caller may not see it;
@@ -39,11 +42,28 @@ type reminder struct {
 	doneAt  sql.NullInt64
 	created int64
 	updated int64
+	// The calendar object resource (#68).
+	uid      string
+	href     string
+	hasText  bool  // a text is kept (ical): read with loadText
+	textSize int64 // its bytes
+	revision int64
+	// rule is the rule Orrby understands; nil with repeat Once, with a
+	// device's rule (ruleForeign), or for a row written before 1.6 (its
+	// repeat alone: effectiveRule).
+	rule        *recur.Rule
+	ruleForeign string
+	shape       calobj.Shape
 }
 
-// columns are the columns scan reads, in its order.
-const columns = `id, owner_id, title, note, due_local, tz, due_at, repeat, anchor_day, anchor_month,
-	done_at, created_at, updated_at`
+// columnList are the columns scan reads, in its order; {p} is the table's
+// prefix.
+const columnList = `{p}id, {p}owner_id, {p}title, {p}note, {p}due_local, {p}tz, {p}due_at, {p}repeat, {p}anchor_day,
+	{p}anchor_month, {p}done_at, {p}created_at, {p}updated_at, coalesce({p}uid, ''), coalesce({p}href, ''),
+	{p}ical IS NOT NULL, coalesce(length(CAST({p}ical AS BLOB)), 0), {p}revision, {p}rule, {p}rule_foreign, {p}shape`
+
+// columns are the columns scan reads, unprefixed.
+var columns = strings.ReplaceAll(columnList, "{p}", "")
 
 // scanner is a *sql.Row or *sql.Rows.
 type scanner interface{ Scan(dest ...any) error }
@@ -52,9 +72,10 @@ func scan(s scanner) (reminder, error) {
 	var r reminder
 	var owner int64
 	var due sql.NullString
-	var rep string
+	var rep, rule, shape string
 	if err := s.Scan(&r.id, &owner, &r.title, &r.note, &due, &r.tz, &r.dueAt, &rep, &r.aDay, &r.aMonth,
-		&r.doneAt, &r.created, &r.updated); err != nil {
+		&r.doneAt, &r.created, &r.updated, &r.uid, &r.href, &r.hasText, &r.textSize, &r.revision, &rule,
+		&r.ruleForeign, &shape); err != nil {
 		return reminder{}, err
 	}
 	r.owner, r.repeat = addon.UserID(owner), Repeat(rep)
@@ -65,7 +86,97 @@ func scan(s scanner) (reminder, error) {
 		}
 		r.due = &c
 	}
+	var err error
+	if r.rule, err = decodeRule(rule); err != nil {
+		return reminder{}, err
+	}
+	if shape != "" {
+		if err := json.Unmarshal([]byte(shape), &r.shape); err != nil {
+			return reminder{}, err
+		}
+	}
 	return r, nil
+}
+
+// ruleRow is a rule as the column rule keeps it: every field of
+// recur.Rule, WeekStart and the yearly Clamp included (the JSON of the
+// routes has neither).
+type ruleRow struct {
+	Freq      Repeat `json:"freq"`
+	Interval  int    `json:"interval"`
+	Days      []int  `json:"days,omitempty"`
+	Nth       int    `json:"nth,omitempty"`
+	NthDay    int    `json:"nthDay,omitempty"`
+	MonthDay  int    `json:"monthDay,omitempty"`
+	Clamp     bool   `json:"clamp,omitempty"`
+	Count     int    `json:"count,omitempty"`
+	Until     string `json:"until,omitempty"`
+	WeekStart int    `json:"wkst"`
+}
+
+// encodeRule is the column of a rule, "" for none.
+func encodeRule(r *recur.Rule) string {
+	if r == nil {
+		return ""
+	}
+	row := ruleRow{Freq: r.Freq, Interval: r.Interval, Nth: r.Nth, NthDay: int(r.NthDay), MonthDay: r.MonthDay,
+		Clamp: r.Clamp, Count: r.Count, WeekStart: int(r.WeekStart)}
+	for _, d := range r.Days {
+		row.Days = append(row.Days, int(d))
+	}
+	if r.Until != (Civil{}) {
+		row.Until = r.Until.Date()
+	}
+	b, _ := json.Marshal(row) // plain fields always marshal
+	return string(b)
+}
+
+// decodeRule reads the column rule; nil for "".
+func decodeRule(s string) (*recur.Rule, error) {
+	if s == "" {
+		return nil, nil
+	}
+	var row ruleRow
+	if err := json.Unmarshal([]byte(s), &row); err != nil {
+		return nil, err
+	}
+	r := recur.Rule{Freq: row.Freq, Interval: row.Interval, Nth: row.Nth, NthDay: time.Weekday(row.NthDay),
+		MonthDay: row.MonthDay, Clamp: row.Clamp, Count: row.Count, WeekStart: time.Weekday(row.WeekStart)}
+	for _, d := range row.Days {
+		r.Days = append(r.Days, time.Weekday(d))
+	}
+	if row.Until != "" {
+		u, err := ParseCivil(row.Until, "00:00")
+		if err != nil {
+			return nil, err
+		}
+		r.Until = u
+	}
+	return &r, nil
+}
+
+// encodeShape is the column shape, "" for nothing to say.
+func encodeShape(s calobj.Shape) string {
+	b, _ := json.Marshal(s) // plain fields always marshal
+	if string(b) == "{}" {
+		return ""
+	}
+	return string(b)
+}
+
+// loadText reads the kept text of a reminder.
+func loadText(ctx context.Context, q querier, id int64) ([]byte, error) {
+	var text []byte
+	err := q.QueryRowContext(ctx, `SELECT ical FROM a_reminders_reminders WHERE id = ?`, id).Scan(&text)
+	return text, err
+}
+
+// textOf is the text of r: kept, or generated from its columns.
+func textOf(ctx context.Context, q querier, r reminder) ([]byte, error) {
+	if !r.hasText {
+		return generate(r), nil
+	}
+	return loadText(ctx, q, r.id)
 }
 
 // ownedReminder reads the reminder {id} and answers errNotFound unless
@@ -132,8 +243,17 @@ var errTooMany = errors.New("reminders: too many reminders")
 // errTooMuchText: the account's reminders hold MaxBytesPerAccount bytes.
 var errTooMuchText = errors.New("reminders: too much text")
 
-// textBytes is what a reminder's text counts against the ceiling.
+// textBytes is what a reminder's text counts against the ceiling: its kept
+// text, else its title and note.
 func textBytes(title, note string) int64 { return int64(len(title) + len(note)) }
+
+// size is what r counts against the ceiling.
+func (r reminder) size() int64 {
+	if r.hasText {
+		return r.textSize
+	}
+	return textBytes(r.title, r.note)
+}
 
 // checkCeilings refuses a write that would take the account over its
 // ceilings: addCount more reminders (0 or 1) and addBytes more bytes of
@@ -167,39 +287,6 @@ func (r reminder) dueLocal() sql.NullString {
 		return sql.NullString{}
 	}
 	return sql.NullString{String: r.due.String(), Valid: true}
-}
-
-// insertReminder inserts r with a new random id, drawn again on the rare
-// collision, and returns the id.
-func insertReminder(ctx context.Context, q querier, r reminder) (int64, error) {
-	for range 8 {
-		id := newReminderID()
-		res, err := q.ExecContext(ctx, `INSERT INTO a_reminders_reminders
-			(id, owner_id, title, title_key, note, text_bytes, due_local, tz, due_at, repeat, anchor_day, anchor_month,
-			 done_at, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
-			id, int64(r.owner), r.title, sortKey(r.title), r.note, textBytes(r.title, r.note), r.dueLocal(), r.tz,
-			r.dueAt, string(r.repeat), r.aDay, r.aMonth, r.doneAt, r.created, r.updated)
-		if err != nil {
-			return 0, err
-		}
-		if k, err := res.RowsAffected(); err != nil {
-			return 0, err
-		} else if k == 1 {
-			return id, nil
-		}
-	}
-	return 0, errors.New("reminders: no free id")
-}
-
-// saveReminder writes every field of r back.
-func saveReminder(ctx context.Context, q querier, r reminder) error {
-	_, err := q.ExecContext(ctx, `UPDATE a_reminders_reminders SET title = ?, title_key = ?, note = ?, text_bytes = ?,
-		due_local = ?, tz = ?, due_at = ?, repeat = ?, anchor_day = ?, anchor_month = ?, done_at = ?, updated_at = ?
-		WHERE id = ? AND owner_id = ?`,
-		r.title, sortKey(r.title), r.note, textBytes(r.title, r.note), r.dueLocal(), r.tz, r.dueAt,
-		string(r.repeat), r.aDay, r.aMonth, r.doneAt, r.updated, r.id, int64(r.owner))
-	return err
 }
 
 // The lists of the screens.
@@ -326,9 +413,7 @@ func search(ctx context.Context, db querier, viewer addon.UserID, query string, 
 		return []hit{}, nil
 	}
 	rows, err := db.QueryContext(ctx, `
-		SELECT r.id, r.owner_id, r.title, r.note, r.due_local, r.tz, r.due_at, r.repeat, r.anchor_day,
-		       r.anchor_month, r.done_at, r.created_at, r.updated_at,
-		       snippet(a_reminders_search, 1, '', '', '…', 16)
+		SELECT `+strings.ReplaceAll(columnList, "{p}", "r.")+`, snippet(a_reminders_search, 1, '', '', '…', 16)
 		FROM a_reminders_search JOIN a_reminders_reminders r ON r.id = a_reminders_search.rowid
 		WHERE a_reminders_search MATCH ? AND r.owner_id = ?
 		ORDER BY r.done_at IS NOT NULL, bm25(a_reminders_search, 10.0, 1.0, 0.0), r.id LIMIT ?`,
@@ -340,18 +425,9 @@ func search(ctx context.Context, db querier, viewer addon.UserID, query string, 
 	out := []hit{}
 	for rows.Next() {
 		var x hit
-		var owner int64
-		var due sql.NullString
-		var rep string
-		if err := rows.Scan(&x.r.id, &owner, &x.r.title, &x.r.note, &due, &x.r.tz, &x.r.dueAt, &rep,
-			&x.r.aDay, &x.r.aMonth, &x.r.doneAt, &x.r.created, &x.r.updated, &x.snippet); err != nil {
+		var err error
+		if x.r, err = scan(withExtra{rows, &x.snippet}); err != nil {
 			return nil, err
-		}
-		x.r.owner, x.r.repeat = addon.UserID(owner), Repeat(rep)
-		if due.Valid {
-			if c, err := parseStored(due.String); err == nil {
-				x.r.due = &c
-			}
 		}
 		x.snippet = oneLine(x.snippet, 200)
 		out = append(out, x)

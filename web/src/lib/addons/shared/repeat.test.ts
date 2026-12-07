@@ -1,5 +1,15 @@
-import { describe, expect, it } from 'vitest';
-import { checkRule, defaultRule, nthOf, ruleSummary, weekdayOf, type RepeatRule } from './repeat';
+import { afterEach, describe, expect, it } from 'vitest';
+import { overwriteGetLocale } from '#lib/paraglide/runtime.js';
+import {
+	checkRule,
+	defaultRule,
+	nthOf,
+	repeatFieldMessage,
+	ruleFieldsMessage,
+	ruleSummary,
+	weekdayOf,
+	type RepeatRule
+} from './repeat';
 
 const rule = (over: Partial<RepeatRule>): RepeatRule => ({
 	freq: 'weekly',
@@ -93,48 +103,78 @@ describe('checkRule', () => {
 });
 
 describe('ruleSummary', () => {
+	// The texts are messages: they follow the language of the app.
+	afterEach(() => overwriteGetLocale(() => 'en'));
+	const say = (lang: 'fr' | 'en', r: RepeatRule, start: string) => {
+		overwriteGetLocale(() => lang);
+		return ruleSummary(r, start);
+	};
+
 	it('says the rule in French', () => {
+		expect(say('fr', rule({ interval: 2, days: ['TH', 'MO'], count: 10 }), '2026-12-07')).toBe(
+			'Toutes les 2 semaines le lundi et le jeudi, 10 fois'
+		);
 		expect(
-			ruleSummary(rule({ interval: 2, days: ['TH', 'MO'], count: 10 }), '2026-12-07', 'fr')
-		).toBe('Toutes les 2 semaines le lundi et le jeudi, 10 fois');
-		expect(
-			ruleSummary(
+			say(
+				'fr',
 				rule({ freq: 'monthly', days: [], monthly: { nth: 3, weekday: 'TU' } }),
-				'2026-12-15',
-				'fr'
+				'2026-12-15'
 			)
 		).toBe('Tous les mois le 3e mardi');
 		expect(
-			ruleSummary(
+			say(
+				'fr',
 				rule({ freq: 'monthly', days: [], monthly: { day: 31, clamp: true } }),
-				'2026-12-31',
-				'fr'
+				'2026-12-31'
 			)
 		).toBe('Tous les mois le 31, ou le dernier jour des mois plus courts');
+		// The French apostrophe is the typographic one (messages.test.ts).
 		expect(
-			ruleSummary(rule({ freq: 'yearly', days: [], until: '2030-03-01' }), '2026-03-15', 'fr')
-		).toBe("Tous les ans le 15 mars, jusqu'au 1er mars 2030");
+			say('fr', rule({ freq: 'yearly', days: [], until: '2030-03-01' }), '2026-03-15')
+		).toBe('Tous les ans le 15 mars, jusqu’au 1er mars 2030');
 	});
 	it('says the rule in English', () => {
+		expect(say('en', rule({ interval: 2, days: ['MO', 'TH'], count: 10 }), '2026-12-07')).toBe(
+			'Every 2 weeks on Monday and Thursday, 10 times'
+		);
 		expect(
-			ruleSummary(rule({ interval: 2, days: ['MO', 'TH'], count: 10 }), '2026-12-07', 'en')
-		).toBe('Every 2 weeks on Monday and Thursday, 10 times');
-		expect(
-			ruleSummary(
+			say(
+				'en',
 				rule({ freq: 'monthly', days: [], monthly: { nth: -1, weekday: 'TU' } }),
-				'2026-12-29',
-				'en'
+				'2026-12-29'
 			)
 		).toBe('Monthly on the last Tuesday');
 		expect(
-			ruleSummary(
-				rule({ freq: 'daily', days: [], interval: 3, count: 1 }),
-				'2026-12-07',
-				'en'
-			)
+			say('en', rule({ freq: 'daily', days: [], interval: 3, count: 1 }), '2026-12-07')
 		).toBe('Every 3 days, once');
-		expect(ruleSummary(rule({ freq: 'yearly', days: [] }), '2026-03-15', 'en')).toBe(
+		expect(say('en', rule({ freq: 'yearly', days: [] }), '2026-03-15')).toBe(
 			'Yearly on 15 March'
+		);
+	});
+	it('lists three days with "and" last, and says the start day of a monthly rule with none', () => {
+		expect(say('en', rule({ days: ['MO', 'WE', 'FR'] }), '2026-12-07')).toBe(
+			'Weekly on Monday, Wednesday and Friday'
+		);
+		expect(say('en', rule({ freq: 'monthly', days: [] }), '2026-12-15')).toBe(
+			'Monthly on day 15'
+		);
+	});
+});
+
+describe('the messages of the rule fields', () => {
+	it('names each field in the language of the app, and none for a code it does not know', () => {
+		overwriteGetLocale(() => 'en');
+		expect(repeatFieldMessage('rule.days', 'required')).toBe('Choose at least one day.');
+		expect(repeatFieldMessage('rule', 'start_not_occurrence', 'weekly')).toBe(
+			'The start must fall on one of the chosen days.'
+		);
+		expect(repeatFieldMessage('rule', 'start_not_occurrence', 'monthly')).toBe(
+			'The start must fall on this day of the month.'
+		);
+		expect(repeatFieldMessage('rule', 'whatever')).toBeNull();
+		expect(ruleFieldsMessage({ title: 'required' })).toBeNull();
+		expect(ruleFieldsMessage({ 'rule.count': 'invalid' })).toBe(
+			'The number of times must be from 1 to 999.'
 		);
 	});
 });

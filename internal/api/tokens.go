@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -197,15 +198,16 @@ func tokenPathAllowed(method, p string) bool {
 }
 
 // tokenMethodAllowed reports whether a token of scope may use method: a
-// `read` token has a list of what it may do (GET, HEAD, OPTIONS and WebDAV's
-// PROPFIND), never a list of what it may not. Pure.
+// `read` token has a list of what it may do (GET, HEAD, OPTIONS, WebDAV's
+// PROPFIND and CalDAV's REPORT, a read: #68), never a list of what it may
+// not. Pure.
 func tokenMethodAllowed(scope, method string) bool {
 	switch scope {
 	case tokenScopeReadWrite:
 		return true
 	case tokenScopeRead:
 		switch method {
-		case http.MethodGet, http.MethodHead, http.MethodOptions, "PROPFIND":
+		case http.MethodGet, http.MethodHead, http.MethodOptions, "PROPFIND", "REPORT":
 			return true
 		}
 	}
@@ -303,6 +305,14 @@ func (s *Server) loadAPIToken(w http.ResponseWriter, r *http.Request, next http.
 		writeError(w, http.StatusUnauthorized, "unauthenticated", "This token is not valid.")
 		return
 	}
+	// #68: the calendar sync's requests, per token. A client that loops
+	// is stopped; one that works never meets the limit (calDAVMaxPerToken).
+	if davAddonOf(r.URL.Path) == "caldav" {
+		if _, ok, wait := s.calDAVByToken.Take(strconv.FormatInt(tok.ID, 10)); !ok {
+			writeRateLimited(w, wait)
+			return
+		}
+	}
 	if apiTokenTouchDue(tok, now) {
 		if err := s.q.TouchAPIToken(r.Context(), store.TouchAPITokenParams{
 			UsedAt: sql.NullInt64{Int64: now, Valid: true}, ID: tok.ID,
@@ -338,7 +348,9 @@ func (s *Server) loadAPIToken(w http.ResponseWriter, r *http.Request, next http.
 	user.IsAdmin = false
 	sess := &session{user: user, tokenHash: tok.TokenHash, apiToken: true,
 		readOnly: !tokenMethodAllowed(tok.Scope, http.MethodPatch)}
-	if basic {
+	// The loopback to the API is the drive's only (#68: the calendar sync
+	// reads its sources through the addon host, never through the API).
+	if basic && davAddonOf(r.URL.Path) == "webdav" {
 		sess.dav = newDAVOrigin(r, secret)
 		// The loopback bound to this request ends with its handler, even
 		// one that panics, and not before (#292).

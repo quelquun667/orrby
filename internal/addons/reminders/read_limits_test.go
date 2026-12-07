@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/quelquun667/orrby/internal/addon/calobj"
 	"github.com/quelquun667/orrby/internal/addon/dataport"
 	"github.com/quelquun667/orrby/internal/addon/ical"
 )
@@ -21,37 +21,35 @@ func vtodo(lines ...string) string {
 }
 
 // TestReadTodoLimits: a to-do over the reader's limits is skipped
-// too_large, a second one of an identifier duplicate (the first kept),
-// and past dataport.MaxListed the skipped ones are only counted.
+// too_large; two to-dos of one identifier make one resource a PUT refuses
+// (two main components), skipped invalid (#68: the first was kept before
+// 1.6); a to-do without a title is now kept, "Untitled"; past
+// dataport.MaxListed the skipped ones are only counted.
 func TestReadTodoLimits(t *testing.T) {
-	now := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
 	parts := []string{
 		vtodo("UID:a", "SUMMARY:First"),
 		vtodo("UID:a", "SUMMARY:Second"),
 		vtodo("UID:b", "SUMMARY:Big", "X-A;P="+strings.Repeat("v,", ical.MaxParamValues)+"v:x"),
+		vtodo("UID:c", "SUMMARY:"),
 	}
 	for i := range dataport.MaxListed {
-		parts = append(parts, vtodo("UID:e"+strconv.Itoa(i), "SUMMARY:"))
+		parts = append(parts, vtodo("SUMMARY:no uid "+strconv.Itoa(i)))
 	}
-	f, err := readICS(strings.NewReader(todos(parts...)), 100, now, time.UTC)
-	if err != nil {
-		t.Fatal(err)
+	e := newImportEnv(t)
+	res := e.importICS(alex, "merge", todos(parts...))
+	if res.Added != 1 || len(res.Skipped) != dataport.MaxListed || res.More != 2 ||
+		res.Skipped[0] != (dataport.Skipped{Name: "First", Reason: dataport.Invalid}) ||
+		res.Skipped[1] != (dataport.Skipped{Name: "Big", Reason: dataport.TooLarge}) {
+		t.Errorf("result %+v", res)
 	}
-	if len(f.items) != 1 || f.items[0].title != "First" {
-		t.Fatalf("items %d", len(f.items))
-	}
-	if len(f.skipped) != dataport.MaxListed || f.more != 2 ||
-		f.skipped[0] != (dataport.Skipped{Name: "Second", Reason: dataport.Duplicate}) ||
-		f.skipped[1] != (dataport.Skipped{Name: "Big", Reason: dataport.TooLarge}) {
-		t.Errorf("skipped %d %v, more %d", len(f.skipped), f.skipped[:2], f.more)
-	}
+	assertConsistent(t, e.db, alex)
 }
 
 // TestReadTodoStopsWithContext: a client gone stops the reading.
 func TestReadTodoStopsWithContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := readICSIn(ctx, strings.NewReader(todos(vtodo("SUMMARY:x"))), 100, time.Now(), time.UTC)
+	err := calobj.Split(ctx, strings.NewReader(todos(vtodo("UID:x", "SUMMARY:x"))), kind, func(*calobj.Resource) error { return nil })
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v", err)
 	}

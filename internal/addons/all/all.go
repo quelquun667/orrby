@@ -10,6 +10,7 @@ package all
 
 import (
 	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/addons/caldav"
 	"github.com/quelquun667/orrby/internal/addons/calendar"
 	"github.com/quelquun667/orrby/internal/addons/convert"
 	"github.com/quelquun667/orrby/internal/addons/devices"
@@ -28,6 +29,8 @@ var builtin = []func() addon.Addon{
 	func() addon.Addon { return notes.New() },
 	func() addon.Addon { return reminders.New() },
 	func() addon.Addon { return calendar.New() },
+	// After the Calendar and the Reminders, whose sources it serves (#68).
+	func() addon.Addon { return caldav.New() },
 	func() addon.Addon { return videopreviews.New() },
 	func() addon.Addon { return history.New() },
 	func() addon.Addon { return convert.New() },

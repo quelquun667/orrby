@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/addon/calobj"
 	"github.com/quelquun667/orrby/internal/addon/dataport"
 )
 
@@ -156,39 +157,45 @@ func TestRemindersImportReplaceAndRefusals(t *testing.T) {
 	}
 }
 
-// TestRemindersFromOtherApps reads the to-dos of Apple and Thunderbird.
+// TestRemindersFromOtherApps reads the to-dos of Apple and Thunderbird
+// through the path of a PUT: what Orrby does not show (a priority,
+// sub-tasks, a list) is kept in the text, no longer listed as lost (#68).
 func TestRemindersFromOtherApps(t *testing.T) {
 	now := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
-	read := func(name string) *icsFile {
+	read := func(name string) []*incoming {
 		b, err := fs.ReadFile(os.DirFS("../../addon/ical/testdata"), name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		f, err := readICS(bytes.NewReader(b), 100, now, time.UTC)
+		var out []*incoming
+		err = calobj.Split(t.Context(), bytes.NewReader(b), kind, func(r *calobj.Resource) error {
+			out = append(out, readOne(t, string(r.Encode()), now, time.UTC))
+			return nil
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return f
+		return out
 	}
 	apple := read("apple.ics")
-	if len(apple.items) != 1 {
-		t.Fatalf("apple: %d", len(apple.items))
+	if len(apple) != 1 {
+		t.Fatalf("apple: %d", len(apple))
 	}
-	bread := apple.items[0]
+	bread := apple[0]
 	if bread.title != "Acheter du pain" || bread.due == nil || bread.due.String() != "2026-12-05T09:00" ||
-		bread.tz != "Europe/Paris" || !slices.Equal(bread.lost, []string{dataport.LostPriority}) || bread.doneAt.Valid {
+		bread.tz != "Europe/Paris" || len(bread.lost) != 0 || !slices.Contains(bread.shape.Kept, "priority") || bread.doneAt.Valid {
 		t.Errorf("bread %+v", bread)
 	}
 	tb := read("thunderbird.ics")
-	if len(tb.items) != 2 {
-		t.Fatalf("thunderbird: %d", len(tb.items))
+	if len(tb) != 2 {
+		t.Fatalf("thunderbird: %d", len(tb))
 	}
-	done, bins := tb.items[0], tb.items[1]
+	done, bins := tb[0], tb[1]
 	if !done.doneAt.Valid || done.doneAt.Int64 != time.Date(2026, 12, 2, 9, 59, 0, 0, time.UTC).UnixMilli() ||
 		done.due.String() != "2026-12-03T17:00" || len(done.lost) != 0 {
 		t.Errorf("done %+v", done)
 	}
-	if bins.repeat != Weekly || !slices.Equal(bins.lost, []string{dataport.LostSubtasks, dataport.LostList}) {
+	if bins.repeat != Weekly || len(bins.lost) != 0 || !slices.Contains(bins.shape.Kept, "subtasks") {
 		t.Errorf("bins %+v", bins)
 	}
 }

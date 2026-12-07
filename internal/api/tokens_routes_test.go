@@ -80,9 +80,17 @@ var tokenRouteDecisions = map[string]bool{
 	"PROPPATCH /api/v1/upload":                      true, // #279: WebDAV's methods reach every route of all methods; tus answers 405
 	"PROPPATCH /api/v1/upload/*":                    true, // #279: WebDAV's methods reach every route of all methods; tus answers 405
 	"UNLOCK /api/v1/public/{token}/upload":          true, // #279: WebDAV's methods reach every route of all methods; tus answers 405
+	"REPORT /api/v1/public/{token}/upload":          true, // #68: CalDAV's methods reach every route of all methods; tus answers 405
+	"MKCALENDAR /api/v1/public/{token}/upload":      true, // #68: CalDAV's methods reach every route of all methods; tus answers 405
 	"UNLOCK /api/v1/public/{token}/upload/*":        true, // #279: WebDAV's methods reach every route of all methods; tus answers 405
+	"REPORT /api/v1/public/{token}/upload/*":        true, // #68: CalDAV's methods reach every route of all methods; tus answers 405
+	"MKCALENDAR /api/v1/public/{token}/upload/*":    true, // #68: CalDAV's methods reach every route of all methods; tus answers 405
 	"UNLOCK /api/v1/upload":                         true, // #279: WebDAV's methods reach every route of all methods; tus answers 405
+	"REPORT /api/v1/upload":                         true, // #68: CalDAV's methods reach every route of all methods; tus answers 405
+	"MKCALENDAR /api/v1/upload":                     true, // #68: CalDAV's methods reach every route of all methods; tus answers 405
 	"UNLOCK /api/v1/upload/*":                       true, // #279: WebDAV's methods reach every route of all methods; tus answers 405
+	"REPORT /api/v1/upload/*":                       true, // #68: CalDAV's methods reach every route of all methods; tus answers 405
+	"MKCALENDAR /api/v1/upload/*":                   true, // #68: CalDAV's methods reach every route of all methods; tus answers 405
 	"COPY /api/v1/addons/{id}/*":                    true, // #279: the WebDAV drive
 	"LOCK /api/v1/addons/{id}/*":                    true, // #279: the WebDAV drive
 	"MKCOL /api/v1/addons/{id}/*":                   true, // #279: the WebDAV drive
@@ -90,6 +98,8 @@ var tokenRouteDecisions = map[string]bool{
 	"PROPFIND /api/v1/addons/{id}/*":                true, // #279: the WebDAV drive
 	"PROPPATCH /api/v1/addons/{id}/*":               true, // #279: the WebDAV drive
 	"UNLOCK /api/v1/addons/{id}/*":                  true, // #279: the WebDAV drive
+	"REPORT /api/v1/addons/{id}/*":                  true, // #68: the calendar sync (MKCALENDAR refused by the caldav addon)
+	"MKCALENDAR /api/v1/addons/{id}/*":              true, // #68: the calendar sync (MKCALENDAR refused by the caldav addon)
 	"CONNECT /api/v1/public/{token}/upload":         true,
 	"CONNECT /api/v1/public/{token}/upload/*":       true,
 	"CONNECT /api/v1/upload":                        true,
