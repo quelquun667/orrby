@@ -493,7 +493,9 @@ func (in *input) apply(d *derived, p parsed, now time.Time) (advanced bool, err 
 	}
 	foreign := r.ruleForeign != ""
 	switch {
-	case in.Rule.set && !ruleUnchanged(in.Rule.v, *r):
+	// A device's rule replaced by none: rule null with replaceRule, which
+	// ruleUnchanged would take for what is there (effectiveRule is nil).
+	case in.Rule.set && (!ruleUnchanged(in.Rule.v, *r) || foreign && in.ReplaceRule):
 		if foreign && !in.ReplaceRule {
 			return false, errForeignRule
 		}
