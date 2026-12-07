@@ -229,7 +229,7 @@ func reasonOf(err error) string {
 	case r.Status == http.StatusRequestEntityTooLarge:
 		return dataport.TooLarge
 	case r.Code == "caldav_date_out_of_range":
-		return "out_of_range"
+		return dataport.OutOfRange
 	}
 	return dataport.Invalid
 }

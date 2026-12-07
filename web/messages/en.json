@@ -4001,6 +4001,7 @@
 	"my_data_skip_too_large": "too big",
 	"my_data_skip_not_markdown": "not a .md file",
 	"my_data_skip_duplicate": "twice in the file",
+	"my_data_skip_out_of_range": "a date before 1900 or after 2999",
 	"my_data_skip_unsafe_name": "unsafe name",
 	"my_data_skip_invalid_name": "name refused",
 	"my_data_skip_too_deep": "folders nested too deep",

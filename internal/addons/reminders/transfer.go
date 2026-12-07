@@ -37,10 +37,6 @@ var dateOnlyClock = [2]int{9, 0}
 // written when its series has no end.
 const zoneYears = 10
 
-// skipOutOfRange is the reason of a to-do skipped for a date out of 1900
-// to 2999.
-const skipOutOfRange = "out_of_range"
-
 func put(w *ical.Writer, name string, d ical.DateTime) { w.Line(name, d.Format(), d.Params()...) }
 
 // stampOf is a DATE-TIME value of c in Unix ms (UTC, or the fallback zone
@@ -204,7 +200,7 @@ func skipReason(err error) string {
 	case ref.Status == http.StatusRequestEntityTooLarge:
 		return dataport.TooLarge
 	case ref.Code == "caldav_date_out_of_range":
-		return skipOutOfRange
+		return dataport.OutOfRange
 	}
 	return dataport.Invalid
 }

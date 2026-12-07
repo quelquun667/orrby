@@ -4059,6 +4059,7 @@
 	"my_data_skip_too_large": "trop volumineux",
 	"my_data_skip_not_markdown": "pas un fichier .md",
 	"my_data_skip_duplicate": "en double dans le fichier",
+	"my_data_skip_out_of_range": "une date avant 1900 ou après 2999",
 	"my_data_skip_unsafe_name": "nom dangereux",
 	"my_data_skip_invalid_name": "nom refusé",
 	"my_data_skip_too_deep": "trop de dossiers imbriqués",

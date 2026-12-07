@@ -252,3 +252,15 @@ func TestImportWithoutUID(t *testing.T) {
 	}
 	assertConsistent(t, e.db, alex)
 }
+
+// TestImportSkipsOutOfRange: a to-do due before 1900 is skipped with the
+// reason dataport.OutOfRange, which the import summary says in words.
+func TestImportSkipsOutOfRange(t *testing.T) {
+	e := newImportEnv(t)
+	file := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:old-1@example.com\r\nSUMMARY:Ancien\r\n" +
+		"DUE;VALUE=DATE:18991231\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+	res := e.importICS(alex, "merge", file)
+	if res.Added != 0 || len(res.Skipped) != 1 || res.Skipped[0].Reason != dataport.OutOfRange {
+		t.Errorf("import = %+v, want skipped %s", res, dataport.OutOfRange)
+	}
+}
