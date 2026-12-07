@@ -106,6 +106,22 @@ describe('the open reminder', () => {
 		);
 	});
 
+	it('does not say a zone for a date without a time', async () => {
+		await openWith({ due: { date: '2026-11-21', time: null, tz: 'America/New_York' } });
+		expect(document.querySelector('[data-slot="reminder-zone"]')).toBeNull();
+	});
+
+	it('says the zone again as soon as a time is given, and not while it is empty', async () => {
+		await openWith({ due: { date: '2026-11-21', time: '09:00', tz: 'America/New_York' } });
+		const zone = () => document.querySelector('[data-slot="reminder-zone"]');
+		const time = document.querySelector<HTMLInputElement>('#edit-time')!;
+		expect(zone()).not.toBeNull();
+		await setValue(time, '');
+		expect(zone()).toBeNull();
+		await setValue(time, '09:00');
+		expect(zone()?.textContent).toBe('New York time (America/New_York)');
+	});
+
 	it('does not say the zone when it is the browser zone', async () => {
 		await openWith({});
 		expect(document.querySelector('[data-slot="reminder-zone"]')).toBeNull();

@@ -50,9 +50,12 @@
 	let rule = $state<RepeatRule | null>(null);
 	let replaceRule = $state(false);
 	let ruleInvalid = $state(false);
-	/** The date keeps the zone it was written in until it changes: say it when it is not the browser's. */
+	/**
+	 * The date keeps the zone it was written in until it changes: say it when
+	 * it is not the browser's. A date alone has no hour to place in a zone.
+	 */
 	const zoneNote = $derived(
-		current?.due && date === current.due.date && (time || null) === current.due.time
+		current?.due && time !== '' && date === current.due.date && (time || null) === current.due.time
 			? otherZoneNote(current.due.tz, browserZone())
 			: null
 	);
