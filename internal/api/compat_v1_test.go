@@ -83,11 +83,14 @@ var apiV1Routes = map[string]v1Route{
 	"DELETE /account/tokens/{id}": {},
 	"* /addons/{id}/*":            {}, // each addon's own API: docs/compatibility.md
 
-	"GET /admin/about":                {resp: []any{typ[adminAboutJSON]()}},
-	"GET /admin/addons":               {resp: []any{typ[adminAddonsJSON]()}},
-	"POST /admin/addons/apply":        {req: []any{typ[applyAddonsJSON]()}, resp: []any{typ[adminAddonsJSON]()}},
-	"GET /admin/addons/{id}/impact":   {resp: []any{typ[AddonImpact]()}},
-	"GET /admin/addons/{id}/settings": {resp: []any{typ[addonSettingsJSON]()}},
+	"GET /admin/about":                      {resp: []any{typ[adminAboutJSON]()}},
+	"GET /admin/addons":                     {resp: []any{typ[adminAddonsJSON]()}},
+	"POST /admin/addons/apply":              {req: []any{typ[applyAddonsJSON]()}, resp: []any{typ[adminAddonsJSON]()}},
+	"GET /admin/addons/{id}/impact":         {resp: []any{typ[AddonImpact]()}},
+	"GET /admin/addons/{id}/access":         {resp: []any{typ[addonAccessResponseJSON]()}},
+	"PUT /admin/addons/{id}/access":         {req: []any{typ[addonAccessRequestJSON]()}, resp: []any{typ[addonAccessResponseJSON]()}},
+	"GET /admin/addons/{id}/access/preview": {resp: []any{typ[addonAccessPreviewJSON]()}},
+	"GET /admin/addons/{id}/settings":       {resp: []any{typ[addonSettingsJSON]()}},
 	// The body is the addon's own settings (docs/addons.md).
 	"PUT /admin/addons/{id}/settings": {resp: []any{typ[addonSettingsJSON]()}},
 	"GET /admin/audit":                {resp: []any{obj{"events": typ[[]auditEventJSON](), "nextBefore": typ[*int64]()}}},
@@ -147,6 +150,7 @@ var apiV1Routes = map[string]v1Route{
 	"PATCH /admin/users/{id}":                {req: []any{typ[updateUserRequest]()}, resp: []any{obj{"user": typ[userJSON]()}}},
 	"DELETE /admin/users/{id}":               {},
 	"GET /admin/users/{id}/access":           {resp: []any{obj{"items": typ[[]userAccessItemJSON]()}}},
+	"GET /admin/users/{id}/addons":           {resp: []any{typ[userAddonsJSON]()}},
 
 	"GET /auth/2fa": {resp: []any{obj{"enabled": typ[bool](), "available": typ[bool](),
 		"enabledAt": typ[string](), "recoveryCodesLeft": typ[int64]()}}},

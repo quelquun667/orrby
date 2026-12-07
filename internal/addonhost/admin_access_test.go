@@ -505,3 +505,22 @@ func TestAddonAccessAfterDeletions(t *testing.T) {
 		t.Errorf("added after the erase: %s", got)
 	}
 }
+
+// Saving who can use a component asks no recent confirmation, like PUT
+// /nodes/{id}/access: from a session whose confirmation no longer holds,
+// a write that asks one is refused, and the rule is still saved.
+func TestAddonAccessAsksNoConfirmation(t *testing.T) {
+	e := newAdminEnv(t, &fake{id: "notes"})
+	sam := e.idOf("sam")
+	e.exec(`UPDATE sessions SET confirmed_at = NULL`)
+	e.wantError(e.do(http.MethodPost, "/api/v1/admin/users",
+		`{"username":"ghost","password":"user-password-1","isAdmin":false}`, e.admin), http.StatusForbidden, "confirm_required")
+	e.want(e.putAccess("notes", ruleBody(false, []int64{sam}, nil)), http.StatusOK)
+	if got := e.accessOf("notes").summary(); got != "chosen u:sam g: 1" {
+		t.Fatalf("after the unconfirmed PUT: %s", got)
+	}
+	e.want(e.putAccess("notes", ruleBody(true, nil, nil)), http.StatusOK)
+	if got := e.accessOf("notes").summary(); !strings.HasPrefix(got, "everyone ") {
+		t.Fatalf("back to everyone: %s", got)
+	}
+}
