@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { createHttpApi } from '#lib/api/client.ts';
 import type { AddedAddon } from '#lib/api/types.ts';
 import { session } from '#lib/auth/session.svelte.ts';
@@ -11,7 +11,7 @@ import { addonOfPath, VISIBLE_GAP_MS, watchClosedAddons } from './gone.ts';
  * again, any other page is left alone.
  */
 let refresh: ReturnType<typeof vi.spyOn>;
-let invalidate: ReturnType<typeof vi.fn>;
+let invalidate: Mock<() => void>;
 let stop: (() => void) | null = null;
 let clock = Date.UTC(2026, 11, 7, 12, 0, 0);
 
@@ -39,7 +39,7 @@ beforeEach(() => {
 		session.addons = [entry('reminders')];
 		return true;
 	});
-	invalidate = vi.fn();
+	invalidate = vi.fn<() => void>();
 	session.addons = [entry('notes'), entry('reminders')];
 });
 

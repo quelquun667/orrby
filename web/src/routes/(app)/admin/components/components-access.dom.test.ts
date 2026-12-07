@@ -134,7 +134,10 @@ describe('Administration > Components, who can use each component', () => {
 		await pending.save();
 		await settle();
 
-		expect(saveAddonAccess.mock.calls.map((c) => c[0])).toEqual(['notes', 'reminders']);
+		expect(saveAddonAccess.mock.calls.map((c: unknown[]) => c[0])).toEqual([
+			'notes',
+			'reminders'
+		]);
 		expect(saveAddonAccess).toHaveBeenCalledWith('reminders', {
 			everyone: false,
 			users: [],

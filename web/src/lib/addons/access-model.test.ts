@@ -127,7 +127,7 @@ describe('a draft of who can use a component', () => {
 		expect(refused(422, 'validation', { entries: 'too_many' }).kind).toBe('too_many');
 		expect(refused(400, 'addon_for_server').kind).toBe('gone');
 		expect(refused(404, 'addon_not_found').kind).toBe('gone');
-		expect(refused(401, 'unauthorized').kind).toBe('session');
+		expect(refused(401, 'unauthenticated').kind).toBe('session');
 		expect(accessFailure(new ApiError(0, 'network', 'x')).kind).toBe('network');
 		expect(accessFailure(new Error('boom')).kind).toBe('other');
 	});
