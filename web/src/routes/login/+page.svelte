@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError, MOCK_API } from '#lib/api/index.ts';
+	import { isOriginRefused, originRefusedMessage } from '#lib/api/origin-refused.ts';
 	import { safeNext } from '#lib/auth/guard.ts';
 	import { keepSso, ssoAfterError } from '#lib/auth/sso-kept.ts';
 	import type { SsoPublicInfo } from '#lib/api/types.ts';
@@ -124,6 +125,8 @@
 		busy: m.login_error_busy,
 		network: m.err_network,
 		generic: m.err_generic,
+		// #90: the page's address is not the one the server receives (a proxy).
+		origin: originRefusedMessage,
 		expired: m.login_code_expired,
 		directory: m.login_error_directory,
 		sso_failed: m.login_sso_failed,
@@ -203,6 +206,8 @@
 				problem = 'busy';
 			} else if (error instanceof ApiError && error.code === 'network') {
 				problem = 'network';
+			} else if (isOriginRefused(error)) {
+				problem = 'origin';
 			} else {
 				problem = 'generic';
 			}
