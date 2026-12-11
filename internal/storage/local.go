@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Local stores objects in a folder: <root>/objects/<first 2 characters of
@@ -33,7 +34,33 @@ func NewLocal(root string) (*Local, error) {
 			return nil, fmt.Errorf("storage: create %s: %w", dir, err)
 		}
 	}
+	sweepTemp(filepath.Join(root, "tmp"), time.Now().Add(-tempMaxAge))
 	return &Local{root: root}, nil
+}
+
+// tempMaxAge is the age past which a put-* or copy-* file of <root>/tmp is
+// one a stop of Orrby left in the middle of a Put or a Copy: a write in
+// progress keeps its file's time fresh, and nothing else is written there
+// (the unfinished uploads live in their own folder).
+const tempMaxAge = 24 * time.Hour
+
+// sweepTemp deletes the put-* and copy-* files of dir last written before
+// before: they are never renamed into place, and they fill the disk outside
+// any quota. A folder, a link or any other name is left as it is.
+func sweepTemp(dir string, before time.Time) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range ents {
+		name := e.Name()
+		if !e.Type().IsRegular() || !strings.HasPrefix(name, "put-") && !strings.HasPrefix(name, "copy-") {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.ModTime().Before(before) {
+			_ = os.Remove(filepath.Join(dir, name))
+		}
+	}
 }
 
 func (l *Local) path(key string) (string, error) {
