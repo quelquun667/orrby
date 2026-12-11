@@ -57,7 +57,7 @@ function copyWithTextarea(text: string): boolean {
 		'position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;pointer-events:none';
 	copyHost(active).appendChild(area);
 
-	let ok = false;
+	let ok: boolean;
 	try {
 		area.focus({ preventScroll: true });
 		area.select();
