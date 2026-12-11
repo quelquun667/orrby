@@ -29,8 +29,7 @@ describe('canCopyEntries', () => {
 	});
 });
 
-const copyItem = () =>
-	menuItems().find((item) => item.textContent?.includes(m.clip_menu_copy()))!;
+const copyItem = () => menuItems().find((item) => item.textContent?.includes(m.clip_menu_copy()))!;
 
 describe('the Copy of the menu of a row', () => {
 	it('is greyed on a passage', () => {

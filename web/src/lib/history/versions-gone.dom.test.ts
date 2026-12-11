@@ -5,8 +5,17 @@ import VersionsSection from './VersionsSection.svelte';
 
 /* The file leaves while its versions load (the selection changed): nothing throws (#98 review, C10). */
 const entry = {
-	id: 'f1', spaceId: 1, parentId: null, mime: 'application/pdf', thumbnail: 'none', kind: 'pdf',
-	name: 'report.pdf', bytes: 10, format: 'PDF', modifiedAt: new Date(0), createdAt: new Date(0)
+	id: 'f1',
+	spaceId: 1,
+	parentId: null,
+	mime: 'application/pdf',
+	thumbnail: 'none',
+	kind: 'pdf',
+	name: 'report.pdf',
+	bytes: 10,
+	format: 'PDF',
+	modifiedAt: new Date(0),
+	createdAt: new Date(0)
 } as FileEntry;
 
 let mounted: object[] = [];

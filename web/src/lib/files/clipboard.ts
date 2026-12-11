@@ -31,10 +31,7 @@ export interface Clip {
  * only goes through, #321) and a level without reading (`none`, `drop`) have
  * none.
  */
-export function canCopyEntries(
-	entries: readonly { passage?: boolean }[],
-	access: string
-): boolean {
+export function canCopyEntries(entries: readonly { passage?: boolean }[], access: string): boolean {
 	if (entries.length === 0 || access === 'none' || access === 'drop') return false;
 	return entries.every((entry) => entry.passage !== true);
 }

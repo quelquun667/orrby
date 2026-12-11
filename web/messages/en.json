@@ -4652,7 +4652,12 @@
 	"task_files_copy_title_root": "Copy to the root of the space",
 	"task_files_copy_done": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural", "local countExact = count: number", "input size"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countExact = count: number",
+				"input size"
+			],
 			"selectors": ["countExact", "countPlural"],
 			"match": {
 				"countExact=0, countPlural=*": "No files copied",

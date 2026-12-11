@@ -51,7 +51,9 @@ afterEach(() => {
 
 describe('the answers given to the questions of a copy', () => {
 	it('are kept when a 404 sends the items one by one: no question is asked twice', async () => {
-		const ask = vi.spyOn(conflictPrompt, 'ask').mockResolvedValue({ choice: 'keep', all: false });
+		const ask = vi
+			.spyOn(conflictPrompt, 'ask')
+			.mockResolvedValue({ choice: 'keep', all: false });
 		copyNodes.mockImplementation(async (request: CopyRequest) => {
 			const answered = request.onConflict ?? {};
 			const open = ['n1', 'n2'].filter((id) => request.ids.includes(id) && !answered[id]);
@@ -77,7 +79,9 @@ describe('the answers given to the questions of a copy', () => {
 			for (const key of Object.keys(request.onConflict ?? {})) {
 				if (!request.ids.includes(key)) throw new ApiError(422, 'validation', 'invalid');
 			}
-			const open = ['a', 'b'].filter((id) => request.ids.includes(id) && !request.onConflict?.[id]);
+			const open = ['a', 'b'].filter(
+				(id) => request.ids.includes(id) && !request.onConflict?.[id]
+			);
 			if (open.length > 0) throw taken(...open);
 			if (request.ids.length > 1 && request.ids.includes('c')) {
 				throw new ApiError(404, 'not_found', '');
@@ -87,7 +91,16 @@ describe('the answers given to the questions of a copy', () => {
 		});
 		await copyEntries([item('a'), item('b'), item('c')], target);
 		const refused = copyNodes.mock.results.filter((r) => r.type === 'throw');
-		expect(refused.every((r) => !(r.value instanceof ApiError && r.value.status === 422 && r.value.message === 'invalid'))).toBe(true);
+		expect(
+			refused.every(
+				(r) =>
+					!(
+						r.value instanceof ApiError &&
+						r.value.status === 422 &&
+						r.value.message === 'invalid'
+					)
+			)
+		).toBe(true);
 	});
 });
 
