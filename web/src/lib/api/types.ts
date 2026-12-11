@@ -325,6 +325,7 @@ export type ServerErrorCode =
 	| 'upload_busy'
 	| 'restore_storage_unreachable'
 	| 'backup_passphrase_wrong'
+	| 'backup_passphrase_needed'
 	| 'backup_invalid'
 	| 'backup_too_new'
 	| 'backup_not_found'
