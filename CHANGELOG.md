@@ -10,6 +10,12 @@ published.
 
 ## [Unreleased]
 
+### Changed
+
+- A new account password can no longer contain the username, repeat a few
+  characters, or be one of the most used passwords. Passwords already set
+  keep working ([The password of an account](docs/accounts.md#the-password-of-an-account)).
+
 ## [1.7.0] - 2026-12-08
 
 An administrator can now choose who can use each component that people use.
