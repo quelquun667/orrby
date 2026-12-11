@@ -1,5 +1,6 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '#lib/api/client.ts';
 import { api } from '#lib/api/index.ts';
 import type { PasswordRules, User } from '#lib/api/types.ts';
 import { kindsInWords, passwordHint } from '#lib/auth/kinds.ts';
@@ -94,6 +95,49 @@ describe('the help under the new password', () => {
 		expect(document.body.textContent).toContain(
 			m.share_err_password_missing({ kinds: kindsInWords(['upper', 'digit', 'special']) })
 		);
+	});
+});
+
+describe('an account password the rule refuses', () => {
+	async function submit(password: string) {
+		type('own-current', 'old password value');
+		type('own-new', password);
+		type('own-repeat', password);
+		document
+			.querySelector('form')!
+			.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
+		await settle();
+	}
+
+	it('says that the password holds the username, before asking the server', async () => {
+		const change = vi.spyOn(api.teams.passwords, 'changeOwnPassword');
+		await open(defaults);
+		await submit('here is sam in a sentence');
+		expect(document.body.textContent).toContain(m.err_password_has_username());
+		expect(change).not.toHaveBeenCalled();
+	});
+
+	it('says that the password repeats the same characters, before asking the server', async () => {
+		const change = vi.spyOn(api.teams.passwords, 'changeOwnPassword');
+		await open(defaults);
+		await submit('abababababababab');
+		expect(document.body.textContent).toContain(m.err_password_repetitive({ min: 5 }));
+		expect(change).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['common', () => m.err_password_common()],
+		['has_username', () => m.err_password_has_username()],
+		['repetitive', () => m.err_password_repetitive({ min: 5 })]
+	])('says why the server refused it (%s)', async (code, wording) => {
+		vi.spyOn(api.teams.passwords, 'changeOwnPassword').mockRejectedValue(
+			new ApiError(422, 'validation', 'Some fields are invalid.', {
+				fields: { newPassword: code }
+			})
+		);
+		await open(defaults);
+		await submit('a long and steady sentence');
+		expect(document.body.textContent).toContain(wording());
 	});
 });
 
