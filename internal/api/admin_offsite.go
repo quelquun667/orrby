@@ -88,6 +88,12 @@ func (s *Server) offsiteState(ctx context.Context) (offsiteStateJSON, error) {
 	if ok, err := s.backupSettingJSON(ctx, offsiteBucketKey, &bucket); err != nil {
 		return offsiteStateJSON{}, err
 	} else if ok {
+		// A listing saved by an older version has no protection.
+		for i := range bucket.Archives {
+			if bucket.Archives[i].Protection == "" {
+				bucket.Archives[i].Protection = backupProtectionUnknown
+			}
+		}
 		out.Bucket = &bucket
 	}
 	return out, nil

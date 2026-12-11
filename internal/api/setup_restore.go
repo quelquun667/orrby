@@ -471,7 +471,7 @@ func restoreBaseURLOf(req *string, env string) (string, *apiError) {
 	if err != nil {
 		return "", &apiError{status: http.StatusBadRequest, code: "validation",
 			message: "The address must look like https://files.example.com.",
-			fields: map[string]string{"baseUrl": auth.FieldInvalid}}
+			fields:  map[string]string{"baseUrl": auth.FieldInvalid}}
 	}
 	return v, nil
 }

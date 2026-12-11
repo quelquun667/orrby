@@ -94,8 +94,8 @@ func fileSum(t *testing.T, path string) string {
 	return hex.EncodeToString(s[:])
 }
 
-// restoredServer is a server restored by the assistant, opened again.
-type restoredServer struct {
+// openRestoredServer is a server restored by the assistant, opened again.
+type openRestoredServer struct {
 	conn     *sql.DB
 	files    *storage.Local
 	dataDir  string
@@ -106,7 +106,7 @@ type restoredServer struct {
 // does: the manifest asked with passphrase "" first, then with pass when
 // it says backup_passphrase_needed, then the restore (with baseURL, when
 // set), then the restart.
-func restoreByAssistant(t *testing.T, archive []byte, pass string, baseURL *string) restoredServer {
+func restoreByAssistant(t *testing.T, archive []byte, pass string, baseURL *string) openRestoredServer {
 	t.Helper()
 	dataDir := t.TempDir()
 	var restarts atomic.Int32
@@ -145,10 +145,10 @@ func restoreByAssistant(t *testing.T, archive []byte, pass string, baseURL *stri
 		t.Fatal(err)
 	}
 	// The first start writes "restore done", with the protection.
-	if _, err := PauseOffsiteAfterRestore(t.Context(), conn, slog.New(slog.DiscardHandler), "", audit.Event{Action: audit.BackupRestore}); err != nil {
+	if _, err := PauseOffsiteAfterRestore(t.Context(), conn, slog.New(slog.DiscardHandler), "", audit.Event{At: time.Now(), Action: audit.BackupRestore}); err != nil {
 		t.Fatal(err)
 	}
-	return restoredServer{conn: conn, files: files, dataDir: dataDir, manifest: got}
+	return openRestoredServer{conn: conn, files: files, dataDir: dataDir, manifest: got}
 }
 
 func TestServerBackupEndToEndOpen(t *testing.T) {
@@ -172,7 +172,7 @@ func TestServerBackupEndToEndOpen(t *testing.T) {
 	re := restoreByAssistant(t, enc, e2ePass, nil)
 
 	// The manifests: the same but the protection.
-	for name, r := range map[string]restoredServer{"open": ro, "passphrase": re} {
+	for name, r := range map[string]openRestoredServer{"open": ro, "passphrase": re} {
 		m, _ := r.manifest["manifest"].(map[string]any)
 		t.Logf("%s: protection %v, manifest.protection %v, manifest.base_url %v, accounts %v, objects %v",
 			name, r.manifest["protection"], m["protection"], m["base_url"], m["accounts"], m["objects"])
@@ -234,7 +234,7 @@ func TestServerBackupEndToEndOpen(t *testing.T) {
 	}
 	// The key, and each object.
 	keySum := fileSum(t, a.srv.secretKeyPath)
-	for name, r := range map[string]restoredServer{"open": ro, "passphrase": re} {
+	for name, r := range map[string]openRestoredServer{"open": ro, "passphrase": re} {
 		if got := fileSum(t, filepath.Join(r.dataDir, "secret.key")); got != keySum {
 			t.Errorf("%s: secret.key differs", name)
 		}

@@ -15,13 +15,13 @@ import (
 // leave no object behind: the restore's resume skips an object "already
 // there, of the same size", and would never mend a partial one.
 
-// failingReader gives n bytes, then err.
-type failingReader struct {
+// partReader gives n bytes, then err.
+type partReader struct {
 	n   int
 	err error
 }
 
-func (f *failingReader) Read(p []byte) (int, error) {
+func (f *partReader) Read(p []byte) (int, error) {
 	if f.n == 0 {
 		return 0, f.err
 	}
@@ -41,7 +41,7 @@ func TestLocalPutOfAFailingReaderLeavesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := guardKey
-	if _, err := l.Put(t.Context(), key, &failingReader{n: 3 << 16, err: errDamagedBlock}); !errors.Is(err, errDamagedBlock) {
+	if _, err := l.Put(t.Context(), key, &partReader{n: 3 << 16, err: errDamagedBlock}); !errors.Is(err, errDamagedBlock) {
 		t.Fatalf("Put = %v, want the reader's error", err)
 	}
 	if _, err := l.Stat(t.Context(), key); !errors.Is(err, ErrNotFound) {
@@ -51,7 +51,7 @@ func TestLocalPutOfAFailingReaderLeavesNothing(t *testing.T) {
 		t.Errorf("temporary files left: %d", len(left))
 	}
 	// The resume: the whole object goes in.
-	if n, err := l.Put(t.Context(), key, io.LimitReader(&failingReader{n: 3 << 16}, 3<<16)); err != nil || n != 3<<16 {
+	if n, err := l.Put(t.Context(), key, io.LimitReader(&partReader{n: 3 << 16}, 3<<16)); err != nil || n != 3<<16 {
 		t.Fatalf("Put again = %d, %v", n, err)
 	}
 }
@@ -61,7 +61,7 @@ func TestLocalPutOfAFailingReaderLeavesNothing(t *testing.T) {
 func TestS3PutOfAFailingReaderLeavesNothing(t *testing.T) {
 	t.Parallel()
 	s, rec := newRecordedS3(t)
-	if _, err := s.Put(t.Context(), guardKey, &failingReader{n: 3 << 16, err: errDamagedBlock}); err == nil {
+	if _, err := s.Put(t.Context(), guardKey, &partReader{n: 3 << 16, err: errDamagedBlock}); err == nil {
 		t.Fatal("Put of a failing reader succeeded")
 	}
 	rec.mu.Lock()

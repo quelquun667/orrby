@@ -111,17 +111,17 @@ func TestRestoreBaseURLOf(t *testing.T) {
 		env, out string
 		bad      bool
 	}{
-		"absent: the backup's":        {nil, "", "", false},
-		"set: normalized":             {s("https://files.example.com:443/"), "", "https://files.example.com", false},
-		"http with a port":            {s("http://192.0.2.7:8080"), "", "http://192.0.2.7:8080", false},
-		"env set: ignored":            {s("https://other.example.com"), "https://env.example.com", "", false},
-		"env set, even a bad one":     {s("ftp://x"), "https://env.example.com", "", false},
-		"a path":                      {s("https://files.example.com/orrby"), "", "", true},
-		"a query":                     {s("https://files.example.com/?a=1"), "", "", true},
-		"no scheme":                   {s("files.example.com"), "", "", true},
-		"empty":                       {s(""), "", "", true},
-		"a user":                      {s("https://alex@files.example.com"), "", "", true},
-		"another scheme":              {s("javascript:alert(1)"), "", "", true},
+		"absent: the backup's":    {nil, "", "", false},
+		"set: normalized":         {s("https://files.example.com:443/"), "", "https://files.example.com", false},
+		"http with a port":        {s("http://192.0.2.7:8080"), "", "http://192.0.2.7:8080", false},
+		"env set: ignored":        {s("https://other.example.com"), "https://env.example.com", "", false},
+		"env set, even a bad one": {s("ftp://x"), "https://env.example.com", "", false},
+		"a path":                  {s("https://files.example.com/orrby"), "", "", true},
+		"a query":                 {s("https://files.example.com/?a=1"), "", "", true},
+		"no scheme":               {s("files.example.com"), "", "", true},
+		"empty":                   {s(""), "", "", true},
+		"a user":                  {s("https://alex@files.example.com"), "", "", true},
+		"another scheme":          {s("javascript:alert(1)"), "", "", true},
 	} {
 		out, ae := restoreBaseURLOf(tc.req, tc.env)
 		if out != tc.out || (ae != nil) != tc.bad {
@@ -171,14 +171,14 @@ func TestAdminBackupDownloadOpen(t *testing.T) {
 }
 
 // The personal export never takes no_passphrase (readExportPassphrase).
-func TestPersonalExportRefusesNoPassphrase(t *testing.T) {
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/account/export", strings.NewReader(`{"no_passphrase":true}`))
+func TestBackupFlagNotForPersonalExport(t *testing.T) {
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/account/export", strings.NewReader(`{"no_passphrase":true}`))
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	if _, ok := readExportPassphrase(w, r); ok || w.Code != http.StatusBadRequest {
 		t.Errorf("JSON no_passphrase: ok %v, %d %s", ok, w.Code, w.Body.String())
 	}
-	r = httptest.NewRequest(http.MethodPost, "/api/v1/account/export", strings.NewReader("no_passphrase=1"))
+	r = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/account/export", strings.NewReader("no_passphrase=1"))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w = httptest.NewRecorder()
 	if p, ok := readExportPassphrase(w, r); !ok || p != "" || exportPassphraseError(p) == nil {
@@ -263,7 +263,7 @@ func TestAdminBackupFolderOpen(t *testing.T) {
 	// While it runs, the schedule goes back to a passphrase: the PUT does
 	// not wait, the running backup stays open, the next one has the
 	// passphrase.
-	o.srv.now = func() time.Time { return time.Now().Add(time.Hour) }
+	o.srv.now = func() time.Time { return time.Now().Add(2 * time.Second) }
 	o.during = func() {
 		wantStatus(t, o.schedule(onSchedule()), http.StatusOK)
 	}
@@ -272,7 +272,7 @@ func TestAdminBackupFolderOpen(t *testing.T) {
 	if n := o.count(`SELECT count(*) FROM audit_log WHERE action = 'backup.folder' AND json_extract(details, '$.protection') = 'none'`); n != 2 {
 		t.Errorf("the running backup did not stay open: %d lines none", n)
 	}
-	o.srv.now = func() time.Time { return time.Now().Add(2 * time.Hour) }
+	o.srv.now = func() time.Time { return time.Now().Add(4 * time.Second) }
 	writes := o.fake.writes
 	wantStatus(t, o.runNow(), http.StatusAccepted)
 	if o.fake.writes != writes+1 || o.opens != 2 {
@@ -358,7 +358,7 @@ func TestMarkRestoredDB(t *testing.T) {
 	if err := kconn.QueryRowContext(t.Context(), `SELECT value FROM settings WHERE key = ?`, restoreBaseURLSetting).Scan(&v); err != nil || v != "https://old.example.com" {
 		t.Errorf("kept: base_url %q, %v", v, err)
 	}
-	if _, err := PauseOffsiteAfterRestore(t.Context(), conn, slog.New(slog.DiscardHandler), "", audit.Event{Action: audit.BackupRestore}); err != nil {
+	if _, err := PauseOffsiteAfterRestore(t.Context(), conn, slog.New(slog.DiscardHandler), "", audit.Event{At: time.Now(), Action: audit.BackupRestore}); err != nil {
 		t.Fatal(err)
 	}
 	if got(restoreProtectionKey) != "" {

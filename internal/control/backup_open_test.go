@@ -84,7 +84,7 @@ func TestBackupNoPassphraseWarns(t *testing.T) {
 func TestBackupCheckOpenAsksNothing(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "open.orrby")
-	f, err := os.Create(path)
+	f, err := os.Create(path) //nolint:gosec // G304: the test's own folder
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,15 +107,17 @@ func TestBackupCheckOpenAsksNothing(t *testing.T) {
 			return "", errors.New("no")
 		},
 	})
-	if code != ExitFailed || !strings.Contains(errOut.String(), "This is not an Orrby server backup") {
+	// Not a tar inside: "incomplete"; never a question about a passphrase.
+	if code != ExitFailed || !strings.Contains(errOut.String(), "The backup is incomplete") || strings.Contains(errOut.String(), "passphrase") {
 		t.Errorf("code %d, stderr %q", code, errOut.String())
 	}
 	// A recipient of a newer Orrby: "newer version", without a question.
 	newer := filepath.Join(dir, "newer.orrby")
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) //nolint:gosec // G304: the test's own folder
 	if err != nil {
 		t.Fatal(err)
 	}
+	//nolint:gosec // G703: the test's own folder
 	if err := os.WriteFile(newer, bytes.Replace(raw, []byte("-> orrby-open "), []byte("-> orrby-zzzz "), 1), 0o600); err != nil {
 		t.Fatal(err)
 	}

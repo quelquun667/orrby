@@ -623,7 +623,10 @@ func (s *Server) offsiteListing(ctx context.Context, bucket offsiteBucket) *offs
 	out := &offsiteBucketJSON{SeenAt: s.now().UTC(), Archives: []backupArchiveJSON{}}
 	for _, o := range objs {
 		if at, ok := serverbackup.ParseName(o.Name); ok {
-			out.Archives = append(out.Archives, backupArchiveJSON{Name: o.Name, Size: o.Size, CreatedAt: at.UTC()})
+			// The bucket is not read: the folder's file of that name, sent as
+			// it is, says the protection; "unknown" when it is gone.
+			out.Archives = append(out.Archives, backupArchiveJSON{Name: o.Name, Size: o.Size, CreatedAt: at.UTC(),
+				Protection: archiveProtection(filepath.Join(s.backupDir, o.Name))})
 		}
 	}
 	slices.SortFunc(out.Archives, func(a, b backupArchiveJSON) int { return b.CreatedAt.Compare(a.CreatedAt) })
