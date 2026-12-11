@@ -2430,7 +2430,17 @@
 			}
 		}
 	],
-	"upload_total_left": "Environ {time} restantes",
+	"upload_total_left": [
+		{
+			"declarations": ["input count", "input time", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Environ {time} restante",
+				"countPlural=other": "Environ {time} restantes",
+				"countPlural=many": "Environ {time} restantes"
+			}
+		}
+	],
 	"upload_time_left": "{time} restant",
 	"upload_error_file_type": "{name} n’a pas été envoyé : ce type de fichier n’est pas autorisé ici.",
 	"user_menu_label": "Menu du compte",

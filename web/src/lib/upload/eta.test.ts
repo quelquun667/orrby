@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+	ETA_SMOOTHING,
+	ETA_STALL_MS,
 	ETA_REFRESH_MS,
 	ETA_START,
 	ETA_WARMUP_MS,
@@ -166,5 +168,59 @@ describe('stepEta', () => {
 		];
 		// The bytes alone would say about 1 s; the files say 30 s.
 		expect(forecast(samples, 300 * 20 * KB, 300)).toBeCloseTo(30, 5);
+	});
+});
+
+describe('smoothing and stalls', () => {
+	const sample = (time: number, bytes: number) => ({ time, bytes, files: 0 });
+
+	it('moves the shown time only part of the way to the new forecast', () => {
+		// 1,000 bytes a second; 60,000 bytes left means 60 s; the shown value was 100 s, 6 s ago.
+		const state: EtaState = {
+			samples: [sample(0, 0), sample(4000, 4000)],
+			shown: 100,
+			shownAt: 0,
+			progressAt: 4000
+		};
+		const next = stepEta(state, {
+			now: 6000,
+			bytesDone: 6000,
+			filesDone: 0,
+			bytesLeft: 60_000,
+			filesLeft: 1,
+			moving: true
+		});
+		const projected = 100 - 6;
+		expect(ETA_SMOOTHING).toBe(0.35);
+		expect(next.shown).toBeCloseTo(projected + 0.35 * (60 - projected), 6);
+	});
+
+	it('says nothing after 10 s without a byte, and again as soon as bytes come', () => {
+		let state: EtaState = {
+			samples: [sample(0, 0), sample(4000, 4000)],
+			shown: 50,
+			shownAt: 4000,
+			progressAt: 4000
+		};
+		const at = (now: number, bytesDone: number) =>
+			stepEta(state, {
+				now,
+				bytesDone,
+				filesDone: 0,
+				bytesLeft: 60_000,
+				filesLeft: 1,
+				moving: true
+			});
+		// Nine seconds of nothing: still shown.
+		state = at(4000 + ETA_STALL_MS - 1000, 4000);
+		expect(state.shown).not.toBeNull();
+		// Ten seconds of nothing: gone.
+		state = at(4000 + ETA_STALL_MS, 4000);
+		expect(state.shown).toBeNull();
+		state = at(4000 + ETA_STALL_MS + 1000, 4000);
+		expect(state.shown).toBeNull();
+		// Bytes again: back at once.
+		state = at(4000 + ETA_STALL_MS + 2000, 5000);
+		expect(state.shown).not.toBeNull();
 	});
 });

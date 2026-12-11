@@ -96,6 +96,28 @@ function statusOf(error: Error): number {
 }
 
 /**
+ * Whether the server has finished the upload at `url`: a HEAD on a finished
+ * upload answers 204 with `Orrby-Node-Id` (the id of the file it made); on
+ * one still going it has no such header, and on one that was ended, 404.
+ * Null when it is not finished, or cannot be told.
+ */
+export async function finishedNodeId(
+	httpStack: tus.HttpStack | undefined,
+	url: string
+): Promise<string | null> {
+	if (!httpStack) return null;
+	try {
+		const request = httpStack.createRequest('HEAD', url);
+		request.setHeader('Tus-Resumable', '1.0.0');
+		const response = await request.send(null);
+		if (response.getStatus() !== 204) return null;
+		return response.getHeader(UPLOAD_NODE_HEADER) || null;
+	} catch {
+		return null;
+	}
+}
+
+/**
  * The real engine: tus 1.0 with tus-js-client. Unfinished uploads are kept in
  * localStorage (its default), so a file sent again after a page reload
  * continues where the server stopped.
@@ -112,6 +134,12 @@ export function createTusEngine(finalizeDeps: FinalizeDeps = realDeps): UploadEn
 			let resumed: tus.PreviousUpload | undefined;
 			// Set while the server finishes the file: aborting it stops the wait.
 			let finalizing: AbortController | null = null;
+			// The creation request that carries the whole file is on its way.
+			let creating = false;
+			// Stopped for good: a busy answer to the ending of the upload is not tried again.
+			let cancelling = false;
+			// Stopped, but its creation in flight was left to finish: no second try of it.
+			let finishingAlone = false;
 
 			/** The server is finishing the file: wait for it instead of failing. */
 			async function finalize(url: string) {
@@ -150,22 +178,38 @@ export function createTusEngine(finalizeDeps: FinalizeDeps = realDeps): UploadEn
 				metadata,
 				storeFingerprintForResuming: true,
 				removeFingerprintOnSuccess: true,
+				onBeforeRequest(request) {
+					if (request.getMethod() === 'POST')
+						creating = job.file.size <= DATA_IN_CREATION_MAX;
+				},
+				onAfterResponse(request) {
+					if (request.getMethod() === 'POST') creating = false;
+				},
 				onShouldRetry(error) {
+					creating = false;
 					adoptKept(error);
+					if (finishingAlone) return false;
+					if (cancelling) {
+						// Ending the upload: only a failure of the network or the server is tried again.
+						const status = statusOf(error);
+						return status === 0 || status >= 500;
+					}
 					// Finishing the file, or the storage down for a while, is not a failure: the
 					// wait in onError takes over, with no limit on the count of tries (the
 					// retryDelays of tus-js-client stop after a handful). Before the upload
 					// exists (its creation), there is nothing to wait for: tus-js-client retries.
 					if (busyOf(error) && upload.url) return false;
 					const retry = shouldRetry(statusOf(error));
-					if (retry) events.onRetrying();
+					if (retry && !cancelling) events.onRetrying();
 					return retry;
 				},
 				onProgress: (loaded, total) => events.onProgress(loaded, total),
 				onSuccess(payload) {
+					creating = false;
 					events.onDone(payload.lastResponse.getHeader(UPLOAD_NODE_HEADER) ?? null);
 				},
 				onError(error) {
+					creating = false;
 					adoptKept(error);
 					const response = (error as tus.DetailedError).originalResponse;
 					if (busyOf(error) && upload.url) {
@@ -182,9 +226,27 @@ export function createTusEngine(finalizeDeps: FinalizeDeps = realDeps): UploadEn
 					if (failure.kind === 'expired' && resumed) {
 						void upload.options.urlStorage?.removeUpload(resumed.urlStorageKey);
 					}
+					if (finishingAlone) {
+						// Stopped while it went: end what the server kept, and say what it made.
+						void stop().then(() => events.onError(failure));
+						return;
+					}
 					events.onError(failure);
 				}
 			});
+			/**
+			 * Ends the upload on the server, then looks at what is left of it: its
+			 * last bytes may have arrived before the stop, and the file is then
+			 * there, which is told through `onDone`.
+			 */
+			async function stop(): Promise<void> {
+				const url = upload.url;
+				await upload.abort(true).catch(() => {});
+				if (!url || job.drop) return;
+				const nodeId = await finishedNodeId(upload.options.httpStack, url);
+				if (nodeId) events.onDone(nodeId);
+			}
+
 			return {
 				start() {
 					wanted = true;
@@ -211,12 +273,19 @@ export function createTusEngine(finalizeDeps: FinalizeDeps = realDeps): UploadEn
 					finalizing = null;
 					void upload.abort(false);
 				},
-				async cancel() {
+				async cancel(options) {
 					wanted = false;
+					cancelling = true;
+					if (options?.letCreationFinish && creating) {
+						finishingAlone = true;
+						return;
+					}
 					finalizing?.abort();
 					finalizing = null;
-					await upload.abort(true).catch(() => {});
-				}
+					creating = false;
+					await stop();
+				},
+				creating: () => creating
 			};
 		}
 	};

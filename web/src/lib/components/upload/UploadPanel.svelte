@@ -126,7 +126,10 @@
 	// The time left for all the files, once measured (eta.ts): shown while they move.
 	const totalLeft = $derived(
 		uploading && uploads.timeLeft !== null
-			? upload_total_left({ time: durationText(uploads.timeLeft) })
+			? upload_total_left({
+					time: durationText(uploads.timeLeft),
+					count: durationCount(uploads.timeLeft)
+				})
 			: ''
 	);
 	const meterPercent = $derived(
@@ -233,6 +236,16 @@
 		if (hours > 0) return upload_duration_hm({ hours, minutes });
 		if (minutes > 0) return upload_duration_m({ minutes });
 		return upload_duration_s({ seconds: rest });
+	}
+
+	/**
+	 * What the French "restante" agrees with: the number when one unit is said
+	 * ("1 min", "1 s"), more than one when two are ("1 h 5 min").
+	 */
+	function durationCount(seconds: number): number {
+		const { hours, minutes, seconds: rest } = splitDuration(seconds);
+		if (hours > 0) return 2;
+		return minutes > 0 ? minutes : rest;
 	}
 
 	/** The name the file has on the server once it arrived ("name (2).ext"), else the one sent. */

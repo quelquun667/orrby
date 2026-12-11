@@ -70,10 +70,13 @@ export function lazyEngine(
 					wanted = false;
 					inner?.pause();
 				},
-				async cancel() {
+				async cancel(options) {
 					cancelled = true;
 					wanted = false;
-					if (inner) await inner.cancel();
+					if (inner) await inner.cancel(options);
+				},
+				creating() {
+					return inner?.creating?.() ?? false;
 				}
 			};
 		}

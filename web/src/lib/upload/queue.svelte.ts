@@ -28,6 +28,9 @@ export const FOLDER_CONCURRENCY = 6;
 /** The speed and time left on screen change at most this often (ms). */
 const DISPLAY_INTERVAL_MS = 500;
 
+/** While files are sending, the time left is looked at again this often (ms), progress or not. */
+const ETA_TICK_MS = 1000;
+
 export interface QueueDeps {
 	engine: UploadEngine;
 	/** Creates a folder and returns its id. Rejects with an ApiError. */
@@ -75,6 +78,12 @@ interface Runtime {
 	 * the server, and a file that finishes then stays a finished file.
 	 */
 	cancelledWhileSending: boolean;
+	/**
+	 * "Cancel all" came while its creation request carried the whole file: it
+	 * is left to end, and what it ends in is what the panel shows (a failure
+	 * is then a cancelled file, not an error the person never asked for).
+	 */
+	cancelling: boolean;
 }
 
 /**
@@ -100,6 +109,15 @@ export class UploadQueueState implements UploadQueue {
 	#nextId = 1;
 	#eta: EtaState = ETA_START;
 	#etaAt = -Infinity;
+	#etaTimer: ReturnType<typeof setInterval> | null = null;
+	/**
+	 * What the rows cleared from the list had sent. The time left counts what was
+	 * sent, not what the list holds: clearing the finished rows must not start it over.
+	 */
+	#clearedBytes = 0;
+	#clearedFiles = 0;
+	/** "Cancel all" calls still ending uploads on the server. */
+	#terminating = 0;
 
 	constructor(deps: QueueDeps) {
 		this.#deps = deps;
@@ -111,9 +129,12 @@ export class UploadQueueState implements UploadQueue {
 		return summarize(this.tasks);
 	}
 
-	/** Files that are lost if the page closes now. */
+	/**
+	 * Files that are lost if the page closes now: the ones not sent, and the
+	 * uploads of a "Cancel all" the server has not been told to end yet.
+	 */
 	get hasActive(): boolean {
-		return this.tasks.some((task) => isActive(task.status));
+		return this.#terminating > 0 || this.tasks.some((task) => isActive(task.status));
 	}
 
 	get hasFinished(): boolean {
@@ -178,7 +199,8 @@ export class UploadQueueState implements UploadQueue {
 				handle: null,
 				meter: new SpeedMeter(),
 				shownAt: 0,
-				cancelledWhileSending: false
+				cancelledWhileSending: false,
+				cancelling: false
 			});
 		});
 		if (plan.folders.length > 0) void this.#prepare(batch);
@@ -207,6 +229,8 @@ export class UploadQueueState implements UploadQueue {
 		if (!rt || !isActive(rt.task.status)) return;
 		const handle = rt.handle;
 		rt.handle = null;
+		// Its last bytes may be on the server already: a file that turns out finished is sent.
+		if (rt.task.status === 'running') rt.cancelledWhileSending = true;
 		this.#setIdle(rt.task, 'cancelled');
 		void handle?.cancel();
 		this.#pump();
@@ -223,36 +247,51 @@ export class UploadQueueState implements UploadQueue {
 		const handles: EngineHandle[] = [];
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, no view reads it
 		const touched = new Map<string, UploadTarget>();
-		for (const task of this.tasks) {
-			if (!isActive(task.status)) continue;
-			const rt = this.#runtimes.get(task.id);
-			if (!rt) continue;
-			if (rt.handle) handles.push(rt.handle);
-			if (task.status === 'running') {
-				rt.cancelledWhileSending = true;
-				const target = this.#targetOf(rt);
-				touched.set(`${target.spaceId}/${target.parentId ?? ''}`, target);
-			}
-			rt.handle = null;
-			this.#setIdle(task, 'cancelled');
-		}
-		this.#pump();
-		let next = 0;
-		const worker = async (): Promise<void> => {
-			while (next < handles.length) {
-				const handle = handles[next++];
-				try {
-					await handle.cancel();
-				} catch {
-					// The server is asked for the others; an upload left there is cleaned later.
+		this.#terminating++;
+		try {
+			for (const task of this.tasks) {
+				if (!isActive(task.status)) continue;
+				const rt = this.#runtimes.get(task.id);
+				if (!rt) continue;
+				if (task.status === 'running') {
+					rt.cancelledWhileSending = true;
+					const target = this.#targetOf(rt);
+					touched.set(`${target.spaceId}/${target.parentId ?? ''}`, target);
+					if (rt.handle?.creating?.()) {
+						// The whole file is on its way in its creation request: the server may
+						// finish it without the page learning its address, so it is not cut. It
+						// ends by itself and the panel shows what it ended in.
+						rt.cancelling = true;
+						void rt.handle.cancel({ letCreationFinish: true }).catch(() => {});
+						continue;
+					}
 				}
+				if (rt.handle) handles.push(rt.handle);
+				rt.handle = null;
+				this.#setIdle(task, 'cancelled');
 			}
-		};
-		await Promise.all(
-			Array.from({ length: Math.min(TERMINATE_CONCURRENCY, handles.length) }, worker)
-		);
-		// A file may have reached the server just before it stopped: look again.
-		for (const target of touched.values()) this.#emit(target);
+			this.#pump();
+			let next = 0;
+			const worker = async (): Promise<void> => {
+				while (next < handles.length) {
+					const handle = handles[next++];
+					try {
+						// Ends the upload, then looks at it: a file that finished meanwhile is
+						// reported as done by the engine.
+						await handle.cancel();
+					} catch {
+						// The server is asked for the others; an upload left there is cleaned later.
+					}
+				}
+			};
+			await Promise.all(
+				Array.from({ length: Math.min(TERMINATE_CONCURRENCY, handles.length) }, worker)
+			);
+			// A file may have reached the server just before it stopped: look again.
+			for (const target of touched.values()) this.#emit(target);
+		} finally {
+			this.#terminating--;
+		}
 	}
 
 	retry(id: string): void {
@@ -276,15 +315,32 @@ export class UploadQueueState implements UploadQueue {
 	clear(id: string): void {
 		const rt = this.#runtimes.get(id);
 		if (!rt || !isFinished(rt.task.status)) return;
+		this.#forget(rt.task);
 		this.#runtimes.delete(id);
 		this.tasks = this.tasks.filter((task) => task.id !== id);
 	}
 
 	clearFinished(): void {
 		for (const task of this.tasks) {
-			if (isFinished(task.status)) this.#runtimes.delete(task.id);
+			if (!isFinished(task.status)) continue;
+			this.#forget(task);
+			this.#runtimes.delete(task.id);
 		}
 		this.tasks = this.tasks.filter((task) => !isFinished(task.status));
+	}
+
+	/** What a task has sent, for the time left: bytes, and 1 when it is done. */
+	#sentBy(task: UploadTask): { bytes: number; files: number } {
+		if (task.status === 'done') return { bytes: task.size, files: 1 };
+		if (task.status === 'cancelled') return { bytes: 0, files: 0 };
+		return { bytes: Math.min(task.loaded, task.size), files: 0 };
+	}
+
+	/** A row leaves the list: what it sent stays counted. */
+	#forget(task: UploadTask): void {
+		const sent = this.#sentBy(task);
+		this.#clearedBytes += sent.bytes;
+		this.#clearedFiles += sent.files;
 	}
 
 	/** Puts a task in a state where nothing is sent, and forgets its speed. */
@@ -465,15 +521,16 @@ export class UploadQueueState implements UploadQueue {
 		const now = this.#now();
 		if (!force && now - this.#etaAt < DISPLAY_INTERVAL_MS) return;
 		this.#etaAt = now;
-		let bytesDone = 0;
-		let filesDone = 0;
+		let bytesDone = this.#clearedBytes;
+		let filesDone = this.#clearedFiles;
 		let bytesLeft = 0;
 		let filesLeft = 0;
 		let moving = false;
 		for (const task of this.tasks) {
 			const loaded = task.status === 'done' ? task.size : Math.min(task.loaded, task.size);
-			if (task.status === 'done') filesDone++;
-			if (task.status !== 'cancelled') bytesDone += loaded;
+			const sent = this.#sentBy(task);
+			bytesDone += sent.bytes;
+			filesDone += sent.files;
 			// A paused file waits for the person, not for the line: it is left out.
 			if (task.status === 'queued' || task.status === 'running') {
 				filesLeft++;
@@ -490,6 +547,25 @@ export class UploadQueueState implements UploadQueue {
 	#pump(): void {
 		this.#fill();
 		this.#tickEta(true);
+		this.#syncEtaTimer();
+	}
+
+	/**
+	 * While a file is sending, the time left is looked at every second, so a
+	 * network that stopped is noticed without waiting for progress that will
+	 * not come (eta.ts hides the time after a while with none).
+	 */
+	#syncEtaTimer(): void {
+		const sending = this.tasks.some((task) => task.status === 'running');
+		if (sending && this.#etaTimer === null) {
+			this.#etaTimer = setInterval(() => {
+				this.#tickEta(true);
+				this.#syncEtaTimer();
+			}, ETA_TICK_MS);
+		} else if (!sending && this.#etaTimer !== null) {
+			clearInterval(this.#etaTimer);
+			this.#etaTimer = null;
+		}
 	}
 
 	#fill(): void {
@@ -577,8 +653,14 @@ export class UploadQueueState implements UploadQueue {
 				},
 				onError: (failure) => {
 					if (task.status !== 'running') return;
-					this.#setIdle(task, 'failed');
-					task.failure = failure;
+					if (rt.cancelling) {
+						// "Cancel all" let it go on and it did not make it: cancelled, as asked.
+						this.#setIdle(task, 'cancelled');
+						rt.handle = null;
+					} else {
+						this.#setIdle(task, 'failed');
+						task.failure = failure;
+					}
 					this.#pump();
 				},
 				onFinalizing: () => {

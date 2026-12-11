@@ -15,6 +15,12 @@ interface FakeUpload {
 	started: boolean;
 	cancelCalls: number;
 	release: (() => void) | null;
+	/** The creation request that carries the whole file is on its way. */
+	creating: boolean;
+	/** The options of the cancel calls. */
+	options: ({ letCreationFinish?: boolean } | undefined)[];
+	/** What the server turns out to have finished: told through `onDone` from `cancel`, as the engine does. */
+	finishedAs: string | null;
 }
 
 /** An engine whose terminations wait until the test lets them go, to count how many overlap. */
@@ -25,17 +31,30 @@ class FakeEngine implements UploadEngine {
 	hold = false;
 
 	create(job: EngineJob, events: EngineEvents): EngineHandle {
-		const upload: FakeUpload = { job, events, started: false, cancelCalls: 0, release: null };
+		const upload: FakeUpload = {
+			job,
+			events,
+			started: false,
+			cancelCalls: 0,
+			release: null,
+			creating: false,
+			options: [],
+			finishedAs: null
+		};
 		this.uploads.push(upload);
 		return {
 			start: () => void (upload.started = true),
 			pause: () => {},
-			cancel: async () => {
+			creating: () => upload.creating,
+			cancel: async (options) => {
 				upload.cancelCalls++;
+				upload.options.push(options);
+				if (options?.letCreationFinish && upload.creating) return;
 				this.terminating++;
 				this.mostTerminating = Math.max(this.mostTerminating, this.terminating);
 				if (this.hold) await new Promise<void>((resolve) => (upload.release = resolve));
 				this.terminating--;
+				if (upload.finishedAs) events.onDone(upload.finishedAs);
 			}
 		};
 	}
@@ -109,7 +128,11 @@ describe('cancel all', () => {
 		expect(engine.uploads.map((u) => u.cancelCalls)).toEqual(Array(made).fill(1));
 	});
 
-	it('keeps a file that finishes while it happens as a sent file', async () => {
+	it('shows as sent a file the server turns out to have finished (reported by the engine after the ending)', async () => {
+		// Adapted: this test called `onDone` by hand while the cancel ran, which a real
+		// engine never does (tus-js-client says nothing after an abort). The engine now
+		// reports it from `cancel`, after looking at the upload; queue-real-engine.dom.test.ts
+		// runs the real one.
 		const { engine, queue } = setup();
 		queue.enqueue(items(8), TARGET);
 		const changes: UploadTarget[] = [];
@@ -118,16 +141,63 @@ describe('cancel all', () => {
 		await flush();
 		expect(queue.tasks[0].status).toBe('done');
 
-		const all = queue.cancelAll();
 		// Its last bytes were already on the server when the cancel came.
-		engine.uploads[1].events.onDone('node-1');
-		await all;
+		engine.uploads[1].finishedAs = 'node-1';
+		await queue.cancelAll();
 		expect(queue.tasks[1].status).toBe('done');
 		expect(queue.tasks[1].loaded).toBe(queue.tasks[1].size);
 		expect(queue.tasks[0].status).toBe('done');
 		expect(queue.summary.done).toBe(2);
 		expect(queue.tasks.filter((task) => task.status === 'cancelled')).toHaveLength(6);
 		expect(changes.length).toBeGreaterThan(0);
+	});
+
+	it('keeps the page from closing while the server is still being asked to end the uploads', async () => {
+		// Adapted ("clears the time left and the unload warning"): the warning is not lifted
+		// at the click, it stays until every ending has been asked for.
+		const { engine, queue } = setup();
+		engine.hold = true;
+		queue.enqueue(items(12), TARGET);
+		const done = queue.cancelAll();
+		await flush();
+		expect(queue.summary.active).toBe(0);
+		expect(queue.hasActive).toBe(true);
+		for (let round = 0; round < 12; round++) {
+			const upload = engine.uploads.find((u) => u.release);
+			if (!upload) break;
+			const release = upload.release;
+			upload.release = null;
+			release?.();
+			await flush();
+		}
+		await done;
+		expect(queue.hasActive).toBe(false);
+	});
+
+	it('does not cut a creation that carries the whole file: it ends by itself, and shows how', async () => {
+		const { engine, queue } = setup();
+		queue.enqueue(items(7), TARGET);
+		engine.uploads[0].creating = true;
+		engine.uploads[1].creating = true;
+		await queue.cancelAll();
+		// The others were ended and are cancelled; these two go on, and the page still warns.
+		expect(queue.tasks.map((task) => task.status)).toEqual([
+			'running',
+			'running',
+			...Array(5).fill('cancelled')
+		]);
+		expect(queue.hasActive).toBe(true);
+		expect(engine.uploads[0].options).toEqual([{ letCreationFinish: true }]);
+		expect(engine.uploads[2].options).toEqual([undefined]);
+
+		engine.uploads[0].events.onDone('node-0');
+		engine.uploads[1].events.onError({ kind: 'network', status: 0 });
+		expect(queue.tasks[0].status).toBe('done');
+		// A failure of what the person cancelled is a cancelled file, not an error.
+		expect(queue.tasks[1].status).toBe('cancelled');
+		expect(queue.tasks[1].failure).toBeNull();
+		expect(queue.summary.done).toBe(1);
+		expect(queue.hasActive).toBe(false);
 	});
 
 	it('never turns a file that was only waiting into a sent one', async () => {

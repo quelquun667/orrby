@@ -18,6 +18,13 @@ export const ETA_WARMUP_MS = 4_000;
 /** The shown value changes at most this often (ms), so it does not jump on every file. */
 export const ETA_REFRESH_MS = 2_000;
 
+/**
+ * With no byte of progress for this long (ms) the time left is not shown: a
+ * network that is down would otherwise keep promising it. It comes back with
+ * the next progress.
+ */
+export const ETA_STALL_MS = 10_000;
+
 /** How much of the gap to a new forecast is taken at each refresh (0 to 1). */
 export const ETA_SMOOTHING = 0.35;
 
@@ -48,9 +55,11 @@ export interface EtaState {
 	shown: number | null;
 	/** When `shown` was set. */
 	shownAt: number;
+	/** When bytes or files last grew. */
+	progressAt: number;
 }
 
-export const ETA_START: EtaState = { samples: [], shown: null, shownAt: 0 };
+export const ETA_START: EtaState = { samples: [], shown: null, shownAt: 0, progressAt: 0 };
 
 /** The forecast in seconds from the window's rates, null while it cannot be told. */
 export function forecast(
@@ -86,30 +95,43 @@ export function stepEta(state: EtaState, input: EtaInput): EtaState {
 	if (!input.moving) return ETA_START;
 	let samples = state.samples;
 	const last = samples.at(-1);
-	// Fewer bytes than before: a file started over, or a row was cleared. Start again.
+	// Fewer bytes than before: a file started over. Start again.
 	if (
 		last &&
 		(input.bytesDone < last.bytes || input.filesDone < last.files || input.now < last.time)
 	) {
 		samples = [];
 	}
+	const previous = samples.at(-1);
+	const progressAt =
+		!previous || input.bytesDone > previous.bytes || input.filesDone > previous.files
+			? input.now
+			: state.progressAt;
 	const oldest = input.now - ETA_WINDOW_MS;
 	const kept = samples.filter(
 		(sample, i) => i === samples.length - 1 || samples[i + 1].time > oldest
 	);
 	const next = [...kept, { time: input.now, bytes: input.bytesDone, files: input.filesDone }];
-	if (samples.length === 0) return { samples: next, shown: null, shownAt: input.now };
+	if (!previous) return { samples: next, shown: null, shownAt: input.now, progressAt };
+	// Nothing arrived for a while: say nothing until something does.
+	if (input.now - progressAt >= ETA_STALL_MS) {
+		return { samples: next, shown: null, shownAt: input.now, progressAt };
+	}
 	if (state.shown !== null && input.now - state.shownAt < ETA_REFRESH_MS) {
-		return { samples: next, shown: state.shown, shownAt: state.shownAt };
+		return { samples: next, shown: state.shown, shownAt: state.shownAt, progressAt };
 	}
 	const fresh = forecast(next, input.bytesLeft, input.filesLeft);
-	if (fresh === null) return { samples: next, shown: state.shown, shownAt: state.shownAt };
-	if (state.shown === null) return { samples: next, shown: fresh, shownAt: input.now };
+	if (fresh === null) {
+		return { samples: next, shown: state.shown, shownAt: state.shownAt, progressAt };
+	}
+	if (state.shown === null)
+		return { samples: next, shown: fresh, shownAt: input.now, progressAt };
 	// The shown value counts down, and moves part of the way to the new forecast.
 	const projected = Math.max(0, state.shown - (input.now - state.shownAt) / 1000);
 	return {
 		samples: next,
 		shown: projected + ETA_SMOOTHING * (fresh - projected),
-		shownAt: input.now
+		shownAt: input.now,
+		progressAt
 	};
 }
