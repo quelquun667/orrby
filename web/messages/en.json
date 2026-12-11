@@ -833,6 +833,8 @@
 	"conflict_replace_hint_version": "“Replace” keeps the same file: the old version stays in the history.",
 	"conflict_replaced": "“{name}” replaced: the old one is in the trash",
 	"conflict_replaced_many": "{count} items replaced: the old ones are in the trash",
+	"move_failed_replacing": "Moving “{name}” failed. If an item of the same name was replaced, it is in the trash.",
+	"move_failed_replacing_many": "{count} moves failed. If items of the same name were replaced, they are in the trash.",
 	"conflict_skip": "Skip",
 	"conflict_text": "An item with this name is already in the destination folder.",
 	"conflict_title": "“{name}” already exists",

@@ -6,6 +6,8 @@ import {
 	conflict_open_trash,
 	conflict_replaced,
 	conflict_replaced_many,
+	move_failed_replacing,
+	move_failed_replacing_many,
 	move_kept_as,
 	move_kept_as_many,
 	toast_moved,
@@ -55,6 +57,15 @@ export function changedTo(error: unknown): MoveConflict | null {
 	if (!(error instanceof ApiError) || error.status !== 409) return null;
 	if (error.code !== 'conflict_changed') return null;
 	return error.conflict ?? null;
+}
+
+/**
+ * A "Replace" that failed without the server refusing it (a 5xx, or no answer):
+ * the replaced item may be in the trash already, so the failure says so. A 4xx
+ * is a refusal given before the trash, and nothing was replaced.
+ */
+function mayHaveReplaced(error: unknown): boolean {
+	return !(error instanceof ApiError) || error.status >= 500 || error.code === 'network';
 }
 
 const onConflict = { replace: 'replace', keep: 'keep_both' } as const;
@@ -107,6 +118,8 @@ export async function moveEntries(
 		}
 	}
 	const replaced: string[] = [];
+	// Names whose "Replace" failed after the item there may have gone to the trash.
+	const unsure: string[] = [];
 	const kept: string[] = [];
 	if (asked.length > 0) {
 		const answers = await collectAnswers(
@@ -131,7 +144,8 @@ export async function moveEntries(
 				} catch (error) {
 					const now = changedTo(error);
 					if (!now || tries >= MAX_ASKS) {
-						failure ??= fileErrorMessage(error);
+						if (choice === 'replace' && mayHaveReplaced(error)) unsure.push(entry.name);
+						else failure ??= fileErrorMessage(error);
 						break;
 					}
 					// Another item holds the name now: the person is asked about that one.
@@ -140,7 +154,7 @@ export async function moveEntries(
 				}
 			}
 		}
-		if (replaced.length > 0) {
+		if (replaced.length > 0 || unsure.length > 0) {
 			explorer.invalidate({ spaceId: entries[0].spaceId, parentId: target.id });
 		}
 	}
@@ -150,6 +164,21 @@ export async function moveEntries(
 			replaced.length === 1
 				? conflict_replaced({ name: replaced[0] })
 				: conflict_replaced_many({ count: replaced.length }),
+			{
+				duration: REPLACED_MS,
+				action: {
+					label: conflict_open_trash(),
+					onClick: () => void goto(resolve('/(app)/trash'))
+				}
+			}
+		);
+	}
+	if (unsure.length > 0) {
+		// Said here, with the way to the trash, not in the failure the caller shows.
+		toast.error(
+			unsure.length === 1
+				? move_failed_replacing({ name: unsure[0] })
+				: move_failed_replacing_many({ count: unsure.length }),
 			{
 				duration: REPLACED_MS,
 				action: {

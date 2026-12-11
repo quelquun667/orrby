@@ -424,6 +424,84 @@ describe('the focus after a move', () => {
 	});
 });
 
+describe('the focus delay of a move gives way to a window opened since', () => {
+	it('leaves the focus in a window (Rename, say) opened while the delay runs', async () => {
+		const rows = drawList(['a', 'b']);
+		rows.a.focus();
+		vi.spyOn(explorer, 'move').mockImplementation(async (id: string) => {
+			rowLeaves(id);
+			return node(id, id + '.txt');
+		});
+		await moveEntries([entry('a', 'a.txt')], target);
+		const rename = document.createElement('input');
+		document.body.append(rename);
+		rename.focus();
+		await later(350);
+		expect(document.activeElement).toBe(rename);
+	});
+
+	it('leaves the focus in the question of a second move opened while the delay runs', async () => {
+		const rows = drawList(['a', 'b', 'c']);
+		rows.a.focus();
+		vi.spyOn(explorer, 'move').mockImplementation(
+			async (id: string, _parent: string | null, choice?: string) => {
+				if (id === 'b' && !choice) throw taken('b.txt');
+				rowLeaves(id);
+				return node(id, id + '.txt');
+			}
+		);
+		await moveEntries([entry('a', 'a.txt')], target);
+		const second = moveEntries([entry('b', 'b.txt')], target, { opener: rows.b });
+		await settle();
+		expect(dialog()).not.toBeNull();
+		await later(350);
+		expect(dialog()?.contains(document.activeElement)).toBe(true);
+		footer()[0].click();
+		await second;
+	});
+});
+
+describe('a "Replace" that fails on the server', () => {
+	/** Asks, then answers "Replace"; the move with that choice fails with `failure`. */
+	async function replaceFailing(failure: ApiError) {
+		const move = vi.spyOn(explorer, 'move').mockImplementation(async (_id, _parent, choice) => {
+			if (!choice) throw taken('a.txt');
+			throw failure;
+		});
+		const invalidate = vi.spyOn(explorer, 'invalidate').mockImplementation(() => {});
+		const done = moveEntries([entry('a', 'a.txt')], target);
+		await settle();
+		footer()[0].click();
+		return { move, invalidate, result: await done };
+	}
+
+	it('refreshes the folder and says the replaced item may be in the trash', async () => {
+		const { invalidate, result } = await replaceFailing(new ApiError(500, 'internal', 'oops'));
+		// The message comes with the way to the trash, not as the failure the dialog shows.
+		expect(result).toBeNull();
+		expect(invalidate).toHaveBeenCalledWith({ spaceId: 1, parentId: 'dest' });
+		const [message, options] = say.error.mock.calls.at(-1)!;
+		expect(message).toBe(m.move_failed_replacing({ name: 'a.txt' }));
+		expect(options.action.label).toBe(m.conflict_open_trash());
+		options.action.onClick();
+		expect(say.mock.calls).toHaveLength(0);
+	});
+
+	it('does the same when the server does not answer', async () => {
+		const { invalidate } = await replaceFailing(new ApiError(0, 'network', 'offline'));
+		expect(invalidate).toHaveBeenCalledTimes(1);
+		expect(say.error.mock.calls.at(-1)![0]).toBe(m.move_failed_replacing({ name: 'a.txt' }));
+	});
+
+	it('keeps the plain reason for a refusal given before the trash', async () => {
+		const forbidden = new ApiError(403, 'forbidden', 'no');
+		const { invalidate, result } = await replaceFailing(forbidden);
+		expect(result).toBe(fileErrorMessage(forbidden));
+		expect(invalidate).not.toHaveBeenCalled();
+		expect(say.error).not.toHaveBeenCalled();
+	});
+});
+
 describe('"Move to..." and the question', () => {
 	const space = { id: 1, kind: 'personal', name: 'Mine' } as Space;
 

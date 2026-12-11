@@ -852,6 +852,8 @@
 	"conflict_replace_hint_version": "« Remplacer » garde le même fichier : l’ancienne version reste dans l’historique.",
 	"conflict_replaced": "« {name} » remplacé : l’ancien est dans la corbeille",
 	"conflict_replaced_many": "{count} éléments remplacés : les anciens sont dans la corbeille",
+	"move_failed_replacing": "Le déplacement de « {name} » a échoué. Si un élément du même nom a été remplacé, il est dans la corbeille.",
+	"move_failed_replacing_many": "{count} déplacements ont échoué. Si des éléments du même nom ont été remplacés, ils sont dans la corbeille.",
 	"conflict_skip": "Ignorer",
 	"conflict_text": "Un élément de ce nom se trouve déjà dans le dossier de destination.",
 	"conflict_title": "« {name} » existe déjà",
