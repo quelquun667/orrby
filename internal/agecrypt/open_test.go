@@ -325,7 +325,7 @@ func TestHeaderKind(t *testing.T) {
 		long = append(long, []byte("-> x "+strings.Repeat("y", 60)+"\n")...)
 	}
 	for name, b := range map[string][]byte{
-		"plain text":       []byte("plain text, not an age file at all"),
+		"plain text":        []byte("plain text, not an age file at all"),
 		"a header too long": long,
 	} {
 		if _, err := HeaderKind(bytes.NewReader(b)); !errors.Is(err, ErrNotAge) || errors.Is(err, io.ErrUnexpectedEOF) {
