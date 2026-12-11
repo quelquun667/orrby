@@ -908,7 +908,7 @@ export class Explorer {
 		const taken = this.#takeOut(id);
 		let node: FileNode;
 		try {
-			const request: UpdateNodeRequest & { replaceId?: string } = onConflict
+			const request: UpdateNodeRequest = onConflict
 				? { parentId, onConflict, ...(replaceId ? { replaceId } : {}) }
 				: { parentId };
 			({ node } = await this.api.updateNode(id, request));

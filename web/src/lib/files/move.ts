@@ -53,7 +53,7 @@ export function takenBy(error: unknown): MoveConflict | null {
  */
 export function changedTo(error: unknown): MoveConflict | null {
 	if (!(error instanceof ApiError) || error.status !== 409) return null;
-	if ((error.code as string) !== 'conflict_changed') return null;
+	if (error.code !== 'conflict_changed') return null;
 	return error.conflict ?? null;
 }
 
@@ -211,7 +211,11 @@ function focusAfterMove(entries: readonly MovingEntry[], neighbour: string | nul
 				? null
 				: document.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(id)}"]`);
 		const stayed = entries.find((entry) => row(entry.id) !== null);
-		(row(stayed?.id ?? null) ?? row(neighbour) ?? document.querySelector<HTMLElement>('[data-file-list]'))?.focus();
+		(
+			row(stayed?.id ?? null) ??
+			row(neighbour) ??
+			document.querySelector<HTMLElement>('[data-file-list]')
+		)?.focus();
 	}, FOCUS_MS);
 }
 

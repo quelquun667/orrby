@@ -30,7 +30,7 @@ function entry(id: string, name: string): FileEntry {
 		parentId: null,
 		mime: 'text/plain',
 		thumbnail: 'none',
-		kind: 'text',
+		kind: 'doc',
 		name,
 		bytes: 6,
 		format: 'TXT',
@@ -257,7 +257,7 @@ describe('the question of a move', () => {
 			.mockImplementation(async (id, _parent, choice, replaceId) => {
 				if (!choice) throw taken('a.txt');
 				if (choice === 'replace' && replaceId === 'there-a.txt') {
-					throw new ApiError(409, 'conflict_changed' as never, 'changed', { conflict: newer });
+					throw new ApiError(409, 'conflict_changed', 'changed', { conflict: newer });
 				}
 				return node(id, 'a.txt');
 			});
@@ -279,7 +279,7 @@ describe('the question of a move', () => {
 		const newer: MoveConflict = { id: 'there-newer', name: 'a.txt', isDir: false, size: 3 };
 		vi.spyOn(explorer, 'move').mockImplementation(async (_id, _parent, choice) => {
 			if (!choice) throw taken('a.txt');
-			throw new ApiError(409, 'conflict_changed' as never, 'changed', { conflict: newer });
+			throw new ApiError(409, 'conflict_changed', 'changed', { conflict: newer });
 		});
 		const done = moveEntries([entry('a', 'a.txt')], target);
 		await settle();
@@ -305,7 +305,11 @@ describe('the question of a move', () => {
 			new ApiError(422, 'validation', 'taken', { fields: { name: 'taken' } })
 		);
 		const failure = await moveEntries([entry('b', 'b.txt')], target);
-		expect(failure).toBe(fileErrorMessage(new ApiError(422, 'validation', 'taken', { fields: { name: 'taken' } })));
+		expect(failure).toBe(
+			fileErrorMessage(
+				new ApiError(422, 'validation', 'taken', { fields: { name: 'taken' } })
+			)
+		);
 		expect(failure).not.toBeNull();
 		expect(dialog()).toBeNull();
 	});
@@ -428,9 +432,11 @@ describe('"Move to..." and the question', () => {
 		shell.moving = { id: 'a', ids: ['a', 'b'], opener };
 		await settle();
 		const moveHere = () =>
-			[...document.querySelectorAll<HTMLButtonElement>('[data-slot="dialog-footer"] button')].at(
-				-1
-			)!;
+			[
+				...document.querySelectorAll<HTMLButtonElement>(
+					'[data-slot="dialog-footer"] button'
+				)
+			].at(-1)!;
 		expect(moveHere().disabled).toBe(false);
 		vi.spyOn(explorer, 'move').mockImplementation(async (_id, _parent, choice) => {
 			if (!choice) throw taken('a.txt');
