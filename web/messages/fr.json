@@ -2397,6 +2397,7 @@
 			}
 		}
 	],
+	"upload_total_left": "Environ {time} restantes",
 	"upload_time_left": "{time} restant",
 	"upload_error_file_type": "{name} n’a pas été envoyé : ce type de fichier n’est pas autorisé ici.",
 	"user_menu_label": "Menu du compte",

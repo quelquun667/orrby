@@ -84,7 +84,8 @@
 		upload_status_finalizing,
 		upload_status_retrying,
 		upload_summary_failed,
-		upload_time_left
+		upload_time_left,
+		upload_total_left
 	} from '#lib/paraglide/messages.js';
 	import { shell } from '#lib/shell/shell.svelte.ts';
 	import { uploads, type UploadTask } from '#lib/upload/index.ts';
@@ -116,6 +117,12 @@
 	const hasFinished = $derived(uploads.hasFinished || activity.hasFinished);
 	// The uploads lead while they move, then the tasks.
 	const uploading = $derived(summary.active - summary.paused > 0);
+	// The time left for all the files, once measured (eta.ts): shown while they move.
+	const totalLeft = $derived(
+		uploading && uploads.timeLeft !== null
+			? upload_total_left({ time: durationText(uploads.timeLeft) })
+			: ''
+	);
 	const meterPercent = $derived(
 		uploading || (uploads.tasks.length > 0 && taskSum.active === 0)
 			? summary.percent
@@ -536,8 +543,13 @@
 				onclick={() => (sheetOpen = true)}
 			>
 				<UploadIcon class="size-5 shrink-0 text-primary-ink" aria-hidden="true" />
-				<span class="min-w-0 flex-1 truncate text-sm font-semibold">
-					{summaryText(summary, summary.percent)}
+				<span class="flex min-w-0 flex-1 flex-col">
+					<span class="truncate text-sm font-semibold">
+						{summaryText(summary, summary.percent)}
+					</span>
+					{#if totalLeft}
+						<span class="truncate text-xs text-muted-foreground">{totalLeft}</span>
+					{/if}
 				</span>
 				<ChevronUpIcon class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 			</button>
@@ -591,8 +603,13 @@
 					aria-controls="upload-panel-list"
 					onclick={() => (collapsed = !collapsed)}
 				>
-					<span class="min-w-0 flex-1 truncate text-sm font-semibold">
-						{summaryText(summary, summary.percent)}
+					<span class="flex min-w-0 flex-1 flex-col py-1.5">
+						<span class="truncate text-sm font-semibold">
+							{summaryText(summary, summary.percent)}
+						</span>
+						{#if totalLeft}
+							<span class="truncate text-xs text-muted-foreground">{totalLeft}</span>
+						{/if}
 					</span>
 					<span class="sr-only">{collapsed ? upload_expand() : upload_collapse()}</span>
 					{#if collapsed}

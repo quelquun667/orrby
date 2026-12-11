@@ -2356,6 +2356,7 @@
 			}
 		}
 	],
+	"upload_total_left": "About {time} left",
 	"upload_time_left": "{time} left",
 	"upload_error_file_type": "{name} was not sent: this type of file is not allowed here.",
 	"user_menu_label": "Account menu",

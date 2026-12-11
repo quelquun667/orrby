@@ -3,11 +3,18 @@ import type { UploadItem, UploadQueue, UploadTarget } from './contract.ts';
 import type { EngineHandle, UploadEngine } from './engine.ts';
 import { failureFromError, type Failure } from './failure.ts';
 import { planUpload, type PlannedFolder } from './plan.ts';
+import { ETA_START, stepEta, type EtaState } from './eta.ts';
 import { SpeedMeter, secondsLeft } from './speed.ts';
 import { isActive, isFinished, summarize, type UploadSummary, type UploadTask } from './summary.ts';
 
-/** How many files are sent at the same time. */
-export const MAX_CONCURRENT = 3;
+/**
+ * How many files are sent at the same time. Each small file waits on fixed
+ * costs (its requests, the server finishing it) more than on its bytes, so
+ * more files at once hide them: measured on 1,100 small files, 5 at once
+ * beat 3. A browser opens at most 6 connections to a server over HTTP/1.1:
+ * the sixth stays free for the rest of the page.
+ */
+export const MAX_CONCURRENT = 5;
 
 /** How many folders of a drop are created at the same time. */
 export const FOLDER_CONCURRENCY = 6;
@@ -67,6 +74,8 @@ interface Runtime {
  */
 export class UploadQueueState implements UploadQueue {
 	tasks = $state<UploadTask[]>([]);
+	/** Seconds left for every file of the queue together, null while unknown (eta.ts). */
+	timeLeft = $state<number | null>(null);
 
 	readonly #deps: QueueDeps;
 	readonly #now: () => number;
@@ -78,6 +87,8 @@ export class UploadQueueState implements UploadQueue {
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, no view reads it
 	readonly #folderListeners = new Set<(failure: Failure) => void>();
 	#nextId = 1;
+	#eta: EtaState = ETA_START;
+	#etaAt = -Infinity;
 
 	constructor(deps: QueueDeps) {
 		this.#deps = deps;
@@ -391,8 +402,42 @@ export class UploadQueueState implements UploadQueue {
 		);
 	}
 
+	/**
+	 * Looks at the whole queue for the time left: on progress at most every
+	 * DISPLAY_INTERVAL_MS, and whenever a file ends or the queue changes.
+	 */
+	#tickEta(force: boolean): void {
+		const now = this.#now();
+		if (!force && now - this.#etaAt < DISPLAY_INTERVAL_MS) return;
+		this.#etaAt = now;
+		let bytesDone = 0;
+		let filesDone = 0;
+		let bytesLeft = 0;
+		let filesLeft = 0;
+		let moving = false;
+		for (const task of this.tasks) {
+			const loaded = task.status === 'done' ? task.size : Math.min(task.loaded, task.size);
+			if (task.status === 'done') filesDone++;
+			if (task.status !== 'cancelled') bytesDone += loaded;
+			// A paused file waits for the person, not for the line: it is left out.
+			if (task.status === 'queued' || task.status === 'running') {
+				filesLeft++;
+				bytesLeft += task.size - loaded;
+			}
+			if (task.status === 'running') moving = true;
+		}
+		this.#eta = stepEta(this.#eta, { now, bytesDone, filesDone, bytesLeft, filesLeft, moving });
+		const shown = this.#eta.shown === null ? null : Math.ceil(this.#eta.shown);
+		if (shown !== this.timeLeft) this.timeLeft = shown;
+	}
+
 	/** Starts queued files while there is a free slot. */
 	#pump(): void {
+		this.#fill();
+		this.#tickEta(true);
+	}
+
+	#fill(): void {
 		let running = 0;
 		for (const task of this.tasks) if (task.status === 'running') running++;
 		for (const task of this.tasks) {
@@ -451,6 +496,7 @@ export class UploadQueueState implements UploadQueue {
 						task.speed = rt.meter.speed;
 						task.remaining = secondsLeft(total, loaded, task.speed);
 					}
+					this.#tickEta(false);
 				},
 				onDone: (nodeId) => {
 					if (task.status !== 'running' && task.status !== 'paused') return;

@@ -7,6 +7,30 @@ import { isFinalizing, realDeps, waitForFinalize, type FinalizeDeps } from './fi
 /** The size of each PATCH. A chunk is sent whole again after a failure, so not too big a risk. */
 export const CHUNK_SIZE = 50 * 1024 * 1024;
 
+/**
+ * A file up to this size goes in its creation request (tus
+ * creation-with-upload): one request instead of two. Measured on a folder of
+ * 1,100 small files, the second request was a fifth of each file's time. A
+ * bigger file is created first, so a cut resumes where it stopped.
+ */
+export const DATA_IN_CREATION_MAX = 2 * 1024 * 1024;
+
+/**
+ * The upload a failed request points to, when tus-js-client has none yet: a
+ * creation that carried the file and whose finish failed without a refusal
+ * gives the Location of the upload the server kept, to finish it with HEAD
+ * instead of sending the file again as a second upload.
+ */
+export function keptUploadUrl(error: Error, endpoint: string, base: string): string | null {
+	const location = (error as tus.DetailedError).originalResponse?.getHeader('Location');
+	if (!location) return null;
+	try {
+		return new URL(location, new URL(endpoint, base)).href;
+	} catch {
+		return null;
+	}
+}
+
 /** The server forgets an unfinished upload after this long (types.ts). */
 export const UPLOAD_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
@@ -107,14 +131,23 @@ export function createTusEngine(finalizeDeps: FinalizeDeps = realDeps): UploadEn
 				else if (result.kind === 'resume') upload.start();
 			}
 
+			const endpoint = job.drop?.endpoint ?? UPLOAD_ENDPOINT;
+			/** Takes the kept upload of a failed creation as this one's, if there is one. */
+			const adoptKept = (error: Error): void => {
+				if (upload.url) return;
+				const kept = keptUploadUrl(error, endpoint, globalThis.location?.href ?? 'http://localhost/');
+				if (kept) upload.url = kept;
+			};
 			const upload = new tus.Upload(job.file, {
-				endpoint: job.drop?.endpoint ?? UPLOAD_ENDPOINT,
+				endpoint,
 				chunkSize: CHUNK_SIZE,
+				uploadDataDuringCreation: job.file.size <= DATA_IN_CREATION_MAX,
 				retryDelays: [...RETRY_DELAYS_MS],
 				metadata,
 				storeFingerprintForResuming: true,
 				removeFingerprintOnSuccess: true,
 				onShouldRetry(error) {
+					adoptKept(error);
 					// Finishing the file, or the storage down for a while, is not a failure: the
 					// wait in onError takes over, with no limit on the count of tries (the
 					// retryDelays of tus-js-client stop after a handful). Before the upload
@@ -129,6 +162,7 @@ export function createTusEngine(finalizeDeps: FinalizeDeps = realDeps): UploadEn
 					events.onDone(payload.lastResponse.getHeader(UPLOAD_NODE_HEADER) ?? null);
 				},
 				onError(error) {
+					adoptKept(error);
 					const response = (error as tus.DetailedError).originalResponse;
 					if (busyOf(error) && upload.url) {
 						void finalize(upload.url);
