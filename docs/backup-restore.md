@@ -22,6 +22,16 @@ The page shows the size to expect before encryption (6.8 MB for server A) and, w
 
 **The passphrase cannot be recovered.** Nobody, you included, can open the file without it. Keep it somewhere that is not this server.
 
+### Without a passphrase
+
+A passphrase is advised, but not required. Tick **Back up without a passphrase** under **Back up now** and the button becomes **Download without a passphrase**; no passphrase is asked.
+
+- **What the file holds, in the clear.** The database and `secret.key`: whoever gets the file reads everything, the files, the accounts, the two-step secrets and the S3 keys. Orrby says so under the box, in the list of backups (the label **No passphrase**) and in the Journal, where the line is drawn as a warning. Keep the file where you would keep your passwords.
+- **It is still an age file**, whose key is written in its header: it cannot be opened with `tar`, nor with `age -d`. Read it with `orrby backup check` or with the restore, which need no passphrase for it. An archive with a passphrase still asks for it: sending none answers `backup_passphrase_needed`.
+- **The restore wizard** skips the passphrase step for such a file and says `This backup was made without a passphrase.`
+- **Automatic backup**: ticking **Back up without a passphrase** there erases the saved passphrase when you save, and going back to a passphrase asks for a new one. Backups already made without one stay readable by anyone who gets them, even after you set a passphrase again: erase them from the folder (and from the bucket) if needed. The copies sent to a bucket then have no passphrase either.
+- **Command line**: `orrby backup --out <file> --no-passphrase` never asks anything and prints a warning. It cannot go with `--passphrase-file` or `ORRBY_BACKUP_PASSPHRASE`: it refuses and writes nothing.
+
 ### What the archive holds
 
 One file, encrypted with a passphrase (the age format, the same as the archive of [Export and import your data](export-import.md)).

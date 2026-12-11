@@ -150,12 +150,27 @@
 		'h-10 w-full rounded-md border border-input bg-secondary px-2 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-60 pointer-coarse:h-11';
 
 	const last = $derived(backup.last);
+
+	/*
+	 * What the line says is what will be true once "Save" is pressed, not only
+	 * what is saved: the box ticked, "without a passphrase"; the box cleared
+	 * with nothing typed on a folder that had none, "not set yet".
+	 */
+	const passphraseState = $derived(
+		draft.noPassphrase
+			? m.backup_no_passphrase_state()
+			: draft.passphrase.trim() !== '' || (saved.passphrase_set && !saved.no_passphrase)
+				? m.backup_auto_passphrase_state_set()
+				: m.backup_auto_passphrase_state_unset()
+	);
 </script>
 
 <section class="flex flex-col gap-4" aria-labelledby="backup-auto-title" data-backup-auto>
 	<div>
 		<h3 id="backup-auto-title" class="text-lg font-semibold">{m.backup_auto_title()}</h3>
-		<p class="text-muted-foreground">{m.backup_auto_text()}</p>
+		<p class="text-muted-foreground" data-backup-auto-text>
+			{draft.noPassphrase ? m.backup_auto_text_clear() : m.backup_auto_text()}
+		</p>
 	</div>
 
 	<form
@@ -224,11 +239,7 @@
 
 		<div class="flex flex-col gap-2">
 			<p class="text-sm" data-backup-passphrase-state>
-				{saved.no_passphrase
-					? m.backup_no_passphrase_state()
-					: saved.passphrase_set
-						? m.backup_auto_passphrase_state_set()
-						: m.backup_auto_passphrase_state_unset()}
+				{passphraseState}
 			</p>
 			<Field
 				id="backup-auto-passphrase"

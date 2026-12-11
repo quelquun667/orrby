@@ -122,7 +122,9 @@
 
 <section class="flex flex-col gap-3" aria-labelledby="backup-now-title" data-backup-now>
 	<h3 id="backup-now-title" class="text-lg font-semibold">{m.backup_now_title()}</h3>
-	<p class="text-muted-foreground">{m.backup_now_text()}</p>
+	<p class="text-muted-foreground" data-backup-now-text>
+		{noPassphrase ? m.backup_now_text_clear() : m.backup_now_text()}
+	</p>
 	<div class="grid gap-3 sm:grid-cols-2">
 		<div class="rounded-lg border border-border p-3 text-sm">
 			<p class="font-semibold">{m.backup_contains_yes_title()}</p>

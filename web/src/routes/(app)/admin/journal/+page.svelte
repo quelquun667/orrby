@@ -11,6 +11,7 @@
 		retentionPendingDay,
 		retentionValid
 	} from '#lib/admin/journal.ts';
+	import { backupEventWarns } from '#lib/admin/journal-backup.ts';
 	import {
 		api,
 		ApiError,
@@ -338,7 +339,14 @@
 									locale
 								)}
 							</span>
-							<span class="min-w-0 break-words">{describeEvent(event, locale)}</span>
+							<span
+								class={cn(
+									'min-w-0 break-words',
+									backupEventWarns(event) && 'font-medium text-warning'
+								)}
+								data-journal-warn={backupEventWarns(event) ? '' : undefined}
+								>{describeEvent(event, locale)}</span
+							>
 							<span class="truncate text-muted-foreground">
 								{#if event.space}
 									<span class="sr-only">{m.journal_col_space()} : </span>{event

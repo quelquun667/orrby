@@ -45,7 +45,7 @@ The same rule, only add, holds for:
 
 - the settings of the components (the JSON of Administration > Components, and of `orrby install <name> --config <file>`): a setting is never removed or renamed, and an older settings file keeps working;
 - the variables `ORRBY_*` of [configuration.md](configuration.md): a variable keeps its name, its meaning and its default;
-- the commands `orrby list`, `orrby install`, `orrby uninstall`, `orrby 2fa reset`, `orrby admin reset-password` and `orrby secrets reset`: their names, options and exit codes;
+- the commands `orrby list`, `orrby install`, `orrby uninstall`, `orrby 2fa reset`, `orrby admin reset-password`, `orrby secrets reset` and `orrby backup` (with `--out`, `--in`, `--passphrase-file`, `--no-passphrase` and `check`): their names, options and exit codes;
 - the Compose files of `deploy/`: the services `orrby` and `orrby-tools`, the container name `orrby`, and the volumes `data` (`orrby_data`) and `tools-secret` keep their names, so your `docker-compose.override.yml` and your data volume keep working.
 
 ## Going back to an older version

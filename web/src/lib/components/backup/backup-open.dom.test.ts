@@ -109,6 +109,32 @@ describe('Back up now, without a passphrase', () => {
 	});
 });
 
+describe('the texts follow the box', () => {
+	it("Back up now: says 'encrypted' unticked and 'not encrypted' ticked", () => {
+		instance = mount(BackupNow, { target: document.body, props: { estimate } });
+		flushSync();
+		const text = () => document.querySelector('[data-backup-now-text]')!.textContent!.trim();
+		expect(text()).toBe(m.backup_now_text());
+		box().click();
+		flushSync();
+		expect(text()).toBe(m.backup_now_text_clear());
+		expect(text()).not.toBe(m.backup_now_text());
+		box().click();
+		flushSync();
+		expect(text()).toBe(m.backup_now_text());
+	});
+
+	it('the texts of the no-passphrase case are right in French and in English', () => {
+		for (const locale of ['fr', 'en'] as const) {
+			const o = { locale };
+			expect(m.backup_now_text_clear({}, o)).toMatch(/not encrypted|n’est pas chiffré/);
+			expect(m.backup_auto_text_clear({}, o)).toMatch(/not encrypted|non chiffrée/);
+			expect(m.backup_now_text({}, o)).toMatch(/encrypted|chiffré/);
+		}
+		expect(m.backup_now_text_clear({}, { locale: 'fr' })).toContain('Gardez');
+	});
+});
+
 describe('the schedule without a passphrase', () => {
 	function fakeServer(passphraseSet: boolean) {
 		const state: BackupState = {
@@ -213,6 +239,42 @@ describe('the schedule without a passphrase', () => {
 		expect(document.querySelector<HTMLButtonElement>('[data-backup-run]')!.disabled).toBe(
 			false
 		);
+	});
+
+	it('says in its text and its state line what will be true after Save, not what was saved', async () => {
+		fakeServer(true);
+		instance = mount(BackupPage, { target: document.body });
+		await settle();
+		const state = () =>
+			document.querySelector('[data-backup-passphrase-state]')!.textContent!.trim();
+		const text = () => document.querySelector('[data-backup-auto-text]')!.textContent!.trim();
+		expect(state()).toBe(m.backup_auto_passphrase_state_set());
+		expect(text()).toBe(m.backup_auto_text());
+		open().click();
+		flushSync();
+		expect(state()).toBe(m.backup_no_passphrase_state());
+		expect(state()).not.toBe(m.backup_auto_passphrase_state_set());
+		expect(text()).toBe(m.backup_auto_text_clear());
+		open().click();
+		flushSync();
+		// Unticked again: back to the saved passphrase, the encrypted text.
+		expect(state()).toBe(m.backup_auto_passphrase_state_set());
+		expect(text()).toBe(m.backup_auto_text());
+	});
+
+	it('a folder saved without a passphrase, unticked with nothing typed: not set yet', async () => {
+		const server = fakeServer(false);
+		server.state.schedule.no_passphrase = true;
+		instance = mount(BackupPage, { target: document.body });
+		await settle();
+		const state = () =>
+			document.querySelector('[data-backup-passphrase-state]')!.textContent!.trim();
+		expect(state()).toBe(m.backup_no_passphrase_state());
+		open().click();
+		flushSync();
+		expect(state()).toBe(m.backup_auto_passphrase_state_unset());
+		type('backup-auto-passphrase', 'a quiet river at dawn');
+		expect(state()).toBe(m.backup_auto_passphrase_state_set());
 	});
 
 	it('asks for a new passphrase when it goes back to one', async () => {
