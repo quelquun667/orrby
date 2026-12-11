@@ -513,6 +513,7 @@ func (s *Server) serveTus(next http.Handler, w http.ResponseWriter, r *http.Requ
 		return
 	}
 	rc := http.NewResponseController(w)
+	var kept func() string
 	switch {
 	case id == "" && r.Method == http.MethodPost:
 		if r.Header.Get("Upload-Length") == "" {
@@ -522,6 +523,7 @@ func (s *Server) serveTus(next http.Handler, w http.ResponseWriter, r *http.Requ
 		slot := &createSlot{}
 		defer s.endCreation(slot)
 		r = r.WithContext(context.WithValue(r.Context(), createSlotKey{}, slot))
+		kept = func() string { return s.keptUpload(slot) }
 	case id != "" && (r.Method == http.MethodHead || r.Method == http.MethodPatch || r.Method == http.MethodDelete):
 		info, err := s.uploadInfo(r.Context(), id)
 		if errors.Is(err, tusd.ErrNotFound) && r.Method != http.MethodDelete && s.answerFinished(w, r, sess, id) {
@@ -574,7 +576,19 @@ func (s *Server) serveTus(next http.Handler, w http.ResponseWriter, r *http.Requ
 	// The last PATCH runs the finish in tusd's hook: it pushes these
 	// deadlines back while the file moves to the storage.
 	r = r.WithContext(withDeadlines(r.Context(), s.deadlinePusher(rc)))
-	next.ServeHTTP(relativeLocation{ResponseWriter: w, base: base, drop: linkID != 0}, r)
+	next.ServeHTTP(relativeLocation{ResponseWriter: w, base: base, drop: linkID != 0, kept: kept}, r)
+}
+
+// keptUpload is the id of the upload a creation made, if its info file is
+// still there (a refused finish deletes it); "" otherwise.
+func (s *Server) keptUpload(slot *createSlot) string {
+	if slot.id == "" {
+		return ""
+	}
+	if _, err := os.Stat(filepath.Join(s.uploadDir, slot.id+".info")); err != nil {
+		return ""
+	}
+	return slot.id
 }
 
 // uploadInfo reads an upload's info; tusd.ErrNotFound if there is none.
@@ -600,9 +614,22 @@ type relativeLocation struct {
 	http.ResponseWriter
 	base string
 	drop bool
+	// kept, on a creation, names the upload it made when that upload is
+	// still on the disk (see keptUpload); nil on any other request.
+	kept func() string
 }
 
 func (w relativeLocation) WriteHeader(code int) {
+	// A creation that carried the file (creation-with-upload) and whose
+	// finish failed without a refusal (storage down, database busy) leaves
+	// a complete upload behind, and tusd answers the error without its
+	// Location. Given it, the client finishes that upload with HEAD, as
+	// after a last PATCH, instead of sending the file again as a new upload.
+	if code >= http.StatusBadRequest && w.kept != nil && w.Header().Get("Location") == "" {
+		if id := w.kept(); id != "" {
+			w.Header().Set("Location", uploadBasePath+id)
+		}
+	}
 	if w.drop {
 		h := w.Header()
 		for k := range h {
