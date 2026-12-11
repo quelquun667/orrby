@@ -1991,6 +1991,8 @@ export interface CopyReport {
 	 * top-level items kept in the target folder (`output`), as they are named now.
 	 */
 	kept?: string[];
+	/** True when the person may not list the target (a drop folder): the report names nothing made there. */
+	blind?: boolean;
 }
 
 export interface NodeBody {

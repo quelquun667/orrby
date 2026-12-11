@@ -459,6 +459,20 @@ func copyWalk(r zipRoot) []store.Node {
 // target, decides its choice (copyChoice), refuses with every source left
 // without one (422 name: taken), then checks each "replace".
 func (s *Server) copyConflicts(ctx context.Context, plan *copyPlan, asked map[string]string, atRun bool) error {
+	if plan.blind() {
+		// The caller may not list the target (a drop folder): no name in it
+		// is read for them, as an upload with Rename: a name taken gives the
+		// next free one at the commit without a word, and "replace" is
+		// refused before any name is read (REV98-A, 1 of PR #109).
+		for i := range plan.tops {
+			t := &plan.tops[i]
+			if asked[t.src.Node.ID] == moveReplace {
+				return errForbidden
+			}
+			t.choice = asked[t.src.Node.ID]
+		}
+		return nil
+	}
 	var conflicts []copyConflictJSON
 	for i := range plan.tops {
 		t := &plan.tops[i]
@@ -496,6 +510,11 @@ func (s *Server) copyConflicts(ctx context.Context, plan *copyPlan, asked map[st
 	}
 	return nil
 }
+
+// blind reports whether the caller may not list the target (a drop
+// folder): the copy then names nothing it made there, in its answer or in
+// its task's result.
+func (p copyPlan) blind() bool { return !access.Allows(p.target.Level, access.List) }
 
 // copyTaken reads the item named name in the folder in: nil when the name
 // is free; the item when the caller sees it; only its name when hidden.

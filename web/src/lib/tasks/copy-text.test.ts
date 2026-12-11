@@ -12,6 +12,12 @@ const cut = (
 });
 
 describe('what a copy cut kept', () => {
+	it('says how many into a drop folder, never where', () => {
+		expect(copyTaskKept(cut({ copied: 2, planned: 7, blind: true }))).toBe(
+			m.task_files_copy_part({ count: 2, total: 7 })
+		);
+	});
+
 	it('says how many files of how many, and where', () => {
 		expect(copyTaskKept(cut({ copied: 2, planned: 7, kept: ['Docs (2)'] }))).toBe(
 			m.task_files_copy_kept({

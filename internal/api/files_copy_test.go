@@ -411,3 +411,71 @@ func TestCopyUsesTheStorageCopy(t *testing.T) {
 		t.Errorf("%d storage copies", cs.copies.Load())
 	}
 }
+
+// A copy into a folder the caller may only drop into tells nothing of the
+// names there (REV98-A, 1 of PR #109): a name taken by another and a free
+// one get the same 201, with no node; "replace" is refused before any name
+// is read; a task's result names nothing made there, even cut.
+func TestCopyIntoADropFolderNamesNothing(t *testing.T) {
+	c := newCopyTest(t)
+	c.newTeamSpace()
+	c.addNode("tl", 200, "", "Drop box", true)
+	c.cutInheritance("tl")
+	c.grant("tl", "drop")
+	c.addFile("bobs", 200, "tl", "notes-bob.txt", "bob's")
+	c.addFile("taken", c.alexSpace, "", "notes-bob.txt", "mine")
+	c.addFile("free", c.alexSpace, "", "notes-free.txt", "mine too")
+	var bodies []string
+	for _, id := range []string{"taken", "free"} {
+		rec := c.post(c.alexC, map[string]any{"ids": []string{id}, "spaceId": 200, "parentId": "tl"})
+		wantStatus(t, rec, http.StatusCreated)
+		bodies = append(bodies, strings.TrimSpace(rec.Body.String()))
+	}
+	if bodies[0] != bodies[1] || bodies[0] != `{"nodes":[]}` {
+		t.Errorf("answers %q and %q: a taken name and a free one must answer alike, with no node", bodies[0], bodies[1])
+	}
+	if len(c.liveNamed(200, "tl", "notes-bob (2).txt")) != 1 || c.content(200, "tl", "notes-bob.txt") != "bob's" {
+		t.Error("the copy did not take the next free name beside the other one")
+	}
+	for _, id := range []string{"taken", "free"} {
+		rec := c.post(c.alexC, map[string]any{"ids": []string{id}, "spaceId": 200, "parentId": "tl",
+			"onConflict": map[string]string{id: "replace"}})
+		wantStatus(t, rec, http.StatusForbidden)
+	}
+	// A task: its result names nothing, whole or cut.
+	task := c.queueCopy(copyRequest{IDs: []string{"taken"}, SpaceID: 200, ParentID: ptr("tl")})
+	if err := c.runCopy(t.Context(), task); err != nil {
+		t.Fatal(err)
+	}
+	row, _ := c.srv.q.GetTask(t.Context(), task.ID)
+	if strings.Contains(row.Result.String, "notes-bob") || !strings.Contains(row.Result.String, `"copied":1`) {
+		t.Errorf("result %s", row.Result.String)
+	}
+	c.addNode("docs", c.alexSpace, "", "Docs", true)
+	for i := range 7 {
+		c.addFile(fmt.Sprint("f", i), c.alexSpace, "docs", fmt.Sprintf("%03d.txt", i), "x")
+	}
+	c.addNode("bobdocs", 200, "tl", "Docs", true)
+	copyChunk = 3
+	t.Cleanup(func() { copyChunk = 2000 })
+	task = c.queueCopy(copyRequest{IDs: []string{"docs"}, SpaceID: 200, ParentID: ptr("tl")})
+	ctx, cancel := context.WithCancel(t.Context())
+	withCopyHook(t, func(_ context.Context, done int) {
+		if done == 3 {
+			cancel()
+		}
+	})
+	if err := c.runCopy(ctx, task); err == nil {
+		t.Fatal("a cancelled run succeeded")
+	}
+	if err := (copyKind{s: c.srv}).Cleanup(t.Context(), task); err != nil {
+		t.Fatal(err)
+	}
+	row, _ = c.srv.q.GetTask(t.Context(), task.ID)
+	if strings.Contains(row.Result.String, "Docs") || !strings.Contains(row.Result.String, `"copied":2`) {
+		t.Errorf("result of the cut copy %s", row.Result.String)
+	}
+	if len(c.liveNamed(200, "tl", "Docs (2)")) != 1 {
+		t.Error("the cut copy is not kept under the next free name")
+	}
+}

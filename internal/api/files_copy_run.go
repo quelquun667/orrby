@@ -138,6 +138,9 @@ type copyReport struct {
 	// space put in place (renamed or written) before a stop cut it: the
 	// run after the stop leaves them as they are and copies the others.
 	Placed []copyPlaced `json:"placed,omitempty"`
+	// Blind, internal: the caller may not list the target (copyPlan.blind):
+	// Items, Kept and the names in Placed stay empty.
+	Blind bool `json:"blind,omitempty"`
 	// Done, internal, says the copy is whole: written by the last
 	// transaction itself, so that a run cut right after it (a stop of
 	// Orrby before the task ends) copies nothing again.
@@ -224,7 +227,7 @@ type copyRun struct {
 func (s *Server) newCopyRun(user store.User, plan copyPlan, id string, taskID int64, progress func(float64)) *copyRun {
 	return &copyRun{s: s, user: user, plan: plan, id: id, taskID: taskID, progress: progress,
 		newID: map[string]string{}, made: make([]store.Node, len(plan.tops)), childCount: map[string]int64{},
-		rep: copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}, Planned: plan.files}}
+		rep: copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}, Planned: plan.files, Blind: plan.blind()}}
 }
 
 // do makes the copy: reserved, written, committed. On failure what it
@@ -248,7 +251,7 @@ func (r *copyRun) do(ctx context.Context) error {
 		return err
 	}
 	for _, n := range r.made {
-		if n.ID != "" {
+		if n.ID != "" && !r.rep.Blind {
 			r.rep.Items = append(r.rep.Items, copyItemJSON{ID: n.ID, Name: n.Name})
 		}
 	}
@@ -271,7 +274,7 @@ func (r *copyRun) forget(ctx context.Context) {
 func (r *copyRun) topsJSON() []nodeJSON {
 	out := make([]nodeJSON, 0, len(r.made))
 	for _, n := range r.made {
-		if n.ID != "" {
+		if n.ID != "" && !r.rep.Blind {
 			out = append(out, toNodeJSON(n, r.childCount[n.ID]))
 		}
 	}
@@ -528,7 +531,9 @@ func (r *copyRun) commit(ctx context.Context, tx *sql.Tx, q *store.Queries, part
 			switch {
 			case n.ID == "":
 			case last:
-				rep.Items = append(rep.Items, copyItemJSON{ID: n.ID, Name: n.Name})
+				if !rep.Blind {
+					rep.Items = append(rep.Items, copyItemJSON{ID: n.ID, Name: n.Name})
+				}
 			default:
 				rep.Partial = append(rep.Partial, n.ID)
 			}
@@ -818,6 +823,9 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 // there instead of copying it again under "name (2)" (Run reads it back).
 // A copy outside a task has nothing to record.
 func (r *copyRun) notePlaced(ctx context.Context, p copyPlaced) {
+	if r.rep.Blind {
+		p.Name = "" // the run after a stop finds it by its source (ID)
+	}
 	r.placed = append(r.placed, p)
 	if r.taskID == 0 {
 		return
@@ -1062,6 +1070,9 @@ func (s *Server) copyKeep(ctx context.Context, taskID int64) error {
 	}
 	for _, p := range rep.Placed {
 		rep.Kept = append(rep.Kept, p.Name)
+	}
+	if rep.Blind {
+		rep.Kept = nil
 	}
 	body, _ := json.Marshal(rep) //nolint:errchkjson // plain struct
 	return s.q.SetTaskResult(ctx, store.SetTaskResultParams{Result: sql.NullString{String: string(body), Valid: true}, ID: taskID})

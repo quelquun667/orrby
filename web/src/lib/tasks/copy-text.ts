@@ -4,6 +4,7 @@ import { getLocale } from '#lib/i18n/locale.ts';
 import {
 	task_files_copy_done,
 	task_files_copy_kept,
+	task_files_copy_part,
 	task_files_copy_quoted,
 	task_files_copy_skipped,
 	task_files_copy_title,
@@ -46,8 +47,12 @@ export function copyTaskKept(task: Pick<Task, 'kind' | 'result'>): string | null
 	if (task.kind !== COPY_KIND) return null;
 	const report = task.result as Partial<CopyReport> | null | undefined;
 	const kept = report?.kept ?? [];
-	if (!report || typeof report.copied !== 'number' || report.copied <= 0 || kept.length === 0) {
-		return null;
+	if (!report || typeof report.copied !== 'number' || report.copied <= 0) return null;
+	if (kept.length === 0) {
+		// A drop folder: how many, never under which name.
+		return report.blind
+			? task_files_copy_part({ count: report.copied, total: report.planned ?? report.copied })
+			: null;
 	}
 	return task_files_copy_kept({
 		count: report.copied,
