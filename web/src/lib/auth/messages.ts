@@ -1,7 +1,7 @@
 import { ApiError } from '#lib/api/client.ts';
 import type { FieldCode } from '#lib/api/types.ts';
 import * as m from '#lib/paraglide/messages.js';
-import { accountRule, PASSWORD_MAX, USERNAME_MAX, USERNAME_MIN } from './rules.ts';
+import { accountRule, MIN_DISTINCT, PASSWORD_MAX, USERNAME_MAX, USERNAME_MIN } from './rules.ts';
 import { passwordKindsMessage } from './kinds.ts';
 
 /**
@@ -36,6 +36,12 @@ export function fieldMessage(field: string, code: FieldCode, value?: string): st
 				return m.err_password_too_long({ max: PASSWORD_MAX });
 			case 'weak':
 				return passwordKindsMessage(accountRule(), value);
+			case 'has_username':
+				return m.err_password_has_username();
+			case 'repetitive':
+				return m.err_password_repetitive({ min: MIN_DISTINCT });
+			case 'common':
+				return m.err_password_common();
 			default:
 				return m.err_invalid();
 		}

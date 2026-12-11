@@ -89,7 +89,7 @@ func newAdminEnv(t *testing.T, addons ...addon.Addon) *adminEnv {
 	}
 	e.h = srv.Handler(fstest.MapFS{"200.html": {Data: []byte("<!doctype html>")}})
 
-	rec := e.do(http.MethodPost, "/api/v1/setup", `{"admin":{"username":"admin","password":"admin-password-1"},
+	rec := e.do(http.MethodPost, "/api/v1/setup", `{"admin":{"username":"admin","password":"owner-pass-first-1"},
 		"audience":"personal","storage":{"mode":"managed","backend":"local","mounts":[]}}`, nil,
 		"X-Setup-Code", srv.SetupCode())
 	e.want(rec, http.StatusCreated)

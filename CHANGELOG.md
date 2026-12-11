@@ -34,6 +34,9 @@ published.
   which steps are shown, starting on the detected installation. Orrby now
   tells Podman from Docker (`install` is `podman` in `GET /admin/about`), and
   the upgrade guide has a Podman section (not run yet).
+- A new account password can no longer contain the username, repeat a few
+  characters, or be one of the most used passwords. Passwords already set
+  keep working ([The password of an account](docs/accounts.md#the-password-of-an-account)).
 
 ## [1.7.0] - 2026-12-08
 

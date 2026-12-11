@@ -50,7 +50,7 @@ func (s *Server) changeOwnPassword(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	if code := auth.CheckPassword(rules.Accounts, req.NewPassword); code != "" {
+	if code := auth.CheckAccountPassword(rules.Accounts, req.NewPassword, user.Username); code != "" {
 		writeValidation(w, "Some fields are invalid.", map[string]string{"newPassword": code})
 		return
 	}

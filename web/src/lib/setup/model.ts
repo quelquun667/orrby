@@ -7,7 +7,7 @@ import type {
 	StorageBackend,
 	StorageMode
 } from '#lib/api/types.ts';
-import { validatePassword, validateUsername } from '#lib/auth/rules.ts';
+import { validateAccountPassword, validateUsername } from '#lib/auth/rules.ts';
 
 /** The four steps of the first-run wizard, in order. */
 export const STEPS = ['account', 'audience', 'storage', 'summary'] as const;
@@ -87,7 +87,7 @@ export function validateStep(step: StepId, form: SetupForm): FieldErrors {
 	if (step === 'account') {
 		const username = validateUsername(form.username);
 		if (username) errors['admin.username'] = username;
-		const password = validatePassword(form.password);
+		const password = validateAccountPassword(form.password, form.username);
 		if (password) errors['admin.password'] = password;
 	}
 	if (step === 'storage') {

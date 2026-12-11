@@ -61,7 +61,7 @@ func validateSetup(req setupRequest, mountsDir, dataDir string) (map[string]stri
 	if code := auth.ValidateUsername(req.Admin.Username); code != "" {
 		fields["admin.username"] = code
 	}
-	if code := auth.CheckPassword(auth.DefaultAccountRule, req.Admin.Password); code != "" {
+	if code := auth.CheckAccountPassword(auth.DefaultAccountRule, req.Admin.Password, req.Admin.Username); code != "" {
 		fields["admin.password"] = code
 	}
 	switch req.Audience {
