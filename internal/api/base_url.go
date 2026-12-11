@@ -147,6 +147,12 @@ func (s *Server) writeBaseURL(ctx context.Context, now string, record func(q *st
 	return old, nil
 }
 
+// baseURLRequest is the body of PUT /admin/base-url (BaseUrlUpdate in
+// web/src/lib/api/types.ts); a missing baseUrl is refused.
+type baseURLRequest struct {
+	BaseURL *string `json:"baseUrl"`
+}
+
 // putBaseURL answers PUT /admin/base-url: {"baseUrl": "https://…"} saves
 // Orrby's address, "" clears it. 409 base_url_from_env while ORRBY_BASE_URL
 // is set (it wins; the saved address is kept), 422 for an address
@@ -154,9 +160,7 @@ func (s *Server) writeBaseURL(ctx context.Context, now string, record func(q *st
 // (confirmedRoutes). No refusal of an address that is not the page's: behind
 // a proxy that rewrites Host, it is set from the LAN address (#90).
 func (s *Server) putBaseURL(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		BaseURL *string `json:"baseUrl"`
-	}
+	var req baseURLRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}

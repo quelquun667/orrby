@@ -418,6 +418,9 @@ GET /api/v1/admin/quotas response .alertPercent number
 GET /api/v1/admin/quotas response .defaultBytes number nullable
 GET /api/v1/admin/quotas response .fullMode string
 GET /api/v1/admin/settings response . object
+GET /api/v1/admin/settings response .baseUrl string
+GET /api/v1/admin/settings response .baseUrlFromEnv boolean
+GET /api/v1/admin/settings response .baseUrlSaved string
 GET /api/v1/admin/settings response .homeDiskForQuotaUsers boolean
 GET /api/v1/admin/settings response .linkCreation string
 GET /api/v1/admin/settings response .personalExport boolean
@@ -581,6 +584,7 @@ GET /api/v1/auth/me response .addons[].menu[].id string
 GET /api/v1/auth/me response .addons[].menu[].labelKey string
 GET /api/v1/auth/me response .addons[].menu[].path string
 GET /api/v1/auth/me response .addons[].state string
+GET /api/v1/auth/me response .baseUrl string
 GET /api/v1/auth/me response .canCreateLinks boolean
 GET /api/v1/auth/me response .canExport boolean
 GET /api/v1/auth/me response .confirm object
@@ -1524,6 +1528,9 @@ PATCH /api/v1/admin/quotas response .fullMode string
 PATCH /api/v1/admin/settings request . object
 PATCH /api/v1/admin/settings request .* any
 PATCH /api/v1/admin/settings response . object
+PATCH /api/v1/admin/settings response .baseUrl string
+PATCH /api/v1/admin/settings response .baseUrlFromEnv boolean
+PATCH /api/v1/admin/settings response .baseUrlSaved string
 PATCH /api/v1/admin/settings response .homeDiskForQuotaUsers boolean
 PATCH /api/v1/admin/settings response .linkCreation string
 PATCH /api/v1/admin/settings response .personalExport boolean
@@ -2847,6 +2854,12 @@ PUT /api/v1/admin/backup/schedule response .schedule.passphrase_set boolean
 PUT /api/v1/admin/backup/schedule response .schedule.time string
 PUT /api/v1/admin/backup/schedule response .schedule.time_zone string
 PUT /api/v1/admin/backup/schedule response .schedule.weekday number
+PUT /api/v1/admin/base-url request . object
+PUT /api/v1/admin/base-url request .baseUrl string nullable
+PUT /api/v1/admin/base-url response . object
+PUT /api/v1/admin/base-url response .baseUrl string
+PUT /api/v1/admin/base-url response .baseUrlFromEnv boolean
+PUT /api/v1/admin/base-url response .baseUrlSaved string
 PUT /api/v1/admin/file-types request . object
 PUT /api/v1/admin/file-types request .rules array
 PUT /api/v1/admin/file-types request .rules[] object
@@ -3007,6 +3020,7 @@ error backup_path
 error backup_running
 error backup_too_new
 error bad_request
+error base_url_from_env
 error body . object
 error body .error object
 error body .error.attemptsLeft number nullable optional
@@ -3354,6 +3368,7 @@ route PUT /api/v1/admin/addons/{id}/access
 route PUT /api/v1/admin/addons/{id}/settings
 route PUT /api/v1/admin/backup/offsite
 route PUT /api/v1/admin/backup/schedule
+route PUT /api/v1/admin/base-url
 route PUT /api/v1/admin/file-types
 route PUT /api/v1/admin/storage/s3/keys
 route PUT /api/v1/favorites/{nodeId}
