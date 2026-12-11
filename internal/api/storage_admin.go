@@ -541,7 +541,7 @@ func (s *Server) checkupInput(ctx context.Context, st storage.Status, cfg *stora
 	}
 	return checkup.Input{
 		Mounts:  mounts,
-		DataDir: s.dataDir, SecretKeyPath: s.secretKeyPath, BaseURL: s.baseURL,
+		DataDir: s.dataDir, SecretKeyPath: s.secretKeyPath, BaseURL: s.baseURL(),
 		TrustedProxies: s.trusted, UntrustedProxy: s.proxyPeers.top(),
 		Storage: st, S3: cfg,
 		VaultLocked: v.Locked, VaultReason: v.Reason, SecretCount: len(v.Secrets),

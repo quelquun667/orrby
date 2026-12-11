@@ -17,7 +17,7 @@ func newPasswordOffVaultEnv(t *testing.T) (*testEnv, *fakeDirectory) {
 	e := newEnv(t, withVault(t))
 	admin := e.setupAdmin()
 	e.srv.dirAddons = f
-	e.srv.baseURL = "https://orrby.example"
+	e.srv.envBaseURL = "https://orrby.example"
 	// Over https the session cookie is __Host- (#329).
 	admin = &http.Cookie{Name: hostPrefix + admin.Name, Value: admin.Value} //nolint:gosec // a request cookie
 	e.createUser(admin, "alex", false)

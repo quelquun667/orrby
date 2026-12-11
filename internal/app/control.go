@@ -23,6 +23,7 @@ var (
 	_ control.PasswordResetter  = controlAdmin{}
 	_ control.SecretsResetter   = controlAdmin{}
 	_ control.SyncRenewer       = controlAdmin{}
+	_ control.AddressResetter   = controlAdmin{}
 	_ control.Backuper          = controlAdmin{}
 )
 
@@ -31,6 +32,9 @@ var (
 type controlAdmin struct {
 	reg *addonhost.Registry
 	srv *api.Server
+	// envBaseURL is ORRBY_BASE_URL ("" when unset), which
+	// `orrby admin reset-address` never clears and names when it wins.
+	envBaseURL string
 }
 
 func (c controlAdmin) List(ctx context.Context) ([]api.AddonRow, error) {
@@ -67,6 +71,13 @@ func (c controlAdmin) ResetPassword(ctx context.Context, actor, username string,
 // RenewSyncGeneration answers `orrby sync renew` (control.SyncRenewer).
 func (c controlAdmin) RenewSyncGeneration(ctx context.Context, actor string) error {
 	return c.srv.RenewSyncGeneration(ctx, actor)
+}
+
+// ResetAddress answers `orrby admin reset-address` (control.AddressResetter):
+// the saved address is cleared, ORRBY_BASE_URL never.
+func (c controlAdmin) ResetAddress(ctx context.Context) (old, env string, err error) {
+	old, err = c.srv.ResetBaseURL(ctx)
+	return old, c.envBaseURL, err
 }
 
 // ResetSecrets answers `orrby secrets reset --yes` (control.SecretsResetter).

@@ -79,7 +79,7 @@ func TestSSOThroughTheRealAddon(t *testing.T) {
 	p := ssotest.New(t)
 	e := newEnv(t)
 	e.setupAdmin()
-	e.srv.baseURL = "https://orrby.example"
+	e.srv.envBaseURL = "https://orrby.example"
 	e.srv.dirAddons = realSSO{ssoAddonFor(t, p, nil)}
 
 	loc, session := ssoRoundTrip(t, e, p, "/files")
@@ -122,7 +122,7 @@ func TestSSOAccessGroupThroughTheCore(t *testing.T) {
 	p := ssotest.New(t)
 	e := newEnv(t)
 	e.setupAdmin()
-	e.srv.baseURL = "https://orrby.example"
+	e.srv.envBaseURL = "https://orrby.example"
 	e.srv.dirAddons = realSSO{ssoAddonFor(t, p, func(s map[string]any) { s["accessGroup"] = "finance" })}
 	if loc, session := ssoRoundTrip(t, e, p, "/"); loc != "/login?sso=failed" || session != nil {
 		t.Errorf("outside the access group: sent to %q", loc)

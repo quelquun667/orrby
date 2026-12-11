@@ -25,6 +25,8 @@ var messages = map[string]map[string]string{
                                               --enable also enables it if an administrator disabled it
   orrby secrets reset [--yes]                 erase every saved secret and make a new key (secret.key lost)
   orrby sync renew                            make every device load its calendars again (a volume put back)
+  orrby admin reset-address                   clear Orrby's address saved in Administration > Security
+                                              (a wrong address that refuses every change)
   orrby backup --out <file> [--passphrase-file <file>]
                                               write a backup of the whole server, encrypted with a passphrase
                                               (the file, else ORRBY_BACKUP_PASSPHRASE, else asked)
@@ -87,6 +89,10 @@ With Docker: docker exec orrby orrby list (stopped: docker compose run --rm orrb
 		"user_not_local":           "%s signs in through the directory or single sign-on: its password is changed there. Nothing was changed.",
 		"secrets_reset_usage":      "Write: orrby secrets reset [--yes].",
 		"sync_renew_usage":         "Write: orrby sync renew.",
+		"address_reset_usage":      "Write: orrby admin reset-address, with nothing after it.",
+		"address_reset":            "Orrby's saved address (%s) is cleared: Orrby accepts any address again.",
+		"address_reset_none":       "No address was saved.",
+		"address_reset_env":        "ORRBY_BASE_URL (%s) is still set and wins: remove it from the Compose file and restart Orrby.",
 		"sync_renewed":             "Done: every phone and computer that syncs its calendars loads them again at its next sync.",
 		"backup_usage":             "Write: orrby backup --out <file> [--passphrase-file <file>], or orrby backup check --in <file> [--passphrase-file <file>].",
 		"secrets_reset_needs_yes":  "This erases every saved secret (S3 keys, directory and SSO secrets). Add --yes to confirm.",
@@ -136,6 +142,8 @@ With Docker: docker exec orrby orrby list (stopped: docker compose run --rm orrb
                                               --enable le réactive aussi si un administrateur l'a désactivé
   orrby secrets reset [--yes]                 efface tous les secrets enregistrés et crée une nouvelle clé (secret.key perdue)
   orrby sync renew                            fait recharger leurs calendriers à tous les appareils (un volume remis)
+  orrby admin reset-address                   efface l'adresse d'Orrby enregistrée dans Administration > Sécurité
+                                              (une adresse fausse qui refuse toute modification)
   orrby backup --out <fichier> [--passphrase-file <fichier>]
                                               écrit une sauvegarde du serveur entier, chiffrée par une phrase de passe
                                               (le fichier, sinon ORRBY_BACKUP_PASSPHRASE, sinon demandée)
@@ -200,6 +208,10 @@ Avec Docker : docker exec orrby orrby list (arrêté : docker compose run --rm o
 		"user_not_local":           "%s se connecte par l'annuaire ou la connexion unique : son mot de passe se change là-bas. Rien n'a été modifié.",
 		"secrets_reset_usage":      "Écrivez : orrby secrets reset [--yes].",
 		"sync_renew_usage":         "Écrivez : orrby sync renew.",
+		"address_reset_usage":      "Écrivez : orrby admin reset-address, sans rien après.",
+		"address_reset":            "L'adresse enregistrée d'Orrby (%s) est effacée : Orrby accepte de nouveau toute adresse.",
+		"address_reset_none":       "Aucune adresse n'était enregistrée.",
+		"address_reset_env":        "ORRBY_BASE_URL (%s) est toujours réglée et l'emporte : retirez-la du fichier Compose et redémarrez Orrby.",
 		"sync_renewed":             "C'est fait : chaque téléphone et ordinateur qui synchronise ses calendriers les recharge à sa prochaine synchronisation.",
 		"backup_usage":             "Écrivez : orrby backup --out <fichier> [--passphrase-file <fichier>], ou orrby backup check --in <fichier> [--passphrase-file <fichier>].",
 		"secrets_reset_needs_yes":  "Cela efface tous les secrets enregistrés (clés S3, secrets de l'annuaire et du SSO). Ajoutez --yes pour confirmer.",

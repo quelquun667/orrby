@@ -120,6 +120,14 @@ func parse(args []string) (command, error) {
 		c.op, c.user = OpTwoFactorReset, args[2]
 		return c, nil
 	case "admin":
+		// orrby admin reset-address: nothing else (#95).
+		if len(args) >= 2 && args[1] == "reset-address" {
+			if len(args) != 2 {
+				return c, usageError{key: "address_reset_usage"}
+			}
+			c.op = OpAddressReset
+			return c, nil
+		}
 		// orrby admin reset-password [--enable] <name>, the option before
 		// or after the name: nothing else.
 		if len(args) < 3 || len(args) > 4 || args[1] != "reset-password" {
@@ -256,7 +264,7 @@ func Main(args []string, env Env) int {
 	if c.op == OpBackup || c.op == opBackupCheck {
 		return runBackupCommand(c, path, env, lang)
 	}
-	if c.op == OpPasswordReset || c.op == OpSecretsReset || c.op == OpSyncRenew {
+	if c.op == OpPasswordReset || c.op == OpSecretsReset || c.op == OpSyncRenew || c.op == OpAddressReset {
 		return resetAccess(c, path, env, lang)
 	}
 	if c.op == OpList {
@@ -325,8 +333,9 @@ func resetTwoFactor(c command, path string, env Env, lang string) int {
 }
 
 // resetAccess runs `orrby admin reset-password <name>`, `orrby secrets
-// reset` and `orrby sync renew`: only the running Orrby does them. The second erases every
-// secret: it asks to type "reset" in a terminal, and needs --yes otherwise.
+// reset`, `orrby sync renew` and `orrby admin reset-address`: only the
+// running Orrby does them. The second erases every secret: it asks to type
+// "reset" in a terminal, and needs --yes otherwise.
 func resetAccess(c command, path string, env Env, lang string) int {
 	req := Request{V: Version, Op: c.op, User: c.user, Enable: c.enable}
 	if c.op == OpSecretsReset && !c.confirmSet {
@@ -354,6 +363,17 @@ func resetAccess(c command, path string, env Env, lang string) int {
 	}
 	if c.op == OpSyncRenew {
 		_, _ = fmt.Fprintln(env.Stdout, msg(resp.Lang, "sync_renewed"))
+		return ExitOK
+	}
+	if c.op == OpAddressReset {
+		if resp.Old != "" {
+			_, _ = fmt.Fprintln(env.Stdout, msg(resp.Lang, "address_reset", resp.Old))
+		} else {
+			_, _ = fmt.Fprintln(env.Stdout, msg(resp.Lang, "address_reset_none"))
+		}
+		if resp.Env != "" {
+			_, _ = fmt.Fprintln(env.Stdout, msg(resp.Lang, "address_reset_env", resp.Env))
+		}
 		return ExitOK
 	}
 	if resp.Enabled {

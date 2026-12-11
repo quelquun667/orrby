@@ -56,6 +56,11 @@ const (
 	// (`orrby sync renew`): every device loads its calendars again, after
 	// a whole volume was put back (#68).
 	OpSyncRenew = "sync_renew"
+	// OpAddressReset clears Orrby's address saved in Administration >
+	// Security (`orrby admin reset-address`, #95): the way back when a wrong
+	// address refuses every write. It never touches ORRBY_BASE_URL. The
+	// answer's Old is the address cleared, Env ORRBY_BASE_URL.
+	OpAddressReset = "address_reset"
 )
 
 // The codes of an answer's error.
@@ -157,6 +162,10 @@ type Response struct {
 	Enabled bool `json:"enabled,omitempty"`
 	// Backup answers OpSecretsReset: the copy of the database taken first.
 	Backup string `json:"backup,omitempty"`
+	// Old answers OpAddressReset: the address cleared, "" when none was
+	// saved; Env is ORRBY_BASE_URL, "" when unset (it still wins then).
+	Old string `json:"old,omitempty"`
+	Env string `json:"env,omitempty"`
 	// OpBackup's lines: each Progress, then the backup's manifest and end.
 	Progress       *serverbackup.Progress `json:"progress,omitempty"`
 	BackupManifest *serverbackup.Manifest `json:"backupManifest,omitempty"`

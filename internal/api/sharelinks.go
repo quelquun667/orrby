@@ -469,10 +469,10 @@ func nullable(v *int64) sql.NullInt64 {
 // linkVaultOpen reports whether the secret store can keep a token now.
 func (s *Server) linkVaultOpen() bool { return s.secrets != nil && !s.secrets.Locked() }
 
-// linkURLOf is the address to copy: ORRBY_BASE_URL + /s/<token> when it is
-// set, else the origin of the request.
+// linkURLOf is the address to copy: Orrby's address in effect + /s/<token>
+// when there is one (#95), else the origin of the request.
 func (s *Server) linkURLOf(r *http.Request, token string) string {
-	base := strings.TrimRight(s.baseURL, "/")
+	base := strings.TrimRight(s.baseURL(), "/")
 	if base == "" {
 		scheme := "http"
 		if isHTTPS(r, s.trusted) {
