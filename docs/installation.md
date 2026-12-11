@@ -2,7 +2,7 @@
 
 Last checked: 2026-11-29, on amd64, with the image built from the repository's `Dockerfile` at `main` (9ce2cfe, tagged locally; with a release, use its version number instead): Docker Compose (the image and the Compose file, with a `docker-compose.override.yml` that sets `ORRBY_BASE_URL` and mounts one folder read-only), the setup code in the logs, the setup itself through the API, the Tools container, and the error messages of a wrong setting. The binary and systemd route was run as a system service in a Debian 13 container with systemd ([Binary and systemd](#binary-and-systemd)), and the Caddy and nginx examples were run in front of the image ([Behind a reverse proxy](#behind-a-reverse-proxy)).
 
-Last checked: 2026-12-11 for the address saved in Administration > Security, in the paragraph after "Set options" and in "Nginx Proxy Manager": the image built from the pull request #106 (02706e83, version `1.8.0-ess`), in Docker, with nginx rewriting `Host` (details in [Orrby's address](configuration.md#orrbys-address)). The rest of the page was not run again.
+Last checked: 2026-12-11 for the address saved in Administration > Security, in the paragraph after "Set options" and in "Nginx Proxy Manager": the image built from the pull request #106 (02706e83), in Docker, with nginx rewriting `Host` (details in [Orrby's address](configuration.md#orrbys-address)). The rest of the page was not run again.
 
 Orrby is one program that serves the web interface and the API, and keeps everything in one data folder. Two ways to run it:
 

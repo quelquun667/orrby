@@ -6,7 +6,7 @@ Second check, 2026-12-05, on a binary built from `main` at 73972fcb (schema 38),
 
 Third check, 2026-12-06: the off-site copy and the restore from a bucket, with their own "Last checked" line in [Off-site copy](#off-site-copy). The other sections were not run again.
 
-Fourth check, 2026-12-11, for [Without a passphrase](#without-a-passphrase): the image built from the pull request that adds it (#106, 02706e83; version `1.8.0-ess`, schema 40), with Docker, local storage and a MinIO server for the off-site copy. Server A: Alex and Sam (Sam with two-step sign-in), the Notes and Calendar components, a protected link and three files (45,088,795 bytes in all). Tried: a backup with and without a passphrase of the same data, `orrby backup check` on both, a cut copy and a copy with one byte changed, the restore of both on new volumes through the setup API (compared table by table and file by file), the automatic backup without a passphrase into the folder and the bucket, going back to a passphrase, and the image of 1.7.0 given the archive. Not tried: the screens of the restore wizard in a browser for this part (their texts are read from the interface's message files), the choice of the address at a restore (read from the code and its tests), and the decryption of the S3 keys by a copy made from a restored server (the copy is paused after a restore).
+Fourth check, 2026-12-11, for [Without a passphrase](#without-a-passphrase): the image built from the pull request that adds it (#106, 02706e83, schema 40), with Docker, local storage and a MinIO server for the off-site copy. Server A: Alex and Sam (Sam with two-step sign-in), the Notes and Calendar components, a protected link and three files (45,088,795 bytes in all). Tried: a backup with and without a passphrase of the same data, `orrby backup check` on both, a cut copy and a copy with one byte changed, the restore of both on new volumes through the setup API (compared table by table and file by file), the automatic backup without a passphrase into the folder and the bucket, going back to a passphrase, and the image of 1.7.0 given the archive. Not tried: the screens of the restore wizard in a browser for this part (their texts are read from the interface's message files), the choice of the address at a restore (read from the code and its tests), and the decryption of the S3 keys by a copy made from a restored server (the copy is paused after a restore).
 
 Orrby can write one file that holds the whole server, encrypted with a passphrase (or, from 1.8.0, without one: [Without a passphrase](#without-a-passphrase)), and read it back at setup on a new machine. This is the backup to use. Copying the data volume yourself ([Back up the volume yourself](#back-up-the-volume-yourself)) still works and is kept for when you prefer it.
 
@@ -121,7 +121,7 @@ For a file made without a passphrase the output says so (1.8.0, schema 40):
 ```
 Step: database
 Backup: /arch/open.orrby
-Orrby 1.8.0-ess, schema 40, made 2026-12-11T18:22:44Z: 2 accounts, 2 spaces, storage local
+Orrby 1.8.0, schema 40, made 2026-12-11T18:22:44Z: 2 accounts, 2 spaces, storage local
 Without a passphrase: anyone who has this file reads everything in it.
 3 objects, 45088795 bytes
 The backup is complete and readable.
