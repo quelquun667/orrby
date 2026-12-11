@@ -318,3 +318,42 @@ location / {
 nginx passes every method to Orrby, WebDAV's (`PROPFIND`, `MKCOL`, `MOVE`, `COPY`, `LOCK`) included, which [the drive](webdav.md) needs, and CalDAV's (`PROPFIND`, `PROPPATCH`, `REPORT`, `MKCALENDAR`) which [Calendar sync](caldav.md) needs; keep `proxy_set_header Host $host`, as WebDAV checks the host of a move's destination.
 
 **For Calendar sync (CalDAV)**, from 1.6.0: `/.well-known/caldav` must reach Orrby too. Both examples above send every path to it, so it does; if your site answers `/.well-known/` another way (an application such as Nextcloud on the same name, or a challenge folder), keep `/.well-known/caldav` for Orrby with the same directives. Let the methods `PROPFIND`, `PROPPATCH`, `REPORT`, `MKCALENDAR`, `OPTIONS`, `PUT` and `DELETE` and the headers `Authorization`, `Depth`, `If-Match` and `If-None-Match` through as they are, do not change the path (the addresses Orrby gives are absolute), and accept a body of 1 MiB at least: the nginx default `client_max_body_size 1m` is just enough, and the example above lifts it (`0`); Caddy sets no limit. Apple devices ask for an `https` address on port 443. Last checked: 2026-12-07, through both examples above in plain http (`nginx:alpine` and `caddy:2-alpine`, only the host and the port changed): `/.well-known/caldav`, `PROPFIND`, `REPORT`, a `PUT` of 1 MiB and vdirsyncer all went through ([details](caldav.md#behind-a-reverse-proxy)).
+
+### Nginx Proxy Manager
+
+Nginx Proxy Manager does not always pass the `Host` header the browser sent: Orrby then receives the proxy's upstream (its "Forward Hostname / IP" and port) instead of the name you open. Without `ORRBY_BASE_URL`, Orrby accepts a write only from a page on the host it receives, so the login is refused:
+
+- the login page says: `Orrby refused the sign-in: the address of this page (http://orrby.home.arpa) is not the one the server receives, often because of a proxy. Set ORRBY_BASE_URL to this address.` (the setup wizard says the same);
+- the server answers `403` `{"error":{"code":"forbidden","message":"Cross-origin request refused."}}`;
+- the log has a warning, at most once a minute (`docker logs orrby | grep cross-origin`; this one is from the check below):
+
+  ```
+  "level":"WARN","msg":"cross-origin request refused: the address of the page (origin) is not the one Orrby received (host); if this is Orrby's own page behind a reverse proxy, set ORRBY_BASE_URL to the address people open, or make the proxy pass the Host header unchanged","origin":"http://orrby.home.arpa:18172","host":"host.docker.internal:18171","base_url_set":false,"path":"/api/v1/auth/login"
+  ```
+
+Set two values, whatever the proxy:
+
+- `ORRBY_BASE_URL`: the exact address you open, with its scheme and port if it has one (`http://orrby.home.arpa`, the `origin` of the warning). Orrby then checks the page's address against it and ignores the `Host` it receives.
+- `ORRBY_TRUSTED_PROXIES`: the address of the proxy as Orrby sees it, the `peer` of the warning `X-Forwarded-For from a peer that is not a trusted proxy is ignored` (`docker logs orrby | grep trusted`), which Orrby logs once the login goes through. Without it, every visitor shares the proxy's login limits.
+
+With Docker or Podman, in `docker-compose.override.yml` next to `docker-compose.yml`, then `docker compose up -d`:
+
+```yaml
+services:
+  orrby:
+    environment:
+      ORRBY_BASE_URL: http://orrby.home.arpa
+      ORRBY_TRUSTED_PROXIES: 172.17.0.2
+```
+
+With the binary, the same two lines go in the `Environment=` lines of the systemd unit ([Binary and systemd](#binary-and-systemd)).
+
+Last checked: 2026-12-11, with the binary built from this branch on port 18171 behind `nginx:1.28-alpine` in a container (`proxy_pass http://host.docker.internal:18171;` and `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`, no `proxy_set_header Host`, as when a proxy does not pass it), the page's name sent by curl:
+
+```sh
+curl -s -X POST http://127.0.0.1:18172/api/v1/auth/login \
+  -H 'Host: orrby.home.arpa:18172' -H 'Origin: http://orrby.home.arpa:18172' \
+  -H 'Content-Type: application/json' -d '{"username":"alex","password":"wrong-password"}'
+```
+
+Without `ORRBY_BASE_URL`: `403 forbidden` twice, and the one warning shown above. With `ORRBY_BASE_URL=http://orrby.home.arpa:18172`: `401 invalid_credentials` (the login went through to the password check), and one `not a trusted proxy` warning with `"peer":"172.17.0.2"` (the nginx container). With `ORRBY_TRUSTED_PROXIES=172.17.0.2` as well: `401 invalid_credentials` and no warning. Nginx Proxy Manager itself was not run; the request it makes when it does not pass `Host` is the one above.

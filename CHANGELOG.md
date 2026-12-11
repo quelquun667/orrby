@@ -10,6 +10,13 @@ published.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A sign-in refused behind a reverse proxy now says why.** When the proxy
+  does not pass the address you open, the login page and the setup wizard
+  say to set `ORRBY_BASE_URL` to it, and the log says the same, at most once
+  a minute ([Nginx Proxy Manager](docs/installation.md#nginx-proxy-manager)).
+
 ## [1.7.0] - 2026-12-08
 
 An administrator can now choose who can use each component that people use.
