@@ -233,7 +233,7 @@
 		class="mt-4 flex items-start gap-2 rounded-lg bg-destructive-soft p-3 text-destructive"
 	>
 		<CircleAlertIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-		<span>{error}</span>
+		<span class="min-w-0 break-words">{error}</span>
 	</p>
 	{#if findings.length > 0}
 		<CheckupList class="mt-2" {findings} sort={false} label={m.setup_s3_test_title()} />
