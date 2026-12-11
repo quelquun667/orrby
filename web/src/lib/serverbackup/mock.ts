@@ -411,7 +411,7 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 				{ name: 'archive', path: '/mnt/archive', present: false }
 			],
 			will_migrate: true,
-			...(context.baseUrlFromEnv ? { baseUrlFromEnv: true } : {})
+			...(context.baseUrlFromEnv ? { base_url_from_env: true } : {})
 		};
 	}
 

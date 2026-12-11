@@ -126,12 +126,12 @@
 	const pickedName = $derived(pick?.kind === 'folder' ? pick.name : (pick?.name ?? ''));
 	/** The question of the address: the backup keeps one that is not the page's. */
 	const address = $derived(
-		summary && summary.baseUrlFromEnv !== true
+		summary && summary.base_url_from_env !== true
 			? addressChoice(summary.manifest.base_url, location.origin)
 			: null
 	);
 	/** `ORRBY_BASE_URL` is set on the server: it wins, so nothing is asked. */
-	const addressFromEnv = $derived(summary?.baseUrlFromEnv === true);
+	const addressFromEnv = $derived(summary?.base_url_from_env === true);
 
 	/** The passphrase step of an archive without one is never shown: it is "not needed", not done. */
 	const skipped = (index: number) =>

@@ -214,7 +214,7 @@ describe('Restore: the address to keep', () => {
 
 	it('C1: says where the address comes from and asks nothing when ORRBY_BASE_URL is set', async () => {
 		const started: RestoreRequest[] = [];
-		await mountFlow(() => ({ ...answer('none', other), baseUrlFromEnv: true }), started);
+		await mountFlow(() => ({ ...answer('none', other), base_url_from_env: true }), started);
 		await next();
 		expect(document.querySelector('[data-restore-address]')).toBeNull();
 		expect(document.querySelector('[data-restore-address-keep]')).toBeNull();
@@ -229,7 +229,7 @@ describe('Restore: the address to keep', () => {
 	});
 
 	it('C1: without the variable it still asks, and says nothing of it', async () => {
-		await mountFlow(() => ({ ...answer('none', other), baseUrlFromEnv: false }));
+		await mountFlow(() => ({ ...answer('none', other), base_url_from_env: false }));
 		await next();
 		expect(document.querySelector('[data-restore-address]')).not.toBeNull();
 		expect(document.querySelector('[data-restore-address-env]')).toBeNull();

@@ -406,7 +406,7 @@ export interface RestoreManifestResponse {
 	 * 1.8: `ORRBY_BASE_URL` is set on this server, so it wins over the address
 	 * of the backup: the restore does not ask which one to keep.
 	 */
-	baseUrlFromEnv?: boolean;
+	base_url_from_env?: boolean;
 }
 
 export interface ServerBackupApi {
