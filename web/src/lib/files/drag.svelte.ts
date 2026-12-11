@@ -81,7 +81,7 @@ export function dropZone(zone: () => DropZone): Attachment<HTMLElement> {
 				// A checked row carries the other checked rows with it.
 				const carried = files.checkedIds.has(entry.id)
 					? files.targets.filter((other) => moveBlock(other, move) === null)
-					: [entry];
+					: entry;
 				void moveTo(carried, { id: move.id, name: move.name }).then(
 					(error) => error && toast.error(error)
 				);

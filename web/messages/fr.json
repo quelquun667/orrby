@@ -2259,8 +2259,8 @@
 	"toast_deleted_forever": "Supprimé définitivement",
 	"toast_moved": "Déplacé dans {folder}",
 	"toast_moved_many": "{count} éléments déplacés dans {folder}",
-	"move_kept_as": "Déplacé dans {folder} sous le nom « {name} »",
-	"move_kept_as_many": "{count} éléments déplacés dans {folder} sous un nouveau nom : {names}",
+	"move_kept_as": "Déplacé dans {folder} sous le nom « {name} »",
+	"move_kept_as_many": "{count} éléments déplacés dans {folder} sous un nouveau nom : {names}",
 	"toast_restored": "Restauré",
 	"toast_restored_kept_in_trash": [
 		{

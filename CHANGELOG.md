@@ -10,6 +10,12 @@ published.
 
 ## [Unreleased]
 
+### New
+
+- **Moving onto a name already there** asks, as an upload does: Replace
+  (the old item goes to the trash), Keep both ("name (2)") or Skip, with
+  Apply to all. Several checked items can be moved at once.
+
 ## [1.7.0] - 2026-12-08
 
 An administrator can now choose who can use each component that people use.
