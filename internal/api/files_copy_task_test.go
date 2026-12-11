@@ -339,6 +339,35 @@ func TestCopyCutKeepsWhatWasMovedIn(t *testing.T) {
 	}
 }
 
+// A file moved out of its folder while a task copies (maybe under a
+// folder hidden from the caller) is skipped as gone, not copied from where
+// it went (REV98-A, 2 of PR #109).
+func TestCopySkipsAFileMovedMeanwhile(t *testing.T) {
+	c := newCopyTest(t)
+	c.bigFolder(7)
+	c.addNode("away", c.alexSpace, "", "Away", true)
+	copyChunk = 3
+	t.Cleanup(func() { copyChunk = 2000 })
+	task := c.queueCopy(copyRequest{IDs: []string{"docs"}, SpaceID: c.alexSpace, ParentID: ptr("dest"),
+		OnConflict: map[string]string{"docs": "keep_both"}})
+	withCopyHook(t, func(_ context.Context, done int) {
+		if done == 3 { // before the files of the last chunk are read
+			c.exec(`UPDATE nodes SET parent_id = 'away' WHERE id = 'f6'`)
+		}
+	})
+	if err := c.runCopy(t.Context(), task); err != nil {
+		t.Fatal(err)
+	}
+	ids := c.liveNamed(c.alexSpace, "dest", "Docs (2)")
+	if len(ids) != 1 || c.n(`SELECT count(*) FROM nodes WHERE parent_id = ?`, ids[0]) != 6 || len(c.liveNamed(c.alexSpace, ids[0], "006.txt")) != 0 {
+		t.Fatalf("copy %v: the file moved away was copied", ids)
+	}
+	rep, _ := c.srv.copyResult(t.Context(), task.ID)
+	if fmt.Sprint(rep.Skipped) != "[{006.txt gone}]" {
+		t.Errorf("skipped %v", rep.Skipped)
+	}
+}
+
 // fakeStager records what a copy does in a mounted space (the signatures
 // of space.Stage and MountedSpace.Write); taken names answer ErrExists.
 type fakeStager struct {

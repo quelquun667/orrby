@@ -599,13 +599,21 @@ func (r *copyRun) replace(ctx context.Context, q *store.Queries, u store.User, f
 // nullUser is a user id for a nullable column.
 func nullUser(id int64) sql.NullInt64 { return sql.NullInt64{Int64: id, Valid: id != 0} }
 
-// copyFile writes the copy of the file n, read again first: a file trashed
-// or deleted meanwhile is skipped ("gone"); one whose object went (replaced
-// meanwhile) is read again once and its new content copied.
+// copyGone reports whether the node n of the plan, read again now (cur,
+// err), is gone for the copy: deleted, trashed, or moved to another folder
+// since the plan, where the caller's rights were never read (REV98-A, 2 of
+// PR #109).
+func copyGone(n, cur store.Node, err error) bool {
+	return errors.Is(err, sql.ErrNoRows) || (err == nil && (cur.DeletedAt.Valid || cur.ParentID != n.ParentID))
+}
+
+// copyFile writes the copy of the file n, read again first: a file trashed,
+// deleted or moved meanwhile is skipped ("gone"); one whose object went
+// (replaced meanwhile) is read again once and its new content copied.
 func (r *copyRun) copyFile(ctx context.Context, top int, n store.Node) (copied, bool, error) {
 	cur, err := r.s.q.GetNode(ctx, n.ID)
 	for try := 0; try < 2; try++ {
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && cur.DeletedAt.Valid) {
+		if copyGone(n, cur, err) {
 			break
 		}
 		if err != nil {
@@ -848,7 +856,7 @@ func (r *copyRun) notePlaced(ctx context.Context, p copyPlaced) {
 func (r *copyRun) writeAlone(ctx context.Context, stager copyStager, top int, name string) (bool, error) {
 	n := r.plan.tops[top].src.Node
 	cur, err := r.s.q.GetNode(ctx, n.ID)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && cur.DeletedAt.Valid) {
+	if copyGone(n, cur, err) {
 		r.rep.skip(n.Name, "gone")
 		return false, nil
 	}
@@ -877,7 +885,7 @@ func (r *copyRun) writeAlone(ctx context.Context, stager copyStager, top int, na
 // stageFile writes the file n at rel in st, or skips it when it is gone.
 func (r *copyRun) stageFile(ctx context.Context, st copyStage, top int, n store.Node, rel string) error {
 	cur, err := r.s.q.GetNode(ctx, n.ID)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && cur.DeletedAt.Valid) {
+	if copyGone(n, cur, err) {
 		r.rep.skip(n.Name, "gone")
 		return nil
 	}
