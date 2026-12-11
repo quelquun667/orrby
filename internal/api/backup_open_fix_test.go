@@ -29,7 +29,7 @@ import (
 func (o *offsiteEnv) ageArchive(d int, open bool) string {
 	o.t.Helper()
 	name := serverbackup.FileName(o.clock.AddDate(0, 0, d-30))
-	f, err := os.OpenFile(filepath.Join(o.dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(filepath.Join(o.dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // G304: a name made here, in the test's own folder
 	if err != nil {
 		o.t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func (o *offsiteEnv) ageArchive(d int, open bool) string {
 	// that starts after it differs.
 	body := make([]byte, 3*4096+d)
 	for i := range body {
-		body[i] = byte(i * (d + 7))
+		body[i] = byte(i * (d + 7)) //nolint:gosec // G115: test filler, the wrap is wanted
 	}
 	if _, err := w.Write(body); err != nil {
 		o.t.Fatal(err)
