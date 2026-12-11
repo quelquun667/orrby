@@ -113,10 +113,14 @@ describe('the field', () => {
 		expect(pending.count).toBe(0);
 	});
 
-	it('warns under the field that http gives up two features', async () => {
+	it('warns under the field that over http Orrby cannot be installed as an app', async () => {
 		await show();
 		type('http://192.168.1.5:8080');
 		expect(warnings()).toEqual(['http_features']);
+		// Copying works over http since the Copy buttons fix: only the app is left.
+		const text = document.querySelector('[data-address-warning="http_features"]')!.textContent;
+		expect(text).toContain('installed as an app');
+		expect(text).not.toContain('clipboard');
 		type('https://files.example.com');
 		expect(warnings()).toEqual([]);
 	});
@@ -147,6 +151,10 @@ describe('Save', () => {
 		expect(warnings(dialog()!)).toEqual(['other_page', 'https_from_http']);
 		expect(dialog()!.textContent).toContain('orrby admin reset-address');
 		expect(dialog()!.textContent).toContain('docker exec orrby orrby admin reset-address');
+		// A command breaks at its spaces only (or scrolls), never inside a word.
+		for (const code of dialog()!.querySelectorAll('[data-address-command]')) {
+			expect(code.className).not.toMatch(/break-all|break-words/);
+		}
 		button('Save anyway')!.click();
 		await saving;
 		await settle();
