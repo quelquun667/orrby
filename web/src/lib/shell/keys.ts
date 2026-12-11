@@ -133,6 +133,29 @@ export function shortcutFor(event: KeyLike): ShellShortcut | null {
 }
 
 /**
+ * True when the browser's copy, cut or paste event is the explorer's to
+ * handle: on the explorer, in the file area (not the sidebar), never in a
+ * text field, a menu or a dialog (Ctrl+V pastes text there), and, for copy and
+ * cut, never while text is selected on the page.
+ */
+export function clipboardEventApplies(state: {
+	onExplorer: boolean;
+	modalOpen: boolean;
+	target: KeyLike['target'];
+	/** Only for copy and cut: some text is selected on the page. */
+	textSelected?: boolean;
+}): boolean {
+	return (
+		state.onExplorer &&
+		!state.modalOpen &&
+		!isTyping(state.target) &&
+		!inOverlay(state.target) &&
+		inFileArea(state.target) &&
+		!state.textSelected
+	);
+}
+
+/**
  * The shortcuts that work on every page. The others act on the file list (the
  * details panel lives there too), so on the home page, the trash or the
  * administration they do nothing; Backspace there must not leave the page.

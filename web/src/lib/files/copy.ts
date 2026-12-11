@@ -86,7 +86,8 @@ export function copyErrorMessage(error: unknown): string {
 			});
 		}
 		if (error.code === 'too_many_tasks') return activity_too_many();
-		if (error.code === 'no_room') return fileErrorMessage(new ApiError(413, 'quota_exceeded', ''));
+		if (error.code === 'no_room')
+			return fileErrorMessage(new ApiError(413, 'quota_exceeded', ''));
 		if (error.status === 403) return copy_err_forbidden();
 	}
 	return fileErrorMessage(error);
@@ -96,7 +97,10 @@ export function copyErrorMessage(error: unknown): string {
 function questionOf(item: ClipItem, taken: CopyConflict['conflict']): Conflict {
 	const incoming = { name: item.name, isDir: item.kind === 'folder', size: item.bytes };
 	if ('id' in taken) return { incoming, existing: taken };
-	return { incoming, existing: { id: '', name: taken.name, isDir: false, size: 0, hidden: true } };
+	return {
+		incoming,
+		existing: { id: '', name: taken.name, isDir: false, size: 0, hidden: true }
+	};
 }
 
 /** What a request or a batch gave. */
@@ -122,7 +126,11 @@ function nothing(): Outcome {
  * 404 names no item: the items are tried one by one, so the one that is gone
  * is found and the others are copied.
  */
-async function copyBatch(batch: readonly ClipItem[], target: PasteTarget, ask: Ask): Promise<Outcome> {
+async function copyBatch(
+	batch: readonly ClipItem[],
+	target: PasteTarget,
+	ask: Ask
+): Promise<Outcome> {
 	let items = [...batch];
 	const chosen: Record<string, CopyChoice> = {};
 	for (let round = 1; items.length > 0; round++) {
@@ -137,7 +145,9 @@ async function copyBatch(batch: readonly ClipItem[], target: PasteTarget, ask: A
 			const out = nothing();
 			if ('task' in response) out.tasks.push(response.task);
 			else out.nodes.push(...response.nodes);
-			out.replaced = items.filter((item) => chosen[item.id] === 'replace').map((item) => item.name);
+			out.replaced = items
+				.filter((item) => chosen[item.id] === 'replace')
+				.map((item) => item.name);
 			return out;
 		} catch (error) {
 			const conflicts = copyConflictsOf(error);
@@ -146,7 +156,10 @@ async function copyBatch(batch: readonly ClipItem[], target: PasteTarget, ask: A
 				for (const [index, conflict] of conflicts.entries()) {
 					const item = items.find((candidate) => candidate.id === conflict.sourceId);
 					if (!item) continue;
-					const answer = await ask(questionOf(item, conflict.conflict), conflicts.length - index - 1);
+					const answer = await ask(
+						questionOf(item, conflict.conflict),
+						conflicts.length - index - 1
+					);
 					const choice = answers[answer.choice];
 					if (choice === 'skip') skipped.add(item.id);
 					else chosen[item.id] = choice;
@@ -166,7 +179,11 @@ async function copyBatch(batch: readonly ClipItem[], target: PasteTarget, ask: A
 	return nothing();
 }
 
-async function oneByOne(items: readonly ClipItem[], target: PasteTarget, ask: Ask): Promise<Outcome> {
+async function oneByOne(
+	items: readonly ClipItem[],
+	target: PasteTarget,
+	ask: Ask
+): Promise<Outcome> {
 	const total = nothing();
 	for (const item of items) {
 		const out = await copyBatch([item], target, ask);
@@ -236,7 +253,9 @@ export async function copyEntries(items: readonly ClipItem[], target: PasteTarge
 		);
 	}
 	if (total.tasks.length > 0) {
-		for (const task of total.tasks) following.set(task.id, target);
+		for (const task of total.tasks) {
+			following.set(task.id, { spaceId: target.spaceId, parentId: target.parentId });
+		}
 		toast(copy_started());
 		activity.announce();
 	}
@@ -255,9 +274,7 @@ async function showCopies(target: UploadTarget, nodes: readonly FileNode[]): Pro
 		for (const node of nodes) files.checkedIds.add(node.id);
 	}
 	await tick();
-	document
-		.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(nodes[0].id)}"]`)
-		?.focus();
+	document.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(nodes[0].id)}"]`)?.focus();
 }
 
 /**
@@ -287,10 +304,14 @@ function openFolder(): PasteTarget | null {
 	return { ...target, name: explorer.title };
 }
 
-/** Pastes what the clipboard holds into the folder on screen (Ctrl+V, the empty menu, the phone's bar). */
-export async function pasteHere(): Promise<void> {
-	const target = openFolder();
-	if (target) await pasteInto(target);
+/**
+ * Pastes what the clipboard holds into `target` (the "Paste into this folder"
+ * of a folder's menu), else into the folder on screen (Ctrl+V, the empty
+ * menu, the phone's bar).
+ */
+export async function pasteHere(target?: PasteTarget): Promise<void> {
+	const where = target ?? openFolder();
+	if (where) await pasteInto(where);
 }
 
 /** Pastes what the clipboard holds into `target`: moves a cut, copies a copy. */
@@ -334,7 +355,9 @@ export async function pasteInto(target: PasteTarget): Promise<void> {
 			clipboard.remove(out);
 			// The items already in the folder had nothing to move.
 			clipboard.remove(
-				clip.items.filter((item) => item.parentId === target.parentId).map((item) => item.id)
+				clip.items
+					.filter((item) => item.parentId === target.parentId)
+					.map((item) => item.id)
 			);
 			if (failure) toast.error(failure);
 			return;
@@ -342,27 +365,14 @@ export async function pasteInto(target: PasteTarget): Promise<void> {
 	}
 }
 
-/** Writes the names to the computer's clipboard, where the browser lets it (a secure page). */
-function writeNames(entries: readonly Pick<ClipSource, 'name'>[]): void {
-	try {
-		void navigator.clipboard?.writeText(namesText(entries)).catch(() => {});
-	} catch {
-		// No clipboard API (an http page): the copy event does it, or nothing does.
-	}
-}
-
-/** Copy: holds the entries, and writes their names to the computer's clipboard. */
+/** Copy: holds the entries (and writes their names to the computer's clipboard). */
 export function copyToClipboard(entries: readonly ClipSource[]): void {
-	if (entries.length === 0) return;
-	clipboard.copy(entries);
-	writeNames(entries);
+	if (entries.length > 0) clipboard.copy(entries);
 }
 
 /** Cut: like Copy, and the rows are drawn faded until they are pasted. */
 export function cutToClipboard(entries: readonly ClipSource[]): void {
-	if (entries.length === 0) return;
-	clipboard.cut(entries);
-	writeNames(entries);
+	if (entries.length > 0) clipboard.cut(entries);
 }
 
 /**
@@ -370,7 +380,10 @@ export function cutToClipboard(entries: readonly ClipSource[]): void {
  * when it did not go through the shortcut): the names go to the computer's
  * clipboard with the event itself, which every browser lets.
  */
-export function writeNamesTo(event: ClipboardEvent, entries: readonly Pick<ClipSource, 'name'>[]): void {
+export function writeNamesTo(
+	event: ClipboardEvent,
+	entries: readonly Pick<ClipSource, 'name'>[]
+): void {
 	if (entries.length === 0 || !event.clipboardData) return;
 	event.clipboardData.setData('text/plain', namesText(entries));
 	event.preventDefault();

@@ -1534,7 +1534,12 @@ export function createMockApi(options: MockOptions = {}): Api {
 				: undefined;
 			const first = plan.sources[0];
 			const task = mockTasks.queueCopy(
-				{ id: first.id, name: first.name, parentId: first.parentId, spaceId: first.spaceId },
+				{
+					id: first.id,
+					name: first.name,
+					parentId: first.parentId,
+					spaceId: first.spaceId
+				},
 				target
 					? {
 							id: target.id,

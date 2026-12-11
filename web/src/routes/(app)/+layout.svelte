@@ -46,10 +46,8 @@
 	} from '#lib/paraglide/messages.js';
 	import {
 		arrowTarget,
+		clipboardEventApplies,
 		gridColumns,
-		inFileArea,
-		inOverlay,
-		isTyping,
 		shortcutApplies,
 		shortcutFor
 	} from '#lib/shell/keys.ts';
@@ -220,16 +218,14 @@
 		);
 	}
 
-	/** The browser's copy, cut and paste events: only on the explorer, in the file area, outside fields, menus and dialogs. */
+	/** The browser's copy, cut and paste events (keys.ts, `clipboardEventApplies`). */
 	function clipboardApplies(event: ClipboardEvent, text: boolean): boolean {
-		return (
-			onExplorer &&
-			!modalOpen() &&
-			!isTyping(event.target) &&
-			!inOverlay(event.target as HTMLElement | null) &&
-			inFileArea(event.target as HTMLElement | null) &&
-			!(text && textSelected())
-		);
+		return clipboardEventApplies({
+			onExplorer,
+			modalOpen: modalOpen(),
+			target: event.target as HTMLElement | null,
+			textSelected: text && textSelected()
+		});
 	}
 
 	/** Copy and cut by the browser (its menu, or the key): the names go to the computer's clipboard with the event. */
@@ -283,7 +279,11 @@
 			if (files.checkedIds.size > 0) {
 				event.preventDefault();
 				files.clearChecked();
-			} else if (files.selectedId === null && clipboard.mode === 'cut' && !clipboard.isEmpty) {
+			} else if (
+				files.selectedId === null &&
+				clipboard.mode === 'cut' &&
+				!clipboard.isEmpty
+			) {
 				// Nothing picked: Escape gives up the cut.
 				event.preventDefault();
 				clipboard.clear();

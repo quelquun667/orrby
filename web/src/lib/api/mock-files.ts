@@ -465,7 +465,9 @@ export function applyCopy(files: FilesState, plan: CopyPlan, now: string): MockN
 		let name = source.name;
 		if (taken.has(name)) {
 			if (choice === 'replace') {
-				const there = liveIn(files, plan.spaceId, plan.parentId).find((n) => n.name === name)!;
+				const there = liveIn(files, plan.spaceId, plan.parentId).find(
+					(n) => n.name === name
+				)!;
 				trashNode(files, plan.spaceId, there.id, now);
 			} else name = freeName(name, taken);
 		}

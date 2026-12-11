@@ -1,5 +1,5 @@
 import type { FileEntry } from './model.ts';
-import type { Clip, ClipItem, ClipMode } from './clipboard.ts';
+import { namesText, type Clip, type ClipItem, type ClipMode } from './clipboard.ts';
 
 /*
  * What Copy and Cut hold (#98): in memory only, for this tab. It outlives
@@ -38,6 +38,12 @@ class Clipboard {
 			parentId: entry.parentId,
 			bytes: entry.kind === 'folder' ? 0 : entry.bytes
 		}));
+		// Also the names, in the computer's clipboard, so the last thing copied wins at Ctrl+V.
+		try {
+			void navigator.clipboard?.writeText(namesText(entries)).catch(() => {});
+		} catch {
+			// No clipboard API (an http page): the browser's copy event does it, or nothing does.
+		}
 	}
 
 	copy(entries: readonly ClipSource[]): void {

@@ -93,7 +93,9 @@
 			</dl>
 			{#if !conflict.existing.hidden}
 				<p class="text-sm text-muted-foreground">
-					{conflict.inPlace ? m.conflict_replace_hint_version() : m.conflict_replace_hint()}
+					{conflict.inPlace
+						? m.conflict_replace_hint_version()
+						: m.conflict_replace_hint()}
 				</p>
 			{/if}
 			{#if conflict.existing.isDir && !conflict.existing.hidden}
