@@ -4715,6 +4715,23 @@
 	"copy_err_forbidden": "Vous n’avez pas le droit de copier cet élément ici.",
 	"task_files_copy_title": "Copie vers « {name} »",
 	"task_files_copy_title_root": "Copie vers la racine de l’espace",
+	"task_files_copy_title_one": "Copie de « {source} » vers « {target} »",
+	"task_files_copy_title_many": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number",
+				"input target"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Copie de {countText} élément vers « {target} »",
+				"countPlural=many": "Copie de {countText} d’éléments vers « {target} »",
+				"countPlural=other": "Copie de {countText} éléments vers « {target} »"
+			}
+		}
+	],
 	"task_files_copy_done": [
 		{
 			"declarations": [
@@ -4727,19 +4744,23 @@
 			"match": {
 				"countExact=0, countPlural=*": "Aucun fichier copié",
 				"countExact=*, countPlural=one": "Un fichier copié, {size}",
-				"countExact=*, countPlural=many": "{count} de fichiers copiés, {size}",
-				"countExact=*, countPlural=other": "{count} fichiers copiés, {size}"
+				"countExact=*, countPlural=many": "{countExact} de fichiers copiés, {size}",
+				"countExact=*, countPlural=other": "{countExact} fichiers copiés, {size}"
 			}
 		}
 	],
 	"task_files_copy_skipped": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
 			"selectors": ["countPlural"],
 			"match": {
 				"countPlural=one": "Un élément laissé de côté",
-				"countPlural=many": "{count} d’éléments laissés de côté",
-				"countPlural=other": "{count} éléments laissés de côté"
+				"countPlural=many": "{countText} d’éléments laissés de côté",
+				"countPlural=other": "{countText} éléments laissés de côté"
 			}
 		}
 	],
@@ -4749,6 +4770,8 @@
 	"task_files_copy_err_storage": "Le stockage est indisponible. Prévenez l’administrateur.",
 	"task_files_copy_err_offline": "L’espace monté est hors ligne.",
 	"task_files_copy_err_too_large": "Cette copie compte trop d’éléments. Copiez-la en plusieurs fois.",
+	"task_files_copy_err_interrupted": "Interrompue par un redémarrage d’Orrby. « Réessayer » refait une copie entière.",
+	"task_files_copy_interrupted_kept": "Interrompue par un redémarrage d’Orrby : {kept}. « Réessayer » refait une copie entière.",
 	"clip_menu_copy": "Copier",
 	"clip_menu_cut": "Couper",
 	"clip_menu_paste": "Coller",
@@ -4781,28 +4804,37 @@
 				"input count",
 				"local countPlural = count: plural",
 				"input total",
-				"input names"
+				"input names",
+				"local countText = count: number",
+				"local totalText = total: number"
 			],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "{count} fichier sur {total} copié, gardé dans {names}",
-				"countPlural=many": "{count} de fichiers sur {total} copiés, gardés dans {names}",
-				"countPlural=other": "{count} fichiers sur {total} copiés, gardés dans {names}"
+				"countPlural=one": "{countText} fichier sur {totalText} copié, gardé dans {names}",
+				"countPlural=many": "{countText} de fichiers sur {totalText} copiés, gardés dans {names}",
+				"countPlural=other": "{countText} fichiers sur {totalText} copiés, gardés dans {names}"
 			}
 		}
 	],
 	"task_files_copy_part": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural", "input total"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"input total",
+				"local countText = count: number",
+				"local totalText = total: number"
+			],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "{count} fichier sur {total} copié",
-				"countPlural=many": "{count} de fichiers sur {total} copiés",
-				"countPlural=other": "{count} fichiers sur {total} copiés"
+				"countPlural=one": "{countText} fichier sur {totalText} copié",
+				"countPlural=many": "{countText} de fichiers sur {totalText} copiés",
+				"countPlural=other": "{countText} fichiers sur {totalText} copiés"
 			}
 		}
 	],
 	"task_files_copy_quoted": "« {name} »",
+	"task_files_copy_cancelled_none": "Annulé, rien n’a été copié",
 	"copy_err_quota": "Cette copie dépasserait le quota de l’espace. Libérez de la place, puis réessayez.",
 	"copy_err_disk_full": "Il n’y a plus assez de place sur le disque du serveur."
 }

@@ -10,7 +10,53 @@ import type { CopyReport, Task, TaskNode, TasksResponse } from './types.ts';
 
 function demoTasks(now: number): Task[] {
 	const base = { kind: 'convert.image', createdAt: now - 60_000, startedAt: now - 50_000 };
+	const copy = {
+		...base,
+		kind: 'files.copy',
+		input: null,
+		output: null,
+		finishedAt: now - 10_000
+	};
+	const head = {
+		items: [],
+		skipped: [],
+		more: 0,
+		spaceId: 1,
+		planned: 2500,
+		count: 1,
+		source: 'Gros'
+	};
 	return [
+		// 1.8 (#98): a copy done, one cancelled before its first chunk, one a restart cut.
+		{
+			...copy,
+			id: 6,
+			state: 'done',
+			progress: 1,
+			errorCode: null,
+			result: {
+				...head,
+				copied: 2500,
+				bytes: 75_700_000,
+				items: [{ id: 'demo-big', name: 'Gros (6)' }]
+			}
+		},
+		{
+			...copy,
+			id: 5,
+			state: 'cancelled',
+			progress: 0.02,
+			errorCode: null,
+			result: { ...head, copied: 0, bytes: 0 }
+		},
+		{
+			...copy,
+			id: 4,
+			state: 'failed',
+			progress: 0.76,
+			errorCode: 'interrupted',
+			result: { ...head, copied: 1900, bytes: 57_500_000, kept: ['Gros (2)'] }
+		},
 		{
 			...base,
 			id: 3,

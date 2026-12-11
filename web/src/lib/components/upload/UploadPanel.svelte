@@ -30,7 +30,15 @@
 	} from '#lib/tasks/model.ts';
 	import { importTaskErrorText } from '#lib/account/data/text.ts';
 	import { taskErrorText } from '#lib/tasks/error-text.ts';
-	import { COPY_KIND, copyTaskDone, copyTaskKept, copyTaskTitle } from '#lib/tasks/copy-text.ts';
+	import {
+		COPY_KIND,
+		copyTaskCancelled,
+		copyTaskDone,
+		copyTaskInterrupted,
+		copyTaskKept,
+		copyTaskShowName,
+		copyTaskTitle
+	} from '#lib/tasks/copy-text.ts';
 	import { taskResultHref } from '#lib/tasks/show.ts';
 	import { panelSummaryText } from '#lib/tasks/summary-text.ts';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
@@ -177,7 +185,7 @@
 	}
 
 	function taskName(task: Task): string {
-		if (task.kind === COPY_KIND) return copyTaskTitle(task);
+		if (task.kind === COPY_KIND) return copyTaskTitle(task, spaces.list);
 		return (
 			task.input?.name ??
 			(task.kind === 'account.import' ? my_data_task_name() : activity_task_default())
@@ -197,11 +205,16 @@
 					? activity_task_done({ name: task.output.name })
 					: upload_status_done();
 			case 'cancelled':
+				if (task.kind === COPY_KIND)
+					return copyTaskCancelled(task, upload_status_cancelled());
 				return withKept(task, upload_status_cancelled());
 			case 'failed':
-				return withKept(
-					task,
-					importTaskErrorText(task.errorCode) || taskErrorText(task.errorCode)
+				return (
+					copyTaskInterrupted(task) ??
+					withKept(
+						task,
+						importTaskErrorText(task.errorCode) || taskErrorText(task.errorCode)
+					)
 				);
 		}
 	}
@@ -514,7 +527,7 @@
 				{@render iconButton(
 					upload_action_for({
 						action: activity_show(),
-						name: resultName(task) ?? taskName(task)
+						name: copyTaskShowName(task) ?? resultName(task) ?? taskName(task)
 					}),
 					() => showResult(task),
 					FolderOpenIcon

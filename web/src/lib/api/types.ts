@@ -1998,6 +1998,14 @@ export interface CopyReport {
 	kept?: string[];
 	/** True when the person may not list the target (a drop folder): the report names nothing made there. */
 	blind?: boolean;
+	/**
+	 * From the queue on, the words of the title in Activity: how many top-level items, the
+	 * target folder's name (absent for a space root: `spaceId` names it), and the only item's
+	 * name (absent for several, and when `blind`).
+	 */
+	count?: number;
+	target?: string;
+	source?: string;
 }
 
 export interface NodeBody {

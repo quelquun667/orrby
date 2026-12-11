@@ -53,7 +53,10 @@ export function taskPercent(task: Pick<Task, 'progress'>): number {
  */
 export function copyRootSpace(task: Pick<Task, 'kind' | 'output' | 'result'>): number | null {
 	if (task.kind !== 'files.copy' || task.output) return null;
-	const id = (task.result as { spaceId?: unknown } | null | undefined)?.spaceId;
+	const result = task.result as { spaceId?: unknown; target?: unknown } | null | undefined;
+	// A target named but not given as output: a folder the person may not open.
+	if (typeof result?.target === 'string' && result.target !== '') return null;
+	const id = result?.spaceId;
 	return typeof id === 'number' ? id : null;
 }
 

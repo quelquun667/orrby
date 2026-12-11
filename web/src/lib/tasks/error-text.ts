@@ -19,7 +19,8 @@ import {
 	task_files_copy_err_source_gone,
 	task_files_copy_err_storage,
 	task_files_copy_err_target_gone,
-	task_files_copy_err_too_large
+	task_files_copy_err_too_large,
+	task_files_copy_err_interrupted
 } from '#lib/paraglide/messages.js';
 
 /*
@@ -51,7 +52,8 @@ const TEXT: Readonly<Record<string, () => string>> = {
 	no_space: task_files_copy_err_no_space,
 	storage_unavailable: task_files_copy_err_storage,
 	space_offline: task_files_copy_err_offline,
-	copy_too_large: task_files_copy_err_too_large
+	copy_too_large: task_files_copy_err_too_large,
+	interrupted: task_files_copy_err_interrupted
 };
 
 /** The sentence for a task's `errorCode`; a word this version does not know says it failed. */
