@@ -1,4 +1,5 @@
 import type { FileEntry } from './model.ts';
+import { copyText } from '#lib/clipboard.ts';
 import { namesText, type Clip, type ClipItem, type ClipMode } from './clipboard.ts';
 
 /*
@@ -9,6 +10,34 @@ import { namesText, type Clip, type ClipItem, type ClipMode } from './clipboard.
  */
 
 export type ClipSource = Pick<FileEntry, 'id' | 'name' | 'kind' | 'spaceId' | 'parentId' | 'bytes'>;
+
+/**
+ * Without the asynchronous clipboard API (it needs a secure page, so none of
+ * an `http` address on the local network, in any browser), the names go
+ * through a hidden text area and `execCommand('copy')`, which every browser
+ * still allows during a click or a key. The focus goes back where it was.
+ */
+function writeByCommand(text: string): void {
+	if (typeof document === 'undefined' || typeof document.execCommand !== 'function') return;
+	const before = document.activeElement;
+	const area = document.createElement('textarea');
+	area.value = text;
+	area.readOnly = true;
+	area.tabIndex = -1;
+	area.setAttribute('aria-hidden', 'true');
+	area.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0;pointer-events:none';
+	document.body.append(area);
+	try {
+		area.focus({ preventScroll: true });
+		area.select();
+		document.execCommand('copy');
+	} catch {
+		// A browser that blocks it: the browser's own copy event is all there is.
+	} finally {
+		area.remove();
+		if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+	}
+}
 
 class Clipboard {
 	mode = $state<ClipMode>('copy');
@@ -38,12 +67,10 @@ class Clipboard {
 			parentId: entry.parentId,
 			bytes: entry.kind === 'folder' ? 0 : entry.bytes
 		}));
-		// Also the names, in the computer's clipboard, so the last thing copied wins at Ctrl+V.
-		try {
-			void navigator.clipboard?.writeText(namesText(entries)).catch(() => {});
-		} catch {
-			// No clipboard API (an http page): the browser's copy event does it, or nothing does.
-		}
+		// Also the names, in the computer's clipboard, so the last thing copied wins at Ctrl+V. On a
+		// page without the asynchronous API (`http` on the local network) copyText writes them through
+		// a hidden text area, and gives the focus back.
+		void copyText(namesText(entries));
 	}
 
 	copy(entries: readonly ClipSource[]): void {
