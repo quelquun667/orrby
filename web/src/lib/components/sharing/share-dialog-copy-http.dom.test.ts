@@ -59,7 +59,8 @@ beforeEach(() => {
 		value: vi.fn(() => {
 			const area = document.activeElement;
 			// A real focus trap keeps the focus out of a field that is not in the dialog.
-			if (!(area instanceof HTMLTextAreaElement) || !area.closest('[role="dialog"]')) return false;
+			if (!(area instanceof HTMLTextAreaElement) || !area.closest('[role="dialog"]'))
+				return false;
 			copied.push({ value: area.value, inDialog: true });
 			return true;
 		}),

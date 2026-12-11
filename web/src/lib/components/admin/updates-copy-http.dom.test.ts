@@ -19,7 +19,11 @@ const available: AdminUpdates = {
 	latest: '1.2.0',
 	releaseUrl: 'https://github.com/quelquun667/orrby/releases/tag/v1.2.0',
 	checkedAt: null,
-	attemptAt: null
+	attemptAt: null,
+	error: '',
+	errorStatus: 0,
+	install: 'docker',
+	arch: ''
 };
 
 let component: object | undefined;
@@ -65,9 +69,7 @@ describe('Copy on plain HTTP', () => {
 
 	it('still tells the failure when nothing can copy', async () => {
 		vi.mocked(document.execCommand).mockReturnValue(false);
-		document
-			.querySelector<HTMLButtonElement>('[data-command="docker-pull"] button')!
-			.click();
+		document.querySelector<HTMLButtonElement>('[data-command="docker-pull"] button')!.click();
 		await vi.waitFor(() =>
 			expect(toast.error).toHaveBeenCalledWith(m.addons_tools_copy_failed())
 		);

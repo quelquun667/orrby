@@ -45,7 +45,8 @@ function copyWithTextarea(text: string): boolean {
 		: null;
 	const selection = document.getSelection();
 	const ranges: Range[] = [];
-	for (let i = 0; selection && i < selection.rangeCount; i++) ranges.push(selection.getRangeAt(i));
+	for (let i = 0; selection && i < selection.rangeCount; i++)
+		ranges.push(selection.getRangeAt(i));
 
 	const area = document.createElement('textarea');
 	area.value = text;

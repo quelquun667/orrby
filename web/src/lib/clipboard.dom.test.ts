@@ -54,7 +54,9 @@ describe('copyText', () => {
 		noClipboardApi();
 		const exec = execCommand(true);
 		expect(await copyText('docker compose pull')).toBe(true);
-		expect(exec.seen).toEqual([{ value: 'docker compose pull', inDialog: false, focused: true }]);
+		expect(exec.seen).toEqual([
+			{ value: 'docker compose pull', inDialog: false, focused: true }
+		]);
 		expect(document.querySelector('textarea')).toBeNull();
 	});
 
@@ -107,7 +109,8 @@ describe('copyText', () => {
 	it('puts the textarea inside the open dialog, where the focus trap lets it take the focus', async () => {
 		noClipboardApi();
 		const exec = execCommand(true);
-		document.body.innerHTML = '<div role="dialog"><button id="b">b</button></div><p id="outside"></p>';
+		document.body.innerHTML =
+			'<div role="dialog"><button id="b">b</button></div><p id="outside"></p>';
 		// A trap like bits-ui's: a field outside the dialog cannot take the focus.
 		const dialog = document.querySelector('[role="dialog"]')!;
 		const trap = (event: Event) => {
