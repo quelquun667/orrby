@@ -20,7 +20,7 @@ func createDirectoryAccounts(t *testing.T, mounted bool) *testEnv {
 		return addon.Identity{Issuer: "https://idp.example", Subject: "sub-9", Nonce: l.Nonce, Username: "noa", Allowed: true}, nil
 	}
 	e, _ := newDirEnv(t, f)
-	e.srv.envBaseURL = "https://orrby.example"
+	e.useBaseURL("https://orrby.example")
 	// The version history records: a new space is followed from its creation.
 	e.exec(`INSERT INTO history_spaces (space_id, recording, floor_at) SELECT id, 1, 0 FROM spaces ORDER BY id LIMIT 1`)
 	if mounted {

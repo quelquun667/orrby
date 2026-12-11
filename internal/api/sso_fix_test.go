@@ -16,7 +16,7 @@ func ssoFixEnv(t *testing.T, edit func(map[string]any)) (*testEnv, *ssotest.Prov
 	p := ssotest.New(t)
 	e := newEnv(t)
 	e.setupAdmin()
-	e.srv.envBaseURL = "https://orrby.example"
+	e.useBaseURL("https://orrby.example")
 	e.srv.dirAddons = realSSO{ssoAddonFor(t, p, edit)}
 	return e, p
 }

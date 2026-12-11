@@ -325,7 +325,7 @@ func TestRestoreErrorOfPassphraseNeeded(t *testing.T) {
 // restored database; the first start puts the protection on "restore
 // done" and removes it.
 func TestMarkRestoredDB(t *testing.T) {
-	path := restoredDB(t, map[string]string{restoreBaseURLSetting: "https://old.example.com"})
+	path := restoredDB(t, map[string]string{baseURLSetting: "https://old.example.com"})
 	if err := markRestoredDB(t.Context(), path, restorePrep{protection: serverbackup.ProtectionNone, baseURL: "https://files.example.com"}); err != nil {
 		t.Fatal(err)
 	}
@@ -341,11 +341,11 @@ func TestMarkRestoredDB(t *testing.T) {
 		}
 		return v
 	}
-	if got(restoreBaseURLSetting) != "https://files.example.com" || got(restoreProtectionKey) != "none" {
-		t.Fatalf("base_url %q, protection %q", got(restoreBaseURLSetting), got(restoreProtectionKey))
+	if got(baseURLSetting) != "https://files.example.com" || got(restoreProtectionKey) != "none" {
+		t.Fatalf("base_url %q, protection %q", got(baseURLSetting), got(restoreProtectionKey))
 	}
 	// Keep the backup's address: "" leaves it.
-	kept := restoredDB(t, map[string]string{restoreBaseURLSetting: "https://old.example.com"})
+	kept := restoredDB(t, map[string]string{baseURLSetting: "https://old.example.com"})
 	if err := markRestoredDB(t.Context(), kept, restorePrep{protection: serverbackup.ProtectionPassphrase}); err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +355,7 @@ func TestMarkRestoredDB(t *testing.T) {
 	}
 	defer func() { _ = kconn.Close() }()
 	var v string
-	if err := kconn.QueryRowContext(t.Context(), `SELECT value FROM settings WHERE key = ?`, restoreBaseURLSetting).Scan(&v); err != nil || v != "https://old.example.com" {
+	if err := kconn.QueryRowContext(t.Context(), `SELECT value FROM settings WHERE key = ?`, baseURLSetting).Scan(&v); err != nil || v != "https://old.example.com" {
 		t.Errorf("kept: base_url %q, %v", v, err)
 	}
 	if _, err := PauseOffsiteAfterRestore(t.Context(), conn, slog.New(slog.DiscardHandler), "", audit.Event{At: time.Now(), Action: audit.BackupRestore}); err != nil {

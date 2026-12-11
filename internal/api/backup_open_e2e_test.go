@@ -105,13 +105,14 @@ type openRestoredServer struct {
 // restoreByAssistant restores archive on a new server as the assistant
 // does: the manifest asked with passphrase "" first, then with pass when
 // it says backup_passphrase_needed, then the restore (with baseURL, when
-// set), then the restart.
-func restoreByAssistant(t *testing.T, archive []byte, pass string, baseURL *string) openRestoredServer {
+// set), then the restart. opts change the new server's options.
+func restoreByAssistant(t *testing.T, archive []byte, pass string, baseURL *string, opts ...func(*Options)) openRestoredServer {
 	t.Helper()
 	dataDir := t.TempDir()
 	var restarts atomic.Int32
 	restarted := make(chan struct{}, 1)
-	b := newServerB(t, dataDir, &restarts, restarted)
+	b := newServerB(t, dataDir, &restarts, restarted, opts...)
+	b.origin = b.srv.envBaseURL // the page is at ORRBY_BASE_URL when opts set it
 	body := map[string]any{"source": map[string]any{"upload": sendByTus(t, b, archive)}, "passphrase": ""}
 	rec := b.do(http.MethodPost, "/api/v1/setup/restore/manifest", body)
 	if pass != "" {
@@ -153,7 +154,7 @@ func restoreByAssistant(t *testing.T, archive []byte, pass string, baseURL *stri
 
 func TestServerBackupEndToEndOpen(t *testing.T) {
 	a := newE2EServer(t)
-	a.exec(`INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)`, restoreBaseURLSetting, "https://files.example.org")
+	a.exec(`INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)`, baseURLSetting, "https://files.example.org")
 	download := func(form url.Values) []byte {
 		rec := a.do(http.MethodPost, "/api/v1/admin/backup", form.Encode(),
 			withCookie(a.admin), withHeader("Content-Type", "application/x-www-form-urlencoded"))
@@ -199,7 +200,7 @@ func TestServerBackupEndToEndOpen(t *testing.T) {
 	// the tokens a restore renews, and the address and protection marks
 	// the restore writes.
 	skip := []string{"sessions", "audit_log"}
-	renewed := []string{restoreBaseURLSetting, restoreProtectionKey, SyncGenerationSetting, sweepTokenSetting, sweepNextTokenSetting}
+	renewed := []string{baseURLSetting, restoreProtectionKey, SyncGenerationSetting, sweepTokenSetting, sweepNextTokenSetting}
 	src := dumpDB(t, a.db, skip, renewed)
 	do, de := dumpDB(t, ro.conn, skip, renewed), dumpDB(t, re.conn, skip, renewed)
 	tables, same := 0, 0
@@ -226,10 +227,10 @@ func TestServerBackupEndToEndOpen(t *testing.T) {
 		_ = conn.QueryRowContext(t.Context(), `SELECT value FROM settings WHERE key = ?`, key).Scan(&v)
 		return v
 	}
-	if got := setting(ro.conn, restoreBaseURLSetting); got != page {
+	if got := setting(ro.conn, baseURLSetting); got != page {
 		t.Errorf("open: base_url = %q, want the page's", got)
 	}
-	if got := setting(re.conn, restoreBaseURLSetting); got != "https://files.example.org" {
+	if got := setting(re.conn, baseURLSetting); got != "https://files.example.org" {
 		t.Errorf("passphrase: base_url = %q, want the backup's", got)
 	}
 	// The key, and each object.
@@ -258,3 +259,38 @@ func TestServerBackupEndToEndOpen(t *testing.T) {
 		}
 	}
 }
+
+// The address a restore chooses is in effect at the restart (in the same
+// process, Done opens the restored database with a new Server, which reads
+// base_url): a sign-in from the page's address is accepted, one from the
+// backup's is refused as cross-origin. With ORRBY_BASE_URL set on the new
+// server, the choice is ignored: the restored database keeps the backup's.
+func TestRestoredAddressInEffectAfterTheRestart(t *testing.T) {
+	a := newE2EServer(t)
+	const backupBase = "https://files.example.org"
+	a.exec(`INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)`, baseURLSetting, backupBase)
+	rec := a.do(http.MethodPost, "/api/v1/admin/backup", url.Values{"no_passphrase": {"1"}}.Encode(),
+		withCookie(a.admin), withHeader("Content-Type", "application/x-www-form-urlencoded"))
+	wantStatus(t, rec, http.StatusOK)
+	archive := rec.Body.Bytes()
+
+	page := "http://192.0.2.10:8080"
+	ro := restoreByAssistant(t, archive, "", &page)
+	b := newEnv(t, func(o *Options) { o.DB, o.DataDir, o.Storage = ro.conn, ro.dataDir, ro.files })
+	if got := b.srv.baseURL(); got != page {
+		t.Fatalf("address in effect after the restart = %q, want the page's %q", got, page)
+	}
+	wantStatus(t, b.login("admin", adminPassword, false, withHeader("Origin", page)), http.StatusOK)
+	refused := b.login("admin", adminPassword, false, withHeader("Origin", backupBase))
+	wantStatus(t, refused, http.StatusForbidden)
+	if !strings.Contains(refused.Body.String(), "cross_origin") {
+		t.Errorf("refusal from the backup's address: %s", refused.Body.String())
+	}
+
+	env := restoreByAssistant(t, archive, "", &page, func(o *Options) { o.BaseURL = "https://env.example.org" })
+	var kept string
+	if err := env.conn.QueryRowContext(t.Context(), `SELECT value FROM settings WHERE key = ?`, baseURLSetting).Scan(&kept); err != nil || kept != backupBase {
+		t.Errorf("ORRBY_BASE_URL set: restored base_url = %q (%v), want the backup's %q", kept, err, backupBase)
+	}
+}
+

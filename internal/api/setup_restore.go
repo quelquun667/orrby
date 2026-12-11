@@ -448,8 +448,6 @@ const (
 	// the "restore done" audit line at the first start
 	// (PauseOffsiteAfterRestore), which removes it.
 	restoreProtectionKey = "backup.restored_protection"
-	// restoreBaseURLSetting is the saved address of Orrby (#95's base_url).
-	restoreBaseURLSetting = "base_url"
 )
 
 // restorePrep is what the restore writes in the restored database, besides
@@ -499,7 +497,7 @@ func markRestoredDB(ctx context.Context, dbPath string, prep restorePrep) error 
 		}
 	}
 	if prep.baseURL != "" {
-		if err := q.SetSetting(ctx, store.SetSettingParams{Key: restoreBaseURLSetting, Value: prep.baseURL}); err != nil {
+		if err := q.SetSetting(ctx, store.SetSettingParams{Key: baseURLSetting, Value: prep.baseURL}); err != nil {
 			return err
 		}
 	}
@@ -736,7 +734,7 @@ func (s *Server) setupRestoreStart(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	baseURL, vae := restoreBaseURLOf(req.BaseURL, s.baseURL)
+	baseURL, vae := restoreBaseURLOf(req.BaseURL, s.envBaseURL)
 	if vae != nil {
 		// 400, as the request is refused whole (the contract of the assistant).
 		writeErrorBody(w, vae.status, errorDetail{Code: vae.code, Message: vae.message, Fields: vae.fields})
