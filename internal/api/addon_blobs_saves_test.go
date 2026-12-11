@@ -19,7 +19,12 @@ func TestAddonBlobKeysSkipAnObjectBeingWritten(t *testing.T) {
 		done <- d.srv.AddonBlobPut(ctx, "devices", "w", d.alex.ID,
 			&gatedReader{r: strings.NewReader("abc"), started: started, open: open}, 3)
 	}()
-	<-started
+	// A Put that ends before reading (a full disk) must fail the test, not hang it.
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatalf("the Put ended before reading its body: %v", err)
+	}
 	if keys, err := d.srv.AddonBlobKeys(ctx, "devices"); err != nil || len(keys) != 0 {
 		t.Errorf("keys while the object is written: %v, %v; want none", keys, err)
 	}

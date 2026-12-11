@@ -10,12 +10,25 @@ published.
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-11
+
+New account passwords are checked against the most used ones, a move onto
+a name already there asks what to do, and folders of small files upload
+faster. No migration: the schema stays at 40, so going back to 1.7.0 needs
+only the image ([Upgrade from 1.7.0](docs/upgrade.md#from-170-to-171)).
+
 ### New
 
 - **Moving onto a name already there** asks, as an upload does: Replace
   (the old item goes to the trash), Keep both ("name (2)") or Skip, with
   Apply to all. Several checked items can be moved at once.
-- **Cancel all.** The upload panel has a **Cancel all** button while files are waiting or sending. It asks first, saying how many files are left and that the ones already uploaded stay, then stops everything that is left and ends each started upload on the server, so nothing half-written stays. A file whose last bytes had already arrived is shown as sent, not cancelled, and a small file already on its way in its first request is left to finish. On a phone the question now opens above the list. The time left is hidden when no byte has arrived for 10 seconds, and the French text agrees with one minute or one second.
+- **Cancel all.** While files are waiting or uploading, the upload panel
+  has a **Cancel all** button. It first says how many files are left and
+  that the ones already uploaded stay, then stops the rest and ends each
+  started upload on the server, so nothing half-written is left. A small
+  file already on its way in its first request is left to finish.
+- **The time left** for the whole upload shows in the upload panel. It is
+  hidden when no byte has arrived for 10 seconds.
 
 ### Fixed
 
@@ -35,10 +48,14 @@ published.
   which steps are shown, starting on the detected installation. Orrby now
   tells Podman from Docker (`install` is `podman` in `GET /admin/about`), and
   the upgrade guide has a Podman section (not run yet).
-- A new account password can no longer contain the username, repeat a few
-  characters, or be one of the most used passwords. Passwords already set
-  keep working ([The password of an account](docs/accounts.md#the-password-of-an-account)).
-- Sending a folder of many small files is faster: a small file goes in one request, and 5 files go at once instead of 3 (1,100 files, 300 MB, no proxy in front: 31 s down to 16 s). The upload panel shows the time left for the whole upload.
+- **Account passwords**: a new one can no longer contain the username,
+  repeat a few characters, or be one of the most used passwords. Passwords
+  already set keep working
+  ([The password of an account](docs/accounts.md#the-password-of-an-account)).
+- **Folders of many small files upload faster**: a small file goes in one
+  request, and 5 files go at once instead of 3 (1,100 files, 300 MB, no
+  proxy in front: 31 s down to 16 s).
+- Orrby is built with Go 1.27.5.
 
 ## [1.7.0] - 2026-12-08
 
@@ -915,7 +932,8 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/quelquun667/orrby/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/quelquun667/orrby/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/quelquun667/orrby/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/quelquun667/orrby/compare/v1.4.0...v1.5.0
