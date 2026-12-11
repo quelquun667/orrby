@@ -53,6 +53,8 @@ function section(updates: AdminUpdates, onexpired = vi.fn()) {
 	flushSync();
 }
 
+const radio = (kind: string) =>
+	document.querySelector<HTMLButtonElement>(`[role="radio"][data-install="${kind}"]`)!;
 const stateBox = () => document.querySelector('[data-updates-state]')!;
 const commands = (kind: string) =>
 	[...document.querySelectorAll(`[data-steps="${kind}"] pre`)].map((pre) => pre.textContent);
@@ -112,7 +114,7 @@ describe('the banner and the menu dot', () => {
 });
 
 describe('About, Updates', () => {
-	it('gives the Docker Compose steps, with the binary folded below', async () => {
+	it('gives the Docker steps first for a Docker installation, the binary ones not shown', async () => {
 		section(available);
 		expect(stateBox().getAttribute('data-updates-state')).toBe('available');
 		expect(stateBox().textContent).toContain(
@@ -127,9 +129,9 @@ describe('About, Updates', () => {
 			'docker compose pull\ndocker compose up -d',
 			"docker logs orrby | grep 'database ready'"
 		]);
-		const details = document.querySelector('details[data-other="binary"]')!;
-		expect(details.hasAttribute('open')).toBe(false);
-		expect(details.querySelector('[data-steps="binary"]')).not.toBeNull();
+		expect(document.querySelector('details')).toBeNull();
+		expect(document.querySelector('[data-steps="binary"]')).toBeNull();
+		expect(radio('docker').getAttribute('aria-checked')).toBe('true');
 		// The documentation at the tag of the new version.
 		const docs = [...document.querySelectorAll('a[href*="/docs/"]')].map((a) =>
 			a.getAttribute('href')
@@ -154,14 +156,15 @@ describe('About, Updates', () => {
 		expect(session.update).toEqual({ current: '1.1.0', latest: '1.2.0' });
 	});
 
-	it('gives the binary steps for the processor detected, with Docker folded below', () => {
+	it('gives the binary steps for the processor detected, Docker not shown', () => {
 		section({ ...available, install: 'binary', arch: 'arm64' });
 		const [download, install] = commands('binary');
 		expect(download).toContain('VERSION=1.2.0\nARCH=arm64\n');
 		expect(download).toContain('sha256sum --ignore-missing -c checksums.txt');
 		expect(install).toContain('sudo systemctl stop orrby');
 		expect(install).toContain('sudo systemctl start orrby');
-		expect(document.querySelector('details[data-other="docker"]')).not.toBeNull();
+		expect(document.querySelector('[data-steps="docker"]')).toBeNull();
+		expect(radio('binary').getAttribute('aria-checked')).toBe('true');
 		expect(
 			[...document.querySelectorAll('a[href*="backup-restore.md"]')][0].getAttribute('href')
 		).toBe(
@@ -337,8 +340,8 @@ describe('About, Updates: commands and texts', () => {
 	it('gives each scrolling command a keyboard stop, a region role and a name', () => {
 		section({ ...available, install: 'binary' });
 		const pres = [...document.querySelectorAll<HTMLElement>('pre')];
-		// 2 commands of the binary installation, 3 of the folded Docker one.
-		expect(pres).toHaveLength(5);
+		// The 2 commands of the binary installation chosen: the Docker ones are not shown.
+		expect(pres).toHaveLength(2);
 		for (const pre of pres) {
 			expect(pre.getAttribute('tabindex')).toBe('0');
 			expect(pre.getAttribute('role')).toBe('region');

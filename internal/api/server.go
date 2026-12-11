@@ -916,6 +916,13 @@ type apiError struct {
 func (e *apiError) Error() string { return e.code }
 
 func (s *Server) writeTxError(w http.ResponseWriter, r *http.Request, err error) {
+	var taken *nameTakenError
+	if errors.As(err, &taken) { // a move's refusal names the item there (#96)
+		ae := taken.apiError()
+		writeErrorBody(w, ae.status, errorDetail{Code: ae.code,
+			Message: ae.message, Fields: ae.fields, Conflict: &taken.conflict})
+		return
+	}
 	var ae *apiError
 	if errors.As(err, &ae) {
 		if ae.fields != nil {
