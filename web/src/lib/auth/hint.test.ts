@@ -5,6 +5,10 @@ import { fieldMessage } from './messages.ts';
 import { kindsInWords, passwordHint, passwordKindsMessage } from './kinds.ts';
 import { accountRule, DEFAULT_ACCOUNT_RULE, setPasswordRules } from './rules.ts';
 
+// Adapted (account password rule): the help of an account password ends with the
+// sentence about the username and the different characters.
+const account = (rule: string) => `${rule} ${m.passwords_hint_account({ min: 5 })}`;
+
 /* The help under a new account password follows the rule in force (#275). */
 
 const hard: PasswordRule = {
@@ -18,16 +22,16 @@ const hard: PasswordRule = {
 
 describe('passwordHint', () => {
 	it('keeps the advice about a long sentence when the rule asks for no kind', () => {
-		expect(passwordHint(DEFAULT_ACCOUNT_RULE)).toBe(m.setup_password_hint({ min: 10 }));
+		expect(passwordHint(DEFAULT_ACCOUNT_RULE)).toBe(account(m.setup_password_hint({ min: 10 })));
 		expect(passwordHint({ ...DEFAULT_ACCOUNT_RULE, minLength: 16 })).toBe(
-			m.setup_password_hint({ min: 16 })
+			account(m.setup_password_hint({ min: 16 }))
 		);
 	});
 
 	it('gives the length and the four kinds, and no advice that contradicts the rule', () => {
 		const hint = passwordHint(hard);
 		const all = kindsInWords(['upper', 'lower', 'digit', 'special']);
-		expect(hint).toBe(m.passwords_hint_kinds({ min: 12, kinds: all }));
+		expect(hint).toBe(account(m.passwords_hint_kinds({ min: 12, kinds: all })));
 		expect(hint).toContain('12');
 		expect(hint).toContain(m.share_kind_upper());
 		expect(hint).toContain(m.share_kind_special());
@@ -37,7 +41,7 @@ describe('passwordHint', () => {
 	it('names only the kinds the rule asks for, in the order of the rule', () => {
 		const hint = passwordHint({ ...hard, minLength: 14, lower: false, special: false });
 		expect(hint).toBe(
-			m.passwords_hint_kinds({ min: 14, kinds: kindsInWords(['upper', 'digit']) })
+			account(m.passwords_hint_kinds({ min: 14, kinds: kindsInWords(['upper', 'digit']) }))
 		);
 		expect(hint).not.toContain(m.share_kind_lower());
 		expect(hint).not.toContain(m.share_kind_special());
@@ -77,7 +81,7 @@ describe('the least number of kinds (#307)', () => {
 	const three: PasswordRule = { ...DEFAULT_ACCOUNT_RULE, minLength: 8, minKinds: 3 };
 
 	it('says how many kinds the rule asks for in the help and in the error', () => {
-		expect(passwordHint(three)).toBe(m.passwords_hint_min_kinds({ min: 8, count: 3 }));
+		expect(passwordHint(three)).toBe(account(m.passwords_hint_min_kinds({ min: 8, count: 3 })));
 		expect(passwordKindsMessage(three)).toBe(m.passwords_err_min_kinds({ count: 3 }));
 	});
 

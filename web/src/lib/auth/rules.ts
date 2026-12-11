@@ -141,6 +141,44 @@ export function linkRule(): PasswordRule {
 	return current.links;
 }
 
+/** The least number of different characters of an account password (auth.MinDistinct). */
+export const MIN_DISTINCT = 5;
+
+/**
+ * The rule of an account's password in the browser, as
+ * auth.CheckAccountPassword: the code of checkPassword first, then
+ * `has_username` (the username, trimmed and in lower case, is at least
+ * USERNAME_MIN characters long and lies in the password in lower case), then
+ * `repetitive` (fewer than MIN_DISTINCT different characters, in lower
+ * case). The third refusal, `common` (one of the most used passwords), is
+ * the server's alone: its list stays out of the browser.
+ */
+export function checkAccountPassword(
+	rule: PasswordRule,
+	password: string,
+	username: string
+): FieldCode | null {
+	const code = checkPassword(rule, password);
+	if (code) return code;
+	const lower = password.toLowerCase();
+	const name = username.trim().toLowerCase();
+	if (length(name) >= USERNAME_MIN && lower.includes(name)) return 'has_username';
+	if (new Set(lower).size < MIN_DISTINCT) return 'repetitive';
+	return null;
+}
+
+/**
+ * The first rule a new account password breaks for `username`, or null when
+ * the browser accepts it (the server may still answer `common`).
+ */
+export function validateAccountPassword(
+	password: string,
+	username: string,
+	rule: PasswordRule = accountRule()
+): FieldCode | null {
+	return checkAccountPassword(rule, password, username);
+}
+
 /** The first rule an account password breaks, or null when it is acceptable. */
 export function validatePassword(
 	password: string,

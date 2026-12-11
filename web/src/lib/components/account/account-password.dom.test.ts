@@ -8,6 +8,10 @@ import { session } from '#lib/auth/session.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
 import AccountPassword from './AccountPassword.svelte';
 
+// Adapted (account password rule): the help of an account password ends with the
+// sentence about the username and the different characters.
+const account = (rule: string) => `${rule} ${m.passwords_hint_account({ min: 5 })}`;
+
 /* Account, the password section (#275): the help follows the rule, the notice stands out. */
 
 const hard: PasswordRules = {
@@ -68,13 +72,13 @@ describe('the help under the new password', () => {
 	it('keeps the long sentence for the default rule of accounts', async () => {
 		await open(defaults);
 		expect(hintText()).toBe(passwordHint(DEFAULT_ACCOUNT_RULE));
-		expect(hintText()).toBe(m.setup_password_hint({ min: 10 }));
+		expect(hintText()).toBe(account(m.setup_password_hint({ min: 10 })));
 	});
 
 	it('gives the length and the kinds of a hardened rule, without the long sentence', async () => {
 		await open(hard);
 		const all = kindsInWords(['upper', 'lower', 'digit', 'special']);
-		expect(hintText()).toBe(m.passwords_hint_kinds({ min: 12, kinds: all }));
+		expect(hintText()).toBe(account(m.passwords_hint_kinds({ min: 12, kinds: all })));
 		expect(hintText()).not.toContain(m.setup_password_hint({ min: 12 }).split('. ')[1]);
 	});
 

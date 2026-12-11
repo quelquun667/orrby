@@ -5,7 +5,7 @@
 	import { passwordHint, passwordKindsMessage } from '#lib/auth/kinds.ts';
 	import { fieldMessage } from '#lib/auth/messages.ts';
 	import { loadPasswordRules } from '#lib/auth/password-rules.ts';
-	import { accountRule, checkPassword } from '#lib/auth/rules.ts';
+	import { accountRule, checkAccountPassword } from '#lib/auth/rules.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import Field from '#lib/components/auth/Field.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -66,7 +66,7 @@
 		recentMore = false;
 		const local: Record<string, string> = {};
 		if (current === '') local.currentPassword = 'required';
-		const code = checkPassword(rule, next);
+		const code = checkAccountPassword(rule, next, session.user?.username ?? '');
 		if (code) local.newPassword = code;
 		else if (repeat !== next) local.repeat = 'invalid';
 		errors = local;
