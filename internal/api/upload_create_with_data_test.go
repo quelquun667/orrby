@@ -210,7 +210,7 @@ func TestCreateWithDataCutShortIsResumedFromItsOffset(t *testing.T) {
 		t.Errorf("the PATCH that ended the upload gave no %s", headerNodeID)
 	}
 	var n int
-	if err := u.db.QueryRow(`SELECT count(*) FROM nodes WHERE name = 'cut.txt'`).Scan(&n); err != nil {
+	if err := u.db.QueryRowContext(t.Context(), `SELECT count(*) FROM nodes WHERE name = 'cut.txt'`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 {
@@ -362,7 +362,7 @@ func TestCreateWithDataKeptUploadCountsOnce(t *testing.T) {
 	u.mustCreate(u.alexC, 4, u.alexMeta("y.bin"))
 	wantError(t, u.create(u.alexC, 1, u.alexMeta("z.bin")), http.StatusRequestEntityTooLarge, "quota_exceeded")
 	var n int
-	if err := u.db.QueryRow(`SELECT count(*) FROM nodes WHERE name = 'k.txt'`).Scan(&n); err != nil {
+	if err := u.db.QueryRowContext(t.Context(), `SELECT count(*) FROM nodes WHERE name = 'k.txt'`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 {
@@ -416,7 +416,7 @@ func TestUploadDeleteDuringTheFinishThenHeadTellsTheNode(t *testing.T) {
 		t.Errorf("HEAD after the DELETE: %s %q, want %q", headerNodeID, got, nodeID)
 	}
 	var n int
-	if err := u.db.QueryRow(`SELECT count(*) FROM nodes WHERE name = 'race.txt' AND id = ?`, nodeID).Scan(&n); err != nil {
+	if err := u.db.QueryRowContext(t.Context(), `SELECT count(*) FROM nodes WHERE name = 'race.txt' AND id = ?`, nodeID).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 {
@@ -452,7 +452,7 @@ func TestCreateWithDataManyAtOnceForTwoPeople(t *testing.T) {
 		}
 	}
 	var n int
-	if err := u.db.QueryRow(`SELECT count(*) FROM nodes WHERE name LIKE 'p%.txt'`).Scan(&n); err != nil {
+	if err := u.db.QueryRowContext(t.Context(), `SELECT count(*) FROM nodes WHERE name LIKE 'p%.txt'`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != len(codes) {
