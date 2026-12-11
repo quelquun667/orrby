@@ -10,13 +10,26 @@ password that is in this list is refused (see `docs/accounts.md`). It is built
 from two lists.
 
 - **SecLists**, `Passwords/Common-Credentials/100k-most-used-passwords-NCSC.txt`,
-  at commit `1a7bb9127eca9e6ff2fc0301c597fe6e16a0cb56`.
-  Copyright (c) 2018 Daniel Miessler. MIT License, quoted in full below.
-- **Richelieu**, by Maxime Alay-Eddine and Paul Barbaste,
-  `french_passwords_top20000.txt`, at commit
-  `ebcc19c848bf22caa0903f98b7dccc0ac3d7a775`.
+  at commit `1a7bb9127eca9e6ff2fc0301c597fe6e16a0cb56`
+  (https://github.com/danielmiessler/SecLists). SecLists is
+  Copyright (c) 2018 Daniel Miessler, MIT License, quoted in full below. The
+  passwords of this file come from the UK's National Cyber Security Centre
+  (NCSC), through SecLists. Contains public sector information licensed under
+  the Open Government Licence v3.0.
+  https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+- **Richelieu**, by Maxime Alay-Eddine and Paul Barbaste
+  (https://github.com/tarraschk/richelieu), `french_passwords_top20000.txt`, at
+  commit `ebcc19c848bf22caa0903f98b7dccc0ac3d7a775`.
   Licensed under the Creative Commons Attribution 4.0 International License
   (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+  The material is provided without warranties: see the disclaimer of
+  warranties (section 5) of the license,
+  https://creativecommons.org/licenses/by/4.0/legalcode
+
+`internal/auth/common-passwords.txt` is a work built from these lists. It
+stays under their licenses (the Open Government Licence v3.0 and CC BY 4.0 for
+the entries that come from them, and the MIT License of SecLists), not under
+the AGPL-3.0 of Orrby; the AGPL-3.0 covers the rest of Orrby.
 
 The license of SecLists:
 

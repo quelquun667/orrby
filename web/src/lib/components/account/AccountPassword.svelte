@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import { api } from '#lib/api/index.ts';
 	import { ApiError } from '#lib/api/client.ts';
@@ -58,8 +59,15 @@
 		return fieldMessage(field === 'currentPassword' ? 'password' : field, code as never);
 	}
 
+	/** The focus goes to the first field in error, in the form of this submit. */
+	async function focusInvalid(form: HTMLFormElement) {
+		await tick();
+		form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+	}
+
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
+		const form = event.currentTarget as HTMLFormElement;
 		done = false;
 		recent = null;
 		recentFailed = false;
@@ -70,7 +78,10 @@
 		if (code) local.newPassword = code;
 		else if (repeat !== next) local.repeat = 'invalid';
 		errors = local;
-		if (Object.keys(local).length > 0) return;
+		if (Object.keys(local).length > 0) {
+			void focusInvalid(form);
+			return;
+		}
 		busy = true;
 		try {
 			await api.teams.passwords.changeOwnPassword({
@@ -99,6 +110,9 @@
 			)
 				errors = { currentPassword: error.code };
 			else errors = { form: 'generic' };
+			// Wherever the server's refusal lands (a rule it knows alone, as the
+			// list of the most used passwords), the focus goes to that field.
+			void focusInvalid(form);
 		} finally {
 			busy = false;
 		}

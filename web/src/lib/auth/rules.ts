@@ -141,6 +141,21 @@ export function linkRule(): PasswordRule {
 	return current.links;
 }
 
+/** Unicode format characters (category Cf: U+200B, U+200C, U+200D, U+2060, U+FEFF...). */
+const FORMAT_CHARACTERS = /\p{Cf}/gu;
+/** The spaces Go's unicode.IsSpace knows (\s plus U+0085), at either edge. */
+const EDGE_SPACES = /^[\s\u0085]+|[\s\u0085]+$/g;
+
+/**
+ * A password as a person sees it: without its format characters (they show
+ * nothing) and without the spaces at its edges, as auth.visibleOf on the
+ * server. The three refusals of an account password look at this; the
+ * password saved is the one typed.
+ */
+export function visibleOf(password: string): string {
+	return password.replace(FORMAT_CHARACTERS, '').replace(EDGE_SPACES, '');
+}
+
 /** The least number of different characters of an account password (auth.MinDistinct). */
 export const MIN_DISTINCT = 5;
 
@@ -150,7 +165,8 @@ export const MIN_DISTINCT = 5;
  * `has_username` (the username, trimmed and in lower case, is at least
  * USERNAME_MIN characters long and lies in the password in lower case), then
  * `repetitive` (fewer than MIN_DISTINCT different characters, in lower
- * case). The third refusal, `common` (one of the most used passwords), is
+ * case), the three on the password as a person sees it (visibleOf: no edge
+ * spaces, no format characters). The third refusal, `common` (one of the most used passwords), is
  * the server's alone: its list stays out of the browser.
  */
 export function checkAccountPassword(
@@ -160,10 +176,11 @@ export function checkAccountPassword(
 ): FieldCode | null {
 	const code = checkPassword(rule, password);
 	if (code) return code;
-	const lower = password.toLowerCase();
+	const lower = visibleOf(password).toLowerCase();
 	const name = username.trim().toLowerCase();
 	if (length(name) >= USERNAME_MIN && lower.includes(name)) return 'has_username';
-	if (new Set(lower).size < MIN_DISTINCT) return 'repetitive';
+	// By code points, as the server: [...lower], not the UTF-16 units of `lower`.
+	if (new Set([...lower]).size < MIN_DISTINCT) return 'repetitive';
 	return null;
 }
 

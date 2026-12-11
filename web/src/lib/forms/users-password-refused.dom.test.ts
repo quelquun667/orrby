@@ -31,6 +31,8 @@ const sam = {
 	lastLoginAt: null
 };
 
+const robin = { ...sam, id: 8, username: 'robin' };
+
 const refusal = (code: string) =>
 	new ApiError(422, 'validation', 'Some fields are invalid.', { fields: { password: code } });
 
@@ -41,7 +43,7 @@ const wording: Record<string, () => string> = {
 };
 
 beforeEach(() => {
-	vi.spyOn(api, 'listUsers').mockResolvedValue({ users: [sam] } as never);
+	vi.spyOn(api, 'listUsers').mockResolvedValue({ users: [sam, robin] } as never);
 	vi.mocked(toast.error).mockClear();
 });
 
@@ -64,6 +66,15 @@ const buttonNamed = (name: string) =>
 	[...document.querySelectorAll<HTMLButtonElement>('button')].find(
 		(button) => button.textContent?.trim() === name || button.getAttribute('aria-label') === name
 	);
+
+/** The row of an account, by its name. */
+const rowOf = (name: string) =>
+	[...document.querySelectorAll<HTMLTableRowElement>('tbody tr')].find((row) =>
+		row.textContent?.includes(name)
+	);
+
+/** The words of the alert a row shows under its account, or null when it shows none. */
+const alertOf = (name: string) => rowOf(name)?.querySelector('[role="alert"]')?.textContent?.trim() ?? null;
 
 async function open() {
 	instance = mount(UsersPage, { target: document.body });
@@ -91,7 +102,10 @@ describe('Users: a password the server refuses', () => {
 			buttonNamed(m.admin_create_submit())!.click();
 			flushSync();
 			await save();
-			expect(document.body.textContent).toContain(wording[code]());
+			// On the row of the new account, not on another row.
+			expect(alertOf('alex')).toContain(wording[code]());
+			expect(alertOf('sam')).toBeNull();
+			expect(alertOf('robin')).toBeNull();
 		}
 	);
 
@@ -101,7 +115,11 @@ describe('Users: a password the server refuses', () => {
 			vi.spyOn(api, 'updateUser').mockRejectedValue(refusal(code));
 			await open();
 			await vi.waitFor(() => expect(buttonNamed(m.admin_action_reset())).toBeDefined());
-			buttonNamed(m.admin_action_reset())!.click();
+			const reset = [...rowOf('sam')!.querySelectorAll<HTMLButtonElement>('button')].find(
+				(button) => button.getAttribute('aria-label') === m.admin_action_reset()
+			);
+			expect(reset).toBeDefined();
+			reset!.click();
 			flushSync();
 			await vi.waitFor(() => expect(document.getElementById('reset-password')).not.toBeNull());
 			type('reset-password', 'a long and steady sentence');
@@ -111,7 +129,9 @@ describe('Users: a password the server refuses', () => {
 				.click();
 			flushSync();
 			await save();
-			expect(document.body.textContent).toContain(wording[code]());
+			// On the row of the account whose password was refused, not on another row.
+			expect(alertOf('sam')).toContain(wording[code]());
+			expect(alertOf('robin')).toBeNull();
 		}
 	);
 });

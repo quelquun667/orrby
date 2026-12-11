@@ -28,6 +28,18 @@ func TestCheckAccountPassword(t *testing.T) {
 		{"username before repetitive", "alexalexalex", "alex", FieldHasUsername},
 		{"repetitive before common", "1111111111", "alex", FieldRepetitive},
 		{"username before common", "azertyuiop", "azerty", FieldHasUsername},
+		// Edge spaces and format characters (Cf) do not hide a refusal.
+		{"username split by a zero width space", "al\u200bex-velvet-42", "alex", FieldHasUsername},
+		{"common with an edge space", "azertyuiop ", "alex", FieldCommon},
+		{"common with a leading space", "  motdepasse", "alex", FieldCommon},
+		{"common split by a zero width space", "azerty\u200buiop", "alex", FieldCommon},
+		{"common split by a joiner and a word joiner", "azer\u200dty\u2060uiop", "alex", FieldCommon},
+		{"common with a byte order mark", "\ufeffazertyuiop", "alex", FieldCommon},
+		{"repetitive padded with format characters", "aaaaaaaaaa\u200b\u200c\u200d\u2060", "alex", FieldRepetitive},
+		{"emojis count as characters", "\U0001F600\U0001F601\U0001F602\U0001F923\U0001F600\U0001F601\U0001F602\U0001F923\U0001F600\U0001F601", "alex", FieldRepetitive},
+		{"five emojis pass", "\U0001F600\U0001F601\U0001F602\U0001F923\U0001F973\U0001F600\U0001F601\U0001F602\U0001F923\U0001F973", "alex", ""},
+		{"inner space is kept", "azerty uiop", "alex", ""},
+		{"a space is not a refusal", "Velvet harbor 42 ", "alex", ""},
 	}
 	// The rule's own code comes first.
 	if got := CheckAccountPassword(PasswordRule{MinLength: 10, Digit: true}, "aaaaaaaaaa", "alex"); got != FieldWeak {

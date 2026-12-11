@@ -115,6 +115,23 @@ describe('an account password the rule refuses', () => {
 		await submit('here is sam in a sentence');
 		expect(document.body.textContent).toContain(m.err_password_has_username());
 		expect(change).not.toHaveBeenCalled();
+		expect(document.activeElement?.id).toBe('own-new');
+	});
+
+	it('does not let an invisible character hide the username', async () => {
+		const change = vi.spyOn(api.teams.passwords, 'changeOwnPassword');
+		await open(defaults);
+		await submit('here is s\u200bam in a sentence');
+		expect(document.body.textContent).toContain(m.err_password_has_username());
+		expect(change).not.toHaveBeenCalled();
+	});
+
+	it('asks for four emojis as four characters, not as UTF-16 units', async () => {
+		const change = vi.spyOn(api.teams.passwords, 'changeOwnPassword');
+		await open(defaults);
+		await submit('\u{1F600}\u{1F601}\u{1F602}\u{1F923}\u{1F600}\u{1F601}\u{1F602}\u{1F923}\u{1F600}\u{1F601}');
+		expect(document.body.textContent).toContain(m.err_password_repetitive({ min: 5 }));
+		expect(change).not.toHaveBeenCalled();
 	});
 
 	it('says that the password repeats the same characters, before asking the server', async () => {
@@ -138,6 +155,8 @@ describe('an account password the rule refuses', () => {
 		await open(defaults);
 		await submit('a long and steady sentence');
 		expect(document.body.textContent).toContain(wording());
+		// The focus goes to the new password, the field the server refused.
+		expect(document.activeElement?.id).toBe('own-new');
 	});
 });
 

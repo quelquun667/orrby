@@ -11,7 +11,7 @@ import (
 
 // An account's password is refused when it holds the username or is one of
 // the most used passwords, on the four routes that set one (owner's
-// decision, 2026-12-11). Fields of the codes: the browser shows them.
+// decision, 2026-12-08). Fields of the codes: the browser shows them.
 
 func wantPasswordField(t *testing.T, rec *httptest.ResponseRecorder, name, field, want string) {
 	t.Helper()

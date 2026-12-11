@@ -891,7 +891,7 @@
 	"err_password_common": "This password is one of the most used. Choose another one.",
 	"err_password_has_username": "The password must not contain the username.",
 	"err_password_repetitive": "Use at least {min} different characters.",
-	"passwords_hint_account": "Without the username, with at least {min} different characters.",
+	"passwords_hint_account": "Without the username, with at least {min} different characters, and not a common password.",
 	"err_password_too_long": "At most {max} characters.",
 	"err_password_too_short": "At least {min} characters.",
 	"err_quota": "There is not enough space left.",
