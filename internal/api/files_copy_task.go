@@ -59,7 +59,7 @@ func (k copyKind) Run(ctx context.Context, t addon.Task, progress func(float64))
 		return addon.TaskResult{}, copyTaskError(errCopyCut)
 	}
 	user, err := s.q.GetUserByID(ctx, int64(t.Owner))
-	if err := uploaderStillAllowed(user, err); err != nil {
+	if err := copyOwnerAllowed(user, err); err != nil {
 		return addon.TaskResult{}, copyTaskError(err)
 	}
 	user = RequestPerson(ctx, user)
@@ -131,6 +131,17 @@ func (p *copyPlan) leaveOut(placed []copyPlaced) {
 		p.nodes -= len(t.nodes)
 	}
 	p.files, p.bytes, p.nodes = max(p.files, 0), max(p.bytes, 0), max(p.nodes, 0)
+}
+
+// copyOwnerAllowed is uploaderStillAllowed for the account a copy is made
+// for: one deleted is refused as one disabled (forbidden), never taken for
+// a source gone (REV98-A, 3 of PR #109). deleteUser stops none of its
+// tasks: a copy under way stops at its next transaction, here.
+func copyOwnerAllowed(u store.User, err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return errForbidden
+	}
+	return uploaderStillAllowed(u, err)
 }
 
 // copyTaskError is the code a failed copy shows (R7 of #98).

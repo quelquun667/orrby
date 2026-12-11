@@ -368,6 +368,34 @@ func TestCopySkipsAFileMovedMeanwhile(t *testing.T) {
 	}
 }
 
+// Run refuses an account disabled or deleted since the request before it
+// reads or writes anything (not only at the commit), as forbidden: a
+// deleted one is no "source_gone" (REV98-A, 3 of PR #109).
+func TestCopyRunRefusesAGoneOrDisabledAccount(t *testing.T) {
+	c := newCopyTest(t)
+	c.bigFolder(2)
+	task := c.queueCopy(copyRequest{IDs: []string{"docs"}, SpaceID: c.alexSpace, ParentID: ptr("dest"),
+		OnConflict: map[string]string{"docs": "keep_both"}})
+	reached := false
+	withCopyHook(t, func(context.Context, int) { reached = true })
+	c.exec(`UPDATE users SET disabled = 1 WHERE id = ?`, c.alex.ID)
+	if err := c.runCopy(t.Context(), task); taskCode(err) != "forbidden" {
+		t.Fatalf("disabled: %v", err)
+	}
+	if reached || c.n(`SELECT count(*) FROM node_events WHERE type = 'create' AND user_id = ?`, c.alex.ID) != 0 {
+		t.Error("the copy of a disabled account was made up to its commit")
+	}
+	c.exec(`UPDATE users SET disabled = 0 WHERE id = ?`, c.alex.ID)
+	gone := task
+	gone.Owner = addon.UserID(c.alex.ID + 1000)
+	if err := c.runCopy(t.Context(), gone); taskCode(err) != "forbidden" {
+		t.Fatalf("deleted: %v", err)
+	}
+	if reached {
+		t.Error("the copy of a deleted account was made up to its commit")
+	}
+}
+
 // fakeStager records what a copy does in a mounted space (the signatures
 // of space.Stage and MountedSpace.Write); taken names answer ErrExists.
 type fakeStager struct {

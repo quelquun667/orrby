@@ -380,7 +380,7 @@ func (r *copyRun) commit(ctx context.Context, tx *sql.Tx, q *store.Queries, part
 	res := copyCommit{newID: map[string]string{}, made: map[int]store.Node{}, children: map[string]int64{}}
 	now := r.s.now()
 	u, err := q.GetUserByID(ctx, r.user.ID)
-	if err := uploaderStillAllowed(u, err); err != nil {
+	if err := copyOwnerAllowed(u, err); err != nil {
 		return res, err
 	}
 	u = RequestPerson(ctx, u)
