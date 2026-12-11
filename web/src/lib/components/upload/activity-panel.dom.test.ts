@@ -17,7 +17,8 @@ vi.mock('#lib/api/index.ts', () => ({
 	MOCK_API: true,
 	api: { listTasks, cancelTask: vi.fn(), retryTask: vi.fn() },
 	onPasswordChangeRequired: vi.fn(),
-	onAddonNotFound: vi.fn()
+	onAddonNotFound: vi.fn(),
+	onOriginRefused: vi.fn()
 }));
 vi.mock('$app/paths', () => ({
 	resolve: (route: string, params?: Record<string, string>) =>
