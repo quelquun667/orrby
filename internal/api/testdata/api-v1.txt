@@ -45,7 +45,22 @@ GET /api/v1/admin/about response .version string
 GET /api/v1/admin/addons response . object
 GET /api/v1/admin/addons response .addons array
 GET /api/v1/admin/addons response .addons[] object
+GET /api/v1/admin/addons response .addons[].access object nullable
+GET /api/v1/admin/addons response .addons[].access.everyone boolean
+GET /api/v1/admin/addons response .addons[].access.groups array
+GET /api/v1/admin/addons response .addons[].access.groups[] object
+GET /api/v1/admin/addons response .addons[].access.groups[].directoryMissingSince string optional
+GET /api/v1/admin/addons response .addons[].access.groups[].id number
+GET /api/v1/admin/addons response .addons[].access.groups[].name string
+GET /api/v1/admin/addons response .addons[].access.groups[].source string
+GET /api/v1/admin/addons response .addons[].access.people number
+GET /api/v1/admin/addons response .addons[].access.users array
+GET /api/v1/admin/addons response .addons[].access.users[] object
+GET /api/v1/admin/addons response .addons[].access.users[].disabled boolean
+GET /api/v1/admin/addons response .addons[].access.users[].id number
+GET /api/v1/admin/addons response .addons[].access.users[].name string
 GET /api/v1/admin/addons response .addons[].addedAt string nullable
+GET /api/v1/admin/addons response .addons[].audience string
 GET /api/v1/admin/addons response .addons[].descriptionKey string
 GET /api/v1/admin/addons response .addons[].id string
 GET /api/v1/admin/addons response .addons[].idleCost object
@@ -59,6 +74,25 @@ GET /api/v1/admin/addons response .addons[].version string
 GET /api/v1/admin/addons response .toolsAvailable boolean
 GET /api/v1/admin/addons response .toolsChecking boolean
 GET /api/v1/admin/addons response .toolsUnneeded boolean
+GET /api/v1/admin/addons/{id}/access response . object
+GET /api/v1/admin/addons/{id}/access response .access object
+GET /api/v1/admin/addons/{id}/access response .access.everyone boolean
+GET /api/v1/admin/addons/{id}/access response .access.groups array
+GET /api/v1/admin/addons/{id}/access response .access.groups[] object
+GET /api/v1/admin/addons/{id}/access response .access.groups[].directoryMissingSince string optional
+GET /api/v1/admin/addons/{id}/access response .access.groups[].id number
+GET /api/v1/admin/addons/{id}/access response .access.groups[].name string
+GET /api/v1/admin/addons/{id}/access response .access.groups[].source string
+GET /api/v1/admin/addons/{id}/access response .access.people number
+GET /api/v1/admin/addons/{id}/access response .access.users array
+GET /api/v1/admin/addons/{id}/access response .access.users[] object
+GET /api/v1/admin/addons/{id}/access response .access.users[].disabled boolean
+GET /api/v1/admin/addons/{id}/access response .access.users[].id number
+GET /api/v1/admin/addons/{id}/access response .access.users[].name string
+GET /api/v1/admin/addons/{id}/access response .id string
+GET /api/v1/admin/addons/{id}/access/preview response . object
+GET /api/v1/admin/addons/{id}/access/preview response .includesYou boolean
+GET /api/v1/admin/addons/{id}/access/preview response .people number
 GET /api/v1/admin/addons/{id}/impact response . object
 GET /api/v1/admin/addons/{id}/impact response .counts array
 GET /api/v1/admin/addons/{id}/impact response .counts[] object
@@ -526,6 +560,11 @@ GET /api/v1/admin/users/{id}/access response .items[].name string
 GET /api/v1/admin/users/{id}/access response .items[].nodeId string nullable
 GET /api/v1/admin/users/{id}/access response .items[].path string
 GET /api/v1/admin/users/{id}/access response .items[].spaceId number
+GET /api/v1/admin/users/{id}/addons response . object
+GET /api/v1/admin/users/{id}/addons response .addons array
+GET /api/v1/admin/users/{id}/addons response .addons[] object
+GET /api/v1/admin/users/{id}/addons response .addons[].allowed boolean
+GET /api/v1/admin/users/{id}/addons response .addons[].id string
 GET /api/v1/auth/2fa response . object
 GET /api/v1/auth/2fa response .available boolean
 GET /api/v1/auth/2fa response .enabled boolean
@@ -1734,7 +1773,22 @@ POST /api/v1/admin/addons/apply request .changes[].id string
 POST /api/v1/admin/addons/apply response . object
 POST /api/v1/admin/addons/apply response .addons array
 POST /api/v1/admin/addons/apply response .addons[] object
+POST /api/v1/admin/addons/apply response .addons[].access object nullable
+POST /api/v1/admin/addons/apply response .addons[].access.everyone boolean
+POST /api/v1/admin/addons/apply response .addons[].access.groups array
+POST /api/v1/admin/addons/apply response .addons[].access.groups[] object
+POST /api/v1/admin/addons/apply response .addons[].access.groups[].directoryMissingSince string optional
+POST /api/v1/admin/addons/apply response .addons[].access.groups[].id number
+POST /api/v1/admin/addons/apply response .addons[].access.groups[].name string
+POST /api/v1/admin/addons/apply response .addons[].access.groups[].source string
+POST /api/v1/admin/addons/apply response .addons[].access.people number
+POST /api/v1/admin/addons/apply response .addons[].access.users array
+POST /api/v1/admin/addons/apply response .addons[].access.users[] object
+POST /api/v1/admin/addons/apply response .addons[].access.users[].disabled boolean
+POST /api/v1/admin/addons/apply response .addons[].access.users[].id number
+POST /api/v1/admin/addons/apply response .addons[].access.users[].name string
 POST /api/v1/admin/addons/apply response .addons[].addedAt string nullable
+POST /api/v1/admin/addons/apply response .addons[].audience string
 POST /api/v1/admin/addons/apply response .addons[].descriptionKey string
 POST /api/v1/admin/addons/apply response .addons[].id string
 POST /api/v1/admin/addons/apply response .addons[].idleCost object
@@ -2576,6 +2630,28 @@ POST /api/v1/zip response .files number
 POST /api/v1/zip response .folders number
 POST /api/v1/zip response .name string
 POST /api/v1/zip response .token string
+PUT /api/v1/admin/addons/{id}/access request . object
+PUT /api/v1/admin/addons/{id}/access request .everyone boolean nullable
+PUT /api/v1/admin/addons/{id}/access request .groups array
+PUT /api/v1/admin/addons/{id}/access request .groups[] number
+PUT /api/v1/admin/addons/{id}/access request .users array
+PUT /api/v1/admin/addons/{id}/access request .users[] number
+PUT /api/v1/admin/addons/{id}/access response . object
+PUT /api/v1/admin/addons/{id}/access response .access object
+PUT /api/v1/admin/addons/{id}/access response .access.everyone boolean
+PUT /api/v1/admin/addons/{id}/access response .access.groups array
+PUT /api/v1/admin/addons/{id}/access response .access.groups[] object
+PUT /api/v1/admin/addons/{id}/access response .access.groups[].directoryMissingSince string optional
+PUT /api/v1/admin/addons/{id}/access response .access.groups[].id number
+PUT /api/v1/admin/addons/{id}/access response .access.groups[].name string
+PUT /api/v1/admin/addons/{id}/access response .access.groups[].source string
+PUT /api/v1/admin/addons/{id}/access response .access.people number
+PUT /api/v1/admin/addons/{id}/access response .access.users array
+PUT /api/v1/admin/addons/{id}/access response .access.users[] object
+PUT /api/v1/admin/addons/{id}/access response .access.users[].disabled boolean
+PUT /api/v1/admin/addons/{id}/access response .access.users[].id number
+PUT /api/v1/admin/addons/{id}/access response .access.users[].name string
+PUT /api/v1/admin/addons/{id}/access response .id string
 PUT /api/v1/admin/addons/{id}/settings response . object
 PUT /api/v1/admin/addons/{id}/settings response .id string
 PUT /api/v1/admin/addons/{id}/settings response .settings any
@@ -2909,6 +2985,7 @@ PUT /api/v1/nodes/{id}/access response .spaceId number
 error addon_busy
 error addon_changed
 error addon_confirm_mismatch
+error addon_for_server
 error addon_in_error
 error addon_no_data
 error addon_not_added
@@ -3019,6 +3096,7 @@ error search_query_too_long
 error search_query_too_short
 error self_action
 error self_two_factor
+error setup_code_expired
 error setup_code_invalid
 error setup_done
 error space_confirm_mismatch
@@ -3137,6 +3215,8 @@ route GET /api/v1/account/sso
 route GET /api/v1/account/tokens
 route GET /api/v1/admin/about
 route GET /api/v1/admin/addons
+route GET /api/v1/admin/addons/{id}/access
+route GET /api/v1/admin/addons/{id}/access/preview
 route GET /api/v1/admin/addons/{id}/impact
 route GET /api/v1/admin/addons/{id}/settings
 route GET /api/v1/admin/audit
@@ -3159,6 +3239,7 @@ route GET /api/v1/admin/storage
 route GET /api/v1/admin/tokens
 route GET /api/v1/admin/users
 route GET /api/v1/admin/users/{id}/access
+route GET /api/v1/admin/users/{id}/addons
 route GET /api/v1/auth/2fa
 route GET /api/v1/auth/me
 route GET /api/v1/auth/password-rules
@@ -3269,6 +3350,7 @@ route POST /api/v1/setup/verify-code
 route POST /api/v1/tasks/{id}/cancel
 route POST /api/v1/tasks/{id}/retry
 route POST /api/v1/zip
+route PUT /api/v1/admin/addons/{id}/access
 route PUT /api/v1/admin/addons/{id}/settings
 route PUT /api/v1/admin/backup/offsite
 route PUT /api/v1/admin/backup/schedule

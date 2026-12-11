@@ -894,6 +894,8 @@
 	"err_file_forbidden": "Vous n’avez pas le droit de modifier cet élément.",
 	"err_file_not_found": "Cet élément n’existe plus. Il a peut-être été déplacé ou supprimé.",
 	"err_generic": "Une erreur est survenue. Réessayez.",
+	"err_origin_refused": "Orrby a refusé la connexion : l’adresse de cette page ({address}) n’est pas celle que le serveur reçoit, souvent à cause d’un proxy. Réglez ORRBY_BASE_URL sur cette adresse (dans le Compose, dans un docker-compose.override.yml ou dans l’unité systemd), puis redémarrez Orrby. Pour en savoir plus : {help}",
+	"err_origin_refused_setup": "Orrby a refusé la demande : l’adresse de cette page ({address}) n’est pas celle que le serveur reçoit, souvent à cause d’un proxy. Réglez ORRBY_BASE_URL sur cette adresse (dans le Compose, dans un docker-compose.override.yml ou dans l’unité systemd), puis redémarrez Orrby. Pour en savoir plus : {help}",
 	"err_invalid": "Cette valeur n’est pas valide.",
 	"err_mount_read_only_fs": "Le disque de ce dossier est en lecture seule : Orrby ne peut pas y écrire. Prévenez l’administrateur.",
 	"err_mount_trash_taken": "La corbeille de ce dossier est bloquée sur le disque du serveur : un dossier « .Trash », qu’Orrby n’a pas créé, occupe sa place. Prévenez l’administrateur.",
