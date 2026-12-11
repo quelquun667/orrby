@@ -307,3 +307,36 @@ func TestCopyGoesThroughTheHolder(t *testing.T) {
 		t.Errorf("%d storage copies through the holder", cs.copies.Load())
 	}
 }
+
+// An item whose name starts with the reserved prefix (".orrby-", possible
+// in a managed space) copied into a mounted space is left out and counted,
+// as "reserved", the rest copied (REV98-A, 5 of PR #109): it does not fail
+// the whole copy.
+func TestCopyLeavesOutReservedNamesInAMountedSpace(t *testing.T) {
+	c := newCopyMountEnv(t, nil)
+	c.addNode("docs", c.home, "", "Docs", true)
+	c.addFile("fa", c.home, "docs", "a.txt", "kept")
+	c.addFile("fr", c.home, "docs", ".orrby-x.txt", "reserved")
+	c.addNode("dr", c.home, "docs", ".orrby-dir", true)
+	c.addFile("fr2", c.home, "dr", "b.txt", "under")
+	c.addFile("top", c.home, "", ".orrby-top.txt", "top")
+	plan, err := c.srv.planCopy(t.Context(), c.admin, copyRequest{IDs: []string{"docs", "top"}, SpaceID: c.mount}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := c.srv.newCopyRun(c.admin, plan, "reserved", 0, nil)
+	if err := run.do(t.Context()); err != nil {
+		t.Fatalf("the copy failed: %v", err)
+	}
+	c.sameOnDisk(map[string]string{"Docs/a.txt": "kept"})
+	if got := fmt.Sprint(c.top()); got != "[Docs]" {
+		t.Errorf("the root holds %s", got)
+	}
+	if got := filesUnder(filepath.Join(c.dir, "Docs")); len(got) != 1 {
+		t.Errorf("Docs holds %v", got)
+	}
+	want := "[{.orrby-dir reserved} {.orrby-x.txt reserved} {.orrby-top.txt reserved}]"
+	if got := fmt.Sprint(run.rep.Skipped); got != want || run.rep.Copied != 1 {
+		t.Errorf("skipped %s, %d copied; want %s, 1", got, run.rep.Copied, want)
+	}
+}

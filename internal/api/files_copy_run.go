@@ -719,8 +719,8 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 		}
 	}()
 	for i, t := range r.plan.tops {
-		if _, ok := placed[t.src.Node.ID]; ok || !t.src.Node.IsDir {
-			continue // in place since a run a stop cut, or written alone at the end
+		if _, ok := placed[t.src.Node.ID]; ok || !t.src.Node.IsDir || copyReserved(t.src.Node.Name) {
+			continue // in place since a run a stop cut, written alone or left out at the end
 		}
 		was := r.rep
 		if stages[i], err = stager.CopyStage(ctx, dir, copyStageID(r.id, i)); err != nil {
@@ -732,6 +732,12 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 			case n.ID == t.src.Node.ID:
 				rel[n.ID] = "" // the stage is the copied folder itself
 			case !ok:
+				continue
+			case copyReserved(n.Name):
+				r.rep.skip(n.Name, "reserved") // and all it holds
+				if !n.IsDir {
+					r.tick(0)
+				}
 				continue
 			case p == "":
 				rel[n.ID] = n.Name
@@ -766,6 +772,10 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 		if p, ok := placed[top.src.Node.ID]; ok {
 			names[i] = p.Name
 			r.rep.add(p)
+			continue
+		}
+		if copyReserved(top.src.Node.Name) {
+			r.rep.skip(top.src.Node.Name, "reserved")
 			continue
 		}
 		used, err := usedNames(ctx, r.s.q, sp.ID, targetID)
@@ -825,6 +835,12 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 	}
 	return nil
 }
+
+// copyReserved reports whether name may not be written in a mounted space
+// (".orrby-...": space.ErrReserved), though a managed space allows it: such
+// an item is left out of a copy into one, with all it holds, and counted
+// as "reserved", rather than failing the whole copy (REV98-A, 5 of PR #109).
+func copyReserved(name string) bool { return errors.Is(space.ValidName(name), space.ErrReserved) }
 
 // notePlaced records in the task's result that the top-level item p is in
 // place in the mounted space, so that a run a stop cuts after it leaves it
