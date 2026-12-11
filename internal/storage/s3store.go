@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -39,6 +42,10 @@ type S3 struct {
 	// on the same endpoint and bucket (see sendingFor): AbortStale never
 	// aborts their multipart uploads, whatever their start date says.
 	sending *sendTable
+	// noServerCopy is set once the service answered a copy with
+	// NotImplemented: later copies read and put the bytes (CopyStream)
+	// without asking again, and the logs say it once.
+	noServerCopy atomic.Bool
 }
 
 var _ Storage = (*S3)(nil)
@@ -254,6 +261,81 @@ func (s *S3) Put(ctx context.Context, key string, r io.Reader) (int64, error) {
 		return 0, fmt.Errorf("storage: s3 put %s: stored %d bytes, sent %d", key, info.Size, size)
 	}
 	return info.Size, nil
+}
+
+// Copy copies the object srcKey to dstKey, a key that must not exist,
+// inside the service (CopyPlan): one CopyObject up to 5 GiB, a multipart
+// copy in parts (ComposeObject) above. The source is pinned by its ETag, so
+// a copy never mixes two versions. A service that answers NotImplemented
+// gets the bytes read and put back (CopyStream), now and for every later
+// copy of this S3. A copy that fails leaves nothing: its multipart upload
+// is aborted and an object the service finished after Orrby gave up is
+// deleted.
+func (s *S3) Copy(ctx context.Context, srcKey, dstKey string) (int64, error) {
+	srcName, err := s.name(srcKey)
+	if err != nil {
+		return 0, err
+	}
+	dstName, err := s.name(dstKey)
+	if err != nil {
+		return 0, err
+	}
+	if srcKey == dstKey {
+		return 0, fmt.Errorf("storage: s3 copy %s: %w", dstKey, fs.ErrExist)
+	}
+	src, err := s.stat(ctx, srcName)
+	if err != nil {
+		return 0, err
+	}
+	if err := s.absent(ctx, dstName); err != nil {
+		return 0, err
+	}
+	method := CopyPlan(src.Size, !s.noServerCopy.Load())
+	if method == CopyStream {
+		return streamCopy(ctx, s, srcKey, dstKey)
+	}
+	s.markSending(dstName, 1)
+	defer s.markSending(dstName, -1)
+	dopts := minio.CopyDestOptions{Bucket: s.cfg.Bucket, Object: dstName}
+	sopts := minio.CopySrcOptions{Bucket: s.cfg.Bucket, Object: srcName, MatchETag: src.ETag}
+	if method == CopyServer {
+		_, err = s.client.CopyObject(ctx, dopts, sopts)
+	} else {
+		_, err = s.client.ComposeObject(ctx, dopts, sopts)
+	}
+	if err == nil {
+		return src.Size, nil
+	}
+	s.abortPut(ctx, dstName)
+	if isS3NotImplemented(err) {
+		if s.noServerCopy.CompareAndSwap(false, true) {
+			slog.Warn("the S3 service cannot copy objects by itself: copies now read and write every byte",
+				"code", minio.ToErrorResponse(err).Code)
+		}
+		return streamCopy(ctx, s, srcKey, dstKey)
+	}
+	// A copy the service finished after the request gave up must not stay.
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s3CleanupTimeout)
+	defer cancel()
+	_ = s.client.RemoveObject(dctx, s.cfg.Bucket, dstName, minio.RemoveObjectOptions{})
+	if minio.ToErrorResponse(err).Code == "PreconditionFailed" {
+		// The object at srcKey is no longer the one planned: it is gone.
+		return 0, ErrNotFound
+	}
+	return 0, s.wrap(ctx, "copy", err)
+}
+
+// absent checks that nothing is stored at name: fs.ErrExist if something
+// is. A missing bucket is left to the copy, which then fails with it.
+func (s *S3) absent(ctx context.Context, name string) error {
+	_, err := s.client.StatObject(ctx, s.cfg.Bucket, name, minio.StatObjectOptions{})
+	switch {
+	case err == nil:
+		return fmt.Errorf("storage: s3 copy %s: %w", strings.TrimPrefix(name, s.cfg.Prefix), fs.ErrExist)
+	case isS3NotFound(err):
+		return nil
+	}
+	return s.wrap(ctx, "stat", err)
 }
 
 // SendReporter is a reader passed to Put that wants to know of every byte
