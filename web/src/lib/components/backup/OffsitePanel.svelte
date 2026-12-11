@@ -222,6 +222,18 @@
 				<InfoIcon class="mt-0.5 size-4 shrink-0 text-primary-ink" aria-hidden="true" />
 				<span>{m.offsite_lost_warning()}</span>
 			</p>
+			{#if backup.schedule.no_passphrase}
+				<p
+					class="flex items-start gap-2 rounded-md bg-warning-soft p-3 text-sm"
+					data-offsite-unprotected
+				>
+					<CircleAlertIcon
+						class="mt-0.5 size-4 shrink-0 text-warning"
+						aria-hidden="true"
+					/>
+					<span>{m.backup_no_passphrase_offsite()}</span>
+				</p>
+			{/if}
 		{/if}
 
 		{#if findings}
