@@ -84,7 +84,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 	if code := auth.ValidateUsername(req.Username); code != "" {
 		fields["username"] = code
 	}
-	if code, err := checkUserPassword(r.Context(), s.q, req.Password); err != nil {
+	if code, err := checkUserPassword(r.Context(), s.q, req.Password, req.Username); err != nil {
 		s.internalError(w, r, err)
 		return
 	} else if code != "" {
@@ -202,7 +202,20 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	var hash string
 	if req.Password != nil {
-		code, err := checkUserPassword(r.Context(), s.q, *req.Password)
+		// The password is checked against the account's name before the
+		// slow hash. This request never renames, and no route renames a
+		// local account (the directory renames only its own accounts, which
+		// have no password here: refused in the transaction).
+		target, err := s.q.GetUserByID(r.Context(), id)
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "not_found", "No such user.")
+			return
+		}
+		if err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+		code, err := checkUserPassword(r.Context(), s.q, *req.Password, target.Username)
 		if err != nil {
 			s.internalError(w, r, err)
 			return
