@@ -345,8 +345,9 @@
 									backupEventWarns(event) && 'font-medium text-warning'
 								)}
 								data-journal-warn={backupEventWarns(event) ? '' : undefined}
-								>{describeEvent(event, locale)}</span
 							>
+								{describeEvent(event, locale)}
+							</span>
 							<span class="truncate text-muted-foreground">
 								{#if event.space}
 									<span class="sr-only">{m.journal_col_space()} : </span>{event

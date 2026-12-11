@@ -131,7 +131,9 @@ describe('Journal page, backups without a passphrase', () => {
 		await settle();
 		const warned = document.querySelectorAll('[data-journal-warn]');
 		expect(warned).toHaveLength(1);
-		expect(warned[0].textContent).toContain(m.backup_no_passphrase_journal({}, { locale: 'fr' }));
+		expect(warned[0].textContent).toContain(
+			m.backup_no_passphrase_journal({}, { locale: 'fr' })
+		);
 		expect(warned[0].className).toContain('text-warning');
 	});
 });

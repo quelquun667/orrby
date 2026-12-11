@@ -180,7 +180,12 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 		if (!on || paused) return offsite;
 		offsite.bucket = {
 			seen_at: at(DAY),
-			archives: archives.map(({ name, size, created_at }) => ({ name, size, created_at }))
+			archives: archives.map(({ name, size, created_at, protection }) => ({
+				name,
+				size,
+				created_at,
+				protection: protection ?? 'unknown'
+			}))
 		};
 		offsite.last = {
 			at: at(DAY),
@@ -266,10 +271,15 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 		state.offsite.next_retry_at = null;
 		state.offsite.bucket = {
 			seen_at: new Date(context.now()).toISOString(),
-			// The bucket's listing is names, sizes and dates: the server does not read the files' headers there.
+			// The listing keeps the protection read when each copy was sent ('unknown' for one listed by an older version).
 			archives: state.archives
 				.slice(0, state.offsite.keep)
-				.map(({ name, size, created_at }) => ({ name, size, created_at }))
+				.map(({ name, size, created_at, protection }) => ({
+					name,
+					size,
+					created_at,
+					protection: protection ?? 'unknown'
+				}))
 		};
 	}
 	const snapshot = (): BackupState => {

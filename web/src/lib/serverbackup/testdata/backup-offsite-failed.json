@@ -1,15 +1,15 @@
 {
 	"archives": [
 		{
-			"created_at": "2026-11-06T19:14:46Z",
-			"name": "orrby-backup-20261106T191446Z.orrby",
-			"protection": "passphrase",
+			"created_at": "2026-11-12T15:25:44Z",
+			"name": "orrby-backup-20261112T152544Z.orrby",
+			"protection": "unknown",
 			"size": 11
 		},
 		{
-			"created_at": "2026-11-05T19:14:46Z",
-			"name": "orrby-backup-20261105T191446Z.orrby",
-			"protection": "passphrase",
+			"created_at": "2026-11-11T15:25:44Z",
+			"name": "orrby-backup-20261111T152544Z.orrby",
+			"protection": "unknown",
 			"size": 10
 		}
 	],
@@ -29,22 +29,24 @@
 		"bucket": {
 			"archives": [
 				{
-					"created_at": "2026-11-06T19:14:46Z",
-					"name": "orrby-backup-20261106T191446Z.orrby",
+					"created_at": "2026-11-12T15:25:44Z",
+					"name": "orrby-backup-20261112T152544Z.orrby",
+					"protection": "unknown",
 					"size": 11
 				},
 				{
-					"created_at": "2026-11-05T19:14:46Z",
-					"name": "orrby-backup-20261105T191446Z.orrby",
+					"created_at": "2026-11-11T15:25:44Z",
+					"name": "orrby-backup-20261111T152544Z.orrby",
+					"protection": "unknown",
 					"size": 10
 				}
 			],
-			"seen_at": "2026-12-05T19:14:46Z"
+			"seen_at": "2026-12-11T15:25:44Z"
 		},
 		"enabled": true,
 		"keep": 2,
 		"last": {
-			"at": "2026-12-05T19:14:46Z",
+			"at": "2026-12-11T15:25:44Z",
 			"duration_ms": 0,
 			"error": {
 				"code": "offsite_unreachable",
@@ -56,7 +58,7 @@
 			"trigger": "now",
 			"warnings": []
 		},
-		"next_retry_at": "2026-12-05T20:14:46Z",
+		"next_retry_at": "2026-12-11T16:25:44Z",
 		"paused_after_restore": false,
 		"running": null,
 		"s3": {
