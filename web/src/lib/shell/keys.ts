@@ -6,9 +6,9 @@
  * shortcuts; arrows move between files, F2 renames, Delete trashes and
  * Backspace goes up one folder (those four only from the file list). Ctrl/Cmd+C
  * and Ctrl/Cmd+X copy and cut the selection, never while text is selected on
- * the page (the browser copies that text); Menu and Shift+F10 open the menu of
- * the row that has the focus, else the menu of the empty list. Ctrl/Cmd+V is
- * not here: only the browser's paste event carries the files (copy.ts).
+ * the page (the browser copies that text). The Menu key and Shift+F10 are not
+ * here: FileList opens the menu of the row, or of the empty list. Ctrl/Cmd+V is
+ * not here either: only the browser's paste event carries the files (copy.ts).
  * None of them fires while typing in a field or while a dialog is open.
  */
 
@@ -21,7 +21,6 @@ export type ShellShortcut =
 	| 'select-all'
 	| 'copy'
 	| 'cut'
-	| 'menu'
 	| 'clear-selection'
 	| 'new-folder'
 	| 'upload'
@@ -98,10 +97,6 @@ export function shortcutFor(event: KeyLike): ShellShortcut | null {
 		return key === 'x' ? 'cut' : null;
 	}
 	if (event.ctrlKey || event.metaKey) return null;
-	// The Menu key, and Shift+F10: the context menu, where the focus is.
-	if ((key === 'contextmenu' && !event.shiftKey) || (key === 'f10' && event.shiftKey)) {
-		return inFileArea(event.target) ? 'menu' : null;
-	}
 	// "?" is typed with Shift on most layouts, so Shift is allowed for it alone.
 	if (event.key === '?') return 'help';
 	if (event.key === '/' && !event.shiftKey) return 'filter';

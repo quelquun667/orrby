@@ -116,15 +116,9 @@ describe('copy, cut and the menu key (#98)', () => {
 		expect(press('v', { metaKey: true })).toBeNull();
 	});
 
-	it('the Menu key and Shift+F10 open the menu, from the file area only', () => {
-		expect(press('ContextMenu')).toBe('menu');
-		expect(press('F10', { shiftKey: true })).toBe('menu');
-		expect(press('ContextMenu', { target: inRow as never })).toBe('menu');
-		expect(press('F10')).toBeNull();
-		expect(press('ContextMenu', { target: { tagName: 'INPUT' } })).toBeNull();
-		expect(
-			press('ContextMenu', { target: { tagName: 'BUTTON', closest: () => null } as never })
-		).toBeNull();
+	it('the Menu key and Shift+F10 are not shell shortcuts: the file list takes them', () => {
+		expect(press('ContextMenu')).toBeNull();
+		expect(press('F10', { shiftKey: true })).toBeNull();
 	});
 
 	it('act on the explorer only', () => {

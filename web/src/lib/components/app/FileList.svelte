@@ -12,6 +12,7 @@
 	import { flushSync, tick, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.ts';
+	import { keepsBrowserMenu } from '#lib/files/empty-menu.ts';
 	import { nextSort, type FileEntry, type SortKey } from '#lib/files/model.ts';
 	import { drag } from '#lib/files/drag.svelte.ts';
 	import { explorer, files, isProvisional, rowKey } from '#lib/files/explorer.svelte.ts';
@@ -44,9 +45,16 @@
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
 	import { fileErrorMessage } from '#lib/files/errors.ts';
 	import { afterPaint, whenIdle } from '#lib/shell/idle.ts';
-	import { arrowTarget, shortcutApplies, shortcutFor } from '#lib/shell/keys.ts';
+	import {
+		arrowTarget,
+		inFileArea,
+		inOverlay,
+		shortcutApplies,
+		shortcutFor
+	} from '#lib/shell/keys.ts';
 	import { shell } from '#lib/shell/shell.svelte.ts';
 	import { cn } from '#lib/utils.ts';
+	import EmptyMenu from './EmptyMenu.svelte';
 	import EmptyState from './EmptyState.svelte';
 	import FileItem from './FileItem.svelte';
 	import FileMenu from './FileMenu.svelte';
@@ -150,7 +158,13 @@
 	let menuOpen = $state(false);
 	/** The row the menu was opened on; the menu is drawn once one was asked for. */
 	let menuEntry = $state.raw<FileEntry | null>(null);
+	/** What the menu is about: a row, or the empty part of the list (#98). */
+	let menuKind = $state<'row' | 'empty'>('row');
 	let menuCandidate: FileEntry | null = null;
+	/** What had the focus when the menu of the empty part opened, to give it back. */
+	let emptyOpener: HTMLElement | null = null;
+	/** The element the menu is opened on in a folder with nothing in it (the list's own is `scroller`). */
+	let emptyZone = $state<HTMLElement | null>(null);
 
 	const mounted = $derived.by(() => {
 		if (!virtual) return [];
@@ -160,7 +174,7 @@
 			pendingId,
 			files.selectedId,
 			drag.entry?.id ?? null,
-			menuOpen ? (menuEntry?.id ?? null) : null
+			menuOpen && menuKind === 'row' ? (menuEntry?.id ?? null) : null
 		]) {
 			const index = id === null ? undefined : indexById.get(id);
 			if (index !== undefined) keep.push(index);
@@ -380,18 +394,28 @@
 		if (!(to instanceof Node) || !listEl?.contains(to)) focusedId = null;
 	}
 
-	/** Keeps the row under the event for the menu; false outside the rows (no menu there). */
-	function menuTarget(event: Event): boolean {
+	/**
+	 * What a right click or a long press opens: the menu of the row under it
+	 * (kept as the candidate), the menu of the empty part of the list, or
+	 * nothing (a text field keeps the browser's menu, a phone has no menu of
+	 * the empty part, a new folder the server has not made yet has nothing to
+	 * act on).
+	 */
+	function menuTarget(event: Event): 'row' | 'empty' | null {
+		menuCandidate = null;
+		if (keepsBrowserMenu(event.target)) return null;
 		const row = (event.target as Element | null)?.closest?.<HTMLElement>('[data-entry-id]');
 		const id = row?.dataset.entryId;
-		// A new folder the server has not made yet has nothing to act on.
-		const index = id && !isProvisional(id) ? indexById.get(id) : undefined;
-		if (index === undefined) return false;
-		menuCandidate = files.visible[index];
-		return true;
+		if (id) {
+			const index = isProvisional(id) ? undefined : indexById.get(id);
+			if (index === undefined) return null;
+			menuCandidate = files.visible[index];
+			return 'row';
+		}
+		return shell.isPhone ? null : 'empty';
 	}
 
-	/** The menu trigger's props, on the whole list: a right click or a long press on a row opens it. */
+	/** The menu trigger's props, on the whole list area: a right click or a long press on a row opens it. */
 	function triggerProps(props: Record<string, unknown>): Record<string, unknown> {
 		// The list itself takes no focus: a click between tiles leaves it on the page, as before.
 		const { tabindex, oncontextmenu, onpointerdown, ...rest } = props as {
@@ -403,17 +427,65 @@
 		return {
 			...rest,
 			oncontextmenu: (event: MouseEvent) => {
-				if (menuTarget(event)) oncontextmenu(event);
+				if (menuTarget(event) !== null) oncontextmenu(event);
 			},
 			onpointerdown: (event: PointerEvent) => {
-				if (menuTarget(event)) onpointerdown(event);
+				// A long press opens the menu of a row only: the empty part has none on a phone.
+				if (menuTarget(event) === 'row') onpointerdown(event);
 			}
 		};
 	}
 
 	function onOpenChange(open: boolean) {
-		if (open && menuCandidate) menuEntry = menuCandidate;
+		if (!open) return;
+		menuKind = menuCandidate ? 'row' : 'empty';
+		if (menuCandidate) menuEntry = menuCandidate;
+		else {
+			const active = document.activeElement;
+			emptyOpener = active instanceof HTMLElement && active !== document.body ? active : null;
+		}
 	}
+
+	/*
+	 * The Menu key and Shift+F10 open the menu of the row that has the focus,
+	 * or of the empty part (at the top left of the list) when it is nowhere in
+	 * particular. The browser would send a contextmenu event itself, from a
+	 * place of its own choosing: the key is taken here, and the same event is
+	 * sent from the row or the list.
+	 */
+	$effect(() => {
+		const onkeydown = (event: KeyboardEvent) => {
+			if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey)) return;
+			if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+			if (
+				keepsBrowserMenu(event.target) ||
+				inOverlay(event.target) ||
+				!inFileArea(event.target)
+			)
+				return;
+			if (
+				document.querySelector(
+					'[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]'
+				)
+			)
+				return;
+			const row = (event.target as Element | null)?.closest?.<HTMLElement>('[data-file-row]');
+			const zone = row ?? scroller ?? emptyZone;
+			if (!zone) return;
+			event.preventDefault();
+			const box = zone.getBoundingClientRect();
+			zone.dispatchEvent(
+				new MouseEvent('contextmenu', {
+					bubbles: true,
+					cancelable: true,
+					clientX: box.left + (row ? Math.min(box.width / 2, 120) : 8),
+					clientY: box.top + (row ? box.height / 2 : 8)
+				})
+			);
+		};
+		window.addEventListener('keydown', onkeydown);
+		return () => window.removeEventListener('keydown', onkeydown);
+	});
 
 	/** The menu's row as the list has it now (a star or a name changed while it is open). */
 	const menuRow = $derived.by(() => {
@@ -424,7 +496,8 @@
 
 	// The row leaves the list while its menu is open (trashed, moved, gone at a refresh): the menu goes too.
 	$effect(() => {
-		if (menuOpen && menuEntry && !indexById.has(menuEntry.id)) menuOpen = false;
+		if (menuOpen && menuKind === 'row' && menuEntry && !indexById.has(menuEntry.id))
+			menuOpen = false;
 	});
 
 	/** Back from the menu: the focus goes to its row, unless an action put it somewhere. */
@@ -439,6 +512,13 @@
 			active.closest('[role="menu"]') === null
 		)
 			return;
+		if (menuKind === 'empty') {
+			// Back where it was (a row), else on the row the list lets Tab reach.
+			const back = emptyOpener?.isConnected ? emptyOpener : null;
+			const stop = tabStopId === null ? null : rowElement(tabStopId);
+			(back ?? stop)?.focus();
+			return;
+		}
 		if (!menuEntry) return;
 		// Its row gone (an action took it away): the focus goes to the row picked in its place.
 		const row = indexById.has(menuEntry.id) ? rowElement(menuEntry.id) : null;
@@ -460,7 +540,21 @@
 		</ul>
 	</div>
 {:else if files.entries.length === 0}
-	<EmptyState searching={false} />
+	<!-- A folder with nothing in it has the menu of its empty part too: Paste is most wanted here. -->
+	<ContextMenu.Root bind:open={menuOpen} {onOpenChange}>
+		<ContextMenu.Trigger>
+			{#snippet child({ props })}
+				<div
+					{...triggerProps(props)}
+					bind:this={emptyZone}
+					class="min-h-0 flex-1 overflow-y-auto"
+				>
+					<EmptyState searching={false} />
+				</div>
+			{/snippet}
+		</ContextMenu.Trigger>
+		<EmptyMenu {onCloseAutoFocus} />
+	</ContextMenu.Root>
 {:else}
 	{#if list}
 		<!-- The sort headers are a table of one row, so that columnheader and aria-sort are valid. -->
@@ -504,15 +598,19 @@
 			</div>
 		</div>
 	{/if}
-	<div bind:this={scroller} onscroll={onListScroll} class="min-h-0 flex-1 overflow-y-auto pb-28">
-		{#if files.visible.length === 0}
-			<EmptyState searching />
-		{:else}
-			<ContextMenu.Root bind:open={menuOpen} {onOpenChange}>
-				<ContextMenu.Trigger>
-					{#snippet child({ props })}
+	<ContextMenu.Root bind:open={menuOpen} {onOpenChange}>
+		<ContextMenu.Trigger>
+			{#snippet child({ props })}
+				<div
+					{...triggerProps(props)}
+					bind:this={scroller}
+					onscroll={onListScroll}
+					class="min-h-0 flex-1 overflow-y-auto pb-28"
+				>
+					{#if files.visible.length === 0}
+						<EmptyState searching />
+					{:else}
 						<ul
-							{...triggerProps(props)}
 							bind:this={listEl}
 							{onfocusin}
 							{onfocusout}
@@ -542,25 +640,27 @@
 								/>
 							{/each}
 						</ul>
-					{/snippet}
-				</ContextMenu.Trigger>
-				{#if menuRow}
-					<FileMenu entry={menuRow} {onCloseAutoFocus} />
-				{/if}
-			</ContextMenu.Root>
+					{/if}
+					{#if explorer.nextCursor !== null}
+						<div class="flex justify-center pt-4">
+							<Button
+								variant="secondary"
+								class="max-md:h-12"
+								disabled={explorer.loadingMore}
+								aria-busy={explorer.loadingMore}
+								onclick={more}
+							>
+								{explorer.loadingMore ? recent_loading_more() : recent_more()}
+							</Button>
+						</div>
+					{/if}
+				</div>
+			{/snippet}
+		</ContextMenu.Trigger>
+		{#if menuKind === 'empty'}
+			<EmptyMenu {onCloseAutoFocus} />
+		{:else if menuRow}
+			<FileMenu entry={menuRow} {onCloseAutoFocus} />
 		{/if}
-		{#if explorer.nextCursor !== null}
-			<div class="flex justify-center pt-4">
-				<Button
-					variant="secondary"
-					class="max-md:h-12"
-					disabled={explorer.loadingMore}
-					aria-busy={explorer.loadingMore}
-					onclick={more}
-				>
-					{explorer.loadingMore ? recent_loading_more() : recent_more()}
-				</Button>
-			</div>
-		{/if}
-	</div>
+	</ContextMenu.Root>
 {/if}

@@ -196,28 +196,6 @@
 		return (window.getSelection()?.toString() ?? '') !== '';
 	}
 
-	/**
-	 * Opens the menu of the row that has the focus, else the menu of the empty
-	 * list, as a right click would (the Menu key, Shift+F10). The list's own
-	 * triggers take the `contextmenu` event: the key does not open a second one.
-	 */
-	function openMenuByKey(event: KeyboardEvent): void {
-		const row = document.activeElement?.closest<HTMLElement>('[data-file-row]') ?? null;
-		const anchor = row ?? document.querySelector<HTMLElement>('[data-file-list]');
-		if (!anchor) return;
-		event.preventDefault();
-		const rect = anchor.getBoundingClientRect();
-		anchor.dispatchEvent(
-			new MouseEvent('contextmenu', {
-				bubbles: true,
-				cancelable: true,
-				button: 2,
-				clientX: rect.left + (row ? Math.min(24, rect.width / 2) : 8),
-				clientY: rect.top + (row ? rect.height / 2 : 8)
-			})
-		);
-	}
-
 	/** The browser's copy, cut and paste events (keys.ts, `clipboardEventApplies`). */
 	function clipboardApplies(event: ClipboardEvent, text: boolean): boolean {
 		return clipboardEventApplies({
@@ -294,8 +272,6 @@
 		} else if (shortcut === 'cut') {
 			if (!explorer.mayChange) return;
 			cutToClipboard(files.targets);
-		} else if (shortcut === 'menu') {
-			openMenuByKey(event);
 		} else if (shortcut === 'parent') {
 			event.preventDefault();
 			goUp();
