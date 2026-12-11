@@ -459,6 +459,8 @@ export type ServerErrorCode =
 	| 'confirm_by_sso'
 	/** 403, POST /auth/confirm/sso: this account confirms with its password (POST /auth/confirm). */
 	| 'confirm_by_password'
+	/** 409, PUT /admin/base-url: `ORRBY_BASE_URL` is set on the server and wins over the saved address. */
+	| 'base_url_from_env'
 	| 'internal';
 
 /** Codes the client makes up when there is no usable server answer. */
@@ -1586,6 +1588,13 @@ export interface MeResponse extends UserResponse {
 	canCreateLinks: boolean;
 	/** 1.3: exports are on (`AdminSettings.personalExport`); the "Export" buttons hide when false. Optional: a server before 1.3 does not send it. */
 	canExport?: boolean;
+	/**
+	 * 1.8: Orrby's address in effect (`AdminSettings.baseUrl`), "" without one.
+	 * The screens show it in the CalDAV and WebDAV addresses, and a banner says
+	 * so when the page is open at another one. Optional: a server before 1.8
+	 * does not send it.
+	 */
+	baseUrl?: string;
 	/** #329: how this session confirms a sensitive action, and until when its last confirmation holds. */
 	confirm: ConfirmState;
 	/**
@@ -2025,17 +2034,46 @@ export interface AdminSettings {
 	 * to the screens.
 	 */
 	personalExport?: boolean;
+	/**
+	 * 1.8, Orrby's address in effect: `ORRBY_BASE_URL` when it is set, else the
+	 * one saved here (`baseUrlSaved`), else "". Always sent by a 1.8 server (the
+	 * three address fields are optional here like the fields of 1.2 and 1.3, so
+	 * that a screen that builds settings does not have to name them). Changed
+	 * with PUT /admin/base-url, never with PATCH /admin/settings.
+	 */
+	baseUrl?: string;
+	/** 1.8, key `base_url`: the address saved in Administration > Security, "" when none. Kept while `baseUrlFromEnv`, without effect. */
+	baseUrlSaved?: string;
+	/** 1.8: `ORRBY_BASE_URL` is set on the server: it wins, and PUT /admin/base-url answers 409 `base_url_from_env`. */
+	baseUrlFromEnv?: boolean;
 }
 
 /**
+ * PUT /admin/base-url (administrators; recent confirmation): the body, `""`
+ * clears the saved address. 200 with `BaseUrlResponse`. 422 `validation` with
+ * `fields.baseUrl = "invalid"` (not http or https, no host, a user, a path
+ * other than "/", a query or a fragment); 409 `base_url_from_env`.
+ */
+export interface BaseUrlUpdate {
+	baseUrl: string;
+}
+
+/** The answer of PUT /admin/base-url: the address fields of `AdminSettings`. */
+export type BaseUrlResponse = Required<
+	Pick<AdminSettings, 'baseUrl' | 'baseUrlSaved' | 'baseUrlFromEnv'>
+>;
+
+/**
  * PATCH /admin/settings: a partial `AdminSettings`, absent fields keep their
- * value. Answers 200 with the full `AdminSettings`. 422 `validation` with
+ * value. The address fields are read-only here (a 422 `invalid`). Answers 200 with the full `AdminSettings`. 422 `validation` with
  * `fields` naming each unknown field (`invalid`) or field of the wrong type
  * (`invalid`); an empty object is valid and changes nothing. Changing
  * `linkCreation` takes effect at the next request of every link, like any
  * change of the permission (see `LinkPermission`).
  */
-export type UpdateAdminSettingsRequest = Partial<AdminSettings>;
+export type UpdateAdminSettingsRequest = Partial<
+	Omit<AdminSettings, 'baseUrl' | 'baseUrlSaved' | 'baseUrlFromEnv'>
+>;
 
 /**
  * GET /admin/about (admins; 401, 403): what this running Orrby is, for
@@ -4954,6 +4992,7 @@ export interface AdminOverview {
  *  GET    /admin/about         adminAbout      (admin only; 401, 403)
  *  GET    /admin/settings      adminSettings   (admin only; 401, 403)
  *  PATCH  /admin/settings      updateAdminSettings (admin only; 422 homeDiskForQuotaUsers)
+ *  PUT    /admin/base-url      setBaseUrl          (admin only, recent confirmation; 409 base_url_from_env, 422 baseUrl)
  *  GET    /admin/storage       adminStorage    (admin only)
  *  PUT    /admin/storage/s3/keys saveS3Keys    (admin only; 409 vault_locked, backend_locked)
  *  POST   /admin/storage/vault/reset resetVault (admin only; 409 vault_changed)
@@ -5097,6 +5136,8 @@ export interface Api {
 	adminAbout(): Promise<AdminAbout>;
 	adminSettings(): Promise<AdminSettings>;
 	updateAdminSettings(request: UpdateAdminSettingsRequest): Promise<AdminSettings>;
+	/** PUT /admin/base-url: saves Orrby's address, "" clears it (see `BaseUrlUpdate`). */
+	setBaseUrl(request: BaseUrlUpdate): Promise<BaseUrlResponse>;
 	adminStorage(): Promise<AdminStorage>;
 	saveS3Keys(request: S3KeysRequest): Promise<S3KeysResponse>;
 	resetVault(request: VaultResetRequest): Promise<AdminStorage>;

@@ -2,6 +2,7 @@
 	import CalendarSyncIcon from '@lucide/svelte/icons/calendar-sync';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import { toast } from 'svelte-sonner';
+	import { addressHost, isHttp, serverAddress } from '#lib/admin/address.ts';
 	import { copyText } from '#lib/clipboard.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -13,7 +14,9 @@
 	 * at least one of Calendar and Reminders does. The address is the
 	 * addon's routes (internal/addons/caldav).
 	 */
-	const address = `${location.origin}/api/v1/addons/caldav/`;
+	/** Orrby's address in effect (Administration > Security), else the page's own. */
+	const origin = $derived(serverAddress(session, location));
+	const address = $derived(`${origin}/api/v1/addons/caldav/`);
 	const running = (id: string) => session.addons.some((a) => a.id === id && a.state === 'added');
 	const shown = $derived(running('caldav') && (running('calendar') || running('reminders')));
 	const username = $derived(session.user?.username ?? '');
@@ -62,13 +65,13 @@
 			{m.account_sync_devices()}
 		</h3>
 		<ul class="mt-2 space-y-2 text-sm">
-			<li>{m.account_sync_apple({ host: location.host })}</li>
-			<li>{m.account_sync_android({ host: location.host })}</li>
+			<li>{m.account_sync_apple({ host: addressHost(origin) })}</li>
+			<li>{m.account_sync_android({ host: addressHost(origin) })}</li>
 			<li>{m.account_sync_thunderbird()}</li>
 			<li>{m.account_sync_other({ address })}</li>
 		</ul>
 		<p class="mt-4 text-sm text-muted-foreground">{m.account_sync_readonly_note()}</p>
-		{#if location.protocol === 'http:'}
+		{#if isHttp(origin)}
 			<p class="mt-1 text-sm text-muted-foreground">{m.account_sync_https_note()}</p>
 		{/if}
 	</section>
