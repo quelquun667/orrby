@@ -3,15 +3,17 @@
 	import ArrowRightLeftIcon from '@lucide/svelte/icons/arrow-right-left';
 	import StarIcon from '@lucide/svelte/icons/star';
 	import StarOffIcon from '@lucide/svelte/icons/star-off';
+	import MoveIcon from '@lucide/svelte/icons/folder-input';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { canOfferConvert, startConvert } from '#lib/addons/convert/menu.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
-	import { downloadZip, toggleFavorite, trashMany } from '#lib/files/actions.ts';
+	import { downloadZip, startMove, toggleFavorite, trashMany } from '#lib/files/actions.ts';
 	import { explorer, files } from '#lib/files/explorer.svelte.ts';
 	import {
 		action_download,
+		action_move_to,
 		action_trash,
 		convert_action,
 		favorites_add,
@@ -71,6 +73,20 @@
 			>
 				<ArrowRightLeftIcon aria-hidden="true" />
 				<span class="max-md:sr-only">{convert_action()}</span>
+			</Button>
+		{/if}
+		{#if explorer.mayChange && count > 0}
+			<Button
+				variant="ghost"
+				class="max-md:h-11"
+				onclick={() =>
+					startMove(
+						files.targets[0].id,
+						files.targets.map((entry) => entry.id)
+					)}
+			>
+				<MoveIcon aria-hidden="true" />
+				<span class="max-md:sr-only">{action_move_to()}</span>
 			</Button>
 		{/if}
 		{#if explorer.mayChange}

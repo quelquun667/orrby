@@ -11,7 +11,7 @@
 
 	/*
 	 * "This name is already taken": Replace, Keep both or Skip, with an option
-	 * to give the same answer to the other conflicts of the upload. Focus
+	 * to give the same answer to the other conflicts of the upload or the move. Focus
 	 * starts on Keep both, the answer that loses nothing, so a stray Enter
 	 * never replaces; it stays inside; Escape counts as Skip; focus goes back
 	 * to what had it before the question.
@@ -66,7 +66,7 @@
 		onCloseAutoFocus={restoreFocus}
 	>
 		{#if question}
-			{@const { conflict, remaining } = question}
+			{@const { conflict, remaining, kind } = question}
 			<Dialog.Header>
 				<Dialog.Title class="break-all">
 					{m.conflict_title({ name: conflict.incoming.name })}
@@ -80,7 +80,9 @@
 				<dd class="flex items-center gap-1.5">
 					{@render describe(conflict.existing.isDir, conflict.existing.size)}
 				</dd>
-				<dt class="font-semibold">{m.conflict_incoming()}</dt>
+				<dt class="font-semibold">
+					{kind === 'move' ? m.conflict_incoming_move() : m.conflict_incoming()}
+				</dt>
 				<dd class="flex items-center gap-1.5">
 					{@render describe(conflict.incoming.isDir, conflict.incoming.size)}
 				</dd>
@@ -103,7 +105,9 @@
 						bind:checked={all}
 						class="mt-0.5 size-4 shrink-0 cursor-pointer accent-primary"
 					/>
-					{m.conflict_all({ count: remaining })}
+					{kind === 'move'
+						? m.conflict_all_move({ count: remaining })
+						: m.conflict_all({ count: remaining })}
 				</label>
 			{/if}
 			<Dialog.Footer class="flex-col sm:flex-row sm:flex-wrap sm:justify-start">

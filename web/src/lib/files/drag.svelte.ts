@@ -4,6 +4,7 @@ import type { UploadTarget } from '#lib/upload/contract.ts';
 import type { PathItem } from '#lib/api/types.ts';
 import { err_drop_unreadable } from '#lib/paraglide/messages.js';
 import { moveTo, sendFiles } from './actions.ts';
+import { files } from './explorer.svelte.ts';
 import { isFileDrag, itemsFromDataTransfer } from './drop.ts';
 import type { FileEntry, MoveTarget } from './model.ts';
 import { moveBlock } from './model.ts';
@@ -77,7 +78,11 @@ export function dropZone(zone: () => DropZone): Attachment<HTMLElement> {
 			drag.entry = null;
 			drag.over = null;
 			if (kind === 'move' && entry && move) {
-				void moveTo(entry, { id: move.id, name: move.name }).then(
+				// A checked row carries the other checked rows with it.
+				const carried = files.checkedIds.has(entry.id)
+					? files.targets.filter((other) => moveBlock(other, move) === null)
+					: entry;
+				void moveTo(carried, { id: move.id, name: move.name }).then(
 					(error) => error && toast.error(error)
 				);
 			} else if (event.dataTransfer && upload) {
