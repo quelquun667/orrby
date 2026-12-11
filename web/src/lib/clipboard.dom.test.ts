@@ -130,9 +130,60 @@ describe('copyText', () => {
 	it('finds the dialog even when the focus is on the page behind it', async () => {
 		noClipboardApi();
 		const exec = execCommand(true);
-		document.body.innerHTML = '<button id="page">p</button><div role="dialog"></div>';
+		document.body.innerHTML =
+			'<button id="page">p</button><div role="dialog" aria-modal="true"></div>';
 		document.getElementById('page')!.focus();
 		await copyText('secret');
 		expect(exec.seen[0]?.inDialog).toBe(true);
+	});
+
+	it('ignores a dialog that is hidden or closed, and uses the body', async () => {
+		noClipboardApi();
+		const exec = execCommand(true);
+		document.body.innerHTML =
+			'<button id="page">p</button>' +
+			'<div role="dialog" aria-modal="true" style="display:none"></div>' +
+			'<div role="dialog" aria-modal="true" hidden></div>' +
+			'<div role="dialog" aria-modal="true" data-state="closed"></div>' +
+			'<div style="display:none"><div role="dialog" aria-modal="true"></div></div>';
+		document.getElementById('page')!.focus();
+		expect(await copyText('secret')).toBe(true);
+		expect(exec.seen).toEqual([{ value: 'secret', inDialog: false, focused: true }]);
+	});
+
+	it('takes the last open dialog when a hidden one comes after it', async () => {
+		noClipboardApi();
+		const exec = execCommand(true);
+		document.body.innerHTML =
+			'<button id="page">p</button>' +
+			'<div role="dialog" aria-modal="true" id="open"></div>' +
+			'<div role="dialog" aria-modal="true" style="display:none" id="hidden"></div>';
+		document.getElementById('page')!.focus();
+		const hosts: (Element | null)[] = [];
+		const original = document.execCommand;
+		Object.defineProperty(document, 'execCommand', {
+			value: (command: string) => {
+				hosts.push(document.activeElement?.parentElement ?? null);
+				return original.call(document, command);
+			},
+			configurable: true
+		});
+		expect(await copyText('secret')).toBe(true);
+		expect(hosts[0]).toBe(document.getElementById('open'));
+		expect(exec.seen[0]?.inDialog).toBe(true);
+	});
+
+	it('gives the hidden field a 16px font so that Safari on iOS does not zoom', async () => {
+		noClipboardApi();
+		let size = '';
+		Object.defineProperty(document, 'execCommand', {
+			value: () => {
+				size = (document.activeElement as HTMLElement).style.fontSize;
+				return true;
+			},
+			configurable: true
+		});
+		await copyText('x');
+		expect(size).toBe('16px');
 	});
 });

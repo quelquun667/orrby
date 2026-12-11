@@ -20,16 +20,26 @@ export async function copyText(text: string): Promise<boolean> {
 
 const DIALOG = '[role="dialog"], [role="alertdialog"]';
 
+/** Open and showing: a closed or hidden dialog left in the page cannot take the focus. */
+function isShown(dialog: HTMLElement): boolean {
+	if (dialog.getAttribute('data-state') === 'closed') return false;
+	for (let node: HTMLElement | null = dialog; node; node = node.parentElement) {
+		if (node.hidden || getComputedStyle(node).display === 'none') return false;
+	}
+	return dialog.getAttribute('aria-modal') === 'true' || dialog.getClientRects().length > 0;
+}
+
 /**
  * Where the textarea goes: inside the open dialog, if any. A focus trap
  * (bits-ui) refuses the focus to a field outside the dialog, so nothing would
- * be selected and nothing copied.
+ * be selected and nothing copied. Only a dialog that is open and showing
+ * counts: with none, the textarea goes in the body.
  */
 function copyHost(active: Element | null): HTMLElement {
 	const own = active?.closest<HTMLElement>(DIALOG);
 	if (own) return own;
-	const open = document.querySelectorAll<HTMLElement>(DIALOG);
-	return open.length > 0 ? open[open.length - 1] : document.body;
+	const shown = [...document.querySelectorAll<HTMLElement>(DIALOG)].filter(isShown);
+	return shown.length > 0 ? shown[shown.length - 1] : document.body;
 }
 
 function copyWithTextarea(text: string): boolean {
@@ -54,7 +64,8 @@ function copyWithTextarea(text: string): boolean {
 	area.setAttribute('aria-hidden', 'true');
 	area.tabIndex = -1;
 	area.style.cssText =
-		'position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;pointer-events:none';
+		// 16px: Safari on iOS zooms the page when it focuses a field in a smaller font.
+		'position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;pointer-events:none;font-size:16px';
 	copyHost(active).appendChild(area);
 
 	let ok: boolean;
