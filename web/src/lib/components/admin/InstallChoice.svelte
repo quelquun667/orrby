@@ -62,7 +62,13 @@
 	}
 </script>
 
-<div role="radiogroup" aria-label={label} class="flex flex-wrap gap-2" aria-controls={controls} data-install-choice>
+<div
+	role="radiogroup"
+	aria-label={label}
+	class="flex flex-wrap gap-2"
+	aria-controls={controls}
+	data-install-choice
+>
 	{#each OPTIONS as option (option.id)}
 		<button
 			type="button"
