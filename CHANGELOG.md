@@ -10,11 +10,11 @@ published.
 
 ## [Unreleased]
 
-### Changed
+### New
 
-- A new account password can no longer contain the username, repeat a few
-  characters, or be one of the most used passwords. Passwords already set
-  keep working ([The password of an account](docs/accounts.md#the-password-of-an-account)).
+- **Moving onto a name already there** asks, as an upload does: Replace
+  (the old item goes to the trash), Keep both ("name (2)") or Skip, with
+  Apply to all. Several checked items can be moved at once.
 
 ### Fixed
 
@@ -26,6 +26,17 @@ published.
   refusals it left out. The refusal itself is unchanged (`403` `forbidden`),
   and now carries `"reason": "cross_origin"`.
 - **The Copy buttons work on a plain HTTP address.** On `http://<ip>:8080` or `http://orrby.local`, every Copy button (update commands, share links, access tokens, calendar and drive addresses, recovery codes) said it could not copy. They now copy there too.
+
+### Changed
+
+- **Update steps, your choice of installation**: in **Administration** >
+  **About**, three buttons, **Docker**, **Podman** and **Binary only**, choose
+  which steps are shown, starting on the detected installation. Orrby now
+  tells Podman from Docker (`install` is `podman` in `GET /admin/about`), and
+  the upgrade guide has a Podman section (not run yet).
+- A new account password can no longer contain the username, repeat a few
+  characters, or be one of the most used passwords. Passwords already set
+  keep working ([The password of an account](docs/accounts.md#the-password-of-an-account)).
 
 ## [1.7.0] - 2026-12-08
 

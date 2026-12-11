@@ -271,6 +271,9 @@ export type ServerErrorCode =
 	| 'addon_sso_not_configured'
 	| 'rescue_admin'
 	| 'conflict_stale'
+	// 1.8 (#96): 409, PATCH /nodes/{id} with `onConflict: replace` and a
+	// `replaceId` that no longer holds the name; `conflict` is the item there now.
+	| 'conflict_changed'
 	| 'link_from_settings'
 	// v0.7, the account's single sign-on (internal/api/sso_link.go).
 	| 'sso_off'
@@ -495,6 +498,8 @@ export interface ApiErrorBody {
 		message: string;
 		/** Only with `validation`. */
 		fields?: FieldErrors;
+		/** 1.8, only with a move's `validation` `name: taken` (PATCH /nodes/{id}): the item already there, when the folder's listing shows it; and with `conflict_changed`: the item there now. */
+		conflict?: MoveConflict;
 		/** Only with `storage_test_failed`: the S3 findings (`s3.*`). */
 		findings?: CheckFinding[];
 		/** Only with `before_floor`: the oldest instant the space can rebuild, in Unix seconds. */
@@ -1913,6 +1918,30 @@ export interface CreateFolderRequest {
 export interface UpdateNodeRequest {
 	name?: string;
 	parentId?: string | null;
+	/**
+	 * 1.8, a move only (a new `parentId`): what to do when the name is taken
+	 * there. Absent or `error`: 422 `validation` `name: taken`, with the item
+	 * there in `conflict`. `replace` puts that item in the trash (a folder
+	 * with everything in it) and moves, in one step; `keep_both` moves under
+	 * the next free name, "name (2).ext". On a request that does not move:
+	 * 422 `onConflict: invalid`.
+	 */
+	onConflict?: 'error' | 'replace' | 'keep_both';
+	/**
+	 * 1.8, with `onConflict: replace` only (else 422 `replaceId: invalid`):
+	 * the `id` of the `conflict` the refusal named. When another item holds
+	 * the name now: 409 `conflict_changed` with that item in `conflict`, and
+	 * nothing moves. Absent: whatever holds the name goes to the trash.
+	 */
+	replaceId?: string;
+}
+
+/** The item that already holds a name a move asked for (`ApiErrorBody`). `size` is 0 for a folder. */
+export interface MoveConflict {
+	id: string;
+	name: string;
+	isDir: boolean;
+	size: number;
 }
 
 export interface NodeBody {
@@ -2094,8 +2123,8 @@ export interface AdminUpdates {
 	/** The last request failed: why ("" when it succeeded); `errorStatus` for `status`. */
 	error: '' | UpdateError;
 	errorStatus: number;
-	/** How Orrby is installed: `docker` (the published image) or `binary`. */
-	install: 'docker' | 'binary';
+	/** How Orrby is installed: `docker` or `podman` (the published image, run by that engine), or `binary`. */
+	install: 'docker' | 'podman' | 'binary';
 	/** The processor (Go's GOARCH: amd64, arm64), for the archive to download. */
 	arch: string;
 }

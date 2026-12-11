@@ -11,6 +11,7 @@
 		binarySteps,
 		docUrl,
 		dockerSteps,
+		podmanSteps,
 		noticeOf,
 		RECHECK_EVERY_MS,
 		RECHECK_MAX_READS,
@@ -19,6 +20,7 @@
 	} from '#lib/admin/updates.ts';
 	import { api, ApiError, type AdminUpdates } from '#lib/api/index.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
+	import InstallChoice from '#lib/components/admin/InstallChoice.svelte';
 	import Switch from '#lib/components/ui/switch/switch.svelte';
 	import { pending } from '#lib/forms/pending.svelte.ts';
 	import { formatExactDate } from '#lib/i18n/format.ts';
@@ -29,7 +31,8 @@
 	 * Administration > About, "Updates": the daily check for a new version,
 	 * its switch (saved with "Save", like the other settings), and when a
 	 * newer release is out, the steps of the way Orrby is installed, each
-	 * command with a copy button; the other installation is folded below.
+	 * command with a copy button. A choice above them (Docker, Podman or binary only)
+	 * starts on the installation detected.
 	 * Orrby never updates itself (owner's decision, 2026-12-04).
 	 */
 	let {
@@ -176,16 +179,13 @@
 	});
 
 	type Install = AdminUpdates['install'];
-	const other = $derived<Install>(updates.install === 'docker' ? 'binary' : 'docker');
-
-	function kindName(kind: Install): string {
-		return kind === 'docker' ? m.updates_install_docker() : m.updates_install_binary();
-	}
+	/** The steps shown: the installation detected at first, then the reader's choice. */
+	let chosen = $state<Install>(untrack(() => initial.install));
 
 	function stepsOf(kind: Install): UpdateStep[] {
-		return kind === 'docker'
-			? dockerSteps(updates.latest)
-			: binarySteps(updates.latest, updates.arch);
+		if (kind === 'docker') return dockerSteps(updates.latest);
+		if (kind === 'podman') return podmanSteps(updates.latest);
+		return binarySteps(updates.latest, updates.arch);
 	}
 
 	function stepText(id: string): string {
@@ -209,7 +209,7 @@
 <!-- The links of this section go to GitHub (the release, the documentation at its tag). -->
 <!-- eslint-disable svelte/no-navigation-without-resolve -->
 {#snippet steps(kind: Install)}
-	<ol class="flex flex-col gap-3" data-steps={kind}>
+	<ol id="updates-steps" class="flex flex-col gap-3" data-steps={kind}>
 		{#each stepsOf(kind) as step, i (step.id)}
 			<li class="flex flex-col gap-2">
 				<p>
@@ -329,18 +329,13 @@
 	{#if updates.state === 'available'}
 		<div class="flex flex-col gap-4 rounded-lg border border-border p-4" data-update-how>
 			<h4 class="font-semibold">{m.updates_how_title()}</h4>
-			<p class="text-sm text-muted-foreground">
-				{m.updates_detected({ kind: kindName(updates.install) })}
-			</p>
-			{@render steps(updates.install)}
-			<details class="rounded-md border border-border" data-other={other}>
-				<summary class="cursor-pointer px-3 py-2 font-semibold">
-					{m.updates_other({ kind: kindName(other) })}
-				</summary>
-				<div class="border-t border-border p-3">
-					{@render steps(other)}
-				</div>
-			</details>
+			<InstallChoice
+				bind:value={chosen}
+				detected={updates.install}
+				label={m.updates_install_choice()}
+				controls="updates-steps"
+			/>
+			{@render steps(chosen)}
 			<a
 				href={docUrl(updates.latest, 'upgrade.md', 'upgrade')}
 				target="_blank"
