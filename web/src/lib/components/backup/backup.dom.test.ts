@@ -217,7 +217,8 @@ describe('the automatic backup through save, Run now and leaving', () => {
 				time: '03:00',
 				time_zone: 'UTC',
 				keep: enabled ? 2 : 7,
-				passphrase_set: enabled
+				passphrase_set: enabled,
+				no_passphrase: false
 			},
 			folder: {
 				path: '/data/server-backups',

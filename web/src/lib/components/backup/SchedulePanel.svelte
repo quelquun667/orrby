@@ -32,6 +32,10 @@
 	 * The folder is the server's own and is only shown, with its free room
 	 * and, when it is on the data disk, the warning and where to read what to
 	 * do. The passphrase is never shown: "set" or not, and a field to change it.
+	 * 1.8 (#94): the box "without a passphrase" is a draft like the rest:
+	 * ticked, the field is greyed, the saved passphrase is erased when the
+	 * form is saved (the warning says so), and the folder's backups are
+	 * written with the key in the clear.
 	 */
 	let {
 		state: backup,
@@ -58,7 +62,7 @@
 	const runBlock = $derived(
 		count > 0
 			? m.backup_auto_run_needs_save()
-			: !saved.passphrase_set
+			: !saved.passphrase_set && !saved.no_passphrase
 				? m.backup_auto_run_needs_passphrase()
 				: null
 	);
@@ -220,9 +224,11 @@
 
 		<div class="flex flex-col gap-2">
 			<p class="text-sm" data-backup-passphrase-state>
-				{saved.passphrase_set
-					? m.backup_auto_passphrase_state_set()
-					: m.backup_auto_passphrase_state_unset()}
+				{saved.no_passphrase
+					? m.backup_no_passphrase_state()
+					: saved.passphrase_set
+						? m.backup_auto_passphrase_state_set()
+						: m.backup_auto_passphrase_state_unset()}
 			</p>
 			<Field
 				id="backup-auto-passphrase"
@@ -234,8 +240,42 @@
 				password
 				autocomplete="new-password"
 				error={errors.passphrase ?? null}
+				disabled={draft.noPassphrase}
 				oninput={() => delete errors.passphrase}
 			/>
+			<label class="flex cursor-pointer items-start gap-3 text-sm">
+				<input
+					type="checkbox"
+					class="mt-1 size-4 accent-primary"
+					checked={draft.noPassphrase}
+					onchange={(event) => {
+						draft.noPassphrase = event.currentTarget.checked;
+						if (draft.noPassphrase) {
+							draft.passphrase = '';
+							delete errors.passphrase;
+						}
+					}}
+					data-backup-auto-open
+				/>
+				<span class="font-medium">{m.backup_no_passphrase_option()}</span>
+			</label>
+			{#if draft.noPassphrase}
+				<div
+					class="flex flex-col gap-2 rounded-lg bg-warning-soft p-3 text-sm"
+					data-backup-auto-open-warning
+				>
+					<p class="flex items-start gap-2">
+						<CircleAlertIcon
+							class="mt-0.5 size-4 shrink-0 text-warning"
+							aria-hidden="true"
+						/>
+						<span>{m.backup_no_passphrase_warning()}</span>
+					</p>
+					{#if saved.passphrase_set}
+						<p data-backup-auto-open-erase>{m.backup_no_passphrase_schedule_erase()}</p>
+					{/if}
+				</div>
+			{/if}
 		</div>
 		{#if note}
 			<p role="alert" class="text-sm text-destructive" data-backup-note>{note}</p>

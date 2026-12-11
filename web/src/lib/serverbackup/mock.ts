@@ -56,6 +56,10 @@ export const MOCK_WRONG_PASSPHRASE = 'wrong passphrase 1';
 export const MOCK_INVALID_ARCHIVE = 'orrby-backup-20261101T030000Z.orrby';
 /** The name of the demo archive from a newer version. */
 export const MOCK_TOO_NEW_ARCHIVE = 'orrby-backup-20261102T030000Z.orrby';
+/** The name of the demo archive made without a passphrase (1.8, #94). */
+export const MOCK_OPEN_ARCHIVE = 'orrby-backup-20261105T030000Z.orrby';
+/** The address the demo's archives keep (their `manifest.base_url`): not the page's. */
+export const MOCK_BACKUP_BASE_URL = 'https://files.example.org';
 /** The name of the demo archive whose restore fails. */
 export const MOCK_FAILING_ARCHIVE = 'orrby-backup-20261103T030000Z.orrby';
 
@@ -89,7 +93,9 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 		? [3, 2, 1].map((n) => ({
 				name: nameAt(context.now() - n * DAY),
 				size: 1.4 * GIB + n * 12 * MIB,
-				created_at: at(n * DAY)
+				created_at: at(n * DAY),
+				// 1.8: the oldest file of the demo was made without a passphrase.
+				protection: n === 3 ? ('none' as const) : ('passphrase' as const)
 			}))
 		: [];
 	archives.reverse();
@@ -104,7 +110,8 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			time: '03:00',
 			time_zone: 'UTC',
 			keep: 7,
-			passphrase_set: set
+			passphrase_set: set,
+			no_passphrase: false
 		},
 		folder: {
 			path: '/data/server-backups',
@@ -171,7 +178,10 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 		};
 		// The pause drops the old server's last copy and bucket list.
 		if (!on || paused) return offsite;
-		offsite.bucket = { seen_at: at(DAY), archives: archives.slice() };
+		offsite.bucket = {
+			seen_at: at(DAY),
+			archives: archives.map(({ name, size, created_at }) => ({ name, size, created_at }))
+		};
 		offsite.last = {
 			at: at(DAY),
 			trigger: 'after_backup',
@@ -256,7 +266,10 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 		state.offsite.next_retry_at = null;
 		state.offsite.bucket = {
 			seen_at: new Date(context.now()).toISOString(),
-			archives: state.archives.slice(0, state.offsite.keep)
+			// The bucket's listing is names, sizes and dates: the server does not read the files' headers there.
+			archives: state.archives
+				.slice(0, state.offsite.keep)
+				.map(({ name, size, created_at }) => ({ name, size, created_at }))
 		};
 	}
 	const snapshot = (): BackupState => {
@@ -270,7 +283,8 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 		state.archives.unshift({
 			name: created,
 			size: 1.4 * GIB,
-			created_at: new Date(context.now()).toISOString()
+			created_at: new Date(context.now()).toISOString(),
+			protection: state.schedule.no_passphrase ? 'none' : 'passphrase'
 		});
 		state.archives.splice(state.schedule.keep);
 		state.last = {
@@ -291,6 +305,7 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			? []
 			: [
 					{ name: nameAt(context.now() - DAY), size: 1.4 * GIB, created_at: at(DAY) },
+					{ name: MOCK_OPEN_ARCHIVE, size: 1.3 * GIB, created_at: at(2 * DAY) },
 					{ name: MOCK_FAILING_ARCHIVE, size: 410 * MIB, created_at: at(33 * DAY) },
 					{ name: MOCK_TOO_NEW_ARCHIVE, size: 2.1 * GIB, created_at: at(32 * DAY) },
 					{ name: MOCK_INVALID_ARCHIVE, size: 9 * MIB, created_at: at(34 * DAY) }
@@ -344,7 +359,12 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 		if ('folder' in source && !folderArchives.some((a) => a.name === name)) {
 			throw new ApiError(404, 'backup_not_found', 'That backup is not in the folder');
 		}
-		if (request.passphrase === MOCK_WRONG_PASSPHRASE) {
+		const protection = name === MOCK_OPEN_ARCHIVE ? 'none' : 'passphrase';
+		// An archive without a passphrase ignores the one sent; the others ask for it.
+		if (protection === 'passphrase' && request.passphrase === '') {
+			throw new ApiError(400, 'backup_passphrase_needed', 'This backup needs its passphrase');
+		}
+		if (protection === 'passphrase' && request.passphrase === MOCK_WRONG_PASSPHRASE) {
 			throw new ApiError(400, 'backup_passphrase_wrong', 'Wrong passphrase');
 		}
 		if (name === MOCK_INVALID_ARCHIVE) {
@@ -354,8 +374,11 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			throw new ApiError(409, 'backup_too_new', 'This backup comes from a newer version');
 		}
 		return {
+			protection,
 			manifest: {
 				format: 1,
+				protection,
+				base_url: MOCK_BACKUP_BASE_URL,
 				orrby_version: '1.3.0',
 				schema: 38,
 				created_at: at(DAY),
@@ -465,7 +488,15 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			if (request.passphrase !== undefined && passphraseLength(request.passphrase) < 12) {
 				throw new ApiError(400, 'passphrase_too_short', 'The passphrase is too short');
 			}
-			if (request.enabled && !state.schedule.passphrase_set && !request.passphrase) {
+			if (request.no_passphrase && request.passphrase) {
+				throw new ApiError(400, 'bad_request', 'A passphrase and no passphrase at once');
+			}
+			if (
+				request.enabled &&
+				!request.no_passphrase &&
+				!state.schedule.passphrase_set &&
+				!request.passphrase
+			) {
 				throw new ApiError(400, 'passphrase_required', 'A passphrase is needed');
 			}
 			if (request.enabled && state.folder.problem) {
@@ -478,7 +509,11 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 				weekday: request.weekday,
 				time: request.time,
 				keep: request.keep,
-				passphrase_set: state.schedule.passphrase_set || Boolean(request.passphrase)
+				// Without a passphrase erases the saved one; a new one is needed to go back.
+				passphrase_set: request.no_passphrase
+					? false
+					: state.schedule.passphrase_set || Boolean(request.passphrase),
+				no_passphrase: request.no_passphrase === true
 			};
 			return snapshot();
 		},
@@ -486,7 +521,7 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			await context.delay();
 			context.requireAdmin();
 			if (running()) throw new ApiError(409, 'backup_running', 'A backup is running');
-			if (!state.schedule.passphrase_set) {
+			if (!state.schedule.passphrase_set && !state.schedule.no_passphrase) {
 				throw new ApiError(409, 'passphrase_not_set', 'No passphrase is saved');
 			}
 			runStartedAt = context.now();

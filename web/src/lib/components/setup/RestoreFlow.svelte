@@ -16,9 +16,12 @@
 	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
 	import {
+		addressChoice,
 		bucketView,
 		JOB_POLL_MS,
+		restoreBaseUrl,
 		resumable,
+		skipsPassphrase,
 		sourceOf,
 		startRestoreUpload,
 		waitForServer,
@@ -42,6 +45,13 @@
 	 * (the end screen is never skipped). A failed job says why in words and
 	 * offers to try again or to go back to the choice. Nothing is kept of the
 	 * passphrase after it is sent.
+	 *
+	 * 1.8 (#94): the archive is first read with an empty passphrase. One made
+	 * without a passphrase opens: the passphrase step is skipped and the
+	 * summary says so. Any other answers `backup_passphrase_needed` and the
+	 * step is asked as before. When the backup keeps an address that is not
+	 * the page's, the summary asks which to keep (the backup's by default);
+	 * the choice goes with the restore request, `baseUrl`.
 	 */
 	let {
 		run,
@@ -90,6 +100,10 @@
 	let summary = $state<RestoreManifestResponse | null>(null);
 	let job = $state<RestoreJob | null>(null);
 	let confirmOpen = $state(false);
+	/** The archive opened without a passphrase: the step was skipped, Back leads to the choice. */
+	let openArchive = $state(false);
+	/** Which address the restore keeps, when it asks (1.8, Q3). */
+	let addressPick = $state<'keep' | 'page'>('keep');
 	let waiting = $state<'waiting' | 'ready' | 'timeout'>('waiting');
 	let container = $state<HTMLElement>();
 	let alive = true;
@@ -107,6 +121,10 @@
 	const bucket = $derived(bucketView(info));
 	const bucketRunning = $derived(bucket.kind === 'running');
 	const pickedName = $derived(pick?.kind === 'folder' ? pick.name : (pick?.name ?? ''));
+	/** The question of the address: the backup keeps one that is not the page's. */
+	const address = $derived(
+		summary ? addressChoice(summary.manifest.base_url, location.origin) : null
+	);
 
 	/** Focus goes to the first control of the stage, or to its title. */
 	async function focusStage() {
@@ -153,7 +171,8 @@
 			go('passphrase');
 			return;
 		}
-		await readSummary();
+		await continueFromSource();
+		if (stage === 'passphrase') await readSummary();
 	}
 
 	onMount(() => {
@@ -232,21 +251,28 @@
 
 	/* ---- The summary ---- */
 
-	/** Reads the archive's summary with the passphrase; the refusals of the contract are said in words. */
-	async function readSummary() {
-		if (!pick) return;
-		if (passphrase === '') {
-			problem = m.restore_passphrase_empty();
-			return;
-		}
+	/**
+	 * Reads the archive's summary with the passphrase; the refusals of the
+	 * contract are said in words. Returns `needed` when the archive has a
+	 * passphrase and none was given (the first look, with an empty one).
+	 */
+	async function loadSummary(given: string): Promise<'ok' | 'needed' | 'failed'> {
+		if (!pick) return 'failed';
 		busy = true;
 		problem = null;
 		try {
-			const request = { source: sourceOf(pick), passphrase };
-			summary = await run((code) => api.serverBackup.restoreManifest(code, request));
+			const request = { source: sourceOf(pick), passphrase: given };
+			const answer = await run((code) => api.serverBackup.restoreManifest(code, request));
+			// Only the server's word `none` skips the step: the answer of an older server (no field) asks it.
+			if (given === '' && !skipsPassphrase(answer)) return 'needed';
+			summary = answer;
+			openArchive = skipsPassphrase(answer);
+			addressPick = 'keep';
 			go('summary');
+			return 'ok';
 		} catch (error) {
 			if (error instanceof ApiError) {
+				if (error.code === 'backup_passphrase_needed') return 'needed';
 				// A code already handled by the wizard (a lost code) leaves the screen as it is.
 				if (
 					error.code !== 'setup_code_invalid' &&
@@ -257,9 +283,28 @@
 					if (error.code === 'backup_not_found') void load();
 				}
 			} else problem = m.restore_err_generic();
+			return 'failed';
 		} finally {
 			busy = false;
 		}
+	}
+
+	/** The source is chosen: look at the archive without a passphrase first, and ask for one only if it has one. */
+	async function continueFromSource() {
+		openArchive = false;
+		passphrase = '';
+		const result = await loadSummary('');
+		if (result === 'needed') go('passphrase');
+	}
+
+	/** The passphrase step: read the archive with what was typed. */
+	async function readSummary() {
+		if (!pick) return;
+		if (passphrase === '') {
+			problem = m.restore_passphrase_empty();
+			return;
+		}
+		await loadSummary(passphrase);
 	}
 
 	async function start() {
@@ -267,7 +312,11 @@
 		busy = true;
 		problem = null;
 		try {
-			const request = { source: sourceOf(pick), passphrase };
+			const request = {
+				source: sourceOf(pick),
+				passphrase,
+				...restoreBaseUrl(address, addressPick)
+			};
 			await run((code) => api.serverBackup.restoreStart(code, request));
 			// The passphrase has done its work: it is not kept.
 			passphrase = '';
@@ -583,12 +632,23 @@
 				}}
 			/>
 		{/if}
+		{#if problem}
+			<p
+				role="alert"
+				class="mt-4 flex items-start gap-2 rounded-lg bg-destructive-soft p-3 text-destructive"
+				data-restore-problem
+			>
+				<CircleAlertIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+				<span>{problem}</span>
+			</p>
+		{/if}
 		<div class="mt-8 flex items-center justify-between gap-3">
 			<Button type="button" variant="ghost" onclick={onback}>{m.action_back()}</Button>
 			<Button
 				type="button"
 				disabled={pick === null || uploading !== null || bucketRunning}
-				onclick={() => go('passphrase')}
+				loading={busy}
+				onclick={continueFromSource}
 				data-restore-continue
 			>
 				{m.action_continue()}
@@ -681,6 +741,59 @@
 				<p class="mt-2 text-sm text-muted-foreground">{m.restore_summary_note()}</p>
 			</section>
 		{/if}
+		{#if openArchive}
+			<p class="mt-4 rounded-lg bg-secondary p-3 text-sm" data-restore-open-archive>
+				{m.restore_no_passphrase_done()}
+			</p>
+		{/if}
+		{#if address}
+			<fieldset
+				class="mt-4 flex flex-col gap-2 rounded-lg border border-border p-3"
+				data-restore-address
+			>
+				<legend class="px-1 font-semibold">{m.restore_address_title()}</legend>
+				<p class="text-sm text-muted-foreground">
+					{m.restore_address_text({ backup: address.backup, page: address.page })}
+				</p>
+				<label
+					class="flex cursor-pointer items-start gap-3 rounded-lg border border-border-strong p-3 has-checked:border-primary has-checked:bg-primary-soft"
+				>
+					<input
+						type="radio"
+						name="restore-address"
+						class="mt-1 size-4 accent-primary"
+						value="keep"
+						checked={addressPick === 'keep'}
+						onchange={() => (addressPick = 'keep')}
+						data-restore-address-keep
+					/>
+					<span class="min-w-0">
+						<span class="block font-semibold [overflow-wrap:anywhere]">
+							{m.restore_address_keep({ address: address.backup })}
+						</span>
+						<span class="block text-sm text-muted-foreground">
+							{m.restore_address_keep_hint()}
+						</span>
+					</span>
+				</label>
+				<label
+					class="flex cursor-pointer items-start gap-3 rounded-lg border border-border-strong p-3 has-checked:border-primary has-checked:bg-primary-soft"
+				>
+					<input
+						type="radio"
+						name="restore-address"
+						class="mt-1 size-4 accent-primary"
+						value="page"
+						checked={addressPick === 'page'}
+						onchange={() => (addressPick = 'page')}
+						data-restore-address-page
+					/>
+					<span class="min-w-0 font-semibold [overflow-wrap:anywhere]">
+						{m.restore_address_use({ address: address.page })}
+					</span>
+				</label>
+			</fieldset>
+		{/if}
 		{#if summary.will_migrate}
 			<p class="mt-4 rounded-lg bg-secondary p-3 text-sm" data-restore-migrate>
 				{m.restore_summary_migrate()}
@@ -697,7 +810,11 @@
 			</p>
 		{/if}
 		<div class="mt-8 flex items-center justify-between gap-3">
-			<Button type="button" variant="ghost" onclick={() => go('passphrase')}>
+			<Button
+				type="button"
+				variant="ghost"
+				onclick={() => go(openArchive ? 'source' : 'passphrase')}
+			>
 				{m.action_back()}
 			</Button>
 			<Button type="button" onclick={() => (confirmOpen = true)} data-restore-run>
@@ -764,7 +881,8 @@
 					type="button"
 					onclick={() => {
 						job = null;
-						go('passphrase');
+						// An archive without a passphrase has nothing to type again: back to its summary.
+						go(openArchive && summary ? 'summary' : 'passphrase');
 					}}
 					data-restore-retry
 				>

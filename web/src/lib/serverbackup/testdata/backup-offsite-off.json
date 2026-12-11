@@ -3,6 +3,7 @@
 		{
 			"created_at": "2026-11-05T19:14:46Z",
 			"name": "orrby-backup-20261105T191446Z.orrby",
+			"protection": "passphrase",
 			"size": 10
 		}
 	],
@@ -42,6 +43,7 @@
 		"enabled": false,
 		"frequency": "daily",
 		"keep": 7,
+		"no_passphrase": false,
 		"passphrase_set": false,
 		"time": "03:00",
 		"time_zone": "CET (UTC+01:00)",

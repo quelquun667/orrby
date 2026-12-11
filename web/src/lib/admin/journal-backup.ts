@@ -9,8 +9,10 @@ import type { Locale } from '#lib/paraglide/runtime.js';
  * schedule), a change of the schedule, a file of the folder downloaded, and
  * the restore at the first start of a restored server. The details are the
  * server's (internal/audit): `name`, `bytes`, `missing`, `objects`, `reason`,
- * `enabled`, `frequency`, `weekday`, `time`, `keep`, `passphrase_changed`.
- * The passphrase is never in an event.
+ * `enabled`, `frequency`, `weekday`, `time`, `keep`, `passphrase_changed`,
+ * and, since 1.8 (#94), `protection` (`passphrase` or `none`), `unprotected`
+ * (the copies sent to the bucket without a passphrase), `no_passphrase` and
+ * `passphrase_removed`. The passphrase is never in an event.
  */
 
 type Details = AuditEvent['details'];
@@ -71,6 +73,26 @@ export function offsiteReason(reason: string, locale: Locale): string {
 	}
 }
 
+/**
+ * A backup written without a passphrase (1.8): its line says so, and the
+ * Journal may draw it as a warning (`backupEventWarns`), not as an error.
+ */
+const unprotectedPart = (d: Details, locale: Locale): string[] =>
+	d.protection === 'none' ? [m.backup_no_passphrase_journal({}, { locale })] : [];
+
+/**
+ * The line of this event deserves the colour of a warning: a backup (a
+ * download, a file in the folder, a restore) made without a passphrase, a
+ * schedule turned to "without", or copies sent to a bucket without one.
+ */
+export function backupEventWarns(event: AuditEvent): boolean {
+	const d: Details = event.details ?? {};
+	if (d.protection === 'none') return true;
+	if (event.action === 'backup.schedule') return d.no_passphrase === true;
+	if (event.action === 'backup.offsite_copy') return count(d.unprotected) > 0;
+	return false;
+}
+
 const parens = (parts: string[], locale: Locale): string =>
 	parts.length > 0 ? m.journal_parens({ text: parts.join(', ') }, { locale }) : '';
 
@@ -98,7 +120,10 @@ export function describeBackupEvent(
 				);
 			}
 			return m.journal_backup_download(
-				{ actor, detail: parens([...size, ...missing], locale) },
+				{
+					actor,
+					detail: parens([...size, ...missing, ...unprotectedPart(d, locale)], locale)
+				},
 				o
 			);
 		}
@@ -111,7 +136,7 @@ export function describeBackupEvent(
 					? m.journal_backup_folder_failed_manual({ actor, detail }, o)
 					: m.journal_backup_folder_failed_auto({ detail }, o);
 			}
-			const detail = parens([...size, ...missing], locale);
+			const detail = parens([...size, ...missing, ...unprotectedPart(d, locale)], locale);
 			return manual
 				? m.journal_backup_folder_manual({ actor, name, detail }, o)
 				: m.journal_backup_folder_auto({ name, detail }, o);
@@ -129,6 +154,9 @@ export function describeBackupEvent(
 			}
 			if (typeof d.keep === 'number')
 				parts.push(m.journal_backup_part_keep({ count: d.keep }, o));
+			if (d.no_passphrase === true) parts.push(m.backup_no_passphrase_journal({}, o));
+			if (d.passphrase_removed === true)
+				parts.push(m.backup_no_passphrase_journal_removed({}, o));
 			if (d.passphrase_changed === true) parts.push(m.journal_backup_part_passphrase({}, o));
 			return m.journal_backup_schedule({ actor, detail: parens(parts, locale) }, o);
 		}
@@ -160,12 +188,16 @@ export function describeBackupEvent(
 			];
 			if (count(d.warnings) > 0)
 				parts.push(m.journal_backup_part_warnings({ count: count(d.warnings) }, o));
+			if (count(d.unprotected) > 0)
+				parts.push(
+					m.backup_no_passphrase_journal_count({ count: count(d.unprotected) }, o)
+				);
 			return m.journal_backup_offsite_copy_ok({ detail: parens(parts, locale) }, o);
 		}
 		case 'backup.archive_download':
 			return m.journal_backup_archive_download({ actor, name }, o);
 		case 'backup.restore': {
-			const parts = [...size];
+			const parts = [...size, ...unprotectedPart(d, locale)];
 			if (typeof d.objects === 'number') {
 				parts.unshift(m.journal_backup_part_objects({ count: d.objects }, o));
 			}
