@@ -3,6 +3,7 @@
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import InfoIcon from '@lucide/svelte/icons/info';
 	import { toast } from 'svelte-sonner';
+	import { copyText } from '#lib/clipboard.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { TOOLS_IMAGE_COMMAND, TOOLS_STOP_COMMAND } from '#lib/addons/model.ts';
 	import * as m from '#lib/paraglide/messages.js';
@@ -32,8 +33,7 @@
 	let copied = $state<string | null>(null);
 	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 	async function copy(id: string, command: string) {
-		try {
-			await navigator.clipboard.writeText(command);
+		if (await copyText(command)) {
 			copied = id;
 			toast.success(m.addons_tools_copied());
 			// One timer for the one tick shown: a second copy restarts it.
@@ -41,7 +41,7 @@
 			copiedTimer = setTimeout(() => {
 				copied = null;
 			}, 2000);
-		} catch {
+		} else {
 			toast.error(m.addons_tools_copy_failed());
 		}
 	}

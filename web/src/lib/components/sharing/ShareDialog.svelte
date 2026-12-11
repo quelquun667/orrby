@@ -14,6 +14,7 @@
 	import LinkIcon from '@lucide/svelte/icons/link';
 	import { tick, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { copyText } from '#lib/clipboard.ts';
 	import { api, ApiError } from '#lib/api/index.ts';
 	import type { FieldErrors, ShareLink } from '#lib/api/types.ts';
 	import RadioCard from '#lib/components/auth/RadioCard.svelte';
@@ -152,12 +153,11 @@
 
 	async function copy() {
 		if (!created) return;
-		try {
-			await navigator.clipboard.writeText(created.url);
+		if (await copyText(created.url)) {
 			copied = true;
 			toast(m.share_copied());
-		} catch {
-			// No clipboard here (an address without HTTPS): the field is selected to copy by hand.
+		} else {
+			// No way to copy here: the field is selected to copy by hand.
 			urlField?.focus();
 			urlField?.select();
 			toast.error(m.share_copy_failed());
