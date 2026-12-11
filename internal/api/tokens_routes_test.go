@@ -255,6 +255,7 @@ var tokenRouteDecisions = map[string]bool{
 	"POST /api/v1/links":                           false,
 	"POST /api/v1/links/{id}/disable":              true,
 	"POST /api/v1/nodes":                           true,
+	"POST /api/v1/nodes/copy":                      true, // a copy writes what the token could create and read itself (#98)
 	"POST /api/v1/nodes/{id}/restore":              true,
 	"POST /api/v1/public/{token}/password":         true,
 	"POST /api/v1/public/{token}/upload":           true,
