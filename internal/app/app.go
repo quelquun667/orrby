@@ -298,7 +298,7 @@ func Run(ctx context.Context, o Options) (err error) {
 		Updates:        updates,
 		// The published image sets ORRBY_INSTALL=docker (Dockerfile); Podman
 		// runs it too, and says so by `container=podman` and /run/.containerenv.
-		Install: update.InstallKind(os.Getenv("ORRBY_INSTALL")),
+		Install: update.DetectInstallFrom(os.Getenv, fileExists),
 		Restore: api.RestoreOptions{BackupDir: cfg.BackupDir, Done: askRestart},
 	})
 	if err != nil {
