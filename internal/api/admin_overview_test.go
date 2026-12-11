@@ -281,9 +281,18 @@ func TestAdminOverviewScaleAndNoFileNames(t *testing.T) {
 	// a loaded CT, about 70 times the 30 ms of an idle machine. A defect that
 	// makes the overview slow, such as a query that grows with the square of
 	// the files, is slow on every try.
+	//
+	// Adapted (1.7.1): the race detector slows the overview about forty-five
+	// times (24 ms without it, 1.1 s with it on the same CT), and the CI on
+	// GitHub's runners measured 2.0 to 2.2 s at best. A query that grows with
+	// the square of the files still takes far longer than 20 s under it.
+	limit := 2 * time.Second
+	if raceEnabled {
+		limit = 20 * time.Second
+	}
 	var rec *httptest.ResponseRecorder
 	best := time.Duration(math.MaxInt64)
-	for try := 1; try <= 3 && best > 2*time.Second; try++ {
+	for try := 1; try <= 3 && best > limit; try++ {
 		start := time.Now()
 		rec = u.do(http.MethodGet, overviewPath, nil, withCookie(u.adminC))
 		took := time.Since(start)
@@ -291,8 +300,8 @@ func TestAdminOverviewScaleAndNoFileNames(t *testing.T) {
 		t.Logf("overview with 200 people and 10 000 files, try %d: %v", try, took)
 		best = min(best, took)
 	}
-	if best > 2*time.Second {
-		t.Errorf("overview took %v at best with 10 000 files and 200 people", best)
+	if best > limit {
+		t.Errorf("overview took %v at best with 10 000 files and 200 people (limit %v)", best, limit)
 	}
 	body := rec.Body.String()
 	for _, leak := range []string{"SECRET", "contract", ".pdf", "big1"} {

@@ -16,6 +16,7 @@
 		type TestStorageRequest
 	} from '#lib/api/index.ts';
 	import { MOCK_SETUP_CODE } from '#lib/api/mock.ts';
+	import { isOriginRefused, originRefusedMessage } from '#lib/api/origin-refused.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import { fieldMessage } from '#lib/auth/messages.ts';
 	import { normalizeSetupCode, validateSetupCode } from '#lib/auth/rules.ts';
@@ -170,6 +171,7 @@
 
 	/** The text for a refused setup code. */
 	function codeErrorMessage(error: unknown): string {
+		if (isOriginRefused(error)) return originRefusedMessage('request');
 		if (error instanceof ApiError) {
 			if (error.code === 'setup_code_invalid') return m.setup_code_wrong();
 			if (error.code === 'setup_code_expired') return m.setup_code_expired();
@@ -289,6 +291,8 @@
 				submitError = rateMessage(error);
 			} else if (error instanceof ApiError && error.code === 'network') {
 				submitError = m.err_network();
+			} else if (isOriginRefused(error)) {
+				submitError = originRefusedMessage('request');
 			} else {
 				submitError = m.err_generic();
 			}
