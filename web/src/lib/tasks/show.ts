@@ -1,4 +1,4 @@
-import type { Space, TaskNode } from '#lib/api/types.ts';
+import type { CopyReport, Space, Task, TaskNode } from '#lib/api/types.ts';
 import { placeHref } from '#lib/files/nav.ts';
 
 /**
@@ -12,4 +12,25 @@ export function resultHref(node: TaskNode, spaces: readonly Pick<Space, 'id' | '
 		kind: 'mounted' as const
 	};
 	return `${placeHref(space, node.parentId)}?select=${encodeURIComponent(node.id)}`;
+}
+
+/**
+ * Where "Show" of a task goes. A conversion shows its result in the folder it
+ * is in; a copy (`files.copy`, #98) has the folder it was copied to as its
+ * output, and shows that folder with the first item copied selected.
+ */
+export function taskResultHref(
+	task: Pick<Task, 'kind' | 'output' | 'result'>,
+	spaces: readonly Pick<Space, 'id' | 'kind'>[]
+): string | null {
+	const out = task.output;
+	if (!out) return null;
+	if (task.kind !== 'files.copy') return resultHref(out, spaces);
+	const space = spaces.find((candidate) => candidate.id === out.spaceId) ?? {
+		id: out.spaceId,
+		kind: 'mounted' as const
+	};
+	const first = (task.result as Partial<CopyReport> | undefined)?.items?.[0];
+	const folder = placeHref(space, out.id);
+	return first ? `${folder}?select=${encodeURIComponent(first.id)}` : folder;
 }

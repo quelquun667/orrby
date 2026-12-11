@@ -1,5 +1,5 @@
 import { ApiError } from './client.ts';
-import type { Task, TasksResponse } from './types.ts';
+import type { CopyReport, Task, TaskNode, TasksResponse } from './types.ts';
 
 /*
  * The task queue in `npm run dev:mock` (#228). Empty, unless the address has
@@ -62,6 +62,30 @@ class MockTasks {
 		return id;
 	}
 
+	/** Called when a queued copy ends: makes its nodes, returns its report. */
+	#copies = new Map<number, () => CopyReport>();
+
+	/**
+	 * 1.8 (#98): a large copy, a `files.copy` task. It moves a third more at each poll;
+	 * its nodes are made when it ends, all at once, as the server shows a copy only whole.
+	 */
+	queueCopy(input: TaskNode, output: TaskNode | null, finish: () => CopyReport): Task {
+		const now = Date.now();
+		const id = this.add({
+			kind: 'files.copy',
+			state: 'running',
+			progress: 0,
+			errorCode: null,
+			createdAt: now,
+			startedAt: now,
+			finishedAt: null,
+			input,
+			output
+		});
+		this.#copies.set(id, finish);
+		return structuredClone(this.#find(id));
+	}
+
 	#find(id: number): Task {
 		const task = this.#all.find((t) => t.id === id);
 		if (!task) throw new ApiError(404, 'not_found', 'No such task.');
@@ -72,7 +96,16 @@ class MockTasks {
 		const now = Date.now();
 		for (const task of this.#all) {
 			// A slow conversion: it moves a little at each poll, never quite ends.
-			if (task.state === 'running') task.progress = Math.min(0.95, task.progress + 0.01);
+			const finish = this.#copies.get(task.id);
+			if (finish && task.state === 'running') {
+				task.progress = Math.min(1, task.progress + 0.34);
+				if (task.progress >= 1) {
+					this.#copies.delete(task.id);
+					Object.assign(task, { state: 'done', result: finish(), finishedAt: now });
+				}
+			} else if (task.state === 'running') {
+				task.progress = Math.min(0.95, task.progress + 0.01);
+			}
 		}
 		const tasks = this.#all.filter(
 			(t) =>
@@ -89,6 +122,7 @@ class MockTasks {
 		if (task.state !== 'queued' && task.state !== 'running') {
 			throw new ApiError(409, 'conflict', 'The task can no longer do that.');
 		}
+		this.#copies.delete(id);
 		Object.assign(task, { state: 'cancelled', finishedAt: Date.now() });
 	}
 

@@ -11,8 +11,8 @@ export interface ConflictQuestion {
 	conflict: Conflict;
 	/** How many conflicts of this upload come after this one. */
 	remaining: number;
-	/** An upload, or a move in the explorer (move.ts): the dialog's words follow. */
-	kind: 'upload' | 'move';
+	/** An upload, a move in the explorer (move.ts) or a copy (copy.ts): the dialog's words follow. */
+	kind: 'upload' | 'move' | 'copy';
 }
 
 class ConflictPrompt {
@@ -24,7 +24,7 @@ class ConflictPrompt {
 	ask(
 		conflict: Conflict,
 		remaining: number,
-		kind: 'upload' | 'move' = 'upload',
+		kind: 'upload' | 'move' | 'copy' = 'upload',
 		opener?: HTMLElement | null
 	): Promise<Answer> {
 		if (this.current === null && typeof document !== 'undefined') {

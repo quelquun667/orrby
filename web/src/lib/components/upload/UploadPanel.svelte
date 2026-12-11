@@ -29,7 +29,8 @@
 	} from '#lib/tasks/model.ts';
 	import { importTaskErrorText } from '#lib/account/data/text.ts';
 	import { taskErrorText } from '#lib/tasks/error-text.ts';
-	import { resultHref } from '#lib/tasks/show.ts';
+	import { COPY_KIND, copyTaskDone, copyTaskTitle } from '#lib/tasks/copy-text.ts';
+	import { taskResultHref } from '#lib/tasks/show.ts';
 	import { panelSummaryText } from '#lib/tasks/summary-text.ts';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -173,6 +174,7 @@
 	}
 
 	function taskName(task: Task): string {
+		if (task.kind === COPY_KIND) return copyTaskTitle(task);
 		return (
 			task.input?.name ??
 			(task.kind === 'account.import' ? my_data_task_name() : activity_task_default())
@@ -187,6 +189,7 @@
 				return activity_task_running({ percent: taskPercent(task) });
 			case 'done':
 				if (task.kind === 'account.import') return my_data_task_done();
+				if (task.kind === COPY_KIND) return copyTaskDone(task) ?? upload_status_done();
 				return task.output
 					? activity_task_done({ name: task.output.name })
 					: upload_status_done();
@@ -212,13 +215,18 @@
 	/** "Show": the folder of the result, with the result selected. */
 	function showResult(task: Task): void {
 		const out = task.output;
-		if (!out) return;
+		const href = taskResultHref(task, spaces.list);
+		if (!out || !href) return;
 		sheetOpen = false;
 		// The folder may be kept from before the result was made: ask for it again.
-		explorer.invalidate({ spaceId: out.spaceId, parentId: out.parentId });
-		// The address is resolved by resultHref (nav.ts), with the query added.
+		// A copy's output is the folder it went to; a conversion's, a file in its folder.
+		explorer.invalidate({
+			spaceId: out.spaceId,
+			parentId: task.kind === COPY_KIND ? out.id : out.parentId
+		});
+		// The address is resolved by taskResultHref (nav.ts), with the query added.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(resultHref(out, spaces.list));
+		void goto(href);
 	}
 
 	// Screen readers hear the summary every quarter, not every percent.

@@ -81,6 +81,12 @@ export interface MoveOptions {
 	onAsk?: () => void;
 	/** What had the focus when the move started, given back after the questions. */
 	opener?: HTMLElement | null;
+	/**
+	 * Called once for each entry whose move ended: with `null` when it moved,
+	 * with the error when it did not. A skipped entry is not reported (the
+	 * clipboard keeps what a Cut-Paste did not move, #98).
+	 */
+	onResult?: (entry: MovingEntry, error: unknown | null) => void;
 }
 
 /**
@@ -111,10 +117,14 @@ export async function moveEntries(
 		try {
 			await explorer.move(entry.id, target.id);
 			moved.push(entry);
+			options.onResult?.(entry, null);
 		} catch (error) {
 			const existing = takenBy(error);
 			if (existing) asked.push({ entry, conflict: conflictOf(entry, existing) });
-			else failure ??= fileErrorMessage(error);
+			else {
+				failure ??= fileErrorMessage(error);
+				options.onResult?.(entry, error);
+			}
 		}
 	}
 	const replaced: string[] = [];
@@ -140,12 +150,14 @@ export async function moveEntries(
 					);
 					if (choice === 'replace') replaced.push(conflict.existing.name);
 					else kept.push(node?.name ?? entry.name);
+					options.onResult?.(entry, null);
 					break;
 				} catch (error) {
 					const now = changedTo(error);
 					if (!now || tries >= MAX_ASKS) {
 						if (choice === 'replace' && mayHaveReplaced(error)) unsure.push(entry.name);
 						else failure ??= fileErrorMessage(error);
+						options.onResult?.(entry, error);
 						break;
 					}
 					// Another item holds the name now: the person is asked about that one.

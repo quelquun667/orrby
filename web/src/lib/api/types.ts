@@ -52,6 +52,8 @@ export type FieldCode =
 	| 'repetitive'
 	| 'common'
 	| 'taken'
+	/** 1.8, `parentId` of POST /nodes/copy: the target is one of the sources, or lies inside one. */
+	| 'inside_source'
 	/**
 	 * `name` in a mounted space that does not show hidden files: a name
 	 * starting with "." would vanish from Orrby at once.
@@ -403,6 +405,8 @@ export type ServerErrorCode =
 	| 'in_trash'
 	/** 409: the tree changed since the dry run of a restore; ask the plan again. Nothing changed. */
 	| 'plan_changed'
+	/** 1.8, 422, POST /nodes/copy: more than 20 000 items under the selection; `limit` says how many are allowed. */
+	| 'copy_too_large'
 	/** 409: another restore of the same space is running (an "Undo" too); try again when it ends. Nothing changed. */
 	| 'restore_busy'
 	/**
@@ -500,6 +504,8 @@ export interface ApiErrorBody {
 		fields?: FieldErrors;
 		/** 1.8, only with a move's `validation` `name: taken` (PATCH /nodes/{id}): the item already there, when the folder's listing shows it; and with `conflict_changed`: the item there now. */
 		conflict?: MoveConflict;
+		/** 1.8, only with a copy's `validation` `name: taken` (POST /nodes/copy): every source whose name is taken in the target. */
+		conflicts?: CopyConflict[];
 		/** Only with `storage_test_failed`: the S3 findings (`s3.*`). */
 		findings?: CheckFinding[];
 		/** Only with `before_floor`: the oldest instant the space can rebuild, in Unix seconds. */
@@ -1942,6 +1948,42 @@ export interface MoveConflict {
 	name: string;
 	isDir: boolean;
 	size: number;
+}
+
+/**
+ * 1.8, POST /nodes/copy (#98): copies the nodes `ids` (1 to 80, no duplicate)
+ * with everything under them into the folder `parentId` of `spaceId`
+ * (`null`: the space root). `onConflict` answers a name taken in the target,
+ * by id of the source: `replace` puts the item there in the trash, `keep_both`
+ * takes the next free "name (2)"; a source left out of it is skipped by the
+ * caller (its id is not sent). A copy made in the folder of its source never
+ * asks: it is "name (2)".
+ */
+export type CopyChoice = 'replace' | 'keep_both';
+
+export interface CopyRequest {
+	ids: string[];
+	spaceId: number;
+	parentId: string | null;
+	onConflict?: Record<string, CopyChoice>;
+}
+
+/** 201 `{ nodes }`: a small copy, done. 202 `{ task }`: a large one, followed in Activity (`files.copy`). */
+export type CopyResponse = { nodes: FileNode[] } | { task: Task };
+
+/** A source whose name is taken in the target (`ApiErrorBody.conflicts`); a hidden item there has a name only. */
+export interface CopyConflict {
+	sourceId: string;
+	conflict: MoveConflict | { name: string };
+}
+
+/** The `result` of a `files.copy` task. */
+export interface CopyReport {
+	copied: number;
+	bytes: number;
+	items: { id: string; name: string }[];
+	skipped: { name: string; reason: string }[];
+	more: number;
 }
 
 export interface NodeBody {
@@ -5010,6 +5052,7 @@ export interface AdminOverview {
  *  GET    /nodes/{id}/children listFolder
  *  POST   /nodes               createFolder    (201)
  *  PATCH  /nodes/{id}          updateNode
+ *  POST   /nodes/copy          copyNodes       (201 `{ nodes }`, or 202 `{ task }` for a large copy)
  *  DELETE /nodes/{id}          trashNode       (204)
  *  GET    /trash               listTrash
  *  POST   /nodes/{id}/restore  restoreNode     (may take "name (2)" if the name is used again)
@@ -5168,6 +5211,7 @@ export interface Api {
 	listFolder(id: string): Promise<ChildrenResponse>;
 	createFolder(request: CreateFolderRequest): Promise<NodeBody>;
 	updateNode(id: string, request: UpdateNodeRequest): Promise<NodeBody>;
+	copyNodes(request: CopyRequest): Promise<CopyResponse>;
 	trashNode(id: string): Promise<void>;
 	listTrash(): Promise<TrashResponse>;
 	restoreNode(id: string): Promise<RestoreNodeBody>;

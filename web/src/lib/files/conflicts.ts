@@ -23,6 +23,8 @@ export interface Existing {
 	name: string;
 	isDir: boolean;
 	size: number;
+	/** 1.8 (#98): the person cannot see it, only its name is known; it cannot be replaced. */
+	hidden?: boolean;
 }
 
 export interface Conflict {

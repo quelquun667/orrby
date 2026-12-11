@@ -3,6 +3,10 @@
 	import { focusFirstControl } from '#lib/components/ui/dialog/focus.ts';
 	import { searchHint } from '#lib/shell/keys.ts';
 	import {
+		clip_key_copy,
+		clip_key_cut,
+		clip_key_menu,
+		clip_key_paste,
 		shortcut_clear,
 		shortcut_details,
 		shortcut_filter,
@@ -37,6 +41,10 @@
 		{ keys: ['F2'], label: shortcut_rename() },
 		{ keys: ['Delete'], label: shortcut_trash() },
 		{ keys: [mod, 'A'], label: shortcut_select_all() },
+		{ keys: [mod, 'C'], label: clip_key_copy() },
+		{ keys: [mod, 'X'], label: clip_key_cut() },
+		{ keys: [mod, 'V'], label: clip_key_paste() },
+		{ keys: ['Shift', 'F10'], label: clip_key_menu() },
 		{ keys: ['Esc'], label: shortcut_clear() },
 		{ keys: ['I'], label: shortcut_details() },
 		{ keys: ['N'], label: shortcut_new_folder() },

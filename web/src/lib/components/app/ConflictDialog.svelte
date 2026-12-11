@@ -81,16 +81,22 @@
 					{@render describe(conflict.existing.isDir, conflict.existing.size)}
 				</dd>
 				<dt class="font-semibold">
-					{kind === 'move' ? m.conflict_incoming_move() : m.conflict_incoming()}
+					{kind === 'move'
+						? m.conflict_incoming_move()
+						: kind === 'copy'
+							? m.conflict_incoming_copy()
+							: m.conflict_incoming()}
 				</dt>
 				<dd class="flex items-center gap-1.5">
 					{@render describe(conflict.incoming.isDir, conflict.incoming.size)}
 				</dd>
 			</dl>
-			<p class="text-sm text-muted-foreground">
-				{conflict.inPlace ? m.conflict_replace_hint_version() : m.conflict_replace_hint()}
-			</p>
-			{#if conflict.existing.isDir}
+			{#if !conflict.existing.hidden}
+				<p class="text-sm text-muted-foreground">
+					{conflict.inPlace ? m.conflict_replace_hint_version() : m.conflict_replace_hint()}
+				</p>
+			{/if}
+			{#if conflict.existing.isDir && !conflict.existing.hidden}
 				<p class="text-sm font-semibold">
 					{m.conflict_folder_warning({ name: conflict.existing.name })}
 				</p>
@@ -107,13 +113,18 @@
 					/>
 					{kind === 'move'
 						? m.conflict_all_move({ count: remaining })
-						: m.conflict_all({ count: remaining })}
+						: kind === 'copy'
+							? m.conflict_all_copy({ count: remaining })
+							: m.conflict_all({ count: remaining })}
 				</label>
 			{/if}
 			<Dialog.Footer class="flex-col sm:flex-row sm:flex-wrap sm:justify-start">
-				<Button onclick={() => answer('replace')}>
-					{m.conflict_replace()}
-				</Button>
+				<!-- An item hidden from the person cannot be replaced (a copy's refusal names only its name). -->
+				{#if !conflict.existing.hidden}
+					<Button onclick={() => answer('replace')}>
+						{m.conflict_replace()}
+					</Button>
+				{/if}
 				<Button bind:ref={safest} variant="secondary" onclick={() => answer('keep')}>
 					{m.conflict_keep()}
 				</Button>

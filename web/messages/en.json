@@ -4633,5 +4633,51 @@
 				"countPlural=other": "{countText} results"
 			}
 		}
-	]
+	],
+	"clip_cut_state": "Cut",
+	"clip_key_copy": "Copy",
+	"clip_key_cut": "Cut",
+	"clip_key_paste": "Paste",
+	"clip_key_menu": "Open the menu",
+	"clip_note_other_space": "An item cannot move to another space.",
+	"clip_note_copy_here": "Copy here",
+	"clip_note_open_folder": "Open a folder to paste into it.",
+	"clip_note_folders": "Folders cannot be pasted. Drag them into the window, or use Upload a folder.",
+	"clip_note_gone": "“{name}” is no longer there.",
+	"conflict_incoming_copy": "To copy",
+	"conflict_all_copy": "Apply to all the other conflicts of this copy ({count})",
+	"copy_done": "Copied to {folder}",
+	"copy_done_many": "{count} items copied to {folder}",
+	"copy_started": "Copying. Follow it in Activity.",
+	"copy_err_inside": "A folder cannot be copied into itself.",
+	"copy_err_too_large": "This copy is too large: {limit} items at most at a time. Copy it in several times.",
+	"copy_err_forbidden": "You are not allowed to copy this item here.",
+	"task_files_copy_title": "Copy to “{name}”",
+	"task_files_copy_title_root": "Copy to the root of the space",
+	"task_files_copy_done": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural", "input size"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "One file copied, {size}",
+				"countPlural=other": "{count} files copied, {size}"
+			}
+		}
+	],
+	"task_files_copy_skipped": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "One item left out",
+				"countPlural=other": "{count} items left out"
+			}
+		}
+	],
+	"task_files_copy_err_source_gone": "One of the items to copy is no longer there.",
+	"task_files_copy_err_target_gone": "The destination folder is no longer there.",
+	"task_files_copy_err_no_space": "The server’s disk is out of space.",
+	"task_files_copy_err_storage": "The storage is unavailable. Tell the administrator.",
+	"task_files_copy_err_offline": "The mounted space is offline.",
+	"task_files_copy_err_too_large": "This copy holds too many items. Copy it in several times."
 }

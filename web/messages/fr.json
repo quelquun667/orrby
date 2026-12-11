@@ -4697,5 +4697,53 @@
 				"countPlural=other": "{countText} résultats"
 			}
 		}
-	]
+	],
+	"clip_cut_state": "Coupé",
+	"clip_key_copy": "Copier",
+	"clip_key_cut": "Couper",
+	"clip_key_paste": "Coller",
+	"clip_key_menu": "Ouvrir le menu",
+	"clip_note_other_space": "Un élément ne peut pas changer d’espace.",
+	"clip_note_copy_here": "Copier ici",
+	"clip_note_open_folder": "Ouvrez un dossier pour y coller.",
+	"clip_note_folders": "Les dossiers ne se collent pas. Glissez-les dans la fenêtre, ou utilisez Envoyer un dossier.",
+	"clip_note_gone": "« {name} » n’est plus là.",
+	"conflict_incoming_copy": "À copier",
+	"conflict_all_copy": "Appliquer à tous les autres conflits de cette copie ({count})",
+	"copy_done": "Copié dans {folder}",
+	"copy_done_many": "{count} éléments copiés dans {folder}",
+	"copy_started": "Copie en cours, suivez-la dans Activité.",
+	"copy_err_inside": "Un dossier ne peut pas être copié dans lui-même.",
+	"copy_err_too_large": "Cette copie est trop grosse : {limit} éléments au plus à la fois. Copiez-la en plusieurs fois.",
+	"copy_err_forbidden": "Vous n’avez pas le droit de copier cet élément ici.",
+	"task_files_copy_title": "Copie vers « {name} »",
+	"task_files_copy_title_root": "Copie vers la racine de l’espace",
+	"task_files_copy_done": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural", "input size"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Un fichier copié, {size}",
+				"countPlural=many": "{count} de fichiers copiés, {size}",
+				"countPlural=other": "{count} fichiers copiés, {size}"
+			}
+		}
+	],
+	"task_files_copy_skipped": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Un élément laissé de côté",
+				"countPlural=many": "{count} d’éléments laissés de côté",
+				"countPlural=other": "{count} éléments laissés de côté"
+			}
+		}
+	],
+	"task_files_copy_err_source_gone": "Un des éléments à copier n’est plus là.",
+	"task_files_copy_err_target_gone": "Le dossier de destination n’est plus là.",
+	"task_files_copy_err_no_space": "Le disque du serveur n’a plus assez de place.",
+	"task_files_copy_err_storage": "Le stockage est indisponible. Prévenez l’administrateur.",
+	"task_files_copy_err_offline": "L’espace monté est hors ligne.",
+	"task_files_copy_err_too_large": "Cette copie compte trop d’éléments. Copiez-la en plusieurs fois."
 }

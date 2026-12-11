@@ -4,7 +4,11 @@
  * the cursor in the folder filter, Ctrl/Cmd+A selects every
  * file, I toggles the details, N makes a folder, U sends files, ? lists the
  * shortcuts; arrows move between files, F2 renames, Delete trashes and
- * Backspace goes up one folder (those four only from the file list).
+ * Backspace goes up one folder (those four only from the file list). Ctrl/Cmd+C
+ * and Ctrl/Cmd+X copy and cut the selection, never while text is selected on
+ * the page (the browser copies that text); Menu and Shift+F10 open the menu of
+ * the row that has the focus, else the menu of the empty list. Ctrl/Cmd+V is
+ * not here: only the browser's paste event carries the files (copy.ts).
  * None of them fires while typing in a field or while a dialog is open.
  */
 
@@ -15,6 +19,9 @@ export type ShellShortcut =
 	| 'rename'
 	| 'trash'
 	| 'select-all'
+	| 'copy'
+	| 'cut'
+	| 'menu'
 	| 'clear-selection'
 	| 'new-folder'
 	| 'upload'
@@ -35,6 +42,8 @@ export interface KeyLike {
 	target: EventTarget | { tagName?: string; isContentEditable?: boolean } | null;
 	/** A modal dialog (or the phone drawer) is open somewhere on the page. */
 	modalOpen?: boolean;
+	/** Some text is selected on the page: Ctrl+C and Ctrl+X belong to the browser then. */
+	textSelected?: boolean;
 }
 
 const TEXT_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
@@ -82,9 +91,17 @@ export function shortcutFor(event: KeyLike): ShellShortcut | null {
 	if (command && key === 'k') return 'search';
 	if (event.altKey || isTyping(event.target) || inOverlay(event.target)) return null;
 	if (command) {
-		return key === 'a' && inFileArea(event.target) ? 'select-all' : null;
+		if (!inFileArea(event.target)) return null;
+		if (key === 'a') return 'select-all';
+		if (event.textSelected) return null;
+		if (key === 'c') return 'copy';
+		return key === 'x' ? 'cut' : null;
 	}
 	if (event.ctrlKey || event.metaKey) return null;
+	// The Menu key, and Shift+F10: the context menu, where the focus is.
+	if ((key === 'contextmenu' && !event.shiftKey) || (key === 'f10' && event.shiftKey)) {
+		return inFileArea(event.target) ? 'menu' : null;
+	}
 	// "?" is typed with Shift on most layouts, so Shift is allowed for it alone.
 	if (event.key === '?') return 'help';
 	if (event.key === '/' && !event.shiftKey) return 'filter';
