@@ -3,6 +3,7 @@ import { toast } from 'svelte-sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '#lib/api/index.ts';
 import { ApiError } from '#lib/api/client.ts';
+import type { FieldCode } from '#lib/api/types.ts';
 import * as m from '#lib/paraglide/messages.js';
 import UsersPage from './UsersPageHost.test-host.svelte';
 import { pending } from './pending.svelte.ts';
@@ -33,7 +34,7 @@ const sam = {
 
 const robin = { ...sam, id: 8, username: 'robin' };
 
-const refusal = (code: string) =>
+const refusal = (code: FieldCode) =>
 	new ApiError(422, 'validation', 'Some fields are invalid.', { fields: { password: code } });
 
 const wording: Record<string, () => string> = {
@@ -91,7 +92,7 @@ async function save() {
 }
 
 describe('Users: a password the server refuses', () => {
-	it.each(['common', 'has_username', 'repetitive'])(
+	it.each<FieldCode>(['common', 'has_username', 'repetitive'])(
 		'says why a new account is refused (%s)',
 		async (code) => {
 			vi.spyOn(api, 'createUser').mockRejectedValue(refusal(code));
@@ -111,7 +112,7 @@ describe('Users: a password the server refuses', () => {
 		}
 	);
 
-	it.each(['common', 'has_username', 'repetitive'])(
+	it.each<FieldCode>(['common', 'has_username', 'repetitive'])(
 		'says why a new password set by an administrator is refused (%s)',
 		async (code) => {
 			vi.spyOn(api, 'updateUser').mockRejectedValue(refusal(code));

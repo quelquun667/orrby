@@ -2,7 +2,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '#lib/api/client.ts';
 import { api } from '#lib/api/index.ts';
-import type { PasswordRules, User } from '#lib/api/types.ts';
+import type { FieldCode, PasswordRules, User } from '#lib/api/types.ts';
 import { kindsInWords, passwordHint } from '#lib/auth/kinds.ts';
 import { DEFAULT_ACCOUNT_RULE, DEFAULT_LINK_RULE, setPasswordRules } from '#lib/auth/rules.ts';
 import { session } from '#lib/auth/session.svelte.ts';
@@ -144,7 +144,7 @@ describe('an account password the rule refuses', () => {
 		expect(change).not.toHaveBeenCalled();
 	});
 
-	it.each([
+	it.each<[FieldCode, () => string]>([
 		['common', () => m.err_password_common()],
 		['has_username', () => m.err_password_has_username()],
 		['repetitive', () => m.err_password_repetitive({ min: 5 })]
