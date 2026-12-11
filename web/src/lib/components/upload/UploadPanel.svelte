@@ -31,6 +31,7 @@
 	import { taskErrorText } from '#lib/tasks/error-text.ts';
 	import { resultHref } from '#lib/tasks/show.ts';
 	import { panelSummaryText } from '#lib/tasks/summary-text.ts';
+	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Progress } from '#lib/components/ui/progress/index.ts';
 	import * as Sheet from '#lib/components/ui/sheet/index.ts';
@@ -54,6 +55,11 @@
 		action_retry,
 		upload_action_for,
 		upload_action_restart,
+		upload_cancel_all,
+		upload_cancel_all_keep,
+		upload_cancel_all_sent,
+		upload_cancel_all_sent_none,
+		upload_cancel_all_title,
 		upload_clear,
 		upload_collapse,
 		upload_duration_hm,
@@ -84,7 +90,8 @@
 		upload_status_finalizing,
 		upload_status_retrying,
 		upload_summary_failed,
-		upload_time_left
+		upload_time_left,
+		upload_total_left
 	} from '#lib/paraglide/messages.js';
 	import { shell } from '#lib/shell/shell.svelte.ts';
 	import { uploads, type UploadTask } from '#lib/upload/index.ts';
@@ -116,6 +123,15 @@
 	const hasFinished = $derived(uploads.hasFinished || activity.hasFinished);
 	// The uploads lead while they move, then the tasks.
 	const uploading = $derived(summary.active - summary.paused > 0);
+	// The time left for all the files, once measured (eta.ts): shown while they move.
+	const totalLeft = $derived(
+		uploading && uploads.timeLeft !== null
+			? upload_total_left({
+					time: durationText(uploads.timeLeft),
+					count: durationCount(uploads.timeLeft)
+				})
+			: ''
+	);
 	const meterPercent = $derived(
 		uploading || (uploads.tasks.length > 0 && taskSum.active === 0)
 			? summary.percent
@@ -222,6 +238,16 @@
 		return upload_duration_s({ seconds: rest });
 	}
 
+	/**
+	 * What the French "restante" agrees with: the number when one unit is said
+	 * ("1 min", "1 s"), more than one when two are ("1 h 5 min").
+	 */
+	function durationCount(seconds: number): number {
+		const { hours, minutes, seconds: rest } = splitDuration(seconds);
+		if (hours > 0) return 2;
+		return minutes > 0 ? minutes : rest;
+	}
+
 	/** The name the file has on the server once it arrived ("name (2).ext"), else the one sent. */
 	const nameOf = (task: UploadTask) => task.finalName ?? task.name;
 
@@ -259,12 +285,25 @@
 				if (task.speed > 0)
 					parts.push(upload_speed({ speed: formatBytes(task.speed, locale) }));
 				if (task.remaining !== null && task.speed > 0) {
-					parts.push(upload_time_left({ time: durationText(task.remaining) }));
+					parts.push(
+						upload_time_left({
+							time: durationText(task.remaining),
+							count: durationCount(task.remaining)
+						})
+					);
 				}
 				return parts.join(' · ');
 			}
 		}
 	}
+
+	// "Cancel all": shown while a file is queued, sending or paused, after a question.
+	let cancelAllOpen = $state(false);
+	const canCancelAll = $derived(summary.active > 0);
+	$effect(() => {
+		// Everything ended while the question was open: nothing left to cancel.
+		if (!canCancelAll) cancelAllOpen = false;
+	});
 
 	function clearFinished(): void {
 		uploads.clearFinished();
@@ -306,6 +345,18 @@
 
 <!-- Politely announced: a change of quarter, a file done or failed. -->
 <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
+
+{#snippet cancelAllButton()}
+	<Button
+		variant="ghost"
+		size="sm"
+		class="pointer-coarse:min-h-11"
+		data-testid="cancel-all"
+		onclick={() => (cancelAllOpen = true)}
+	>
+		{upload_cancel_all()}
+	</Button>
+{/snippet}
 
 {#snippet iconButton(text: string, onclick: () => void, icon: typeof XIcon)}
 	{@const Icon = icon}
@@ -536,8 +587,13 @@
 				onclick={() => (sheetOpen = true)}
 			>
 				<UploadIcon class="size-5 shrink-0 text-primary-ink" aria-hidden="true" />
-				<span class="min-w-0 flex-1 truncate text-sm font-semibold">
-					{summaryText(summary, summary.percent)}
+				<span class="flex min-w-0 flex-1 flex-col">
+					<span class="truncate text-sm font-semibold">
+						{summaryText(summary, summary.percent)}
+					</span>
+					{#if totalLeft}
+						<span class="truncate text-xs text-muted-foreground">{totalLeft}</span>
+					{/if}
 				</span>
 				<ChevronUpIcon class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 			</button>
@@ -549,6 +605,9 @@
 					<Sheet.Title class="min-w-0 flex-1 truncate text-base font-semibold">
 						{activity_title()}
 					</Sheet.Title>
+					{#if canCancelAll}
+						{@render cancelAllButton()}
+					{/if}
 					{#if hasFinished}
 						<Button variant="ghost" size="sm" onclick={clearFinished}>
 							{activity_clear_done()}
@@ -591,8 +650,13 @@
 					aria-controls="upload-panel-list"
 					onclick={() => (collapsed = !collapsed)}
 				>
-					<span class="min-w-0 flex-1 truncate text-sm font-semibold">
-						{summaryText(summary, summary.percent)}
+					<span class="flex min-w-0 flex-1 flex-col py-1.5">
+						<span class="truncate text-sm font-semibold">
+							{summaryText(summary, summary.percent)}
+						</span>
+						{#if totalLeft}
+							<span class="truncate text-xs text-muted-foreground">{totalLeft}</span>
+						{/if}
 					</span>
 					<span class="sr-only">{collapsed ? upload_expand() : upload_collapse()}</span>
 					{#if collapsed}
@@ -607,6 +671,9 @@
 						/>
 					{/if}
 				</button>
+				{#if canCancelAll}
+					{@render cancelAllButton()}
+				{/if}
 				{#if hasFinished}
 					{@render iconButton(activity_clear_done(), clearFinished, ListXIcon)}
 				{/if}
@@ -618,3 +685,16 @@
 		</section>
 	{/if}
 {/if}
+
+<ConfirmDialog
+	bind:open={cancelAllOpen}
+	title={upload_cancel_all_title({ count: summary.active })}
+	description={summary.done > 0
+		? upload_cancel_all_sent({ count: summary.done })
+		: upload_cancel_all_sent_none()}
+	confirmLabel={upload_cancel_all()}
+	cancelLabel={upload_cancel_all_keep()}
+	onconfirm={() => {
+		void uploads.cancelAll();
+	}}
+/>

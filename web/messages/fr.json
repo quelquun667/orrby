@@ -914,6 +914,10 @@
 	"err_name_too_long": "Ce nom est trop long.",
 	"err_network": "Impossible de joindre le serveur. Vérifiez la connexion et réessayez.",
 	"err_password_required": "Saisissez un mot de passe.",
+	"err_password_common": "Ce mot de passe fait partie des plus utilisés. Choisissez-en un autre.",
+	"err_password_has_username": "Le mot de passe ne doit pas contenir le nom d’utilisateur.",
+	"err_password_repetitive": "Utilisez au moins {min} caractères différents.",
+	"passwords_hint_account": "Sans le nom d’utilisateur, avec au moins {min} caractères différents, et pas un mot de passe courant.",
 	"err_password_too_long": "{max} caractères au plus.",
 	"err_password_too_short": "Au moins {min} caractères.",
 	"err_quota": "Il n’y a plus assez de place.",
@@ -2303,6 +2307,39 @@
 	"trash_restore_label": "Restaurer {name}",
 	"upload_action_for": "{action} : {name}",
 	"upload_action_restart": "Recommencer",
+	"upload_cancel_all": "Tout annuler",
+	"upload_cancel_all_keep": "Continuer l’envoi",
+	"upload_cancel_all_sent": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Le fichier déjà envoyé reste dans Orrby.",
+				"countPlural=other": "Les {countText} fichiers déjà envoyés restent dans Orrby.",
+				"countPlural=many": "Les {countText} de fichiers déjà envoyés restent dans Orrby."
+			}
+		}
+	],
+	"upload_cancel_all_sent_none": "Les fichiers déjà envoyés, s’il y en a, restent dans Orrby.",
+	"upload_cancel_all_title": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Annuler le fichier restant ?",
+				"countPlural=other": "Annuler les {countText} fichiers restants ?",
+				"countPlural=many": "Annuler les {countText} de fichiers restants ?"
+			}
+		}
+	],
 	"upload_clear": "Effacer",
 	"upload_collapse": "Réduire",
 	"upload_duration_hm": "{hours} h {minutes} min",
@@ -2407,7 +2444,28 @@
 			}
 		}
 	],
-	"upload_time_left": "{time} restant",
+	"upload_total_left": [
+		{
+			"declarations": ["input count", "input time", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Environ {time} restante",
+				"countPlural=other": "Environ {time} restantes",
+				"countPlural=many": "Environ {time} restantes"
+			}
+		}
+	],
+	"upload_time_left": [
+		{
+			"declarations": ["input count", "input time", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{time} restante",
+				"countPlural=other": "{time} restantes",
+				"countPlural=many": "{time} restantes"
+			}
+		}
+	],
 	"upload_error_file_type": "{name} n’a pas été envoyé : ce type de fichier n’est pas autorisé ici.",
 	"user_menu_label": "Menu du compte",
 	"view_grid": "Grille",

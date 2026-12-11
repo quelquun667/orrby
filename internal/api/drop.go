@@ -282,7 +282,7 @@ func (s *Server) beforeDropCreate(ev tusd.HookEvent, link *linkView, slot *creat
 	if n := sharing.UploaderName(uploader); n != "" {
 		meta[metaUploaderName] = n
 	}
-	return tusd.HTTPResponse{}, tusd.FileInfoChanges{ID: slot.id, MetaData: meta}, nil
+	return tusd.HTTPResponse{}, tusd.FileInfoChanges{ID: slot.id, MetaData: slot.serverMeta(meta)}, nil
 }
 
 // dropTakes checks, from a fresh read with q, that the drop link linkID

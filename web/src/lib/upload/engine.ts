@@ -42,8 +42,22 @@ export interface EngineHandle {
 	start(): void;
 	/** Stops sending but keeps what the server already has, so `start` continues. */
 	pause(): void;
-	/** Stops for good and asks the server to forget the upload. */
-	cancel(): Promise<void>;
+	/**
+	 * Stops for good and asks the server to forget the upload. An upload that
+	 * turns out to be finished on the server (its last bytes had arrived
+	 * before the stop) is reported through `onDone`, not forgotten.
+	 *
+	 * With `letCreationFinish`, a creation request that carries the whole
+	 * file and is on its way is not cut: it ends by itself, through `onDone`
+	 * or `onError`, and is not tried again after a failure.
+	 */
+	cancel(options?: { letCreationFinish?: boolean }): Promise<void>;
+	/**
+	 * True while the creation request that carries the whole file is on its
+	 * way: the server may finish the file without the page ever learning its
+	 * address, so there is nothing to ask afterwards.
+	 */
+	creating?(): boolean;
 }
 
 export interface UploadEngine {

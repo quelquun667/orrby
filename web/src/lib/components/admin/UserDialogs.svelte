@@ -5,7 +5,7 @@
 	import {
 		PASSWORD_MAX,
 		accountRule,
-		validatePassword,
+		validateAccountPassword,
 		validateUsername
 	} from '#lib/auth/rules.ts';
 	import Field from '#lib/components/auth/Field.svelte';
@@ -59,12 +59,16 @@
 		if (createOpen || resetFor) reset();
 	});
 
+	// The account's name: the one typed for a new user, the account's own for a reset.
+	const passwordCode = $derived(
+		validateAccountPassword(password, createOpen ? username : (resetFor?.username ?? ''))
+	);
 	const clientErrors = $derived<FieldErrors>({
 		...(validateUsername(username) ? { username: validateUsername(username)! } : {}),
 		...(!validateUsername(username) && createOpen && isNameTaken(username.trim())
 			? { username: 'taken' as const }
 			: {}),
-		...(validatePassword(password) ? { password: validatePassword(password)! } : {})
+		...(passwordCode ? { password: passwordCode } : {})
 	});
 
 	function errorFor(field: 'username' | 'password'): string | null {

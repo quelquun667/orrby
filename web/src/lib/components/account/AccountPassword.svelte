@@ -1,11 +1,12 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import { api } from '#lib/api/index.ts';
 	import { ApiError } from '#lib/api/client.ts';
 	import { passwordHint, passwordKindsMessage } from '#lib/auth/kinds.ts';
 	import { fieldMessage } from '#lib/auth/messages.ts';
 	import { loadPasswordRules } from '#lib/auth/password-rules.ts';
-	import { accountRule, checkPassword } from '#lib/auth/rules.ts';
+	import { accountRule, checkAccountPassword } from '#lib/auth/rules.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import Field from '#lib/components/auth/Field.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -58,19 +59,29 @@
 		return fieldMessage(field === 'currentPassword' ? 'password' : field, code as never);
 	}
 
+	/** The focus goes to the first field in error, in the form of this submit. */
+	async function focusInvalid(form: HTMLFormElement) {
+		await tick();
+		form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+	}
+
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
+		const form = event.currentTarget as HTMLFormElement;
 		done = false;
 		recent = null;
 		recentFailed = false;
 		recentMore = false;
 		const local: Record<string, string> = {};
 		if (current === '') local.currentPassword = 'required';
-		const code = checkPassword(rule, next);
+		const code = checkAccountPassword(rule, next, session.user?.username ?? '');
 		if (code) local.newPassword = code;
 		else if (repeat !== next) local.repeat = 'invalid';
 		errors = local;
-		if (Object.keys(local).length > 0) return;
+		if (Object.keys(local).length > 0) {
+			void focusInvalid(form);
+			return;
+		}
 		busy = true;
 		try {
 			await api.teams.passwords.changeOwnPassword({
@@ -99,6 +110,9 @@
 			)
 				errors = { currentPassword: error.code };
 			else errors = { form: 'generic' };
+			// Wherever the server's refusal lands (a rule it knows alone, as the
+			// list of the most used passwords), the focus goes to that field.
+			void focusInvalid(form);
 		} finally {
 			busy = false;
 		}
