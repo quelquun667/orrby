@@ -87,6 +87,11 @@ export interface MoveOptions {
 	 * clipboard keeps what a Cut-Paste did not move, #98).
 	 */
 	onResult?: (entry: MovingEntry, error: unknown | null) => void;
+	/**
+	 * True for an error the caller says in its own words: the move then adds no
+	 * failure message of its own for it (a cut whose source is gone, #98).
+	 */
+	announced?: (error: unknown) => boolean;
 }
 
 /**
@@ -122,7 +127,7 @@ export async function moveEntries(
 			const existing = takenBy(error);
 			if (existing) asked.push({ entry, conflict: conflictOf(entry, existing) });
 			else {
-				failure ??= fileErrorMessage(error);
+				if (!options.announced?.(error)) failure ??= fileErrorMessage(error);
 				options.onResult?.(entry, error);
 			}
 		}
@@ -156,7 +161,7 @@ export async function moveEntries(
 					const now = changedTo(error);
 					if (!now || tries >= MAX_ASKS) {
 						if (choice === 'replace' && mayHaveReplaced(error)) unsure.push(entry.name);
-						else failure ??= fileErrorMessage(error);
+						else if (!options.announced?.(error)) failure ??= fileErrorMessage(error);
 						options.onResult?.(entry, error);
 						break;
 					}

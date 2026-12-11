@@ -25,7 +25,29 @@
 	 * anywhere in the list that is not a row. The list draws it only while it
 	 * is open (FileList.svelte), as it does the menu of a row.
 	 */
-	let { onCloseAutoFocus }: { onCloseAutoFocus: (event: Event) => void } = $props();
+	let {
+		onCloseAutoFocus,
+		onClose
+	}: { onCloseAutoFocus: (event: Event) => void; onClose: () => void } = $props();
+
+	let content = $state<HTMLElement | null>(null);
+
+	/** Like the menu opened from the keyboard: the focus enters on its first entry. */
+	function onOpenAutoFocus(event: Event) {
+		const first = content?.querySelector<HTMLElement>(
+			'[role="menuitem"]:not([data-disabled]):not([aria-disabled="true"])'
+		);
+		if (!first) return;
+		event.preventDefault();
+		first.focus();
+	}
+
+	/** Tab closes the menu, and the focus goes back where it was (onCloseAutoFocus). */
+	function onkeydown(event: KeyboardEvent) {
+		if (event.key !== 'Tab') return;
+		event.preventDefault();
+		onClose();
+	}
 
 	const items = $derived(
 		emptyMenuItems(
@@ -43,7 +65,13 @@
 	}
 </script>
 
-<ContextMenu.Content class="min-w-48" {onCloseAutoFocus}>
+<ContextMenu.Content
+	bind:ref={content}
+	class="min-w-48"
+	{onCloseAutoFocus}
+	{onOpenAutoFocus}
+	{onkeydown}
+>
 	{#each items as item, index (`${item.key}${index}`)}
 		{#if item.key === 'separator'}
 			<ContextMenu.Separator />

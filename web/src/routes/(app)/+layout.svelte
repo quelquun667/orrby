@@ -23,6 +23,7 @@
 	import * as Sheet from '#lib/components/ui/sheet/index.ts';
 	import { pickFiles, startCreateFolder, startRename, trashMany } from '#lib/files/actions.ts';
 	import { clipboard } from '#lib/files/clipboard.svelte.ts';
+	import { canCopyEntries } from '#lib/files/clipboard.ts';
 	import {
 		copyToClipboard,
 		cutToClipboard,
@@ -212,7 +213,8 @@
 		if (cut) {
 			if (!explorer.mayChange) return;
 			clipboard.cut(files.targets);
-		} else clipboard.copy(files.targets);
+		} else if (canCopyEntries(files.targets, explorer.access)) clipboard.copy(files.targets);
+		else return;
 		writeNamesTo(event, files.targets);
 	}
 
@@ -268,7 +270,7 @@
 			}
 		} else if (shortcut === 'copy') {
 			// No preventDefault: the browser's copy event follows and writes the names too.
-			copyToClipboard(files.targets);
+			if (canCopyEntries(files.targets, explorer.access)) copyToClipboard(files.targets);
 		} else if (shortcut === 'cut') {
 			if (!explorer.mayChange) return;
 			cutToClipboard(files.targets);

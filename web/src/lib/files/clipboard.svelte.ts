@@ -1,4 +1,5 @@
 import type { FileEntry } from './model.ts';
+import { copyText } from '#lib/clipboard.ts';
 import { namesText, type Clip, type ClipItem, type ClipMode } from './clipboard.ts';
 
 /*
@@ -38,12 +39,10 @@ class Clipboard {
 			parentId: entry.parentId,
 			bytes: entry.kind === 'folder' ? 0 : entry.bytes
 		}));
-		// Also the names, in the computer's clipboard, so the last thing copied wins at Ctrl+V.
-		try {
-			void navigator.clipboard?.writeText(namesText(entries)).catch(() => {});
-		} catch {
-			// No clipboard API (an http page): the browser's copy event does it, or nothing does.
-		}
+		// Also the names, in the computer's clipboard, so the last thing copied wins at Ctrl+V. On a
+		// page without the asynchronous API (`http` on the local network) copyText writes them through
+		// a hidden text area, and gives the focus back.
+		void copyText(namesText(entries));
 	}
 
 	copy(entries: readonly ClipSource[]): void {

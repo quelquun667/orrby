@@ -4652,11 +4652,17 @@
 	"task_files_copy_title_root": "Copy to the root of the space",
 	"task_files_copy_done": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural", "input size"],
-			"selectors": ["countPlural"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countExact = count: number",
+				"input size"
+			],
+			"selectors": ["countExact", "countPlural"],
 			"match": {
-				"countPlural=one": "One file copied, {size}",
-				"countPlural=other": "{count} files copied, {size}"
+				"countExact=0, countPlural=*": "No files copied",
+				"countExact=*, countPlural=one": "One file copied, {size}",
+				"countExact=*, countPlural=other": "{count} files copied, {size}"
 			}
 		}
 	],
@@ -4726,5 +4732,6 @@
 			}
 		}
 	],
-	"task_files_copy_quoted": "“{name}”"
+	"task_files_copy_quoted": "“{name}”",
+	"copy_err_quota": "This copy would go over the space’s quota. Free some room, then try again."
 }
