@@ -237,7 +237,7 @@
 					class="flex items-start gap-2 rounded-lg bg-destructive-soft p-3 text-destructive"
 				>
 					<CircleAlertIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-					<span>{MESSAGES[problem]()}</span>
+					<span class="min-w-0 break-words">{MESSAGES[problem]()}</span>
 				</p>
 			{/if}
 			<Field
