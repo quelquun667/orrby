@@ -132,7 +132,12 @@ describe('the Podman steps', () => {
 		const lines = podmanSection();
 		const commands = podmanSteps('1.2.0')
 			.flatMap((s) => s.command?.split('\n') ?? [])
-			.map((line) => line.replace(/^export ORRBY_IMAGE_TAG=1\.2\.0$/, 'export ORRBY_IMAGE_TAG=<new version>'));
+			.map((line) =>
+				line.replace(
+					/^export ORRBY_IMAGE_TAG=1\.2\.0$/,
+					'export ORRBY_IMAGE_TAG=<new version>'
+				)
+			);
 		expect(commands).toHaveLength(4);
 		for (const line of commands) expect(lines, line).toContain(line);
 	});

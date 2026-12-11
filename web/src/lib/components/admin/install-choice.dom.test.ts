@@ -66,7 +66,9 @@ describe('the choice of installation', () => {
 			for (const other of KINDS) {
 				expect(radio(other).getAttribute('aria-checked')).toBe(String(other === kind));
 				expect(radio(other).querySelector('[data-detected]') !== null).toBe(other === kind);
-				expect(document.querySelector(`[data-steps="${other}"]`) !== null).toBe(other === kind);
+				expect(document.querySelector(`[data-steps="${other}"]`) !== null).toBe(
+					other === kind
+				);
 			}
 			expect(commands(kind)).toHaveLength(STEPS[kind]);
 		});
@@ -127,4 +129,3 @@ describe('the choice of installation', () => {
 		expect(commands('binary')).toHaveLength(2);
 	});
 });
-

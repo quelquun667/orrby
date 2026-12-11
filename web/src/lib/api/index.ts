@@ -65,7 +65,8 @@ function demoRestoreFromUrl(): 'empty' | 'running' | 'failed' | 'done' | 's3stop
 }
 
 /** `&update=docker`, `podman`, `binary`, `off`, `error` or `current`: the check for a new version (dev:mock only). */
-function demoUpdateFromUrl(): 'docker' | 'podman' | 'binary' | 'off' | 'error' | 'current' | undefined {
+function demoUpdateFromUrl():
+	'docker' | 'podman' | 'binary' | 'off' | 'error' | 'current' | undefined {
 	const value = new URLSearchParams(globalThis.location?.search).get('update');
 	return value === 'docker' ||
 		value === 'podman' ||
