@@ -135,7 +135,11 @@ export function createTusEngine(finalizeDeps: FinalizeDeps = realDeps): UploadEn
 			/** Takes the kept upload of a failed creation as this one's, if there is one. */
 			const adoptKept = (error: Error): void => {
 				if (upload.url) return;
-				const kept = keptUploadUrl(error, endpoint, globalThis.location?.href ?? 'http://localhost/');
+				const kept = keptUploadUrl(
+					error,
+					endpoint,
+					globalThis.location?.href ?? 'http://localhost/'
+				);
 				if (kept) upload.url = kept;
 			};
 			const upload = new tus.Upload(job.file, {

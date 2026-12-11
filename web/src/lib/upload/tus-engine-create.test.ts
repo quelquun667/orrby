@@ -88,7 +88,9 @@ describe('keptUploadUrl', () => {
 	});
 
 	it('is null with no Location, or no answer', () => {
-		expect(keptUploadUrl(failed(503) as unknown as Error, '/api/v1/upload/', 'http://h/')).toBeNull();
+		expect(
+			keptUploadUrl(failed(503) as unknown as Error, '/api/v1/upload/', 'http://h/')
+		).toBeNull();
 		expect(keptUploadUrl(new Error('offline'), '/api/v1/upload/', 'http://h/')).toBeNull();
 	});
 });

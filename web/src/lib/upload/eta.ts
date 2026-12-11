@@ -53,7 +53,11 @@ export interface EtaState {
 export const ETA_START: EtaState = { samples: [], shown: null, shownAt: 0 };
 
 /** The forecast in seconds from the window's rates, null while it cannot be told. */
-export function forecast(samples: readonly Sample[], bytesLeft: number, filesLeft: number): number | null {
+export function forecast(
+	samples: readonly Sample[],
+	bytesLeft: number,
+	filesLeft: number
+): number | null {
 	const first = samples[0];
 	const last = samples.at(-1);
 	if (!first || !last) return null;
@@ -83,11 +87,16 @@ export function stepEta(state: EtaState, input: EtaInput): EtaState {
 	let samples = state.samples;
 	const last = samples.at(-1);
 	// Fewer bytes than before: a file started over, or a row was cleared. Start again.
-	if (last && (input.bytesDone < last.bytes || input.filesDone < last.files || input.now < last.time)) {
+	if (
+		last &&
+		(input.bytesDone < last.bytes || input.filesDone < last.files || input.now < last.time)
+	) {
 		samples = [];
 	}
 	const oldest = input.now - ETA_WINDOW_MS;
-	const kept = samples.filter((sample, i) => i === samples.length - 1 || samples[i + 1].time > oldest);
+	const kept = samples.filter(
+		(sample, i) => i === samples.length - 1 || samples[i + 1].time > oldest
+	);
 	const next = [...kept, { time: input.now, bytes: input.bytesDone, files: input.filesDone }];
 	if (samples.length === 0) return { samples: next, shown: null, shownAt: input.now };
 	if (state.shown !== null && input.now - state.shownAt < ETA_REFRESH_MS) {
@@ -98,5 +107,9 @@ export function stepEta(state: EtaState, input: EtaInput): EtaState {
 	if (state.shown === null) return { samples: next, shown: fresh, shownAt: input.now };
 	// The shown value counts down, and moves part of the way to the new forecast.
 	const projected = Math.max(0, state.shown - (input.now - state.shownAt) / 1000);
-	return { samples: next, shown: projected + ETA_SMOOTHING * (fresh - projected), shownAt: input.now };
+	return {
+		samples: next,
+		shown: projected + ETA_SMOOTHING * (fresh - projected),
+		shownAt: input.now
+	};
 }

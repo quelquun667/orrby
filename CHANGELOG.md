@@ -10,6 +10,10 @@ published.
 
 ## [Unreleased]
 
+### Changed
+
+- Sending a folder of many small files is faster: a small file goes in one request, and 5 files go at once instead of 3 (1,100 files, 300 MB, no proxy in front: 31 s down to 16 s). The upload panel shows the time left for the whole upload.
+
 ## [1.7.0] - 2026-12-08
 
 An administrator can now choose who can use each component that people use.

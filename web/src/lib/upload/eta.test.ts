@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ETA_REFRESH_MS, ETA_START, ETA_WARMUP_MS, stepEta, type EtaState } from './eta.ts';
+import {
+	ETA_REFRESH_MS,
+	ETA_START,
+	ETA_WARMUP_MS,
+	forecast,
+	stepEta,
+	type EtaState
+} from './eta.ts';
 
 const KB = 1024;
 const MB = 1024 * KB;
@@ -45,7 +52,14 @@ function run(
 			bytesLeft += s.size - loaded;
 			filesLeft++;
 		}
-		state = stepEta(state, { now: t, bytesDone, filesDone, bytesLeft, filesLeft, moving: true });
+		state = stepEta(state, {
+			now: t,
+			bytesDone,
+			filesDone,
+			bytesLeft,
+			filesLeft,
+			moving: true
+		});
 		seen.push({ t, shown: state.shown, truth: (finish - t) / 1000 });
 	}
 	return seen;
@@ -53,14 +67,22 @@ function run(
 
 describe('stepEta', () => {
 	it('shows nothing during the first seconds of measuring', () => {
-		const seen = run(Array(200).fill(100 * KB), { fixedMs: 80, bytesPerSec: 10 * MB, parallel: 3 });
+		const seen = run(Array(200).fill(100 * KB), {
+			fixedMs: 80,
+			bytesPerSec: 10 * MB,
+			parallel: 3
+		});
 		for (const s of seen.filter((s) => s.t < ETA_WARMUP_MS)) expect(s.shown).toBeNull();
 		expect(seen.find((s) => s.t === ETA_WARMUP_MS + 1000)?.shown).not.toBeNull();
 	});
 
 	it('counts the fixed cost of each file, not only the bytes, for many small files', () => {
 		// 1,000 files of 50 KB: 80 ms each for the requests, 5 ms for the bytes.
-		const seen = run(Array(1000).fill(50 * KB), { fixedMs: 80, bytesPerSec: 10 * MB, parallel: 3 });
+		const seen = run(Array(1000).fill(50 * KB), {
+			fixedMs: 80,
+			bytesPerSec: 10 * MB,
+			parallel: 3
+		});
 		const at = seen.find((s) => s.t === 8000)!;
 		expect(at.shown).not.toBeNull();
 		// Within 15% of the truth; the bytes alone would say far less.
@@ -85,7 +107,11 @@ describe('stepEta', () => {
 	});
 
 	it('does not jump on every file: it changes at most every refresh, smoothly', () => {
-		const seen = run(Array(1000).fill(50 * KB), { fixedMs: 80, bytesPerSec: 10 * MB, parallel: 3 });
+		const seen = run(Array(1000).fill(50 * KB), {
+			fixedMs: 80,
+			bytesPerSec: 10 * MB,
+			parallel: 3
+		});
 		const shown = seen.filter((s) => s.shown !== null);
 		let changes = 0;
 		for (let i = 1; i < shown.length; i++) {
@@ -130,5 +156,15 @@ describe('stepEta', () => {
 			{ now: 1000, bytesDone: 10, filesDone: 1, bytesLeft: 0, filesLeft: 0, moving: false }
 		);
 		expect(state.shown).toBeNull();
+	});
+
+	it('lets the files left win over their bytes when they are smaller than the ones sent', () => {
+		// 10 s for 100 files of 500 KB (10 files/s, 5 MB/s); left: 300 files of 20 KB.
+		const samples = [
+			{ time: 0, bytes: 0, files: 0 },
+			{ time: 10_000, bytes: 100 * 500 * KB, files: 100 }
+		];
+		// The bytes alone would say about 1 s; the files say 30 s.
+		expect(forecast(samples, 300 * 20 * KB, 300)).toBeCloseTo(30, 5);
 	});
 });
