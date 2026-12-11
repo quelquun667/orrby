@@ -6,6 +6,7 @@
 	import PuzzleIcon from '@lucide/svelte/icons/puzzle';
 	import type { Snippet } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { copyText } from '#lib/clipboard.ts';
 	import type { AdminAddon } from '#lib/api/types.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { formatBytes } from '#lib/i18n/format.ts';
@@ -132,12 +133,11 @@
 
 	let copied = $state(false);
 	async function copyCommand() {
-		try {
-			await navigator.clipboard.writeText(TOOLS_COMMAND);
+		if (await copyText(TOOLS_COMMAND)) {
 			copied = true;
 			toast.success(m.addons_tools_copied());
 			setTimeout(() => (copied = false), 2000);
-		} catch {
+		} else {
 			toast.error(m.addons_tools_copy_failed());
 		}
 	}

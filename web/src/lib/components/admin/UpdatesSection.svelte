@@ -5,6 +5,7 @@
 	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
 	import { onDestroy, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { copyText } from '#lib/clipboard.ts';
 	import {
 		backupUrl,
 		binarySteps,
@@ -123,15 +124,14 @@
 	let copied = $state<string | null>(null);
 	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 	async function copy(id: string, command: string) {
-		try {
-			await navigator.clipboard.writeText(command);
+		if (await copyText(command)) {
 			copied = id;
 			toast.success(m.addons_tools_copied());
 			clearTimeout(copiedTimer);
 			copiedTimer = setTimeout(() => {
 				copied = null;
 			}, 2000);
-		} catch {
+		} else {
 			toast.error(m.addons_tools_copy_failed());
 		}
 	}
