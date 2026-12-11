@@ -1446,6 +1446,8 @@
 	"mount_watch_partial_todo": "Raise fs.inotify.max_user_watches on the server, then restart Orrby. Meanwhile a full scan every hour catches the changes.",
 	"mount_watch_unsupported": "Watching is not possible on this disk",
 	"mount_watch_unsupported_todo": "Nothing to fix: changes made from another computer show at the hourly scan, or when you open the folder. You can also start a scan.",
+	"move_kept_as": "Moved to {folder} as “{name}”",
+	"move_kept_as_many": "{count} items moved to {folder} under a new name: {names}",
 	"nav_admin": "Administration",
 	"nav_favorites": "Favorites",
 	"nav_home": "Home",
@@ -2224,8 +2226,6 @@
 	"toast_deleted_forever": "Deleted forever",
 	"toast_moved": "Moved to {folder}",
 	"toast_moved_many": "{count} items moved to {folder}",
-	"move_kept_as": "Moved to {folder} as “{name}”",
-	"move_kept_as_many": "{count} items moved to {folder} under a new name: {names}",
 	"toast_restored": "Restored",
 	"toast_restored_kept_in_trash": [
 		{

@@ -16,8 +16,8 @@ import type { MoveConflict } from '#lib/api/types.ts';
 import { conflictPrompt } from './conflict.svelte.ts';
 import { collectAnswers, type Choice, type Conflict } from './conflicts.ts';
 import { fileErrorMessage } from './errors.ts';
-import { explorer } from './explorer.svelte.ts';
-import type { FileEntry } from './model.ts';
+import { explorer, files } from './explorer.svelte.ts';
+import { neighbourAfterRemoval, type FileEntry } from './model.ts';
 
 /*
  * Moving one or more entries into a folder (#96). A name already taken there
@@ -32,6 +32,9 @@ const UNDO_MS = 5000;
 /** How long the "replaced" toast waits for a click on "See the trash" (actions.ts, REPLACED_MS). */
 const REPLACED_MS = 8000;
 
+/** The dialogs have closed by then (their exit animation is 200 ms, files.svelte.ts, LEAVE_MS). */
+const FOCUS_MS = 250;
+
 export type MovingEntry = Pick<
 	FileEntry,
 	'id' | 'parentId' | 'name' | 'kind' | 'bytes' | 'spaceId'
@@ -43,7 +46,31 @@ export function takenBy(error: unknown): MoveConflict | null {
 	return error.fields?.name === 'taken' && error.conflict ? error.conflict : null;
 }
 
+/**
+ * The item that holds the name now, when "Replace" named another one: 409
+ * `conflict_changed` (`replaceId` is no longer the item with that name), with
+ * the current item in `conflict`. The question is asked again for it.
+ */
+export function changedTo(error: unknown): MoveConflict | null {
+	if (!(error instanceof ApiError) || error.status !== 409) return null;
+	if ((error.code as string) !== 'conflict_changed') return null;
+	return error.conflict ?? null;
+}
+
 const onConflict = { replace: 'replace', keep: 'keep_both' } as const;
+
+/** How many times one name is asked again when it keeps changing hands. */
+const MAX_ASKS = 3;
+
+export interface MoveOptions {
+	/**
+	 * Called once, just before the first question: a dialog that chose the
+	 * target closes itself, so the question is not asked above it.
+	 */
+	onAsk?: () => void;
+	/** What had the focus when the move started, given back after the questions. */
+	opener?: HTMLElement | null;
+}
 
 /**
  * Moves entries into a folder (`id: null` is the space root), asking about
@@ -53,25 +80,30 @@ const onConflict = { replace: 'replace', keep: 'keep_both' } as const;
  */
 export async function moveEntries(
 	entries: readonly MovingEntry[],
-	target: { id: string | null; name: string }
+	target: { id: string | null; name: string },
+	options: MoveOptions = {}
 ): Promise<string | null> {
 	const moved: MovingEntry[] = [];
 	const asked: { entry: MovingEntry; conflict: Conflict }[] = [];
 	let failure: string | null = null;
+	// Where the focus goes if the row it was on leaves the list.
+	const neighbour = neighbourOf(entries);
+	let announced = false;
+	const ask = (conflict: Conflict, remaining: number) => {
+		if (!announced) {
+			announced = true;
+			options.onAsk?.();
+		}
+		return conflictPrompt.ask(conflict, remaining, 'move', options.opener);
+	};
 	for (const entry of entries) {
 		try {
 			await explorer.move(entry.id, target.id);
 			moved.push(entry);
 		} catch (error) {
 			const existing = takenBy(error);
-			if (existing) {
-				const incoming = {
-					name: entry.name,
-					isDir: entry.kind === 'folder',
-					size: entry.kind === 'folder' ? 0 : entry.bytes
-				};
-				asked.push({ entry, conflict: { incoming, existing } });
-			} else failure ??= fileErrorMessage(error);
+			if (existing) asked.push({ entry, conflict: conflictOf(entry, existing) });
+			else failure ??= fileErrorMessage(error);
 		}
 	}
 	const replaced: string[] = [];
@@ -79,17 +111,33 @@ export async function moveEntries(
 	if (asked.length > 0) {
 		const answers = await collectAnswers(
 			asked.map((a) => a.conflict),
-			(conflict, remaining) => conflictPrompt.ask(conflict, remaining, 'move')
+			ask
 		);
-		for (const { entry, conflict } of asked) {
-			const choice: Choice = answers.get(conflict.incoming.name) ?? 'skip';
-			if (choice === 'skip') continue;
-			try {
-				const node = await explorer.move(entry.id, target.id, onConflict[choice]);
-				if (choice === 'replace') replaced.push(conflict.existing.name);
-				else kept.push(node?.name ?? entry.name);
-			} catch (error) {
-				failure ??= fileErrorMessage(error);
+		for (const { entry, conflict: first } of asked) {
+			let conflict = first;
+			let choice: Choice = answers.get(conflict.incoming.name) ?? 'skip';
+			for (let tries = 1; choice !== 'skip'; tries++) {
+				try {
+					const node = await explorer.move(
+						entry.id,
+						target.id,
+						onConflict[choice],
+						// "Replace" is for the item the question showed.
+						choice === 'replace' ? conflict.existing.id : undefined
+					);
+					if (choice === 'replace') replaced.push(conflict.existing.name);
+					else kept.push(node?.name ?? entry.name);
+					break;
+				} catch (error) {
+					const now = changedTo(error);
+					if (!now || tries >= MAX_ASKS) {
+						failure ??= fileErrorMessage(error);
+						break;
+					}
+					// Another item holds the name now: the person is asked about that one.
+					conflict = conflictOf(entry, now);
+					choice = (await ask(conflict, 0)).choice;
+				}
 			}
 		}
 		if (replaced.length > 0) {
@@ -122,7 +170,49 @@ export async function moveEntries(
 					})
 		);
 	}
+	focusAfterMove(entries, neighbour);
 	return failure;
+}
+
+function conflictOf(entry: MovingEntry, existing: MoveConflict): Conflict {
+	return {
+		incoming: {
+			name: entry.name,
+			isDir: entry.kind === 'folder',
+			size: entry.kind === 'folder' ? 0 : entry.bytes
+		},
+		existing
+	};
+}
+
+/** The row next to the first moved one, outside the move: where the focus goes if it leaves. */
+function neighbourOf(entries: readonly MovingEntry[]): string | null {
+	if (entries.length === 0) return null;
+	const going = new Set(entries.map((entry) => entry.id));
+	const ids = files.visible
+		.map((entry) => entry.id)
+		.filter((id) => id === entries[0].id || !going.has(id));
+	return neighbourAfterRemoval(ids, entries[0].id);
+}
+
+/**
+ * After a move the focus is never left on the page: the dialogs that had it
+ * are closed and the row that had it may be gone. Once they have closed, a
+ * focus lost to the page goes to the first row that stayed (a skipped one),
+ * else to the row next to the moved ones, else to the list.
+ */
+function focusAfterMove(entries: readonly MovingEntry[], neighbour: string | null): void {
+	if (typeof document === 'undefined') return;
+	setTimeout(() => {
+		const active = document.activeElement;
+		if (active && active !== document.body && active.isConnected) return;
+		const row = (id: string | null) =>
+			id === null
+				? null
+				: document.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(id)}"]`);
+		const stayed = entries.find((entry) => row(entry.id) !== null);
+		(row(stayed?.id ?? null) ?? row(neighbour) ?? document.querySelector<HTMLElement>('[data-file-list]'))?.focus();
+	}, FOCUS_MS);
 }
 
 /** The toast of the plain moves, with an Undo that puts each back. */

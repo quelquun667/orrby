@@ -41,7 +41,7 @@ import { LEAVE_MS } from './files.svelte.ts';
 import { spaces } from './spaces.svelte.ts';
 import { isFolder, neighbourAfterRemoval, type FileEntry } from './model.ts';
 import { validateName } from './names.ts';
-import { moveEntries, type MovingEntry } from './move.ts';
+import { moveEntries, type MoveOptions, type MovingEntry } from './move.ts';
 
 /** How long the "moved to trash" toast waits for an Undo. */
 export const UNDO_MS = 5000;
@@ -193,7 +193,12 @@ export function startCreateFolder(): void {
 export function startMove(id: string, ids: readonly string[] = [id]): void {
 	if (isProvisional(id)) return;
 	shell.sheetOpen = false;
-	shell.moving = { id, ids: ids.filter((other) => !isProvisional(other)) };
+	const active = typeof document === 'undefined' ? null : document.activeElement;
+	shell.moving = {
+		id,
+		ids: ids.filter((other) => !isProvisional(other)),
+		opener: active instanceof HTMLElement && active !== document.body ? active : null
+	};
 }
 
 /**
@@ -297,13 +302,19 @@ function toastNameRefused(
 /**
  * Moves entries into a folder (`id: null` is the space root) and says so in
  * a toast with an Undo; a name taken there asks "Replace, Keep both or Skip"
- * (move.ts). Returns the reason in words when a move fails.
+ * (move.ts, `onAsk` is called before the first question). Returns the reason
+ * in words when a move fails.
  */
 export async function moveTo(
 	entries: MovingEntry | readonly MovingEntry[],
-	target: { id: string | null; name: string }
+	target: { id: string | null; name: string },
+	options?: MoveOptions
 ): Promise<string | null> {
-	return moveEntries(Array.isArray(entries) ? entries : [entries as MovingEntry], target);
+	return moveEntries(
+		Array.isArray(entries) ? entries : [entries as MovingEntry],
+		target,
+		options
+	);
 }
 
 /** Starts the download of a file: the browser follows the link, nothing is read into memory. */

@@ -24,10 +24,12 @@ class ConflictPrompt {
 	ask(
 		conflict: Conflict,
 		remaining: number,
-		kind: 'upload' | 'move' = 'upload'
+		kind: 'upload' | 'move' = 'upload',
+		opener?: HTMLElement | null
 	): Promise<Answer> {
 		if (this.current === null && typeof document !== 'undefined') {
-			const active = document.activeElement;
+			// A move that closed its own dialog first gives the element that opened it.
+			const active = opener ?? document.activeElement;
 			this.opener = active instanceof HTMLElement && active !== document.body ? active : null;
 		}
 		// A question still open is skipped, so nothing waits for ever.

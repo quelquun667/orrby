@@ -2,6 +2,7 @@
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import { untrack } from 'svelte';
+	import { toast } from 'svelte-sonner';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { focusFirstControl } from '#lib/components/ui/dialog/focus.ts';
@@ -87,11 +88,26 @@
 		if (!entry || !picker || block) return;
 		pending = true;
 		const folder = picker.path.at(-1)?.name ?? rootName;
-		error = await moveTo(entries.length > 0 ? entries : [entry], {
-			id: picker.currentId,
-			name: folder
-		});
+		// A question about a taken name closes this dialog first: it is asked alone.
+		let closed = false;
+		const failure = await moveTo(
+			entries.length > 0 ? entries : [entry],
+			{ id: picker.currentId, name: folder },
+			{
+				onAsk: () => {
+					closed = true;
+					shell.moving = null;
+				},
+				opener: shell.moving?.opener
+			}
+		);
 		pending = false;
+		if (closed) {
+			// The dialog is gone: a refusal after the questions is told in a toast.
+			if (failure) toast.error(failure);
+			return;
+		}
+		error = failure;
 		if (!error) shell.moving = null;
 	}
 </script>

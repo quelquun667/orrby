@@ -9,6 +9,7 @@
 import { validateName } from '#lib/files/names.ts';
 import { ApiError } from './client.ts';
 import type {
+	ErrorCode,
 	FieldErrors,
 	FileNode,
 	PathItem,
@@ -288,6 +289,18 @@ export function updateNode(
 		else if (moved && request.onConflict === 'replace') {
 			// Like the server: never a folder the moved node is in.
 			if (isInside(files, node.id, there.id)) throw validation({ onConflict: 'invalid' });
+			// "Replace" names the item the question showed; another one holds the name now.
+			const replaceId = (request as { replaceId?: string }).replaceId;
+			if (replaceId !== undefined && replaceId !== there.id) {
+				throw new ApiError(409, 'conflict_changed' as ErrorCode, 'The item with this name changed.', {
+					conflict: {
+						id: there.id,
+						name: there.name,
+						isDir: there.isDir,
+						size: there.isDir ? 0 : there.size
+					}
+				});
+			}
 			trashNode(files, spaceId, there.id, now);
 		} else {
 			const conflict = {

@@ -10,7 +10,8 @@ import type {
 	PathItem,
 	PlacedNode,
 	Space,
-	SpaceKind
+	SpaceKind,
+	UpdateNodeRequest
 } from '#lib/api/types.ts';
 import { session } from '#lib/auth/session.svelte.ts';
 import { getLocale } from '#lib/i18n/locale.ts';
@@ -899,17 +900,18 @@ export class Explorer {
 	async move(
 		id: string,
 		parentId: string | null,
-		onConflict?: 'replace' | 'keep_both'
+		onConflict?: 'replace' | 'keep_both',
+		replaceId?: string
 	): Promise<FileNode | null> {
 		if (isProvisional(id)) return null;
 		const op = this.#begin();
 		const taken = this.#takeOut(id);
 		let node: FileNode;
 		try {
-			({ node } = await this.api.updateNode(
-				id,
-				onConflict ? { parentId, onConflict } : { parentId }
-			));
+			const request: UpdateNodeRequest & { replaceId?: string } = onConflict
+				? { parentId, onConflict, ...(replaceId ? { replaceId } : {}) }
+				: { parentId };
+			({ node } = await this.api.updateNode(id, request));
 		} catch (error) {
 			if (taken && op.place === this.#place) this.#putBack(taken);
 			this.#end(op);

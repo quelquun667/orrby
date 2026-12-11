@@ -7,13 +7,16 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('$app/paths', () => ({ resolve: (route: string) => route }));
 
 import { ApiError } from '#lib/api/client.ts';
-import type { FileNode, MoveConflict } from '#lib/api/types.ts';
+import type { FileNode, MoveConflict, Space } from '#lib/api/types.ts';
 import { conflictPrompt } from '#lib/files/conflict.svelte.ts';
-import { explorer } from '#lib/files/explorer.svelte.ts';
+import { fileErrorMessage } from '#lib/files/errors.ts';
+import { explorer, files } from '#lib/files/explorer.svelte.ts';
 import type { FileEntry } from '#lib/files/model.ts';
 import { moveEntries } from '#lib/files/move.ts';
 import * as m from '#lib/paraglide/messages.js';
+import { shell } from '#lib/shell/shell.svelte.ts';
 import ConflictDialog from './ConflictDialog.svelte';
+import MoveDialog from './MoveDialog.svelte';
 
 /*
  * A move onto a taken name (#96): the upload's question, with the words of
@@ -74,13 +77,41 @@ async function settle() {
 	}
 }
 
+/** The rows of the explorer, as the page draws them: what the focus can land on. */
+function drawList(ids: string[]): Record<string, HTMLButtonElement> {
+	const list = document.createElement('section');
+	list.setAttribute('data-file-list', '');
+	list.tabIndex = -1;
+	const rows: Record<string, HTMLButtonElement> = {};
+	for (const id of ids) {
+		const row = document.createElement('button');
+		row.setAttribute('data-entry-id', id);
+		list.append(row);
+		rows[id] = row;
+	}
+	document.body.append(list);
+	files.setEntries(ids.map((id) => entry(id, id + '.txt')));
+	return rows;
+}
+
+/** What `explorer.move` does to the page when it works: the row leaves the list. */
+function rowLeaves(id: string) {
+	document.querySelector(`[data-entry-id="${id}"]`)?.remove();
+}
+
+const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 let host: object;
 beforeEach(() => {
 	host = mount(ConflictDialog, { target: document.body });
 });
-afterEach(() => {
+afterEach(async () => {
+	// The focus of the move that just ended is placed after a short delay (move.ts): let it pass.
+	await later(300);
 	unmount(host);
 	conflictPrompt.current = null;
+	files.setEntries([]);
+	shell.moving = null;
 	vi.restoreAllMocks();
 	say.mockClear();
 	say.error.mockClear();
@@ -99,7 +130,7 @@ describe('a move onto a taken name', () => {
 		expect(document.activeElement).toBe(footer()[1]);
 		footer()[1].click();
 		expect(await done).toBeNull();
-		expect(move).toHaveBeenLastCalledWith('a', 'dest', 'keep_both');
+		expect(move).toHaveBeenLastCalledWith('a', 'dest', 'keep_both', undefined);
 		expect(say).toHaveBeenCalledWith(m.move_kept_as({ folder: 'Dest', name: 'a (2).txt' }));
 	});
 
@@ -128,7 +159,9 @@ describe('a move onto a taken name', () => {
 		await done;
 		expect(ask).toHaveBeenCalledTimes(1);
 		expect(ask.mock.calls[0][2]).toBe('move');
-		for (const id of ['a', 'b', 'c']) expect(move).toHaveBeenCalledWith(id, 'dest', 'replace');
+		for (const id of ['a', 'b', 'c']) {
+			expect(move).toHaveBeenCalledWith(id, 'dest', 'replace', `there-${id}.txt`);
+		}
 		expect(say.mock.calls.at(-1)![0]).toBe(m.conflict_replaced_many({ count: 3 }));
 	});
 
@@ -176,5 +209,248 @@ describe('a move onto a taken name', () => {
 		await settle();
 		expect(dialog()).toBeNull();
 		expect(document.activeElement).toBe(opener);
+	});
+});
+
+describe('the question of a move', () => {
+	it('calls onAsk once, before the first question, and not for a move without conflict', async () => {
+		serverWithConflicts();
+		const onAsk = vi.fn(() => expect(dialog()).toBeNull());
+		const done = moveEntries([entry('a', 'a.txt'), entry('b', 'b.txt')], target, { onAsk });
+		await settle();
+		expect(onAsk).toHaveBeenCalledTimes(1);
+		footer()[2].click();
+		await settle();
+		footer()[2].click();
+		await done;
+		expect(onAsk).toHaveBeenCalledTimes(1);
+
+		vi.restoreAllMocks();
+		vi.spyOn(explorer, 'move').mockResolvedValue(node('a', 'a.txt'));
+		const quiet = vi.fn();
+		await moveEntries([entry('a', 'a.txt')], target, { onAsk: quiet });
+		expect(quiet).not.toHaveBeenCalled();
+	});
+
+	it('Replace names the item the question showed (replaceId)', async () => {
+		const move = serverWithConflicts();
+		const done = moveEntries([entry('a', 'a.txt')], target);
+		await settle();
+		footer()[0].click();
+		await done;
+		expect(move).toHaveBeenLastCalledWith('a', 'dest', 'replace', 'there-a.txt');
+	});
+
+	it('Keep both sends no replaceId', async () => {
+		const move = serverWithConflicts();
+		const done = moveEntries([entry('a', 'a.txt')], target);
+		await settle();
+		footer()[1].click();
+		await done;
+		expect(move).toHaveBeenLastCalledWith('a', 'dest', 'keep_both', undefined);
+	});
+
+	it('asks again for the item that holds the name now (409 conflict_changed)', async () => {
+		const newer: MoveConflict = { id: 'there-newer', name: 'a.txt', isDir: true, size: 0 };
+		const move = vi
+			.spyOn(explorer, 'move')
+			.mockImplementation(async (id, _parent, choice, replaceId) => {
+				if (!choice) throw taken('a.txt');
+				if (choice === 'replace' && replaceId === 'there-a.txt') {
+					throw new ApiError(409, 'conflict_changed' as never, 'changed', { conflict: newer });
+				}
+				return node(id, 'a.txt');
+			});
+		const done = moveEntries([entry('a', 'a.txt')], target);
+		await settle();
+		footer()[0].click();
+		await settle();
+		// The question is back, now about a folder, and nothing was said yet.
+		expect(dialog()?.textContent).toContain(m.conflict_title({ name: 'a.txt' }));
+		expect(dialog()?.textContent).toContain(m.conflict_folder_warning({ name: 'a.txt' }));
+		expect(say).not.toHaveBeenCalled();
+		footer()[0].click();
+		expect(await done).toBeNull();
+		expect(move).toHaveBeenLastCalledWith('a', 'dest', 'replace', 'there-newer');
+		expect(say.mock.calls.at(-1)![0]).toBe(m.conflict_replaced({ name: 'a.txt' }));
+	});
+
+	it('Skip on the new question leaves the item where it is', async () => {
+		const newer: MoveConflict = { id: 'there-newer', name: 'a.txt', isDir: false, size: 3 };
+		vi.spyOn(explorer, 'move').mockImplementation(async (_id, _parent, choice) => {
+			if (!choice) throw taken('a.txt');
+			throw new ApiError(409, 'conflict_changed' as never, 'changed', { conflict: newer });
+		});
+		const done = moveEntries([entry('a', 'a.txt')], target);
+		await settle();
+		footer()[0].click();
+		await settle();
+		footer()[2].click();
+		expect(await done).toBeNull();
+		expect(say).not.toHaveBeenCalled();
+		expect(say.error).not.toHaveBeenCalled();
+	});
+
+	it('opens for a refusal that carries the item, and not for one that does not', async () => {
+		// A name taken by an item the list shows: the question (the server now fills `conflict`).
+		serverWithConflicts();
+		const done = moveEntries([entry('a', 'a.txt')], target);
+		await settle();
+		expect(dialog()).not.toBeNull();
+		footer()[2].click();
+		await done;
+		vi.restoreAllMocks();
+		// Taken, but nothing to show: the reason in words, no question.
+		vi.spyOn(explorer, 'move').mockRejectedValue(
+			new ApiError(422, 'validation', 'taken', { fields: { name: 'taken' } })
+		);
+		const failure = await moveEntries([entry('b', 'b.txt')], target);
+		expect(failure).toBe(fileErrorMessage(new ApiError(422, 'validation', 'taken', { fields: { name: 'taken' } })));
+		expect(failure).not.toBeNull();
+		expect(dialog()).toBeNull();
+	});
+});
+
+describe('the focus after a move', () => {
+	function serverThatMoves(conflicts: Set<string>) {
+		return vi
+			.spyOn(explorer, 'move')
+			.mockImplementation(async (id: string, _parent: string | null, choice?: string) => {
+				if (conflicts.has(id) && !choice) throw taken(id + '.txt');
+				rowLeaves(id);
+				return node(id, id + '.txt');
+			});
+	}
+
+	it('goes to the next row when a plain move took the row away', async () => {
+		const rows = drawList(['a', 'b', 'c']);
+		rows.a.focus();
+		serverThatMoves(new Set());
+		await moveEntries([entry('a', 'a.txt')], target);
+		await later(350);
+		expect(document.activeElement).toBe(rows.b);
+	});
+
+	it('goes to the next row after Replace, the row it started from being gone', async () => {
+		const rows = drawList(['a', 'b', 'c']);
+		rows.a.focus();
+		serverThatMoves(new Set(['a']));
+		const done = moveEntries([entry('a', 'a.txt')], target, { opener: rows.a });
+		await settle();
+		footer()[0].click();
+		await done;
+		await later(350);
+		expect(document.activeElement).toBe(rows.b);
+	});
+
+	it('goes to the next row after Keep both', async () => {
+		const rows = drawList(['a', 'b', 'c']);
+		rows.a.focus();
+		serverThatMoves(new Set(['a']));
+		const done = moveEntries([entry('a', 'a.txt')], target, { opener: rows.a });
+		await settle();
+		footer()[1].click();
+		await done;
+		await later(350);
+		expect(document.activeElement).toBe(rows.b);
+	});
+
+	it('goes to the row before it when the last row moved', async () => {
+		const rows = drawList(['a', 'b', 'c']);
+		rows.c.focus();
+		serverThatMoves(new Set());
+		await moveEntries([entry('c', 'c.txt')], target);
+		await later(350);
+		expect(document.activeElement).toBe(rows.b);
+	});
+
+	it('skips the other moved rows when it looks for a neighbour', async () => {
+		const rows = drawList(['a', 'b', 'c']);
+		rows.a.focus();
+		serverThatMoves(new Set());
+		await moveEntries([entry('a', 'a.txt'), entry('b', 'b.txt')], target);
+		await later(350);
+		expect(document.activeElement).toBe(rows.c);
+	});
+
+	it('stays on the row that was skipped', async () => {
+		const rows = drawList(['a', 'b']);
+		rows.a.focus();
+		serverThatMoves(new Set(['a']));
+		const done = moveEntries([entry('a', 'a.txt')], target, { opener: rows.a });
+		await settle();
+		footer()[2].click();
+		await done;
+		await later(350);
+		expect(document.activeElement).toBe(rows.a);
+	});
+
+	it('goes to the list when no row is left', async () => {
+		const rows = drawList(['a']);
+		rows.a.focus();
+		serverThatMoves(new Set());
+		await moveEntries([entry('a', 'a.txt')], target);
+		await later(350);
+		expect(document.activeElement).toBe(document.querySelector('[data-file-list]'));
+	});
+
+	it('never leaves the focus on the page when the opener is gone', async () => {
+		const rows = drawList(['a', 'b']);
+		rows.a.focus();
+		serverThatMoves(new Set(['a']));
+		const done = moveEntries([entry('a', 'a.txt')], target, { opener: rows.a });
+		await settle();
+		footer()[0].click();
+		await done;
+		await later(350);
+		expect(document.activeElement).not.toBe(document.body);
+	});
+});
+
+describe('"Move to..." and the question', () => {
+	const space = { id: 1, kind: 'personal', name: 'Mine' } as Space;
+
+	it('closes before the first question, tells a later refusal in a toast', async () => {
+		const row = (id: string) => ({ ...entry(id, id + '.txt'), parentId: 'src' }) as FileEntry;
+		files.setEntries([row('a'), row('b')]);
+		explorer.space = space;
+		vi.spyOn(explorer.api, 'listRoot').mockResolvedValue({
+			space,
+			folder: null,
+			path: [],
+			access: 'write',
+			children: []
+		} as never);
+		const opener = document.createElement('button');
+		document.body.append(opener);
+		opener.focus();
+		const dlg = mount(MoveDialog, { target: document.body });
+		shell.moving = { id: 'a', ids: ['a', 'b'], opener };
+		await settle();
+		const moveHere = () =>
+			[...document.querySelectorAll<HTMLButtonElement>('[data-slot="dialog-footer"] button')].at(
+				-1
+			)!;
+		expect(moveHere().disabled).toBe(false);
+		vi.spyOn(explorer, 'move').mockImplementation(async (_id, _parent, choice) => {
+			if (!choice) throw taken('a.txt');
+			throw new ApiError(403, 'forbidden', 'no');
+		});
+		moveHere().click();
+		await settle();
+		// The question is alone: the choice of folder is gone.
+		expect(shell.moving).toBeNull();
+		const open = document.querySelectorAll('[role="dialog"][data-state="open"]');
+		expect(open).toHaveLength(1);
+		expect(open[0].textContent).toContain(m.conflict_title({ name: 'a.txt' }));
+		expect(open[0].textContent).not.toContain(m.action_move_here());
+		// Apply to all would settle both: answer each.
+		footer()[0].click();
+		await settle();
+		footer()[0].click();
+		await settle();
+		expect(say.error).toHaveBeenCalledWith(m.err_file_forbidden());
+		unmount(dlg);
+		explorer.space = null;
 	});
 });
