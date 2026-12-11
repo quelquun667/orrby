@@ -35,9 +35,6 @@ const (
 	// maxCopyIDs is how many top-level items one request copies: their ids
 	// and choices fit in a task's params (tasks.MaxParams).
 	maxCopyIDs = 80
-	// maxCopyNodes is how many nodes one request copies at most, the
-	// selected ones included (as WebDAV's maxOps).
-	maxCopyNodes = 20000
 	// A copy of at most copySyncFiles files and copySyncBytes bytes is made
 	// in the request (coordinator's decision, 2026-12-11).
 	copySyncFiles = 100
@@ -54,6 +51,10 @@ const (
 	// copyKindName is the kind of a copy's task.
 	copyKindName = "files.copy"
 )
+
+// maxCopyNodes is how many nodes one request copies at most, the selected
+// ones included (as WebDAV's maxOps); tests lower it.
+var maxCopyNodes = 20000
 
 var (
 	errCopyIDs = &apiError{status: http.StatusBadRequest, code: "bad_request",
