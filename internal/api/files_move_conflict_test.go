@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -211,6 +212,119 @@ func TestMoveConflictReplaceRefusals(t *testing.T) {
 		wantError(t, rec, http.StatusForbidden, "forbidden")
 		if got := m.snapshot(); got != before {
 			t.Errorf("a replace in a read-only space changed something:\n%s\n%s", before, got)
+		}
+	})
+}
+
+// TestMoveConflictNamesWhatTheListingShows: the refusal names the item there
+// exactly when the folder's listing shows it. A hidden item (s.txt) is not
+// named; an item listed without any right on it (r.txt, its inheritance
+// cut) is, and "replace" still refuses to trash it. Nothing changes.
+func TestMoveConflictNamesWhatTheListingShows(t *testing.T) {
+	t.Parallel()
+	f := newFilesTest(t)
+	f.newTeamSpace()
+	f.addNode("d", 200, "", "Dest", true)
+	f.addFile("hid", 200, "d", "s.txt", "secret")
+	f.cutInheritance("hid")
+	f.exec(`UPDATE nodes SET hidden_without_access = 1 WHERE id = 'hid'`)
+	f.addFile("ref", 200, "d", "r.txt", "refused")
+	f.cutInheritance("ref")
+	f.addFile("mine", 200, "", "s.txt", "x")
+	f.addFile("mine-r", 200, "", "r.txt", "x")
+	rec := f.do(http.MethodGet, "/api/v1/nodes/d/children", nil, withCookie(f.alexC))
+	wantStatus(t, rec, http.StatusOK)
+	if got := names(decodeAs[childrenResponse](t, rec).Children); got != "r.txt" {
+		t.Fatalf("Dest lists %q, want r.txt only", got)
+	}
+	for _, c := range []struct {
+		id   string
+		want *conflictJSON
+	}{
+		{"mine", nil},
+		{"mine-r", &conflictJSON{ID: "ref", Name: "r.txt", Size: 7}},
+	} {
+		move := func(body map[string]any) *httptest.ResponseRecorder {
+			return f.do(http.MethodPatch, "/api/v1/nodes/"+c.id, body, withCookie(f.alexC))
+		}
+		d := wantError(t, move(map[string]any{"parentId": "d"}), http.StatusUnprocessableEntity, "validation")
+		if (d.Conflict == nil) != (c.want == nil) || (c.want != nil && *d.Conflict != *c.want) {
+			t.Errorf("%s: conflict %+v, want %+v", c.id, d.Conflict, c.want)
+		}
+		before := f.snapshot()
+		rec := move(map[string]any{"parentId": "d", "onConflict": "replace"})
+		wantError(t, rec, http.StatusForbidden, "forbidden")
+		if strings.Contains(rec.Body.String(), "secret") || strings.Contains(rec.Body.String(), `"conflict"`) {
+			t.Errorf("%s: replace body %s", c.id, rec.Body)
+		}
+		if got := f.snapshot(); got != before {
+			t.Errorf("%s: a refused replace changed something", c.id)
+		}
+	}
+}
+
+// TestMoveConflictReplaceFolderWithClosedSub: replacing a folder trashes it
+// whole, so a folder holding a subfolder hidden from the caller, or one they
+// only read, is refused as DELETE refuses it. Nothing changes.
+func TestMoveConflictReplaceFolderWithClosedSub(t *testing.T) {
+	t.Parallel()
+	for _, level := range []string{"hidden", "read"} {
+		t.Run(level, func(t *testing.T) {
+			t.Parallel()
+			f := newFilesTest(t)
+			f.newTeamSpace()
+			f.addNode("d", 200, "", "Dest", true)
+			f.addNode("box", 200, "d", "Box", true)
+			f.addNode("sub", 200, "box", "Sub", true)
+			f.cutInheritance("sub")
+			if level == "hidden" {
+				f.exec(`UPDATE nodes SET hidden_without_access = 1 WHERE id = 'sub'`)
+			} else {
+				f.grant("sub", "read")
+			}
+			f.addNode("mybox", 200, "", "Box", true)
+			before := f.snapshot()
+			wantError(t, f.do(http.MethodPatch, "/api/v1/nodes/mybox", map[string]any{"parentId": "d", "onConflict": "replace"},
+				withCookie(f.alexC)), http.StatusForbidden, "forbidden")
+			if got := f.snapshot(); got != before {
+				t.Error("a refused replace changed something")
+			}
+			wantError(t, f.do(http.MethodDelete, "/api/v1/nodes/box", nil, withCookie(f.alexC)), http.StatusForbidden, "forbidden")
+		})
+	}
+}
+
+// TestMoveConflictReplaceID: "replace" with replaceId trashes that item;
+// when another item holds the name now, 409 conflict_changed names it and
+// nothing changes. replaceId without "replace" is refused.
+func TestMoveConflictReplaceID(t *testing.T) {
+	t.Parallel()
+	eachAge(t, func(t *testing.T, m *moveConflictTest) {
+		d := wantError(t, m.move("mine", map[string]any{"parentId": "dest", "onConflict": "keep_both", "replaceId": "there"}),
+			http.StatusUnprocessableEntity, "validation")
+		if d.Fields["replaceId"] != "invalid" {
+			t.Errorf("replaceId with keep_both: fields %v", d.Fields)
+		}
+		// The item the question showed is renamed, another takes its name.
+		m.exec(`UPDATE nodes SET name = 'b.txt' WHERE id = 'there'`)
+		m.add("other", m.alexSpace, "dest", "a.txt", false, "other!!!")
+		before := m.snapshot()
+		d = wantError(t, m.move("mine", map[string]any{"parentId": "dest", "onConflict": "replace", "replaceId": "there"}),
+			http.StatusConflict, "conflict_changed")
+		if d.Conflict == nil || *d.Conflict != (conflictJSON{ID: "other", Name: "a.txt", Size: 8}) {
+			t.Errorf("conflict %+v, want the 8-byte a.txt other", d.Conflict)
+		}
+		if got := m.snapshot(); got != before {
+			t.Errorf("a changed conflict changed something:\n%s\n%s", before, got)
+		}
+		// Asked again with the item now there: it goes, b.txt stays.
+		wantStatus(t, m.move("mine", map[string]any{"parentId": "dest", "onConflict": "replace", "replaceId": "other"}),
+			http.StatusOK)
+		if !m.deletedAt("other").Valid || m.deletedAt("there").Valid {
+			t.Errorf("trashed: other %v, there %v; want other only", m.deletedAt("other").Valid, m.deletedAt("there").Valid)
+		}
+		if name, parent := m.placeOf("mine"); name != "a.txt" || parent != "dest" {
+			t.Errorf("mine is %q in %q", name, parent)
 		}
 	})
 }

@@ -261,6 +261,9 @@ export type ServerErrorCode =
 	| 'addon_sso_not_configured'
 	| 'rescue_admin'
 	| 'conflict_stale'
+	// 1.8 (#96): 409, PATCH /nodes/{id} with `onConflict: replace` and a
+	// `replaceId` that no longer holds the name; `conflict` is the item there now.
+	| 'conflict_changed'
 	| 'link_from_settings'
 	// v0.7, the account's single sign-on (internal/api/sso_link.go).
 	| 'sso_off'
@@ -485,7 +488,7 @@ export interface ApiErrorBody {
 		message: string;
 		/** Only with `validation`. */
 		fields?: FieldErrors;
-		/** 1.8, only with a move's `validation` `name: taken` (PATCH /nodes/{id}): the item already there, when the caller sees it. */
+		/** 1.8, only with a move's `validation` `name: taken` (PATCH /nodes/{id}): the item already there, when the folder's listing shows it; and with `conflict_changed`: the item there now. */
 		conflict?: MoveConflict;
 		/** Only with `storage_test_failed`: the S3 findings (`s3.*`). */
 		findings?: CheckFinding[];
@@ -1914,6 +1917,13 @@ export interface UpdateNodeRequest {
 	 * 422 `onConflict: invalid`.
 	 */
 	onConflict?: 'error' | 'replace' | 'keep_both';
+	/**
+	 * 1.8, with `onConflict: replace` only (else 422 `replaceId: invalid`):
+	 * the `id` of the `conflict` the refusal named. When another item holds
+	 * the name now: 409 `conflict_changed` with that item in `conflict`, and
+	 * nothing moves. Absent: whatever holds the name goes to the trash.
+	 */
+	replaceId?: string;
 }
 
 /** The item that already holds a name a move asked for (`ApiErrorBody`). `size` is 0 for a folder. */
