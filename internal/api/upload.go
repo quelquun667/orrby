@@ -522,6 +522,9 @@ func (s *Server) serveTus(next http.Handler, w http.ResponseWriter, r *http.Requ
 		}
 		slot := &createSlot{}
 		defer s.endCreation(slot)
+		// Runs before endCreation: a person who cancels while the file is on its way in
+		// the creation request leaves nothing behind.
+		defer s.abandonCreation(r.Context(), slot)
 		r = r.WithContext(context.WithValue(r.Context(), createSlotKey{}, slot))
 		kept = func() string { return s.keptUpload(slot) }
 	case id != "" && (r.Method == http.MethodHead || r.Method == http.MethodPatch || r.Method == http.MethodDelete):
@@ -1344,6 +1347,24 @@ func (s *Server) endCreation(slot *createSlot) {
 	default:
 		p.creating = false
 	}
+}
+
+// abandonCreation deletes the upload a creation request made when the client
+// left before the request ended (the person cancelled, the network dropped) and
+// the upload is not complete: the client never saw its Location, so nobody could
+// continue it, and it would sit in the upload folder until the cleaning of idle
+// uploads. A complete one is a file the client sent whole: the finish decides.
+func (s *Server) abandonCreation(ctx context.Context, slot *createSlot) {
+	if slot.id == "" || ctx.Err() == nil {
+		return
+	}
+	// The request context is cancelled: the deletion must not be.
+	ctx = context.WithoutCancel(ctx)
+	info, err := s.uploadInfo(ctx, slot.id)
+	if err != nil || uploadComplete(info) {
+		return
+	}
+	s.removeUpload(ctx, s.uploadFiles(slot.id))
 }
 
 // uploadFiles is the info of the upload id as far as its files go.

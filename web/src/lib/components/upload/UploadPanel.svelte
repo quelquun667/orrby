@@ -31,6 +31,7 @@
 	import { taskErrorText } from '#lib/tasks/error-text.ts';
 	import { resultHref } from '#lib/tasks/show.ts';
 	import { panelSummaryText } from '#lib/tasks/summary-text.ts';
+	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Progress } from '#lib/components/ui/progress/index.ts';
 	import * as Sheet from '#lib/components/ui/sheet/index.ts';
@@ -54,6 +55,11 @@
 		action_retry,
 		upload_action_for,
 		upload_action_restart,
+		upload_cancel_all,
+		upload_cancel_all_keep,
+		upload_cancel_all_sent,
+		upload_cancel_all_sent_none,
+		upload_cancel_all_title,
 		upload_clear,
 		upload_collapse,
 		upload_duration_hm,
@@ -273,6 +279,14 @@
 		}
 	}
 
+	// "Cancel all": shown while a file is queued, sending or paused, after a question.
+	let cancelAllOpen = $state(false);
+	const canCancelAll = $derived(summary.active > 0);
+	$effect(() => {
+		// Everything ended while the question was open: nothing left to cancel.
+		if (!canCancelAll) cancelAllOpen = false;
+	});
+
 	function clearFinished(): void {
 		uploads.clearFinished();
 		activity.clearFinished();
@@ -313,6 +327,18 @@
 
 <!-- Politely announced: a change of quarter, a file done or failed. -->
 <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
+
+{#snippet cancelAllButton()}
+	<Button
+		variant="ghost"
+		size="sm"
+		class="pointer-coarse:min-h-11"
+		data-testid="cancel-all"
+		onclick={() => (cancelAllOpen = true)}
+	>
+		{upload_cancel_all()}
+	</Button>
+{/snippet}
 
 {#snippet iconButton(text: string, onclick: () => void, icon: typeof XIcon)}
 	{@const Icon = icon}
@@ -561,6 +587,9 @@
 					<Sheet.Title class="min-w-0 flex-1 truncate text-base font-semibold">
 						{activity_title()}
 					</Sheet.Title>
+					{#if canCancelAll}
+						{@render cancelAllButton()}
+					{/if}
 					{#if hasFinished}
 						<Button variant="ghost" size="sm" onclick={clearFinished}>
 							{activity_clear_done()}
@@ -624,6 +653,9 @@
 						/>
 					{/if}
 				</button>
+				{#if canCancelAll}
+					{@render cancelAllButton()}
+				{/if}
 				{#if hasFinished}
 					{@render iconButton(activity_clear_done(), clearFinished, ListXIcon)}
 				{/if}
@@ -635,3 +667,16 @@
 		</section>
 	{/if}
 {/if}
+
+<ConfirmDialog
+	bind:open={cancelAllOpen}
+	title={upload_cancel_all_title({ count: summary.active })}
+	description={summary.done > 0
+		? upload_cancel_all_sent({ count: summary.done })
+		: upload_cancel_all_sent_none()}
+	confirmLabel={upload_cancel_all()}
+	cancelLabel={upload_cancel_all_keep()}
+	onconfirm={() => {
+		void uploads.cancelAll();
+	}}
+/>

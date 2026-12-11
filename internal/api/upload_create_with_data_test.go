@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -69,3 +71,50 @@ func TestCreateWithDataRefusedGivesNoLocation(t *testing.T) {
 		t.Errorf("Location = %q on a refusal, want none", loc)
 	}
 }
+
+// leavingBody gives the first bytes of a request body, then leaves: it cancels
+// the request, as a browser does when the person cancels the upload, and fails.
+type leavingBody struct {
+	first  string
+	cancel context.CancelFunc
+	read   bool
+}
+
+func (b *leavingBody) Read(p []byte) (int, error) {
+	if !b.read {
+		b.read = true
+		return copy(p, b.first), nil
+	}
+	b.cancel()
+	return 0, io.ErrUnexpectedEOF
+}
+
+// A client that leaves while the file is on its way in the creation request
+// leaves nothing in the upload folder or in the index of uploads.
+func TestCreateWithDataLeftHalfwayLeavesNothing(t *testing.T) {
+	t.Parallel()
+	u := newUploadEnv(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	leave := func(r *http.Request) {
+		r.Body = &leavingBody{first: "he", cancel: cancel}
+		*r = *r.WithContext(ctx)
+	}
+	u.do(http.MethodPost, uploadBasePath, nil, tusOpts(u.alexC,
+		withHeader("Upload-Length", "5000"),
+		withHeader("Upload-Metadata", u.alexMeta("half.txt")),
+		withHeader("Content-Type", "application/offset+octet-stream"),
+		leave,
+	)...)
+	if left := filesIn(t, u.srv.uploadDir); len(left) != 0 {
+		t.Errorf("upload files left after the client left: %v", left)
+	}
+	u.srv.uploads.mu.Lock()
+	n := len(u.srv.uploads.pending)
+	u.srv.uploads.mu.Unlock()
+	if n != 0 {
+		t.Errorf("%d uploads still in the index, want 0", n)
+	}
+}
+
+func (b *leavingBody) Close() error { return nil }

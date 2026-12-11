@@ -13,6 +13,7 @@
 		title,
 		description,
 		confirmLabel,
+		cancelLabel,
 		extra,
 		onconfirm
 	}: {
@@ -20,6 +21,8 @@
 		title: string;
 		description: string;
 		confirmLabel: string;
+		/** The label of the safe answer, where "Cancel" would be taken for the action itself. */
+		cancelLabel?: string;
 		/** A second sentence under the description (what else the action takes with it). */
 		extra?: string;
 		onconfirm: () => Promise<void> | void;
@@ -55,7 +58,7 @@
 		</Dialog.Header>
 		<Dialog.Footer>
 			<Dialog.Close class={buttonVariants({ variant: 'ghost' })} bind:ref={cancelButton}>
-				{action_cancel()}
+				{cancelLabel ?? action_cancel()}
 			</Dialog.Close>
 			<Button variant="destructive" disabled={pending} onclick={confirm}>
 				{confirmLabel}
