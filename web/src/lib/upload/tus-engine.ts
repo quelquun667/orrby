@@ -97,7 +97,7 @@ function statusOf(error: Error): number {
 
 /**
  * Whether the server has finished the upload at `url`: a HEAD on a finished
- * upload answers 204 with `Orrby-Node-Id` (the id of the file it made); on
+ * upload answers 2xx (200) with `Orrby-Node-Id` (the id of the file it made); on
  * one still going it has no such header, and on one that was ended, 404.
  * Null when it is not finished, or cannot be told.
  */
@@ -110,7 +110,8 @@ export async function finishedNodeId(
 		const request = httpStack.createRequest('HEAD', url);
 		request.setHeader('Tus-Resumable', '1.0.0');
 		const response = await request.send(null);
-		if (response.getStatus() !== 204) return null;
+		const status = response.getStatus();
+		if (status < 200 || status > 299) return null;
 		return response.getHeader(UPLOAD_NODE_HEADER) || null;
 	} catch {
 		return null;

@@ -63,7 +63,8 @@ async function show(count: number) {
 }
 
 const button = () => document.querySelector<HTMLButtonElement>('[data-testid="cancel-all"]');
-const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"], [role="dialog"]');
+// The question, not the sheet under it (a sheet is a dialog too).
+const dialog = () => document.querySelector<HTMLElement>('[data-slot="dialog-content"]');
 
 beforeEach(() => {
 	engine.ended = 0;
@@ -179,15 +180,109 @@ describe('Cancel all, on a computer', () => {
 	});
 });
 
+/**
+ * What a browser would hit at the middle of the screen among the layers of
+ * dialogs and sheets: the highest `z-N` class wins, and at an equal one the
+ * layer later in the page. jsdom has no layout, so this reads the real classes
+ * of the rendered layers, which is where the phone defect was (a question
+ * under the sheet it was asked from, the sheet answering the taps).
+ */
+function topLayer(): Element | undefined {
+	const layers = [
+		...document.querySelectorAll(
+			'[data-slot="dialog-content"], [data-slot="sheet-content"], [data-slot="dialog-overlay"]'
+		)
+	];
+	const order = [...document.querySelectorAll('*')];
+	const z = (element: Element) =>
+		Number(/(?:^|\s)z-(\d+)(?:\s|$)/.exec(element.getAttribute('class') ?? '')?.[1] ?? 0);
+	return layers.sort((a, b) => z(b) - z(a) || order.indexOf(b) - order.indexOf(a))[0];
+}
+
 describe('Cancel all, on a phone', () => {
-	it('is in the header of the opened list', async () => {
+	async function openSheet(count: number) {
 		vi.spyOn(shell, 'isPhone', 'get').mockReturnValue(true);
-		await show(5);
-		expect(button()).toBeNull();
+		await show(count);
 		document
 			.querySelector<HTMLButtonElement>('button[aria-label^="' + m.activity_open() + '"]')!
 			.click();
 		await settle();
+	}
+
+	it('is in the header of the opened list', async () => {
+		await openSheet(5);
 		expect(button()?.textContent?.trim()).toBe(m.upload_cancel_all());
+	});
+
+	it('asks above the sheet it was asked from, with the focus on "Keep uploading"', async () => {
+		await openSheet(6);
+		expect(document.querySelector('[data-slot="sheet-content"]')).not.toBeNull();
+		button()!.click();
+		await settle();
+		const box = dialog()!;
+		expect(box).not.toBeNull();
+		// What is hit at the middle of the question is the question, not the sheet.
+		expect(box.contains(topLayer()!)).toBe(true);
+		const keep = box.querySelector<HTMLButtonElement>('[data-slot="dialog-footer"] button')!;
+		expect(keep.textContent?.trim()).toBe(m.upload_cancel_all_keep());
+		expect(document.activeElement).toBe(keep);
+	});
+
+	it('cancels from the question, and the focus stays inside the sheet', async () => {
+		await openSheet(6);
+		button()!.click();
+		await settle();
+		dialog()!
+			.querySelectorAll<HTMLButtonElement>('[data-slot="dialog-footer"] button')[1]
+			.click();
+		await settle();
+		expect(uploads.tasks.every((task) => task.status === 'cancelled')).toBe(true);
+		expect(dialog()).toBeNull();
+		const sheet = document.querySelector('[data-slot="sheet-content"]')!;
+		expect(sheet.contains(document.activeElement)).toBe(true);
+	});
+});
+
+describe('the time left for all the files, in words', () => {
+	const total = (seconds: number) => {
+		uploads.timeLeft = seconds;
+		flushSync();
+		const lead = m.upload_total_left({ time: '1', count: 2 }).split(' ')[0];
+		return [...document.querySelectorAll('span')]
+			.filter((span) => span.children.length === 0)
+			.map((span) => span.textContent?.trim() ?? '')
+			.find((text) => text.startsWith(lead));
+	};
+	const say = (time: string, count: number) => m.upload_total_left({ time, count });
+
+	it('uses the singular for one unit and the plural beyond', async () => {
+		await show(3);
+		expect(total(60)).toBe(say(m.upload_duration_m({ minutes: 1 }), 1));
+		expect(total(1)).toBe(say(m.upload_duration_s({ seconds: 1 }), 1));
+		expect(total(45)).toBe(say(m.upload_duration_s({ seconds: 45 }), 45));
+		expect(total(61)).toBe(say(m.upload_duration_m({ minutes: 2 }), 2));
+		expect(total(3900)).toBe(say(m.upload_duration_hm({ hours: 1, minutes: 5 }), 2));
+	});
+
+	it('is "restante" for one minute or one second in French, and "restantes" beyond', () => {
+		expect(m.upload_total_left({ time: '1 min', count: 1 }, { locale: 'fr' })).toBe(
+			'Environ 1 min restante'
+		);
+		expect(m.upload_total_left({ time: '1 s', count: 1 }, { locale: 'fr' })).toBe(
+			'Environ 1 s restante'
+		);
+		expect(m.upload_total_left({ time: '2 min', count: 2 }, { locale: 'fr' })).toBe(
+			'Environ 2 min restantes'
+		);
+		expect(m.upload_total_left({ time: '1 h 5 min', count: 2 }, { locale: 'fr' })).toBe(
+			'Environ 1 h 5 min restantes'
+		);
+		// English does not change with the count.
+		expect(m.upload_total_left({ time: '1 min', count: 1 }, { locale: 'en' })).toBe(
+			'About 1 min left'
+		);
+		expect(m.upload_total_left({ time: '2 min', count: 2 }, { locale: 'en' })).toBe(
+			'About 2 min left'
+		);
 	});
 });

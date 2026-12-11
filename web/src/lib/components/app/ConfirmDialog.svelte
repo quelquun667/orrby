@@ -32,9 +32,10 @@
 	let cancelButton = $state<HTMLButtonElement | null>(null);
 
 	// Focus goes to Cancel once bits-ui has recorded the opener, so Escape and
-	// the buttons give focus back to it.
-	function focusCancel(event: Event) {
-		event.preventDefault();
+	// the buttons give focus back to it. The event is not stopped: bits-ui's own
+	// choice (the first button) is Cancel too, and it leaves the focus where it
+	// is once it is inside the dialog, so stopping it changed nothing.
+	function focusCancel() {
 		cancelButton?.focus();
 	}
 

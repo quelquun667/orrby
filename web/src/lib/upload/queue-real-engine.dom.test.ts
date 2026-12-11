@@ -119,9 +119,9 @@ describe('a big file sending when everything is cancelled', () => {
 		};
 	}
 
-	it('is a sent file when the server finished it before the end (the DELETE says 404, the HEAD says done)', async () => {
+	it('is a sent file when the server finished it before the end (the DELETE says 404, the HEAD says 200 with the node id)', async () => {
 		const uploads = queue();
-		serve({ delete: 404, head: () => [204, { [UPLOAD_NODE_HEADER]: 'node-1' }] });
+		serve({ delete: 404, head: () => [200, { [UPLOAD_NODE_HEADER]: 'node-1' }] });
 		uploads.enqueue([{ file: file(DATA_IN_CREATION_MAX + 1), relativePath: 'a.bin' }], {
 			spaceId: 1,
 			parentId: null
@@ -162,7 +162,7 @@ describe('a big file sending when everything is cancelled', () => {
 
 	it('is cancelled too when the HEAD says the upload is not finished (no node id)', async () => {
 		const uploads = queue();
-		serve({ delete: 404, head: () => [204, {}] });
+		serve({ delete: 404, head: () => [200, {}] });
 		uploads.enqueue([{ file: file(DATA_IN_CREATION_MAX + 1), relativePath: 'a.bin' }], {
 			spaceId: 1,
 			parentId: null
