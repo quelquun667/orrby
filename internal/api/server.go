@@ -374,7 +374,9 @@ type Server struct {
 	homeMemo homeMemo
 	// storageMemo keeps the answers of the Storage page (storage_report.go);
 	// storageBudget bounds the reading of one of them (0: storageBudgetDefault).
-	storageMemo   storageMemo
+	storageMemo storageMemo
+	// blobRetry: a retry of the queue of deletes is set (blobs.go).
+	blobRetry     atomic.Bool
 	storageBudget time.Duration
 	// usedBytesWait is how long a request that lists spaces waits for their
 	// passes (0: usedBytesPatience); tests that need the figure wait longer.

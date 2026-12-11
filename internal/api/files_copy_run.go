@@ -50,6 +50,7 @@ import (
 
 	"github.com/quelquun667/orrby/internal/db/store"
 	"github.com/quelquun667/orrby/internal/files"
+	"github.com/quelquun667/orrby/internal/inflight"
 	"github.com/quelquun667/orrby/internal/quota"
 	"github.com/quelquun667/orrby/internal/space"
 	"github.com/quelquun667/orrby/internal/storage"
@@ -134,6 +135,14 @@ type copyReport struct {
 	// Kept names the top-level items a copy cancelled or failed left in
 	// place, as they are named when Cleanup ran.
 	Kept []string `json:"kept,omitempty"`
+	// Count, Target and Source say what is copied where, for the title in
+	// Activity, from the queue on (copyHeadOf): how many top-level items,
+	// the target folder's name (empty at a space root: SpaceID names it),
+	// and the name of the only item. A copy whose caller may not list the
+	// target (Blind) names no item: the target and the count only.
+	Count  int    `json:"count,omitempty"`
+	Target string `json:"target,omitempty"`
+	Source string `json:"source,omitempty"`
 	// Partial, internal, holds the top-level items committed by the chunks
 	// of a copy not finished.
 	Partial []string `json:"partial,omitempty"`
@@ -230,8 +239,30 @@ type copyRun struct {
 func (s *Server) newCopyRun(user store.User, plan copyPlan, id string, taskID int64, progress func(float64)) *copyRun {
 	return &copyRun{s: s, user: user, plan: plan, id: id, taskID: taskID, progress: progress,
 		newID: map[string]string{}, made: make([]store.Node, len(plan.tops)), childCount: map[string]int64{},
-		rep: copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}, Planned: plan.files, Blind: plan.blind(),
-			SpaceID: plan.target.Space.ID}}
+		rep: copyHeadOf(plan)}
+}
+
+// copyHeadOf is the report of plan before anything is copied: what every
+// report of its task starts from (the title's words, the space, the files
+// planned).
+func copyHeadOf(plan copyPlan) copyReport {
+	rep := copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}, Planned: plan.files, Blind: plan.blind(),
+		SpaceID: plan.target.Space.ID, Count: len(plan.tops)}
+	if plan.target.Folder != nil {
+		rep.Target = plan.target.Folder.Name
+	}
+	if len(plan.tops) == 1 && !rep.Blind {
+		rep.Source = plan.tops[0].src.Node.Name
+	}
+	return rep
+}
+
+// head is the part of r's report every result of its task keeps.
+func (r *copyRun) head() copyReport {
+	rep := copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}}
+	rep.Planned, rep.SpaceID, rep.Blind = r.rep.Planned, r.rep.SpaceID, r.rep.Blind
+	rep.Count, rep.Target, rep.Source = r.rep.Count, r.rep.Target, r.rep.Source
+	return rep
 }
 
 // do makes the copy: reserved, written, committed. On failure what it
@@ -249,6 +280,11 @@ func (r *copyRun) do(ctx context.Context) error {
 	}
 	if err != nil {
 		r.forget(context.WithoutCancel(ctx))
+		if errors.Is(err, storage.ErrUnavailable) {
+			// The storage that failed the copy also failed the deletes of
+			// its objects: the queue is tried again soon, not in an hour.
+			r.s.retryBlobDeletesLater()
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -265,13 +301,48 @@ func (r *copyRun) do(ctx context.Context) error {
 	return nil
 }
 
-// forget deletes the objects written and not committed, with their intents.
+// copyForgetWait is how long a task's run waits for the deletes of the
+// objects it drops: its cancel shows once Run and Cleanup returned, and a
+// slow storage must not hold it (the deletes go on behind; the queue keeps
+// what fails).
+const copyForgetWait = 200 * time.Millisecond
+
+// forget deletes the objects written and not committed, with their intents:
+// all queued in one transaction, then deleted with one wait at most (one
+// per object before, each a transaction and a delete: the cancel of a chunk
+// of 2,000 nodes showed after 30 to 72 s, and a storage down held a run
+// 1 s per object, ESS98).
 func (r *copyRun) forget(ctx context.Context) {
-	for _, k := range r.keys {
-		r.s.abandonObject(ctx, k)
+	if len(r.keys) == 0 {
+		return
+	}
+	// A cleanup: it runs even when the request's session ended (#352).
+	ctx = inflight.Cleanup(ctx)
+	dctx, cancel := context.WithTimeout(ctx, uploadFinishTimeout)
+	defer cancel()
+	keys := r.keys
+	r.keys = nil
+	err := r.s.withTx(dctx, func(q *store.Queries) error {
+		for _, k := range keys {
+			if err := intentToPendingDelete(dctx, q, k, r.s.now()); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	for _, k := range keys {
 		r.s.endStoring(k)
 	}
-	r.keys = nil
+	if err != nil {
+		// The intents stay: the hourly sweep (sweepIntents) queues them.
+		r.s.logger.ErrorContext(ctx, "copy: queue the delete of unused objects", "count", len(keys), "error", err.Error())
+		return
+	}
+	wait := blobDeleteWait
+	if r.taskID != 0 {
+		wait = copyForgetWait
+	}
+	r.s.deleteQueuedBlobsWithin(dctx, keys, wait)
 }
 
 // topsJSON is the copies of the top-level items, in the order asked.
@@ -316,6 +387,12 @@ func (r *copyRun) toManaged(ctx context.Context) error {
 		for _, it := range part {
 			if it.n.IsDir {
 				continue
+			}
+			// A cancel or a stop acts between two files, not at the end of
+			// the chunk (30 to 72 s for 2,000 nodes, ESS98): the chunk is
+			// dropped, its objects go by forget.
+			if err := ctx.Err(); err != nil {
+				return err
 			}
 			c, ok, err := r.copyFile(ctx, it.top, it.n)
 			if err != nil {
@@ -754,6 +831,9 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 				}
 				continue
 			}
+			if err := ctx.Err(); err != nil {
+				return err // a cancel acts between two files
+			}
 			if err := r.stageFile(ctx, stages[i], i, n, rel[n.ID]); err != nil {
 				return err
 			}
@@ -865,8 +945,8 @@ func (r *copyRun) notePlaced(ctx context.Context, p copyPlaced) {
 	if r.taskID == 0 {
 		return
 	}
-	rep := copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}, Planned: r.rep.Planned, Placed: r.placed,
-		SpaceID: r.rep.SpaceID, Blind: r.rep.Blind}
+	rep := r.head()
+	rep.Placed = r.placed
 	for _, pl := range r.placed {
 		rep.Copied += pl.Copied
 		rep.Bytes += pl.Bytes

@@ -169,7 +169,7 @@ func TestCopyCutThenAgain(t *testing.T) {
 				if err != nil || rep.Copied != 2 || rep.Planned != 7 || fmt.Sprint(rep.Kept) != "[Docs (2)]" {
 					t.Errorf("result %+v (%v), want 2 of 7 kept in Docs (2)", rep, err)
 				}
-				if err := c.runCopy(t.Context(), task); taskCode(err) != "failed" || !errors.Is(err, errCopyCut) {
+				if err := c.runCopy(t.Context(), task); taskCode(err) != "interrupted" || !errors.Is(err, errCopyCut) {
 					t.Fatalf("the run after a stop: %v", err)
 				}
 				if n := c.n(`SELECT count(*) FROM nodes WHERE parent_id = 'dest'`); n != 2 || c.deletedAt("old").Valid {

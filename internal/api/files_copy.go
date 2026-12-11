@@ -14,6 +14,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -595,6 +596,11 @@ func (s *Server) copyNodes(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.writeTaskError(w, r, err)
 		return
+	}
+	// Activity names the copy from now on: what goes where.
+	if head := copyHeadOf(plan); s.setCopyHead(ctx, t.ID, head, true) {
+		body, _ := json.Marshal(head) //nolint:errchkjson // plain struct
+		t.Result = sql.NullString{String: string(body), Valid: true}
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"task": s.taskView(ctx, user, t)})
 }

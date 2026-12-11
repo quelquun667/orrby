@@ -69,6 +69,11 @@ func (k copyKind) Run(ctx context.Context, t addon.Task, progress func(float64))
 		return addon.TaskResult{}, copyTaskError(err)
 	}
 	run := s.newCopyRun(user, plan, copyTaskID(t.ID), t.ID, progress)
+	if was.Count == 0 && len(was.Placed) == 0 {
+		// A run with no result yet (a Retry empties it): the title's
+		// words, before anything is copied.
+		s.setCopyHead(ctx, t.ID, run.rep, false)
+	}
 	if isMounted(plan.target.Space) {
 		// A stop may have cut a run after it put some items in place:
 		// they stay, and the others are copied.
@@ -91,6 +96,24 @@ func (k copyKind) Run(ctx context.Context, t addon.Task, progress func(float64))
 		}
 	}
 	return addon.TaskResult{OutputNodeID: p.Parent}, nil
+}
+
+// setCopyHead writes head as the result of task taskID, only over none
+// when onlyOverNone (the queue's: a run already started keeps its own).
+func (s *Server) setCopyHead(ctx context.Context, taskID int64, head copyReport, onlyOverNone bool) bool {
+	body, _ := json.Marshal(head) //nolint:errchkjson // plain struct
+	query := `UPDATE tasks SET result = ? WHERE id = ?`
+	if onlyOverNone {
+		query += ` AND result IS NULL`
+	}
+	bg := context.WithoutCancel(ctx)
+	out, err := s.db.ExecContext(bg, query, string(body), taskID)
+	if err != nil {
+		s.logger.ErrorContext(bg, "copy: record the title", slog.Int64("task", taskID), slog.String("error", err.Error()))
+		return false
+	}
+	n, err := out.RowsAffected()
+	return err == nil && n == 1
 }
 
 // copyResult reads task taskID's report as its runs left it (empty when
@@ -165,6 +188,10 @@ func copyTaskError(err error) error {
 		code = "space_offline"
 	case errors.Is(err, errCopyTooLarge):
 		code = "copy_too_large"
+	case errors.Is(err, errCopyCut):
+		// Its own code: Activity says a restart cut it and what it kept
+		// (ESS98, weak 3).
+		code = "interrupted"
 	}
 	return &addon.TaskError{Code: code, Err: err}
 }

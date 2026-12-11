@@ -266,11 +266,20 @@ func TestCopyStopBetweenTwoRenamesInARealMountedSpace(t *testing.T) {
 	if got := c.top(); fmt.Sprint(got) != "[Docs]" {
 		t.Fatalf("after the stop the root holds %v; want Docs alone", got)
 	}
+	// The result of the cut run names its space (notePlaced): "Show" of
+	// the run after leads there (CV98, 2).
+	if rep, err := c.srv.copyResult(t.Context(), task.ID); err != nil || rep.SpaceID != c.mount || len(rep.Placed) != 1 {
+		t.Errorf("result after the cut %+v (%v); want space %d, one item placed", rep, err, c.mount)
+	}
 	copyStagerFor = old
 
 	task.Attempt = 2
 	if err := (copyKind{s: c.srv}).Cleanup(t.Context(), task); err != nil {
 		t.Fatal(err)
+	}
+	// Cleanup names the item placed before the cut (CV98, 1).
+	if rep, err := c.srv.copyResult(t.Context(), task.ID); err != nil || fmt.Sprint(rep.Kept) != "[Docs]" || rep.SpaceID != c.mount {
+		t.Errorf("result after the cleanup %+v (%v); want Docs kept, space %d", rep, err, c.mount)
 	}
 	c.noStage()
 	if _, err := (copyKind{s: c.srv}).Run(t.Context(), task, func(float64) {}); err != nil {
