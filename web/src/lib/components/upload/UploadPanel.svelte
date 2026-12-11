@@ -24,6 +24,7 @@
 		quarter,
 		resultName,
 		taskActions,
+		copyRootSpace,
 		taskPercent,
 		taskSummary
 	} from '#lib/tasks/model.ts';
@@ -225,13 +226,15 @@
 	function showResult(task: Task): void {
 		const out = task.output;
 		const href = taskResultHref(task, spaces.list);
-		if (!out || !href) return;
+		const spaceId = out ? out.spaceId : copyRootSpace(task);
+		if (!href || spaceId === null) return;
 		sheetOpen = false;
 		// The folder may be kept from before the result was made: ask for it again.
-		// A copy's output is the folder it went to; a conversion's, a file in its folder.
+		// A copy's output is the folder it went to (none for a space root); a
+		// conversion's, a file in its folder.
 		explorer.invalidate({
-			spaceId: out.spaceId,
-			parentId: task.kind === COPY_KIND ? out.id : out.parentId
+			spaceId,
+			parentId: out ? (task.kind === COPY_KIND ? out.id : out.parentId) : null
 		});
 		// The address is resolved by taskResultHref (nav.ts), with the query added.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve

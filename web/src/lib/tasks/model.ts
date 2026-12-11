@@ -47,8 +47,18 @@ export function taskPercent(task: Pick<Task, 'progress'>): number {
 	return Math.min(100, Math.max(0, Math.floor(task.progress * 100)));
 }
 
+/**
+ * The space a copy (`files.copy`) to a space root went to: such a copy has no
+ * `output` (a root is no folder), its result names the space. Null otherwise.
+ */
+export function copyRootSpace(task: Pick<Task, 'kind' | 'output' | 'result'>): number | null {
+	if (task.kind !== 'files.copy' || task.output) return null;
+	const id = (task.result as { spaceId?: unknown } | null | undefined)?.spaceId;
+	return typeof id === 'number' ? id : null;
+}
+
 /** The buttons of a row: Cancel while it moves, Retry once failed, Show once done with a result. */
-export function taskActions(task: Pick<Task, 'state' | 'output'>): {
+export function taskActions(task: Pick<Task, 'state' | 'output' | 'kind' | 'result'>): {
 	cancel: boolean;
 	retry: boolean;
 	show: boolean;
@@ -58,7 +68,7 @@ export function taskActions(task: Pick<Task, 'state' | 'output'>): {
 	return {
 		cancel: active,
 		retry: task.state === 'failed',
-		show: task.state === 'done' && task.output !== null,
+		show: task.state === 'done' && (task.output !== null || copyRootSpace(task) !== null),
 		clear: !active
 	};
 }

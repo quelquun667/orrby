@@ -1984,6 +1984,8 @@ export interface CopyReport {
 	items: { id: string; name: string }[];
 	skipped: { name: string; reason: string }[];
 	more: number;
+	/** The space copied to: a copy to its root has no `output`, "Show" leads there. */
+	spaceId?: number;
 	/** How many files the copy was to make (1.8: a copy cut keeps `copied` of them). */
 	planned?: number;
 	/**

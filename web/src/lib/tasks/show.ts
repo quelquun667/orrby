@@ -1,5 +1,6 @@
 import type { CopyReport, Space, Task, TaskNode } from '#lib/api/types.ts';
 import { placeHref } from '#lib/files/nav.ts';
+import { copyRootSpace } from './model.ts';
 
 /**
  * The folder of a task's result, with the result selected: "My files" at
@@ -24,13 +25,15 @@ export function taskResultHref(
 	spaces: readonly Pick<Space, 'id' | 'kind'>[]
 ): string | null {
 	const out = task.output;
-	if (!out) return null;
-	if (task.kind !== 'files.copy') return resultHref(out, spaces);
-	const space = spaces.find((candidate) => candidate.id === out.spaceId) ?? {
-		id: out.spaceId,
+	if (out && task.kind !== 'files.copy') return resultHref(out, spaces);
+	// A copy to a space root has no output: its result names the space.
+	const spaceId = out ? out.spaceId : copyRootSpace(task);
+	if (spaceId === null) return null;
+	const space = spaces.find((candidate) => candidate.id === spaceId) ?? {
+		id: spaceId,
 		kind: 'mounted' as const
 	};
 	const first = (task.result as Partial<CopyReport> | undefined)?.items?.[0];
-	const folder = placeHref(space, out.id);
+	const folder = placeHref(space, out ? out.id : null);
 	return first ? `${folder}?select=${encodeURIComponent(first.id)}` : folder;
 }

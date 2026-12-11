@@ -239,6 +239,16 @@ func TestCopyChunks(t *testing.T) {
 	if !row.Result.Valid || len(row.Result.String) == 0 || strings.Contains(row.Result.String, "partial") {
 		t.Errorf("result %q", row.Result.String)
 	}
+	// A copy to a space root has no output node: its result names the
+	// space, for "Show" (C7 of REV98-C).
+	root := c.queueCopy(copyRequest{IDs: []string{"f0"}, SpaceID: c.alexSpace})
+	copyBeforeCommit = nil
+	if err := c.runCopy(t.Context(), root); err != nil {
+		t.Fatal(err)
+	}
+	if rep, _ := c.srv.copyResult(t.Context(), root.ID); rep.SpaceID != c.alexSpace || len(rep.Items) != 1 {
+		t.Errorf("result of a copy to the root: %+v", rep)
+	}
 }
 
 // A copy being made that someone trashes stops at its next chunk

@@ -125,6 +125,9 @@ type copyReport struct {
 	Items   []copyItemJSON `json:"items"`
 	Skipped []copySkipJSON `json:"skipped"`
 	More    int            `json:"more"`
+	// SpaceID is the target's space: a copy to a space root has no output
+	// node, and "Show" leads there (C7 of REV98-C).
+	SpaceID int64 `json:"spaceId,omitempty"`
 	// Planned is how many files the copy was to make: one cut keeps Copied
 	// of them.
 	Planned int `json:"planned"`
@@ -227,7 +230,8 @@ type copyRun struct {
 func (s *Server) newCopyRun(user store.User, plan copyPlan, id string, taskID int64, progress func(float64)) *copyRun {
 	return &copyRun{s: s, user: user, plan: plan, id: id, taskID: taskID, progress: progress,
 		newID: map[string]string{}, made: make([]store.Node, len(plan.tops)), childCount: map[string]int64{},
-		rep: copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}, Planned: plan.files, Blind: plan.blind()}}
+		rep: copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}, Planned: plan.files, Blind: plan.blind(),
+			SpaceID: plan.target.Space.ID}}
 }
 
 // do makes the copy: reserved, written, committed. On failure what it
@@ -854,7 +858,8 @@ func (r *copyRun) notePlaced(ctx context.Context, p copyPlaced) {
 	if r.taskID == 0 {
 		return
 	}
-	rep := copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}, Planned: r.rep.Planned, Placed: r.placed}
+	rep := copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}, Planned: r.rep.Planned, Placed: r.placed,
+		SpaceID: r.rep.SpaceID, Blind: r.rep.Blind}
 	for _, pl := range r.placed {
 		rep.Copied += pl.Copied
 		rep.Bytes += pl.Bytes
