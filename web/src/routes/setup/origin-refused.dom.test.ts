@@ -21,7 +21,8 @@ const refused = () =>
 	new ApiError(403, 'forbidden', 'Cross-origin request refused.', {
 		details: { reason: 'cross_origin' }
 	});
-const help = 'https://github.com/quelquun667/orrby/blob/main/docs/installation.md#nginx-proxy-manager';
+const help =
+	'https://github.com/quelquun667/orrby/blob/main/docs/installation.md#nginx-proxy-manager';
 
 let instance: object | null = null;
 

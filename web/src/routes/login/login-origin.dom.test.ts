@@ -23,7 +23,8 @@ const refused = () =>
 	});
 /** A server before the reason existed (1.7.0): the same refusal without it. */
 const refusedByOldServer = () => new ApiError(403, 'forbidden', 'Cross-origin request refused.');
-const help = 'https://github.com/quelquun667/orrby/blob/main/docs/installation.md#nginx-proxy-manager';
+const help =
+	'https://github.com/quelquun667/orrby/blob/main/docs/installation.md#nginx-proxy-manager';
 
 let mounted: object[] = [];
 
