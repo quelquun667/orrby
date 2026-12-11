@@ -1069,6 +1069,8 @@ GET /api/v1/setup/restore response .download.error.conflict.id string
 GET /api/v1/setup/restore response .download.error.conflict.isDir boolean
 GET /api/v1/setup/restore response .download.error.conflict.name string
 GET /api/v1/setup/restore response .download.error.conflict.size number
+GET /api/v1/setup/restore response .download.error.conflicts array optional
+GET /api/v1/setup/restore response .download.error.conflicts[] custom(api.copyConflictJSON)
 GET /api/v1/setup/restore response .download.error.fields object optional
 GET /api/v1/setup/restore response .download.error.fields.* string
 GET /api/v1/setup/restore response .download.error.findings array optional
@@ -1078,6 +1080,7 @@ GET /api/v1/setup/restore response .download.error.findings[].params object opti
 GET /api/v1/setup/restore response .download.error.findings[].params.* any
 GET /api/v1/setup/restore response .download.error.findings[].reason string optional
 GET /api/v1/setup/restore response .download.error.findings[].status string
+GET /api/v1/setup/restore response .download.error.limit number optional
 GET /api/v1/setup/restore response .download.error.message string
 GET /api/v1/setup/restore response .download.error.reason string optional
 GET /api/v1/setup/restore response .download.state string
@@ -1103,6 +1106,8 @@ GET /api/v1/setup/restore response .job.error.conflict.id string
 GET /api/v1/setup/restore response .job.error.conflict.isDir boolean
 GET /api/v1/setup/restore response .job.error.conflict.name string
 GET /api/v1/setup/restore response .job.error.conflict.size number
+GET /api/v1/setup/restore response .job.error.conflicts array optional
+GET /api/v1/setup/restore response .job.error.conflicts[] custom(api.copyConflictJSON)
 GET /api/v1/setup/restore response .job.error.fields object optional
 GET /api/v1/setup/restore response .job.error.fields.* string
 GET /api/v1/setup/restore response .job.error.findings array optional
@@ -1112,6 +1117,7 @@ GET /api/v1/setup/restore response .job.error.findings[].params object optional
 GET /api/v1/setup/restore response .job.error.findings[].params.* any
 GET /api/v1/setup/restore response .job.error.findings[].reason string optional
 GET /api/v1/setup/restore response .job.error.findings[].status string
+GET /api/v1/setup/restore response .job.error.limit number optional
 GET /api/v1/setup/restore response .job.error.message string
 GET /api/v1/setup/restore response .job.error.reason string optional
 GET /api/v1/setup/restore response .job.objects_done number
@@ -2430,6 +2436,51 @@ POST /api/v1/nodes response .node.shared boolean
 POST /api/v1/nodes response .node.size number
 POST /api/v1/nodes response .node.spaceId number
 POST /api/v1/nodes response .node.thumbnail string
+POST /api/v1/nodes/copy request . object
+POST /api/v1/nodes/copy request .ids array
+POST /api/v1/nodes/copy request .ids[] string
+POST /api/v1/nodes/copy request .onConflict object
+POST /api/v1/nodes/copy request .onConflict.* string
+POST /api/v1/nodes/copy request .parentId string nullable
+POST /api/v1/nodes/copy request .spaceId number
+POST /api/v1/nodes/copy response . object
+POST /api/v1/nodes/copy response .nodes array
+POST /api/v1/nodes/copy response .nodes[] object
+POST /api/v1/nodes/copy response .nodes[].childCount number nullable optional
+POST /api/v1/nodes/copy response .nodes[].createdAt string optional
+POST /api/v1/nodes/copy response .nodes[].favorite boolean
+POST /api/v1/nodes/copy response .nodes[].id string
+POST /api/v1/nodes/copy response .nodes[].isDir boolean
+POST /api/v1/nodes/copy response .nodes[].linkedByMe boolean
+POST /api/v1/nodes/copy response .nodes[].mime string
+POST /api/v1/nodes/copy response .nodes[].modifiedAt string optional
+POST /api/v1/nodes/copy response .nodes[].name string
+POST /api/v1/nodes/copy response .nodes[].parentId string nullable
+POST /api/v1/nodes/copy response .nodes[].passage boolean optional
+POST /api/v1/nodes/copy response .nodes[].shared boolean
+POST /api/v1/nodes/copy response .nodes[].size number
+POST /api/v1/nodes/copy response .nodes[].spaceId number
+POST /api/v1/nodes/copy response .nodes[].thumbnail string
+POST /api/v1/nodes/copy response .task object
+POST /api/v1/nodes/copy response .task.createdAt number
+POST /api/v1/nodes/copy response .task.errorCode string nullable
+POST /api/v1/nodes/copy response .task.finishedAt number nullable
+POST /api/v1/nodes/copy response .task.id number
+POST /api/v1/nodes/copy response .task.input object nullable
+POST /api/v1/nodes/copy response .task.input.id string
+POST /api/v1/nodes/copy response .task.input.name string
+POST /api/v1/nodes/copy response .task.input.parentId string nullable
+POST /api/v1/nodes/copy response .task.input.spaceId number
+POST /api/v1/nodes/copy response .task.kind string
+POST /api/v1/nodes/copy response .task.output object nullable
+POST /api/v1/nodes/copy response .task.output.id string
+POST /api/v1/nodes/copy response .task.output.name string
+POST /api/v1/nodes/copy response .task.output.parentId string nullable
+POST /api/v1/nodes/copy response .task.output.spaceId number
+POST /api/v1/nodes/copy response .task.progress number
+POST /api/v1/nodes/copy response .task.result any optional
+POST /api/v1/nodes/copy response .task.startedAt number nullable
+POST /api/v1/nodes/copy response .task.state string
 POST /api/v1/nodes/{id}/restore response . object
 POST /api/v1/nodes/{id}/restore response .node object
 POST /api/v1/nodes/{id}/restore response .node.childCount number nullable optional
@@ -3031,6 +3082,8 @@ error body .error.conflict.id string
 error body .error.conflict.isDir boolean
 error body .error.conflict.name string
 error body .error.conflict.size number
+error body .error.conflicts array optional
+error body .error.conflicts[] custom(api.copyConflictJSON)
 error body .error.fields object optional
 error body .error.fields.* string
 error body .error.findings array optional
@@ -3040,6 +3093,7 @@ error body .error.findings[].params object optional
 error body .error.findings[].params.* any
 error body .error.findings[].reason string optional
 error body .error.findings[].status string
+error body .error.limit number optional
 error body .error.message string
 error body .error.reason string optional
 error busy
@@ -3052,6 +3106,7 @@ error confirm_required
 error conflict
 error conflict_changed
 error conflict_stale
+error copy_too_large
 error cross_site
 error directory_unavailable
 error export_disabled
@@ -3144,6 +3199,8 @@ error wrong_password
 error zip_too_large
 map (*Server).adminUserAccess items
 map (*Server).applyHeldSync report
+map (*Server).copyNodes nodes
+map (*Server).copyNodes task
 map (*Server).createLink link
 map (*Server).createLink url
 map (*Server).createOwnToken secret
@@ -3353,6 +3410,7 @@ route POST /api/v1/auth/logout
 route POST /api/v1/links
 route POST /api/v1/links/{id}/disable
 route POST /api/v1/nodes
+route POST /api/v1/nodes/copy
 route POST /api/v1/nodes/{id}/restore
 route POST /api/v1/public/{token}/password
 route POST /api/v1/setup

@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -393,5 +394,150 @@ func TestS3MinioAbortStaleSparesRunningPuts(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(uploads, want) {
 		t.Fatalf("uploads left %v, want %v (the running one and the foreign ones)", uploads, want)
+	}
+}
+
+// The service copies the object itself: same bytes, nothing replaced,
+// nothing left behind.
+func TestS3MinioCopy(t *testing.T) {
+	t.Parallel()
+	cfg := minioConfig(t)
+	s, err := NewS3(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := make([]byte, 3<<20+5)
+	_, _ = rand.Read(data)
+	src := uuid.NewString()
+	if _, err := s.Put(t.Context(), src, bytes.NewReader(data)); err != nil {
+		t.Fatal(err)
+	}
+	dst := uuid.NewString()
+	if n, err := s.Copy(t.Context(), src, dst); err != nil || n != int64(len(data)) {
+		t.Fatalf("Copy = %d, %v", n, err)
+	}
+	if got := readAll(t, s, dst); !bytes.Equal(got, data) {
+		t.Error("the copy differs from the source")
+	}
+	if _, err := s.Copy(t.Context(), src, dst); !errors.Is(err, os.ErrExist) {
+		t.Errorf("Copy onto an existing key = %v, want fs.ErrExist", err)
+	}
+	if _, err := s.Copy(t.Context(), uuid.NewString(), uuid.NewString()); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Copy of a missing key = %v, want ErrNotFound", err)
+	}
+	objects, uploads := leftovers(t, adminClient(t, cfg), cfg.Bucket)
+	if len(objects) != 2 || len(uploads) != 0 {
+		t.Errorf("bucket holds %v and uploads %v, want the source and the copy", objects, uploads)
+	}
+}
+
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
+// TestS3MinioCopyMeasure measures the copies of the 1.8.0 contract on a
+// real service: 2,000 objects of 16 KiB copied 4 at a time, then one object
+// of 6 GiB, copied in parts (above CopyObject's 5 GiB). Long and heavy: only
+// with ORRBY_TEST_S3_COPY_MEASURE=1 (the 6 GiB object takes 6 GiB of the
+// service's disk twice, unless it compresses).
+func TestS3MinioCopyMeasure(t *testing.T) {
+	if os.Getenv("ORRBY_TEST_S3_COPY_MEASURE") == "" {
+		t.Skip("ORRBY_TEST_S3_COPY_MEASURE is not set: the long copy measures are skipped")
+	}
+	cfg := minioConfig(t)
+	s, err := NewS3(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	run := func(keys []string, workers int, do func(i int, key string) error) {
+		var wg sync.WaitGroup
+		next := make(chan int)
+		var mu sync.Mutex
+		var first error
+		for range workers {
+			wg.Go(func() {
+				for i := range next {
+					if err := do(i, keys[i]); err != nil {
+						mu.Lock()
+						first = cmp.Or(first, err)
+						mu.Unlock()
+					}
+				}
+			})
+		}
+		for i := range keys {
+			next <- i
+		}
+		close(next)
+		wg.Wait()
+		if first != nil {
+			t.Fatal(first)
+		}
+	}
+	keys := make([]string, 2000)
+	for i := range keys {
+		keys[i] = uuid.NewString()
+	}
+	small := make([]byte, 16<<10)
+	_, _ = rand.Read(small)
+	run(keys, 8, func(_ int, key string) error {
+		_, err := s.Put(ctx, key, bytes.NewReader(small))
+		return err
+	})
+	copies := make([]string, len(keys))
+	for i := range copies {
+		copies[i] = uuid.NewString()
+	}
+	start := time.Now()
+	run(keys, 4, func(i int, key string) error {
+		_, err := s.Copy(ctx, key, copies[i])
+		return err
+	})
+	t.Logf("measure: Copy of 2,000 objects of 16 KiB (CopyObject), 4 at a time: %v", time.Since(start).Round(time.Millisecond))
+	if got := readAll(t, s, copies[1999]); !bytes.Equal(got, small) {
+		t.Error("a small copy differs from its source")
+	}
+	start = time.Now()
+	run(keys, 4, func(_ int, key string) error { _, err := s.Stat(ctx, key); return err })
+	t.Logf("measure: one HEAD on each of the 2,000 objects, 4 at a time (a copy makes two: source, and a free key): %v",
+		time.Since(start).Round(time.Millisecond))
+
+	const size = 6 << 30
+	big, bigCopy := uuid.NewString(), uuid.NewString()
+	start = time.Now()
+	if _, err := s.Put(ctx, big, &sizedReader{r: io.LimitReader(zeroReader{}, size), left: size}); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("measure: Put of 6 GiB: %v", time.Since(start).Round(time.Millisecond))
+	start = time.Now()
+	n, err := s.Copy(ctx, big, bigCopy)
+	if err != nil || n != size {
+		t.Fatalf("Copy of 6 GiB = %d, %v", n, err)
+	}
+	t.Logf("measure: Copy of 6 GiB (ComposeObject): %v", time.Since(start).Round(time.Millisecond))
+	oi, err := s.client.StatObject(ctx, cfg.Bucket, cfg.Prefix+bigCopy, minio.StatObjectOptions{})
+	if err != nil || oi.Size != size || !strings.Contains(oi.ETag, "-") {
+		t.Errorf("the 6 GiB copy: size %d, ETag %q, %v; want %d and a multipart ETag", oi.Size, oi.ETag, err, size)
+	}
+	obj, err := s.Open(ctx, bigCopy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := obj.Seek(size-(1<<20), io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	tail, err := io.ReadAll(obj)
+	_ = obj.Close()
+	if err != nil || !bytes.Equal(tail, make([]byte, 1<<20)) {
+		t.Errorf("the last MiB of the copy: %d bytes, %v", len(tail), err)
+	}
+	for _, k := range []string{big, bigCopy} {
+		if err := s.Delete(context.WithoutCancel(ctx), k); err != nil {
+			t.Error(err)
+		}
 	}
 }
