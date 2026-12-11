@@ -39,9 +39,9 @@ The copy counts in the used space. A copy never changes the original: its links,
 
 ## Cancel, fail, restart
 
-Past 2,000 items, a copy goes on in visible batches. A copy that is cancelled or fails keeps what it already copied, and **Activity** says how many out of how many, and where: "1900 files of 2500 copied, kept in “Big (2)”". Cancel acts at the end of the batch under way, which took 30 seconds on a 2,500-file copy at rest, and longer on a busy server.
+Past 2,000 items, a copy goes on in visible batches. A copy that is cancelled or fails keeps what it already copied, and **Activity** says how many out of how many, and where: "1,900 files of 2,500 copied, kept in “Big (2)”". Cancel acts between two files, without waiting for the end of the batch under way. A copy cancelled before its first batch says "Cancelled, nothing was copied". The task is named after what it copies and where: "Copy of “Big” to “My files”".
 
-When Orrby restarts in the middle of a copy made of several batches, the task stops: "Interrupted by a restart of Orrby. “Retry” makes a whole copy again." **Retry** copies everything again, from the start, next to what was kept. A copy that had not started, or that was a single batch, starts again by itself.
+When Orrby restarts in the middle of a copy made of several batches, the task stops and says what it kept: "Interrupted by a restart of Orrby: 1,900 files of 2,500 copied, kept in “Big (2)”. “Retry” makes a whole copy again." **Retry** copies everything again, from the start, next to what was kept. A copy that had not started, or that was a single batch, starts again by itself.
 
 Temporary files of copies (`copy-*` and `put-*`) older than 24 hours are erased when Orrby starts. After an outage of the storage, the objects left behind are erased 5 minutes later.
 
@@ -57,7 +57,7 @@ In a folder where you may only drop files ([Drop only](teams.md#permissions-per-
 
 ## Mounted spaces and S3
 
-A mounted space gets each copied folder whole, in one step, on the disk. With S3, the service copies the objects itself (a large object is composed server-side) and Orrby downloads nothing. If the storage goes away in the middle of a copy, the task fails after about 20 seconds.
+A mounted space gets each copied folder whole, in one step, on the disk. With S3, the service copies the objects itself (a large object is composed server-side) and Orrby downloads nothing. If the storage goes away in the middle of a copy, the task fails once the storage client has given up its own retries; what the copy had already written is deleted 5 minutes later, or at the next start of Orrby.
 
 ## Quota and full disk
 
@@ -65,4 +65,4 @@ A copy is refused beyond the quota of the space: "This copy would go over the sp
 
 ## Not tried
 
-Safari, macOS (the Cmd key) and the copy of files from the Windows File Explorer were not tried. Pasting a screenshot and a file with a real clipboard was not seen either in the last check.
+Safari, macOS (the Cmd key) and the copy of files from the Windows File Explorer were not tried. Pasting a screenshot was seen in Chromium with an image put on the clipboard by the browser itself; a screenshot taken by a system tool, and files copied in a desktop file manager, were not tried.

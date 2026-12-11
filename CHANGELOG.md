@@ -40,6 +40,10 @@ published.
 
 ### Fixed
 
+- **Temporary files left by a crash are cleared.** The `put-*` and `copy-*`
+  files of `files/tmp` older than 24 hours are deleted when Orrby starts;
+  objects left on a storage that went away during a copy are deleted
+  5 minutes later instead of at the next hourly pass.
 - **A sign-in refused behind a reverse proxy now says why.** When the proxy
   does not pass the address you open, the login page and the setup wizard
   say to set `ORRBY_BASE_URL` to it, where to set it, to restart Orrby, and
