@@ -15,6 +15,13 @@ published.
 - **Moving onto a name already there** asks, as an upload does: Replace
   (the old item goes to the trash), Keep both ("name (2)") or Skip, with
   Apply to all. Several checked items can be moved at once.
+- **Copy on the server**: files and folders, with all they hold, are copied
+  into a folder you may write to, in any space (`POST /api/v1/nodes/copy`).
+  The copy counts in the used space and is refused beyond the quota; a name
+  already there asks the same question as a move. Up to 100 files and
+  128 MiB it is made at once; a larger one runs as a task in Activity and
+  starts again by itself after a restart. Links, favorites and rights stay
+  with the original. No database change.
 
 ### Fixed
 

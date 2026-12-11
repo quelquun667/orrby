@@ -300,9 +300,11 @@ func TestCopyTwoShareTheQuota(t *testing.T) {
 	c.addFile("d", c.alexSpace, "", "d.txt", "ddd")
 	c.exec(`UPDATE users SET quota_bytes = 11 WHERE id = ?`, c.alex.ID) // 6 used, room for one copy
 	var second *httptest.ResponseRecorder
-	var once sync.Once
+	var asked atomic.Bool // not a sync.Once: a second copy let through calls the hook again
 	withCopyHook(t, func(context.Context, int) {
-		once.Do(func() { second = c.post(c.alexC, map[string]any{"ids": []string{"d"}, "spaceId": c.alexSpace}) })
+		if asked.CompareAndSwap(false, true) {
+			second = c.post(c.alexC, map[string]any{"ids": []string{"d"}, "spaceId": c.alexSpace})
+		}
 	})
 	wantStatus(t, c.post(c.alexC, map[string]any{"ids": []string{"b"}, "spaceId": c.alexSpace}), http.StatusCreated)
 	wantStatus(t, second, http.StatusRequestEntityTooLarge)
