@@ -2,13 +2,13 @@ import type { AdminUpdates, MeUpdate } from './types.ts';
 
 /*
  * The check for a new version in the mock (dev:mock, `&update=`): the
- * running build is 1.1.0 and 1.2.0 is out. `docker` and `binary` choose the
+ * running build is 1.1.0 and 1.2.0 is out. `docker`, `podman` and `binary` choose the
  * installation, `off` starts with the switch off, `error` keeps a failed
  * last try, `current` runs 1.2.0 already. Without the option the demo runs
  * a dev build and shows no notice.
  */
 
-export type UpdateDemo = 'docker' | 'binary' | 'off' | 'error' | 'current';
+export type UpdateDemo = 'docker' | 'podman' | 'binary' | 'off' | 'error' | 'current';
 
 export interface MockUpdates {
 	/** The switch; absent: on, unless the demo is `off`. */
@@ -47,7 +47,7 @@ export function mockAboutUpdates(state: MockUpdates, demo: UpdateDemo | undefine
 		attemptAt: null,
 		error: '',
 		errorStatus: 0,
-		install: demo === 'binary' ? 'binary' : 'docker',
+		install: demo === 'binary' || demo === 'podman' ? demo : 'docker',
 		arch: 'amd64'
 	};
 	if (!enabled) return base;

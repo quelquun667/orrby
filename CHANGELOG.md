@@ -27,6 +27,14 @@ published.
   and now carries `"reason": "cross_origin"`.
 - **The Copy buttons work on a plain HTTP address.** On `http://<ip>:8080` or `http://orrby.local`, every Copy button (update commands, share links, access tokens, calendar and drive addresses, recovery codes) said it could not copy. They now copy there too.
 
+### Changed
+
+- **Update steps, your choice of installation**: in **Administration** >
+  **About**, three buttons, **Docker**, **Podman** and **Binary only**, choose
+  which steps are shown, starting on the detected installation. Orrby now
+  tells Podman from Docker (`install` is `podman` in `GET /admin/about`), and
+  the upgrade guide has a Podman section (not run yet).
+
 ## [1.7.0] - 2026-12-08
 
 An administrator can now choose who can use each component that people use.

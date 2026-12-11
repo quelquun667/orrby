@@ -155,9 +155,66 @@ func TestInstallKind(t *testing.T) {
 	if InstallKind("docker") != InstallDocker {
 		t.Error("ORRBY_INSTALL=docker is not docker")
 	}
-	for _, in := range []string{"", "Docker", "binary", "podman"} {
+	if InstallKind("podman") != InstallPodman {
+		t.Error("ORRBY_INSTALL=podman is not podman")
+	}
+	for _, in := range []string{"", "Docker", "binary", "Podman", "k8s"} {
 		if InstallKind(in) != InstallBinary {
 			t.Errorf("ORRBY_INSTALL=%q is not binary", in)
+		}
+	}
+}
+
+func TestDetectInstall(t *testing.T) {
+	cases := []struct {
+		name, env, container string
+		file                 bool
+		want                 string
+	}{
+		{"image on Docker", "docker", "", false, InstallDocker},
+		{"image, container=podman", "docker", "podman", false, InstallPodman},
+		{"image, /run/.containerenv", "docker", "", true, InstallPodman},
+		{"image, both signs", "docker", "podman", true, InstallPodman},
+		{"image, another container variable", "docker", "oci", false, InstallDocker},
+		{"binary on a Podman host", "", "podman", true, InstallBinary},
+		{"binary", "", "", false, InstallBinary},
+		{"unknown kind with a sign", "k8s", "podman", true, InstallBinary},
+		{"podman set by hand", "podman", "", false, InstallPodman},
+	}
+	for _, c := range cases {
+		if got := DetectInstall(c.env, c.container, c.file); got != c.want {
+			t.Errorf("%s: DetectInstall(%q, %q, %v) = %q, want %q", c.name, c.env, c.container, c.file, got, c.want)
+		}
+	}
+}
+
+// DetectInstallFrom reads ORRBY_INSTALL, container and /run/.containerenv
+// from the host, and nothing else.
+func TestDetectInstallFrom(t *testing.T) {
+	cases := []struct {
+		name string
+		vars map[string]string
+		file bool
+		want string
+	}{
+		{"image on Docker", map[string]string{"ORRBY_INSTALL": "docker"}, false, InstallDocker},
+		{"image, container=podman", map[string]string{"ORRBY_INSTALL": "docker", "container": "podman"}, false, InstallPodman},
+		{"image, /run/.containerenv", map[string]string{"ORRBY_INSTALL": "docker"}, true, InstallPodman},
+		{"podman set by hand", map[string]string{"ORRBY_INSTALL": "podman"}, false, InstallPodman},
+		{"binary with the signs", map[string]string{"container": "podman"}, true, InstallBinary},
+		{"nothing", nil, false, InstallBinary},
+	}
+	for _, c := range cases {
+		var asked []string
+		got := DetectInstallFrom(
+			func(k string) string { return c.vars[k] },
+			func(p string) bool { asked = append(asked, p); return c.file && p == "/run/.containerenv" },
+		)
+		if got != c.want {
+			t.Errorf("%s: DetectInstallFrom = %q, want %q", c.name, got, c.want)
+		}
+		if len(asked) != 1 || asked[0] != "/run/.containerenv" {
+			t.Errorf("%s: files looked at = %v, want /run/.containerenv", c.name, asked)
 		}
 	}
 }
