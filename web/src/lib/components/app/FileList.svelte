@@ -553,7 +553,7 @@
 				</div>
 			{/snippet}
 		</ContextMenu.Trigger>
-		<EmptyMenu {onCloseAutoFocus} />
+		<EmptyMenu {onCloseAutoFocus} onClose={() => (menuOpen = false)} />
 	</ContextMenu.Root>
 {:else}
 	{#if list}
@@ -658,7 +658,7 @@
 			{/snippet}
 		</ContextMenu.Trigger>
 		{#if menuKind === 'empty'}
-			<EmptyMenu {onCloseAutoFocus} />
+			<EmptyMenu {onCloseAutoFocus} onClose={() => (menuOpen = false)} />
 		{:else if menuRow}
 			<FileMenu entry={menuRow} {onCloseAutoFocus} />
 		{/if}

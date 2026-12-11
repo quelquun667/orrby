@@ -32,6 +32,7 @@
 	} from '#lib/files/actions.ts';
 	import { explorer, files } from '#lib/files/explorer.svelte.ts';
 	import { clipboard } from '#lib/files/clipboard.svelte.ts';
+	import { canCopyEntries } from '#lib/files/clipboard.ts';
 	import { pasteHere } from '#lib/files/copy.ts';
 	import { shortcutHint } from '#lib/files/empty-menu.ts';
 	import { canShare, startShare } from '#lib/sharing/state.svelte.ts';
@@ -130,7 +131,10 @@
 			{action_move_to()}
 		</ContextMenu.Item>
 	{/if}
-	<ContextMenu.Item onSelect={() => clipboard.copy(clipEntries)}>
+	<ContextMenu.Item
+		disabled={!canCopyEntries(clipEntries, explorer.access)}
+		onSelect={() => clipboard.copy(clipEntries)}
+	>
 		<CopyIcon aria-hidden="true" />
 		{clip_menu_copy()}
 		<ContextMenu.Shortcut class="max-md:hidden">

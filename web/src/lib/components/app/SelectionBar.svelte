@@ -13,6 +13,7 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import PasteBar from './PasteBar.svelte';
 	import { clipboard } from '#lib/files/clipboard.svelte.ts';
+	import { canCopyEntries } from '#lib/files/clipboard.ts';
 	import { downloadZip, startMove, toggleFavorite, trashMany } from '#lib/files/actions.ts';
 	import { explorer, files } from '#lib/files/explorer.svelte.ts';
 	import {
@@ -95,7 +96,12 @@
 				<span class="max-md:sr-only">{action_move_to()}</span>
 			</Button>
 		{/if}
-		<Button variant="ghost" class="max-md:h-11" onclick={() => clipboard.copy(files.targets)}>
+		<Button
+			variant="ghost"
+			class="max-md:h-11"
+			disabled={!canCopyEntries(files.targets, explorer.access)}
+			onclick={() => clipboard.copy(files.targets)}
+		>
 			<CopyIcon aria-hidden="true" />
 			<span class="max-md:sr-only">{clip_menu_copy()}</span>
 		</Button>

@@ -25,6 +25,20 @@ export interface Clip {
 	items: readonly ClipItem[];
 }
 
+/**
+ * Whether the items can be copied: Copy needs the right to download them, as
+ * the server's `403 forbidden` says. A passage (a closed folder the person
+ * only goes through, #321) and a level without reading (`none`, `drop`) have
+ * none.
+ */
+export function canCopyEntries(
+	entries: readonly { passage?: boolean }[],
+	access: string
+): boolean {
+	if (entries.length === 0 || access === 'none' || access === 'drop') return false;
+	return entries.every((entry) => entry.passage !== true);
+}
+
 /** The most items one copy request takes (the server's limit). */
 export const COPY_BATCH = 80;
 
