@@ -20,8 +20,10 @@ published.
   The copy counts in the used space and is refused beyond the quota; a name
   already there asks the same question as a move. Up to 100 files and
   128 MiB it is made at once; a larger one runs as a task in Activity and
-  starts again by itself after a restart. Links, favorites and rights stay
-  with the original. No database change.
+  starts again by itself after a restart. The storage copies the bytes
+  itself when it can (an S3 service without Orrby downloading them); in a
+  mounted space, each copied folder appears on the disk whole. Links,
+  favorites and rights stay with the original. No database change.
 
 ### Fixed
 
