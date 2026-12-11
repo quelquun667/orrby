@@ -3,6 +3,7 @@
 	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import { toast } from 'svelte-sonner';
+	import { copyText } from '#lib/clipboard.ts';
 	import { api } from '#lib/api/index.ts';
 	import type { ApiToken, ApiTokenScope, CreateApiTokenResponse } from '#lib/api/types.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -71,10 +72,9 @@
 
 	async function copy() {
 		if (!created) return;
-		try {
-			await navigator.clipboard.writeText(created.secret);
+		if (await copyText(created.secret)) {
 			toast.success(m.tokens_copied());
-		} catch {
+		} else {
 			secretBox?.select();
 			toast.error(m.tokens_copy_failed());
 		}

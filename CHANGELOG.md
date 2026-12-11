@@ -10,6 +10,10 @@ published.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Copy buttons work on a plain HTTP address.** On `http://<ip>:8080` or `http://orrby.local`, every Copy button (update commands, share links, access tokens, calendar and drive addresses, recovery codes) said it could not copy. They now copy there too.
+
 ## [1.7.0] - 2026-12-08
 
 An administrator can now choose who can use each component that people use.
