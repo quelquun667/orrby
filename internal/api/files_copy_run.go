@@ -770,11 +770,18 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 	if r.plan.target.Folder != nil {
 		targetID = r.plan.target.Folder.ID
 	}
+	// The names of the target are read once; each name an item takes is
+	// added, and onDisk still takes the next one when the disk has it.
+	used, err := usedNames(ctx, r.s.q, sp.ID, targetID)
+	if err != nil {
+		return err
+	}
 	names := make([]string, len(r.plan.tops))
 	for i := range r.plan.tops {
 		top := &r.plan.tops[i]
 		if p, ok := placed[top.src.Node.ID]; ok {
 			names[i] = p.Name
+			used[p.Name] = true
 			r.rep.add(p)
 			continue
 		}
@@ -782,9 +789,8 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 			r.rep.skip(top.src.Node.Name, "reserved")
 			continue
 		}
-		used, err := usedNames(ctx, r.s.q, sp.ID, targetID)
-		if err != nil {
-			return err
+		if err := ctx.Err(); err != nil {
+			return err // a stop between two items: the next run places the rest
 		}
 		replaced := false
 		if top.choice == moveReplace {
@@ -818,6 +824,7 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 		}
 		stages[i] = nil
 		if written {
+			used[name] = true
 			names[i] = name
 			p := got[i]
 			if !top.src.Node.IsDir {
@@ -974,6 +981,9 @@ func (s *Server) reserveCopy(ctx context.Context, id string, user store.User, pl
 		var owed uint64
 		if local {
 			owed = owedBytes(pending, s.now()) + u.derivedOwedLocked() + u.addonOwedLocked() + u.copyOwedLocked()
+		} else {
+			// The other copies and the uploads to the same mounted space.
+			owed = s.mountOwedLocked(pending, id, sp.ID)
 		}
 		if !diskAllows(lessOwed(free, owed), plan.bytes) {
 			return nil, errDiskFull
@@ -982,7 +992,11 @@ func (s *Server) reserveCopy(ctx context.Context, id string, user store.User, pl
 	if u.copies == nil {
 		u.copies = map[string]*copyHold{}
 	}
-	u.copies[id] = &copyHold{quotaUser: key, bytes: plan.bytes, local: local}
+	hold := &copyHold{quotaUser: key, bytes: plan.bytes, local: local}
+	if isMounted(sp) {
+		hold.mountID = sp.ID
+	}
+	u.copies[id] = hold
 	return func() {
 		u.mu.Lock()
 		defer u.mu.Unlock()

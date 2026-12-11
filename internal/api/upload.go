@@ -291,6 +291,9 @@ type copyHold struct {
 	quotaUser int64
 	bytes     int64
 	local     bool
+	// mountID is the mounted space the copy writes to (0: none): its bytes
+	// count on that space's disk (mountOwedLocked).
+	mountID int64
 }
 
 // copyChargedLocked is what the copies being made may still add to the
@@ -1054,6 +1057,14 @@ func (s *Server) mountDiskLocked(pending map[string]*pendingUpload, root rootPat
 	if err != nil {
 		return err
 	}
+	return (&createSlot{roundFree: round}).diskCheck(lessOwed(free, s.mountOwedLocked(pending, id, spaceID)), size)
+}
+
+// mountOwedLocked is what the writes to the mounted space spaceID other
+// than id may still put on its disk: the whole size of each upload to it
+// that holds its reservation (the finish copies the file there whole), and
+// what each copy to it has reserved. s.uploads.mu must be held.
+func (s *Server) mountOwedLocked(pending map[string]*pendingUpload, id string, spaceID int64) uint64 {
 	var owed uint64
 	now := s.now()
 	for other, p := range pending {
@@ -1061,7 +1072,12 @@ func (s *Server) mountDiskLocked(pending map[string]*pendingUpload, root rootPat
 			owed += uint64(p.size)
 		}
 	}
-	return (&createSlot{roundFree: round}).diskCheck(lessOwed(free, owed), size)
+	for other, c := range s.uploads.copies {
+		if other != id && c.mountID == spaceID {
+			owed += uint64(max(c.bytes, 0)) //nolint:gosec // positive
+		}
+	}
+	return owed
 }
 
 // maxObjectSizer is a storage with a largest object (S3): an upload over it

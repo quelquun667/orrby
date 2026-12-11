@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/quelquun667/orrby/internal/addon"
@@ -338,5 +340,32 @@ func TestCopyLeavesOutReservedNamesInAMountedSpace(t *testing.T) {
 	want := "[{.orrby-dir reserved} {.orrby-x.txt reserved} {.orrby-top.txt reserved}]"
 	if got := fmt.Sprint(run.rep.Skipped); got != want || run.rep.Copied != 1 {
 		t.Errorf("skipped %s, %d copied; want %s, 1", got, run.rep.Copied, want)
+	}
+}
+
+// Two copies into the same mounted space that each fit on its disk alone,
+// but not together: the second, asked while the first is being written, is
+// refused before it writes anything, and the first is whole.
+func TestCopyTwoShareTheDiskOfAMountedSpace(t *testing.T) {
+	c := newCopyMountEnv(t, nil)
+	want := c.managedTree() // 274 bytes
+	c.m.srv.uploads.freeSpace = func(string) (uint64, error) { return uploadDiskMargin + 300, nil }
+	var second *httptest.ResponseRecorder
+	var asked atomic.Bool // a second copy let through calls the hook again
+	withCopyHook(t, func(context.Context, int) {
+		if asked.CompareAndSwap(false, true) {
+			second = c.post(c.adminC, map[string]any{"ids": []string{"docs"}, "spaceId": c.mount})
+		}
+	})
+	wantStatus(t, c.post(c.adminC, map[string]any{"ids": []string{"docs"}, "spaceId": c.mount}), http.StatusCreated)
+	if second == nil {
+		t.Fatal("the hook never ran")
+	}
+	if d := wantError(t, second, http.StatusRequestEntityTooLarge, errDiskFull.code); d.Message != errDiskFull.message {
+		t.Errorf("the second copy is told %q; want %q", d.Message, errDiskFull.message)
+	}
+	c.sameOnDisk(want)
+	if got := c.top(); fmt.Sprint(got) != "[Docs]" {
+		t.Errorf("the root holds %v; want the first copy only", got)
 	}
 }
