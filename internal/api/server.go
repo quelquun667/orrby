@@ -505,6 +505,10 @@ func NewServer(o Options) (*Server, error) {
 	if err := srv.tasks.Register(importKind{s: srv}); err != nil {
 		srv.logger.Error("register the import of an archive", "error", err.Error())
 	}
+	// And the copy of files and folders too large for a request (files_copy_task.go).
+	if err := srv.tasks.Register(copyKind{s: srv}); err != nil {
+		srv.logger.Error("register the copy of files", "error", err.Error())
+	}
 	srv.life = newLifetime()
 	srv.initRestore(o.Restore, done)
 	srv.history = srv.newHistoryKeeper()
@@ -640,6 +644,7 @@ func (s *Server) routes(r chi.Router) {
 		r.Get("/nodes/{id}/related", s.nodeRelated)
 		r.Get("/nodes/{id}/archive", s.nodeArchive)
 		r.Post("/zip", s.zipPrepare)
+		r.Post("/nodes/copy", s.copyNodes)
 	})
 	// The link of a zip planned by POST /zip: its token is bound to the
 	// session, and without one the answer is 404 like a wrong token's.

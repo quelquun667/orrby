@@ -164,7 +164,7 @@ func (s *Server) reserveAddonPut(ctx context.Context, objectKey string, ownerID,
 	if err != nil {
 		return nil, err
 	}
-	charged := chargedBytes(pending, user.ID, s.now()) + s.uploads.addonChargedLocked(user.ID)
+	charged := chargedBytes(pending, user.ID, s.now()) + s.uploads.addonChargedLocked(user.ID) + s.uploads.copyChargedLocked(user.ID)
 	if !st.Allows(st.Used, charged, size) {
 		return nil, ErrDerivedQuota
 	}
@@ -177,7 +177,7 @@ func (s *Server) reserveAddonPut(ctx context.Context, objectKey string, ownerID,
 		if err != nil {
 			return nil, err
 		}
-		owed := owedBytes(pending, s.now()) + s.uploads.derivedOwedLocked() + s.uploads.addonOwedLocked()
+		owed := owedBytes(pending, s.now()) + s.uploads.derivedOwedLocked() + s.uploads.addonOwedLocked() + s.uploads.copyOwedLocked()
 		if !diskAllows(lessOwed(free, owed), size) {
 			return nil, ErrNoRoom
 		}

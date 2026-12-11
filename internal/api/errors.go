@@ -32,6 +32,11 @@ type errorDetail struct {
 	// Conflict names the item that holds the name, with a move's 422
 	// validation name: taken (#96, files_move_conflict.go).
 	Conflict *conflictJSON `json:"conflict,omitempty"`
+	// Conflicts names every source of a copy whose name is taken in the
+	// target, with its 422 validation name: taken (#98, files_copy.go).
+	Conflicts []copyConflictJSON `json:"conflicts,omitempty"`
+	// Limit is the most a request may ask, with copy_too_large.
+	Limit int `json:"limit,omitempty"`
 }
 
 // maxBodyBytes caps JSON request bodies.

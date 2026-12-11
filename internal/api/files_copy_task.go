@@ -1,0 +1,99 @@
+package api
+
+// The files.copy task: a copy too large for its request (copySync), made by
+// the queue and followed in the Activity panel. Its Run reads the account
+// and plans the copy again (every check of the route: the rights may have
+// changed since it was queued), then copies. A run cut by a stop of Orrby
+// starts again from its beginning by itself once Cleanup removed what it
+// wrote: nothing of it was visible but the chunks of a large one, and a
+// copy asks no confirmation (unlike account.import).
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"log/slog"
+
+	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/db/store"
+	"github.com/quelquun667/orrby/internal/storage"
+)
+
+// copyKind runs the copies (the queue's kind).
+type copyKind struct{ s *Server }
+
+func (copyKind) Kind() string { return copyKindName }
+
+// Cleanup removes what a cut or failed run wrote (copyCleanup).
+func (k copyKind) Cleanup(ctx context.Context, t addon.Task) error {
+	p, err := decodeCopyParams(t.Params)
+	if err != nil {
+		return nil //nolint:nilerr // params no run could read: nothing was written
+	}
+	return k.s.copyCleanup(ctx, copyTaskID(t.ID), t.ID, p)
+}
+
+// Run copies, as the owner may now.
+func (k copyKind) Run(ctx context.Context, t addon.Task, progress func(float64)) (addon.TaskResult, error) {
+	s := k.s
+	p, err := decodeCopyParams(t.Params)
+	if err != nil {
+		return addon.TaskResult{}, &addon.TaskError{Code: "failed", Err: err}
+	}
+	user, err := s.q.GetUserByID(ctx, int64(t.Owner))
+	if err := uploaderStillAllowed(user, err); err != nil {
+		return addon.TaskResult{}, copyTaskError(err)
+	}
+	user = RequestPerson(ctx, user)
+	ctx = ContextWithUser(ctx, user)
+	plan, err := s.planCopy(ctx, user, p.request(), true)
+	if err != nil {
+		return addon.TaskResult{}, copyTaskError(err)
+	}
+	run := s.newCopyRun(user, plan, copyTaskID(t.ID), t.ID, progress)
+	err = run.do(ctx)
+	bg := context.WithoutCancel(ctx)
+	if err == nil || run.rep.Copied > 0 || len(run.rep.Skipped) > 0 {
+		rep := run.rep
+		rep.Partial = nil
+		if err != nil {
+			rep.Items = []copyItemJSON{}
+		}
+		body, _ := json.Marshal(rep) //nolint:errchkjson // plain struct
+		if err == nil {
+			if serr := s.q.SetTaskResult(bg, store.SetTaskResultParams{Result: sql.NullString{String: string(body), Valid: true}, ID: t.ID}); serr != nil {
+				s.logger.ErrorContext(bg, "copy: record the summary", slog.Int64("task", t.ID), slog.String("error", serr.Error()))
+			}
+		}
+	}
+	if err != nil {
+		return addon.TaskResult{}, copyTaskError(err)
+	}
+	return addon.TaskResult{OutputNodeID: p.Parent}, nil
+}
+
+// copyTaskError is the code a failed copy shows (R7 of #98).
+func copyTaskError(err error) error {
+	code := "failed"
+	switch {
+	case errors.Is(err, errNodeNotFound):
+		code = "source_gone"
+	case errors.Is(err, errParentInvalid), errors.Is(err, errCopyGone):
+		code = "target_gone"
+	case errors.Is(err, errForbidden), errors.Is(err, errUploadForbidden), errors.Is(err, errInsideSource),
+		errors.Is(err, errReplaceOwnFolder):
+		code = "forbidden"
+	case errors.Is(err, errQuotaExceeded):
+		code = "quota_exceeded"
+	case errors.Is(err, errDiskFull), errors.Is(err, ErrNoRoom):
+		code = "no_space"
+	case errors.Is(err, storage.ErrUnavailable):
+		code = "storage_unavailable"
+	case errors.Is(err, errSpaceOffline):
+		code = "space_offline"
+	case errors.Is(err, errCopyTooLarge):
+		code = "copy_too_large"
+	}
+	return &addon.TaskError{Code: code, Err: err}
+}

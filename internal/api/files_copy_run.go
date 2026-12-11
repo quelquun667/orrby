@@ -1,0 +1,908 @@
+package api
+
+// Making a copy (files_copy.go plans it). The bytes are written first, each
+// object under an upload intent named "copy:<id>" and kept in
+// s.uploads.storing (the hourly sweepIntents leaves it alone), while the
+// copy's size is reserved in s.uploads.copies (quota and disk, as the
+// uploads in progress). Then the nodes are made:
+//
+//   - a copy of at most copyChunk nodes in one transaction: it shows whole,
+//     or not at all;
+//   - a larger one chunk by chunk, copyChunk nodes per transaction with a
+//     pause between two (yieldWriters), as a purge does: one transaction of
+//     20,000 nodes held the writes of the whole server for 14 s, past the
+//     busy timeout of 5 s (coordinator's decision, 2026-12-11). Its
+//     top-level items show from the first chunk under a free name and fill
+//     up chunk by chunk. A copy whose folder is trashed or deleted meanwhile
+//     stops at its next chunk (errCopyGone); a copy moved meanwhile goes on
+//     where it is (its nodes go under its folders by id).
+//
+// "Replace" happens in the last transaction only: the item there goes to
+// the trash and the copy takes its name. A copy cancelled or failed before
+// leaves it in place. What a failed copy made goes: its objects with their
+// intents, and the top-level items a chunked task committed (recorded in
+// the task's result, in each chunk's transaction), by Cleanup.
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/quelquun667/orrby/internal/db/store"
+	"github.com/quelquun667/orrby/internal/files"
+	"github.com/quelquun667/orrby/internal/quota"
+	"github.com/quelquun667/orrby/internal/storage"
+)
+
+// copyChunk is how many nodes one transaction of a copy makes. Measured on
+// the CT (TestCopyCommitCostBreakdown, load 8 on 4 cores): 0.29 ms per node
+// with the prepared statements below, so 2,000 nodes hold the writes about
+// 0.6 s. Tests lower it.
+var copyChunk = 2000
+
+// copyBeforeCommit, when set (tests), runs before each transaction of a
+// copy with the count of nodes committed before it.
+var copyBeforeCommit func(ctx context.Context, done int)
+
+// The insert statements of a copy's commit, prepared once per transaction:
+// the generated queries are parsed again on every call, and CreateNode
+// returns the whole row (2.46 ms per node with them, 0.29 ms prepared, both
+// at load 8; 0.71 ms with them at load 1.8).
+const (
+	copyInsertNodeSQL = `INSERT INTO nodes (id, space_id, parent_id, name, is_dir, size, mime, object_key, sha256, created_at, updated_at, thumb_state)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	copyInsertEventSQL = `INSERT INTO node_events (node_id, space_id, type, object_key, size, at, user_id)
+VALUES (?, ?, 'create', ?, ?, ?, ?)`
+	copyDeleteIntentSQL = `DELETE FROM upload_intents WHERE object_key = ?`
+)
+
+// objectCopier is storage.Copier: a copy inside the storage, without the
+// bytes going through Orrby when it can.
+type objectCopier interface {
+	Copy(ctx context.Context, srcKey, dstKey string) (int64, error)
+}
+
+// copyStage is where a copy into a mounted space is written before it
+// shows (space.Stage): a folder .orrby-copy-<id> in the target folder,
+// holding one item, renamed to its name without replacing anything.
+type copyStage interface {
+	Mkdir(rel string) error
+	Write(ctx context.Context, rel string, r io.Reader) (int64, error)
+	Commit(name string) error
+	Abort() error
+}
+
+// copyStager makes the stages of a mounted space ((*space.MountedSpace).CopyStage).
+type copyStager interface {
+	CopyStage(ctx context.Context, dir string, id string) (copyStage, error)
+}
+
+// copyStagerFor returns the stage maker of the mounted space spaceID; tests
+// replace it.
+var copyStagerFor = func(s *Server, spaceID int64) (copyStager, error) {
+	ms, err := s.openMount(spaceID)
+	if err != nil {
+		return nil, errSpaceOffline
+	}
+	st, ok := ms.(copyStager)
+	if !ok {
+		return nil, errNotImplemented
+	}
+	return st, nil
+}
+
+// copyStageID names the stage of the i-th top-level item of copy id.
+func copyStageID(id string, i int) string { return id + "-" + strconv.Itoa(i) }
+
+// copyTaskID is the id of the copy a task makes: its Cleanup finds what a
+// run cut by a stop wrote.
+func copyTaskID(taskID int64) string { return "t" + strconv.FormatInt(taskID, 10) }
+
+// copyIntent names the upload intents of copy id.
+func copyIntent(id string) string { return "copy:" + id }
+
+// copyReport is a copy task's result (CopyReport in web/src/lib/api/types.ts).
+// Partial, internal, holds the top-level items committed by the chunks of
+// a copy not finished.
+type copyReport struct {
+	Copied  int            `json:"copied"`
+	Bytes   int64          `json:"bytes"`
+	Items   []copyItemJSON `json:"items"`
+	Skipped []copySkipJSON `json:"skipped"`
+	More    int            `json:"more"`
+	Partial []string       `json:"partial,omitempty"`
+}
+
+type copyItemJSON struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type copySkipJSON struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
+// copyMaxSkipped is how many skipped files a report names.
+const copyMaxSkipped = 100
+
+func (r *copyReport) skip(name, reason string) {
+	if len(r.Skipped) < copyMaxSkipped {
+		r.Skipped = append(r.Skipped, copySkipJSON{Name: name, Reason: reason})
+		return
+	}
+	r.More++
+}
+
+// copied is one object written for a file of the copy.
+type copied struct {
+	key, sha, mime string
+	size           int64
+}
+
+// copyRun is one copy being made.
+type copyRun struct {
+	s        *Server
+	user     store.User
+	plan     copyPlan
+	id       string
+	taskID   int64
+	progress func(float64)
+	// keys are the objects written whose intents are not committed.
+	keys []string
+	// newID maps a copied node to its copy, once committed.
+	newID map[string]string
+	// made holds the copy of each top-level item (zero ID until made).
+	made       []store.Node
+	childCount map[string]int64
+	rep        copyReport
+	doneBytes  int64
+	doneFiles  int64
+}
+
+func (s *Server) newCopyRun(user store.User, plan copyPlan, id string, taskID int64, progress func(float64)) *copyRun {
+	return &copyRun{s: s, user: user, plan: plan, id: id, taskID: taskID, progress: progress,
+		newID: map[string]string{}, made: make([]store.Node, len(plan.tops)), childCount: map[string]int64{},
+		rep: copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}}}
+}
+
+// do makes the copy: reserved, written, committed. On failure what it
+// wrote and did not commit goes; ctx's error is returned when it ended.
+func (r *copyRun) do(ctx context.Context) error {
+	release, err := r.s.reserveCopy(ctx, r.id, r.user, r.plan)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if isMounted(r.plan.target.Space) {
+		err = r.toMounted(ctx)
+	} else {
+		err = r.toManaged(ctx)
+	}
+	if err != nil {
+		r.forget(context.WithoutCancel(ctx))
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return err
+	}
+	for _, n := range r.made {
+		if n.ID != "" {
+			r.rep.Items = append(r.rep.Items, copyItemJSON{ID: n.ID, Name: n.Name})
+		}
+	}
+	r.s.wakePreviews()
+	r.s.wakeHashes()
+	r.s.storageMemo.forget(r.user.ID)
+	return nil
+}
+
+// forget deletes the objects written and not committed, with their intents.
+func (r *copyRun) forget(ctx context.Context) {
+	for _, k := range r.keys {
+		r.s.abandonObject(ctx, k)
+		r.s.endStoring(k)
+	}
+	r.keys = nil
+}
+
+// topsJSON is the copies of the top-level items, in the order asked.
+func (r *copyRun) topsJSON() []nodeJSON {
+	out := make([]nodeJSON, 0, len(r.made))
+	for _, n := range r.made {
+		if n.ID != "" {
+			out = append(out, toNodeJSON(n, r.childCount[n.ID]))
+		}
+	}
+	return out
+}
+
+func (r *copyRun) tick(size int64) {
+	r.doneBytes += size
+	r.doneFiles++
+	if r.progress != nil {
+		r.progress(copyProgress(r.doneBytes, r.doneFiles, r.plan.bytes, int64(r.plan.files)))
+	}
+}
+
+// copyItem is one node of the copy and the top-level item it is under.
+type copyItem struct {
+	top int
+	n   store.Node
+}
+
+// toManaged copies into a managed space, chunk by chunk.
+func (r *copyRun) toManaged(ctx context.Context) error {
+	var items []copyItem
+	for i, t := range r.plan.tops {
+		for _, n := range t.nodes {
+			items = append(items, copyItem{top: i, n: n})
+		}
+	}
+	chunk := max(copyChunk, 1)
+	single := len(items) <= chunk
+	for start := 0; start < len(items); start += chunk {
+		part := items[start:min(start+chunk, len(items))]
+		last := start+len(part) == len(items)
+		objs := map[string]copied{}
+		for _, it := range part {
+			if it.n.IsDir {
+				continue
+			}
+			c, ok, err := r.copyFile(ctx, it.top, it.n)
+			if err != nil {
+				return err
+			}
+			if ok {
+				objs[it.n.ID] = c
+			}
+		}
+		if copyBeforeCommit != nil {
+			copyBeforeCommit(ctx, start)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var res copyCommit
+		err := r.s.withSQLTx(ctx, func(tx *sql.Tx, q *store.Queries) error {
+			var err error
+			res, err = r.commit(ctx, tx, q, part, objs, last, single)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		for src, id := range res.newID {
+			r.newID[src] = id
+		}
+		for i, n := range res.made {
+			r.made[i] = n
+		}
+		for id, c := range res.children {
+			r.childCount[id] += c
+		}
+		var bytes int64
+		for _, c := range objs {
+			bytes += c.size
+			r.rep.Copied++
+		}
+		r.rep.Bytes += bytes
+		for _, k := range r.keys {
+			r.s.endStoring(k)
+		}
+		r.keys = nil
+		r.s.copyCommitted(r.id, bytes)
+		if !last {
+			yieldWriters(ctx)
+		}
+	}
+	return nil
+}
+
+// copyCommit is what one transaction made.
+type copyCommit struct {
+	newID    map[string]string
+	made     map[int]store.Node
+	children map[string]int64
+}
+
+// commit makes the nodes of part in the transaction tx: the caller may still
+// add to the target, the quota takes the bytes written, the folders made
+// by an earlier chunk are still live, each object's intent is still there
+// (errIntentGone otherwise), and on the last chunk "replace" happens.
+func (r *copyRun) commit(ctx context.Context, tx *sql.Tx, q *store.Queries, part []copyItem, objs map[string]copied,
+	last, single bool,
+) (copyCommit, error) {
+	res := copyCommit{newID: map[string]string{}, made: map[int]store.Node{}, children: map[string]int64{}}
+	now := r.s.now()
+	u, err := q.GetUserByID(ctx, r.user.ID)
+	if err := uploaderStillAllowed(u, err); err != nil {
+		return res, err
+	}
+	u = RequestPerson(ctx, u)
+	targetID := ""
+	if r.plan.target.Folder != nil {
+		targetID = r.plan.target.Folder.ID
+	}
+	fa, err := accessFolder(ctx, q, u, r.plan.target.Space.ID, targetID)
+	if errors.Is(err, errNodeNotFound) {
+		return res, errParentInvalid
+	}
+	if err != nil {
+		return res, err
+	}
+	if ae := uploadAllowed(fa); ae != nil {
+		return res, ae
+	}
+	var bytes int64
+	for _, c := range objs {
+		bytes += c.size
+	}
+	if err := copyQuotaAtCommit(ctx, q, fa.Space, bytes); err != nil {
+		return res, err
+	}
+	checked := map[string]bool{}
+	for _, it := range part {
+		pid := r.newID[it.n.ParentID.String]
+		if pid == "" || checked[pid] || it.n.ID == r.plan.tops[it.top].src.Node.ID {
+			continue
+		}
+		n, err := q.GetNode(ctx, pid)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && n.DeletedAt.Valid) {
+			return res, errCopyGone
+		}
+		if err != nil {
+			return res, fmt.Errorf("read the copy's folder %s: %w", pid, err)
+		}
+		checked[pid] = true
+	}
+	stmts := make([]*sql.Stmt, 3)
+	for i, text := range []string{copyDeleteIntentSQL, copyInsertNodeSQL, copyInsertEventSQL} {
+		if stmts[i], err = tx.PrepareContext(ctx, text); err != nil {
+			return res, fmt.Errorf("prepare the copy's statements: %w", err)
+		}
+		defer func() { _ = stmts[i].Close() }()
+	}
+	del, ins, ev := stmts[0], stmts[1], stmts[2]
+	for _, c := range objs {
+		out, err := del.ExecContext(ctx, c.key)
+		if err != nil {
+			return res, fmt.Errorf("delete the upload intent: %w", err)
+		}
+		if n, err := out.RowsAffected(); err != nil || n != 1 {
+			return res, errIntentGone
+		}
+	}
+	var used map[string]bool
+	for _, it := range part {
+		n := it.n
+		var c copied
+		if !n.IsDir {
+			var ok bool
+			if c, ok = objs[n.ID]; !ok {
+				continue // skipped: gone meanwhile
+			}
+		}
+		top := &r.plan.tops[it.top]
+		isTop := n.ID == top.src.Node.ID
+		var parent sql.NullString
+		name := n.Name
+		if isTop {
+			parent = nullID(targetID)
+			if used == nil {
+				names, err := q.ListChildNames(ctx, store.ListChildNamesParams{SpaceID: fa.Space.ID, ParentID: parent})
+				if err != nil {
+					return res, fmt.Errorf("list names in %q: %w", targetID, err)
+				}
+				used = make(map[string]bool, len(names))
+				for _, nm := range names {
+					used[nm] = true
+				}
+			}
+			// A replace made now, in the last transaction (never before:
+			// a copy cancelled or failed leaves the item there).
+			if top.choice == moveReplace && last {
+				replaced, err := r.replace(ctx, q, u, fa, top, now)
+				if err != nil {
+					return res, err
+				}
+				if replaced {
+					delete(used, name)
+				}
+			}
+			if used[name] {
+				name = files.UniqueName(name, n.IsDir, func(s string) bool { return used[s] })
+			}
+			used[name] = true
+		} else {
+			pid := res.newID[n.ParentID.String]
+			if pid == "" {
+				pid = r.newID[n.ParentID.String]
+			}
+			if pid == "" {
+				continue // its folder is not in the copy
+			}
+			parent = nullID(pid)
+			res.children[pid]++
+		}
+		id := uuid.NewString()
+		key := sql.NullString{String: c.key, Valid: !n.IsDir}
+		sha := sql.NullString{String: c.sha, Valid: c.sha != ""}
+		size := sql.NullInt64{Int64: c.size, Valid: !n.IsDir}
+		thumb := initialThumbState(n.IsDir, c.mime)
+		if _, err := ins.ExecContext(ctx, id, fa.Space.ID, parent, name, n.IsDir, c.size, c.mime, key, sha,
+			now.Unix(), n.UpdatedAt, thumb); err != nil {
+			return res, fmt.Errorf("create the copy of %s: %w", n.ID, err)
+		}
+		if _, err := ev.ExecContext(ctx, id, fa.Space.ID, key, size, now.Unix(), nullUser(u.ID)); err != nil {
+			return res, fmt.Errorf("record the copy of %s: %w", n.ID, err)
+		}
+		res.newID[n.ID] = id
+		if isTop {
+			res.made[it.top] = store.Node{ID: id, SpaceID: fa.Space.ID, ParentID: parent, Name: name, IsDir: n.IsDir,
+				Size: c.size, Mime: c.mime, ObjectKey: key, Sha256: sha, CreatedAt: now.Unix(), UpdatedAt: n.UpdatedAt,
+				ThumbState: thumb}
+		}
+	}
+	if last && !single {
+		if err := r.replaceLate(ctx, tx, q, u, fa, res, now); err != nil {
+			return res, err
+		}
+	}
+	if !single && r.taskID != 0 {
+		var partial []string
+		for i, n := range r.made {
+			if m, ok := res.made[i]; ok {
+				n = m
+			}
+			if n.ID != "" {
+				partial = append(partial, n.ID)
+			}
+		}
+		if last {
+			partial = nil // the copy is whole: nothing for a Cleanup to take
+		}
+		body, _ := json.Marshal(copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}, Partial: partial}) //nolint:errchkjson // plain struct
+		if err := q.SetTaskResult(ctx, store.SetTaskResultParams{Result: sql.NullString{String: string(body), Valid: true}, ID: r.taskID}); err != nil {
+			return res, err
+		}
+	}
+	return res, nil
+}
+
+// replaceLate is "replace" for the top-level items an earlier chunk made
+// under a free name: the item there goes to the trash, then the copy takes
+// its name (a rename in the history).
+func (r *copyRun) replaceLate(ctx context.Context, tx *sql.Tx, q *store.Queries, u store.User, fa folderAccess,
+	res copyCommit, now time.Time,
+) error {
+	for i := range r.plan.tops {
+		top := &r.plan.tops[i]
+		made := r.made[i]
+		if top.choice != moveReplace || made.ID == "" {
+			continue
+		}
+		if _, fresh := res.made[i]; fresh {
+			continue // made in this transaction: replaced already
+		}
+		replaced, err := r.replace(ctx, q, u, fa, top, now)
+		if err != nil || !replaced {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE nodes SET name = ? WHERE id = ?`, top.src.Node.Name, made.ID); err != nil {
+			return fmt.Errorf("name the copy %s: %w", made.ID, err)
+		}
+		old := made.Name
+		made.Name = top.src.Node.Name
+		r.made[i] = made
+		if err := recordEvent(ctx, q, nodeEvent{Node: made, Type: "rename", OldParentID: made.ParentID,
+			OldName: sql.NullString{String: old, Valid: true}, UserID: u.ID, At: now}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// replace puts in the trash the item a "replace" takes the place of, read
+// again now: when the name is free or another item holds it, nothing is
+// trashed (the copy keeps a free name).
+func (r *copyRun) replace(ctx context.Context, q *store.Queries, u store.User, fa folderAccess, top *copyTop, now time.Time) (bool, error) {
+	there, ok, err := takenBy(ctx, q, fa, top.src.Node.Name)
+	if err != nil {
+		return false, err
+	}
+	if !ok || there.Node.ID != top.there.Node.ID {
+		return false, nil
+	}
+	if err := canChangeNode(there); err != nil {
+		return false, err
+	}
+	return true, r.s.trashLive(ctx, q, there, u.ID, now)
+}
+
+// nullUser is a user id for a nullable column.
+func nullUser(id int64) sql.NullInt64 { return sql.NullInt64{Int64: id, Valid: id != 0} }
+
+// copyFile writes the copy of the file n, read again first: a file trashed
+// or deleted meanwhile is skipped ("gone"); one whose object went (replaced
+// meanwhile) is read again once and its new content copied.
+func (r *copyRun) copyFile(ctx context.Context, top int, n store.Node) (copied, bool, error) {
+	cur, err := r.s.q.GetNode(ctx, n.ID)
+	for try := 0; try < 2; try++ {
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && cur.DeletedAt.Valid) {
+			break
+		}
+		if err != nil {
+			return copied{}, false, fmt.Errorf("read %s: %w", n.ID, err)
+		}
+		c, err2 := r.copyBytes(ctx, top, cur)
+		if err2 == nil {
+			r.tick(c.size)
+			return c, true, nil
+		}
+		if !errors.Is(err2, storage.ErrNotFound) && !errors.Is(err2, fs.ErrNotExist) {
+			return copied{}, false, err2
+		}
+		prev := cur.ObjectKey
+		cur, err = r.s.q.GetNode(ctx, n.ID)
+		if err == nil && cur.ObjectKey == prev && !r.plan.tops[top].mounted {
+			break // the same object, gone: nothing to copy
+		}
+	}
+	r.rep.skip(n.Name, "gone")
+	r.tick(0)
+	return copied{}, false, nil
+}
+
+// copyBytes writes the content of the file cur under a new key, recorded
+// first as an intent of the copy.
+func (r *copyRun) copyBytes(ctx context.Context, top int, cur store.Node) (copied, error) {
+	key := uuid.NewString()
+	if err := r.s.beginStoring(ctx, key, copyIntent(r.id)); err != nil {
+		return copied{}, fmt.Errorf("copy: %w", err)
+	}
+	r.keys = append(r.keys, key)
+	st := r.s.currentStorage()
+	var n int64
+	var err error
+	if c, ok := st.(objectCopier); ok && !r.plan.tops[top].mounted {
+		n, err = c.Copy(ctx, cur.ObjectKey.String, key)
+	} else {
+		var rc io.ReadCloser
+		if rc, err = r.openSource(ctx, top, cur); err == nil {
+			n, err = st.Put(ctx, key, ctxReader{ctx: ctx, r: rc})
+			_ = rc.Close()
+		}
+	}
+	switch {
+	case err == nil:
+	case errors.Is(err, storage.ErrNotFound) || errors.Is(err, fs.ErrNotExist):
+		// Nothing was written under key: its intent goes now.
+		r.s.abandonObject(context.WithoutCancel(ctx), key)
+		r.s.endStoring(key)
+		r.keys = r.keys[:len(r.keys)-1]
+		return copied{}, err
+	case errors.Is(err, syscall.ENOSPC):
+		return copied{}, errDiskFull
+	default:
+		return copied{}, fmt.Errorf("copy %s: %w", cur.ID, err)
+	}
+	c := copied{key: key, size: n, mime: cur.Mime}
+	if !r.plan.tops[top].mounted && cur.Sha256.Valid && n == cur.Size {
+		c.sha = cur.Sha256.String
+	}
+	return c, nil
+}
+
+// openSource opens the content of the file cur of the top-level item top.
+func (r *copyRun) openSource(ctx context.Context, top int, cur store.Node) (io.ReadCloser, error) {
+	if !r.plan.tops[top].mounted {
+		return r.s.currentStorage().Open(ctx, cur.ObjectKey.String)
+	}
+	ms, err := r.s.openMount(cur.SpaceID)
+	if err != nil {
+		return nil, errSpaceOffline
+	}
+	return ms.Open(ctx, nodeRef(cur))
+}
+
+// toMounted copies into a mounted space: each top-level item is written in
+// its stage, then renamed into place without replacing anything, and the
+// folder is scanned again so that the index shows it.
+func (r *copyRun) toMounted(ctx context.Context) error {
+	sp := r.plan.target.Space
+	stager, err := copyStagerFor(r.s, sp.ID)
+	if err != nil {
+		return err
+	}
+	dir := relOf(r.plan.target.Folder)
+	stages := make([]copyStage, len(r.plan.tops))
+	defer func() {
+		for _, st := range stages {
+			if st != nil {
+				_ = st.Abort()
+			}
+		}
+	}()
+	for i, t := range r.plan.tops {
+		if stages[i], err = stager.CopyStage(ctx, dir, copyStageID(r.id, i)); err != nil {
+			return diskError("stage the copy", err)
+		}
+		rel := map[string]string{}
+		for _, n := range t.nodes {
+			if n.ID == t.src.Node.ID {
+				rel[n.ID] = n.Name
+			} else if p, ok := rel[n.ParentID.String]; ok {
+				rel[n.ID] = p + "/" + n.Name
+			} else {
+				continue
+			}
+			if n.IsDir {
+				if err := stages[i].Mkdir(rel[n.ID]); err != nil {
+					return diskError("stage a folder", err)
+				}
+				continue
+			}
+			if err := r.stageFile(ctx, stages[i], i, n, rel[n.ID]); err != nil {
+				return err
+			}
+		}
+	}
+	if copyBeforeCommit != nil {
+		copyBeforeCommit(ctx, 0)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	targetID := ""
+	if r.plan.target.Folder != nil {
+		targetID = r.plan.target.Folder.ID
+	}
+	names := make([]string, len(r.plan.tops))
+	for i := range r.plan.tops {
+		top := &r.plan.tops[i]
+		used, err := usedNames(ctx, r.s.q, sp.ID, targetID)
+		if err != nil {
+			return err
+		}
+		name, replaced := top.src.Node.Name, false
+		if top.choice == moveReplace {
+			err := r.s.withTx(ctx, func(q *store.Queries) error {
+				var e error
+				replaced, e = r.replace(ctx, q, r.user, r.plan.target, top, r.s.now())
+				return e
+			})
+			if err != nil {
+				return err
+			}
+		}
+		if used[name] && !replaced {
+			name = files.UniqueName(name, top.src.Node.IsDir, func(s string) bool { return used[s] })
+		}
+		if err := stages[i].Commit(name); err != nil {
+			if replaced {
+				r.s.untrashMounted(ctx, r.s.q, top.there)
+			}
+			return diskError("put the copy in place", err)
+		}
+		stages[i] = nil
+		names[i] = name
+	}
+	r.s.refreshListing(ctx, r.plan.target)
+	for i, name := range names {
+		rows, err := r.s.q.ChildByName(ctx, store.ChildByNameParams{SpaceID: sp.ID, ParentID: nullID(targetID), Name: name})
+		if err == nil && len(rows) > 0 {
+			r.made[i] = rows[0]
+		}
+	}
+	return nil
+}
+
+// stageFile writes the file n at rel in st, or skips it when it is gone.
+func (r *copyRun) stageFile(ctx context.Context, st copyStage, top int, n store.Node, rel string) error {
+	cur, err := r.s.q.GetNode(ctx, n.ID)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && cur.DeletedAt.Valid) {
+		r.rep.skip(n.Name, "gone")
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", n.ID, err)
+	}
+	rc, err := r.openSource(ctx, top, cur)
+	if errors.Is(err, storage.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+		r.rep.skip(n.Name, "gone")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rc.Close() }()
+	size, err := st.Write(ctx, rel, ctxReader{ctx: ctx, r: rc})
+	if err != nil {
+		return diskError("stage a file", err)
+	}
+	r.rep.Copied++
+	r.rep.Bytes += size
+	r.tick(size)
+	return nil
+}
+
+// ---- Room ----
+
+// reserveCopy checks that plan's bytes fit in the quota of the target and
+// on its disk, counting the uploads, the addon objects and the other copies
+// in progress, then holds them under id until release (as reserveAddonPut):
+// two copies, or a copy and an upload, never take the same room.
+func (s *Server) reserveCopy(ctx context.Context, id string, user store.User, plan copyPlan) (release func(), err error) {
+	sp := plan.target.Space
+	key := quotaUserFor(sp, user.ID)
+	_, adopter := s.currentStorage().(storage.Adopter)
+	local := adopter && !isMounted(sp)
+	dir := s.uploadDir
+	if isMounted(sp) {
+		dir = ""
+		if ms, err := s.openMount(sp.ID); err == nil {
+			if rp, ok := ms.(rootPather); ok {
+				dir = rp.RootPath()
+			}
+		}
+	}
+	u := &s.uploads
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	pending, err := s.pendingLocked()
+	if err != nil {
+		return nil, err
+	}
+	if err := s.quotaRoomLocked(ctx, pending, key, 0, plan.bytes, false); err != nil {
+		return nil, err
+	}
+	if local || dir != "" && isMounted(sp) {
+		freeSpace := u.freeSpace
+		if freeSpace == nil {
+			freeSpace = diskFree
+		}
+		free, err := freeSpace(dir)
+		if err != nil {
+			return nil, err
+		}
+		var owed uint64
+		if local {
+			owed = owedBytes(pending, s.now()) + u.derivedOwedLocked() + u.addonOwedLocked() + u.copyOwedLocked()
+		}
+		if !diskAllows(lessOwed(free, owed), plan.bytes) {
+			return nil, errDiskFull
+		}
+	}
+	if u.copies == nil {
+		u.copies = map[string]*copyHold{}
+	}
+	u.copies[id] = &copyHold{quotaUser: key, bytes: plan.bytes, local: local}
+	return func() {
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		delete(u.copies, id)
+	}, nil
+}
+
+// copyCommitted lowers the reservation of copy id by the bytes a chunk
+// committed: they count in the quota's used bytes from now on.
+func (s *Server) copyCommitted(id string, bytes int64) {
+	s.uploads.mu.Lock()
+	defer s.uploads.mu.Unlock()
+	if h := s.uploads.copies[id]; h != nil {
+		h.bytes = max(h.bytes-bytes, 0)
+	}
+}
+
+// copyQuotaAtCommit checks, in a copy's transaction, that the bytes it
+// writes fit in the quota of sp now (as checkQuotaAtFinish): a quota filled
+// meanwhile by a path that reserves nothing fails the copy.
+func copyQuotaAtCommit(ctx context.Context, q *store.Queries, sp store.Space, bytes int64) error {
+	key := quotaUserFor(sp, 0)
+	if key == 0 {
+		return nil
+	}
+	st, err := quota.Load(ctx, q, quota.SubjectOfKey(key))
+	if err != nil {
+		return err
+	}
+	if st.Limit == nil || st.Mode == quota.Warn {
+		return nil
+	}
+	if !st.Allows(st.Used, 0, bytes) {
+		return errQuotaExceeded
+	}
+	return nil
+}
+
+// ---- Cleanup ----
+
+// copyCleanup removes what copy id wrote and did not finish: its objects
+// with their intents, the top-level items its task committed chunk by chunk
+// (taskID), and its stages in a mounted space. Safe to call again.
+func (s *Server) copyCleanup(ctx context.Context, id string, taskID int64, p copyParams) error {
+	intents, err := s.q.ListUploadIntents(ctx)
+	if err != nil {
+		return fmt.Errorf("list upload intents: %w", err)
+	}
+	var keys []string
+	for _, in := range intents {
+		if in.UploadID != copyIntent(id) || s.isStoring(in.ObjectKey) {
+			continue
+		}
+		if err := s.withTx(ctx, func(q *store.Queries) error { return intentToPendingDelete(ctx, q, in.ObjectKey, s.now()) }); err != nil {
+			return err
+		}
+		keys = append(keys, in.ObjectKey)
+	}
+	s.deleteQueuedBlobs(ctx, keys)
+	if taskID != 0 {
+		t, err := s.q.GetTask(ctx, taskID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		var rep copyReport
+		if err == nil && t.Result.Valid && json.Unmarshal([]byte(t.Result.String), &rep) == nil && len(rep.Partial) > 0 {
+			for _, top := range rep.Partial {
+				if err := s.dropCopyTop(ctx, top); err != nil {
+					return err
+				}
+			}
+			if err := s.q.SetTaskResult(ctx, store.SetTaskResultParams{ID: taskID}); err != nil {
+				return err
+			}
+		}
+	}
+	sp, err := s.q.GetSpace(ctx, p.Space)
+	if err != nil || !isMounted(sp) {
+		return nil //nolint:nilerr // a space gone holds no stage
+	}
+	dir := ""
+	if p.Parent != "" {
+		if n, err := s.q.GetNode(ctx, p.Parent); err == nil {
+			dir = n.RelPath.String
+		}
+	}
+	stager, err := copyStagerFor(s, sp.ID)
+	if err != nil {
+		return err
+	}
+	for i := range p.IDs {
+		st, err := stager.CopyStage(ctx, dir, copyStageID(id, i))
+		if err != nil {
+			return diskError("open a stage", err)
+		}
+		if err := st.Abort(); err != nil {
+			return diskError("remove a stage", err)
+		}
+	}
+	return nil
+}
+
+// dropCopyTop deletes for good a top-level item a copy committed and did
+// not finish, and everything under it, by chunks (shrinkTree).
+func (s *Server) dropCopyTop(ctx context.Context, id string) error {
+	if _, err := s.q.GetNode(ctx, id); errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	keys, err := s.shrinkTree(ctx, id, func(store.Node) bool { return true })
+	if err == nil {
+		err = s.withTx(ctx, func(q *store.Queries) error {
+			k, err := deleteTree(ctx, q, id, s.now())
+			keys = append(keys, k...)
+			return err
+		})
+	}
+	s.deleteQueuedBlobs(ctx, keys)
+	return err
+}
