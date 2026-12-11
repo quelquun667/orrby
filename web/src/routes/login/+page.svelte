@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, ApiError, MOCK_API } from '#lib/api/index.ts';
+	import { isOriginRefused, originRefusedMessage } from '#lib/api/origin-refused.ts';
 	import { safeNext } from '#lib/auth/guard.ts';
 	import { keepSso, ssoAfterError } from '#lib/auth/sso-kept.ts';
 	import type { SsoPublicInfo } from '#lib/api/types.ts';
@@ -31,6 +32,7 @@
 		| 'busy'
 		| 'network'
 		| 'generic'
+		| 'origin'
 		| 'expired'
 		| 'directory'
 		| 'sso_failed'
@@ -124,6 +126,8 @@
 		busy: m.login_error_busy,
 		network: m.err_network,
 		generic: m.err_generic,
+		// #90: the page's address is not the one the server receives (a proxy).
+		origin: originRefusedMessage,
 		expired: m.login_code_expired,
 		directory: m.login_error_directory,
 		sso_failed: m.login_sso_failed,
@@ -203,6 +207,8 @@
 				problem = 'busy';
 			} else if (error instanceof ApiError && error.code === 'network') {
 				problem = 'network';
+			} else if (isOriginRefused(error)) {
+				problem = 'origin';
 			} else {
 				problem = 'generic';
 			}
@@ -231,7 +237,7 @@
 					class="flex items-start gap-2 rounded-lg bg-destructive-soft p-3 text-destructive"
 				>
 					<CircleAlertIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-					<span>{MESSAGES[problem]()}</span>
+					<span class="min-w-0 break-words">{MESSAGES[problem]()}</span>
 				</p>
 			{/if}
 			<Field
