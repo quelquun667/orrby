@@ -2313,6 +2313,7 @@
 	"upload_error_name": "{name} was not uploaded: its name is not accepted.",
 	"upload_error_network": "{name} was not uploaded: the connection was lost. Use Retry to try again.",
 	"upload_error_quota": "{name} was not uploaded: the space is full.",
+	"upload_error_disk_full": "{name} was not uploaded: there is not enough room left on the server’s disk.",
 	"upload_error_session": "{name} was not uploaded: your session has ended. Sign in again, then use Retry.",
 	"upload_error_too_large": "{name} was not uploaded: the file is over 5 TB, the limit of S3 storage.",
 	"upload_error_unknown": "{name} was not uploaded: something went wrong. Use Retry to try again.",
@@ -4733,5 +4734,6 @@
 		}
 	],
 	"task_files_copy_quoted": "“{name}”",
-	"copy_err_quota": "This copy would go over the space’s quota. Free some room, then try again."
+	"copy_err_quota": "This copy would go over the space’s quota. Free some room, then try again.",
+	"copy_err_disk_full": "There is not enough room left on the server’s disk."
 }

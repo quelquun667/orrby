@@ -18,6 +18,7 @@ import {
 	copy_done_many,
 	copy_err_forbidden,
 	copy_err_inside,
+	copy_err_disk_full,
 	copy_err_quota,
 	copy_err_too_large,
 	copy_started
@@ -87,8 +88,8 @@ export function copyErrorMessage(error: unknown): string {
 			});
 		}
 		if (error.code === 'too_many_tasks') return activity_too_many();
-		// The server gives `quota_exceeded` (413) for the quota and, on this path, for a full disk too (errDiskFull).
 		if (error.code === 'quota_exceeded') return copy_err_quota();
+		if (error.code === 'disk_full') return copy_err_disk_full();
 		if (error.status === 403) return copy_err_forbidden();
 	}
 	return fileErrorMessage(error);

@@ -140,6 +140,8 @@ export type LdapSettingsProblem =
  *  - `method_not_allowed` (405): the path exists but not for this method.
  *  - `not_implemented` (501): the endpoint is announced but not built yet.
  *  - `quota_exceeded` (413): an upload would take the space past its quota.
+ *  - `disk_full` (413): an upload or a copy does not fit on the server's disk
+ *    (or a mounted space's); a drop link's visitor gets `quota_exceeded`.
  *  - `busy` (503): the server is overloaded; `Retry-After` gives the wait in
  *    seconds.
  *  - `space_offline` (503): reading or changing a file of a mounted space
@@ -312,6 +314,7 @@ export type ServerErrorCode =
 	| 'passphrase_wrong'
 	| 'no_room'
 	| 'quota_exceeded'
+	| 'disk_full'
 	| 'storage_unavailable'
 	| 'space_offline'
 	| 'mount_read_only_fs'

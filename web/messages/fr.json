@@ -2351,6 +2351,7 @@
 	"upload_error_name": "{name} n’a pas été envoyé : son nom n’est pas accepté.",
 	"upload_error_network": "{name} n’a pas été envoyé : la connexion a été perdue. Utilisez Réessayer pour recommencer.",
 	"upload_error_quota": "{name} n’a pas été envoyé : l’espace est plein.",
+	"upload_error_disk_full": "{name} n’a pas été envoyé : il n’y a plus assez de place sur le disque du serveur.",
 	"upload_error_session": "{name} n’a pas été envoyé : votre session est terminée. Reconnectez-vous, puis utilisez Réessayer.",
 	"upload_error_too_large": "{name} n’a pas été envoyé : le fichier dépasse 5 To, la limite du stockage S3.",
 	"upload_error_unknown": "{name} n’a pas été envoyé : une erreur est survenue. Utilisez Réessayer pour recommencer.",
@@ -4802,5 +4803,6 @@
 		}
 	],
 	"task_files_copy_quoted": "« {name} »",
-	"copy_err_quota": "Cette copie dépasserait le quota de l’espace. Libérez de la place, puis réessayez."
+	"copy_err_quota": "Cette copie dépasserait le quota de l’espace. Libérez de la place, puis réessayez.",
+	"copy_err_disk_full": "Il n’y a plus assez de place sur le disque du serveur."
 }

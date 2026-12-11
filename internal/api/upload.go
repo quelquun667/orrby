@@ -474,7 +474,7 @@ func (s *Server) uploadStore() filestore.FileStore {
 
 // diskFullStore is the upload folder's store, which answers a full disk
 // (even with S3, every upload is written whole on the data disk first) like
-// the check at creation: 413 quota_exceeded, "the server does not have
+// the check at creation: 413 disk_full, "the server does not have
 // enough free space", instead of a bare 500. The bytes already written stay,
 // so the upload resumes once there is room.
 type diskFullStore struct{ filestore.FileStore }
@@ -919,8 +919,13 @@ var (
 	// again changes nothing.
 	errTooLarge = &apiError{status: http.StatusRequestEntityTooLarge, code: "too_large",
 		message: "This file is larger than the storage can hold."}
-	// The same code as a quota: for the person, the file does not fit.
-	errDiskFull = &apiError{status: http.StatusRequestEntityTooLarge, code: "quota_exceeded",
+	// A code of its own, so that the page can say the server's disk is full
+	// rather than the space's quota. The status stays 413, as for a quota:
+	// the tus clients and the page's upload engine take a 413 as final and
+	// never send the same request again in a loop (shouldRetry), and the
+	// file does not fit either way. A drop link's visitor is still told the
+	// quota (dropFolderError, diskCheck's hideDisk).
+	errDiskFull = &apiError{status: http.StatusRequestEntityTooLarge, code: "disk_full",
 		message: "The server does not have enough free space for this file."}
 )
 

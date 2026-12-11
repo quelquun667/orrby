@@ -686,7 +686,7 @@ func TestUploadToSharedSpaceIsBounded(t *testing.T) {
 	// of the phase 3bis security review): the room left is 10 bytes.
 	u.srv.uploads.freeSpace = func(string) (uint64, error) { return uploadDiskMargin + 70 + 10, nil }
 	admin := tusMeta("spaceId", strconv.FormatInt(u.adminSpace, 10), "filename", "big.bin")
-	d := wantError(t, u.create(u.adminC, 11, admin), http.StatusRequestEntityTooLarge, "quota_exceeded")
+	d := wantError(t, u.create(u.adminC, 11, admin), http.StatusRequestEntityTooLarge, "disk_full")
 	if d.Message == errQuotaExceeded.message {
 		t.Error("a full disk is reported as the person's quota")
 	}

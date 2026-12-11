@@ -58,7 +58,7 @@ func TestAccountIdleUploadReservesNoDisk(t *testing.T) {
 	u.mustCreate(u.adminC, 1<<20, u.adminMeta("small.bin"))
 	rec := u.patch(u.alexC, big, 0, "abc")
 	body := rec.Body.String()
-	wantError(t, rec, http.StatusRequestEntityTooLarge, "quota_exceeded")
+	wantError(t, rec, http.StatusRequestEntityTooLarge, "disk_full")
 	// Told as at its creation: an account without quota reads the disk.
 	if !strings.Contains(body, errDiskFull.message) {
 		t.Errorf("refusal %s, want the disk's message", body)
@@ -72,7 +72,7 @@ func TestAccountIdleUploadReservesNoDisk(t *testing.T) {
 		t.Fatalf("the resumed upload holds %d bytes, want 3", n)
 	}
 	// Active again: it holds the disk once more.
-	wantError(t, u.create(u.adminC, int(11*gib), u.adminMeta("more.bin")), http.StatusRequestEntityTooLarge, "quota_exceeded")
+	wantError(t, u.create(u.adminC, int(11*gib), u.adminMeta("more.bin")), http.StatusRequestEntityTooLarge, "disk_full")
 }
 
 // An active upload keeps its reservation: one created two hours ago that
@@ -81,10 +81,10 @@ func TestAccountActiveUploadKeepsTheDisk(t *testing.T) {
 	u := newUploadEnv(t)
 	u.tenGiBFree()
 	fresh := u.mustCreate(u.alexC, int(10*gib), u.alexMeta("fresh.bin"))
-	wantError(t, u.create(u.adminC, 1<<20, u.adminMeta("small.bin")), http.StatusRequestEntityTooLarge, "quota_exceeded")
+	wantError(t, u.create(u.adminC, 1<<20, u.adminMeta("small.bin")), http.StatusRequestEntityTooLarge, "disk_full")
 	wantStatus(t, u.patch(u.alexC, fresh, 0, "abc"), http.StatusNoContent)
 	u.setUploadTimes(fresh, u.clock.Add(-2*time.Hour), u.clock.Add(-30*time.Minute))
-	wantError(t, u.create(u.adminC, 1<<20, u.adminMeta("small.bin")), http.StatusRequestEntityTooLarge, "quota_exceeded")
+	wantError(t, u.create(u.adminC, 1<<20, u.adminMeta("small.bin")), http.StatusRequestEntityTooLarge, "disk_full")
 }
 
 // #260: quota 10, X of 6 idle two hours, Y of 6 accepted; Y finishes, and
@@ -148,7 +148,7 @@ func TestAccountIdleMountUploadOwesNothing(t *testing.T) {
 			wantStatus(t, m.tusCreate(m.adminC, id, "", "b.bin", 60), http.StatusCreated)
 			rec = m.do(http.MethodPatch, a, strings.Repeat("x", 60), tusOpts(m.adminC,
 				withHeader("Content-Type", "application/offset+octet-stream"), withHeader("Upload-Offset", "0"))...)
-			wantError(t, rec, http.StatusRequestEntityTooLarge, "quota_exceeded")
+			wantError(t, rec, http.StatusRequestEntityTooLarge, "disk_full")
 			if n := heldIn(t, m.srv.uploadDir, a); n != 0 {
 				t.Errorf("the refused upload holds %d bytes", n)
 			}

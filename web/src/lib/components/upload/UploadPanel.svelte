@@ -74,6 +74,7 @@
 		upload_error_name,
 		upload_error_network,
 		upload_error_quota,
+		upload_error_disk_full,
 		upload_error_session,
 		upload_error_unknown,
 		upload_error_too_large,
@@ -156,6 +157,7 @@
 
 	const errorText: Record<FailureKind, (input: { name: string }) => string> = {
 		quota: upload_error_quota,
+		disk_full: upload_error_disk_full,
 		file_type: upload_error_file_type,
 		name: upload_error_name,
 		folder_gone: upload_error_folder_gone,

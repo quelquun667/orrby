@@ -28,7 +28,7 @@ func TestUploadsOweTheirRoomOnTheDisks(t *testing.T) {
 			}
 			// Nothing sent yet: the first upload still owes its 60 bytes.
 			wantStatus(t, m.tusCreate(m.adminC, id, "", "a.bin", 60), http.StatusCreated)
-			wantError(t, m.tusCreate(m.adminC, id, "", "b.bin", 60), http.StatusRequestEntityTooLarge, "quota_exceeded")
+			wantError(t, m.tusCreate(m.adminC, id, "", "b.bin", 60), http.StatusRequestEntityTooLarge, "disk_full")
 			wantStatus(t, m.tusCreate(m.adminC, id, "", "c.bin", 40), http.StatusCreated)
 		})
 	}

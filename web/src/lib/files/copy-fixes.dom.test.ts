@@ -139,6 +139,13 @@ describe('the words of a refused copy', () => {
 		expect(taskErrorText('quota_exceeded')).toBe(m.activity_error_quota());
 	});
 
+	it("disk_full talks about the server's disk, not the quota", () => {
+		const text = copyErrorMessage(new ApiError(413, 'disk_full', ''));
+		expect(text).toBe(m.copy_err_disk_full());
+		expect(text).not.toBe(m.copy_err_quota());
+		expect(text).toContain(getLocale() === 'fr' ? 'disque du serveur' : 'server’s disk');
+	});
+
 	it('quota_exceeded is not the generic words of a 413', () => {
 		expect(copyErrorMessage(new ApiError(413, 'quota_exceeded', ''))).not.toBe(m.err_quota());
 	});

@@ -56,6 +56,11 @@ describe('classifyFailure', () => {
 		expect(classifyFailure(500, 'internal').kind).toBe('unknown');
 	});
 
+	it('tells a full disk from a quota', () => {
+		expect(classifyFailure(413, 'disk_full')).toEqual({ kind: 'disk_full', status: 413 });
+		expect(canRetry(classifyFailure(413, 'disk_full'))).toBe(true);
+	});
+
 	it('keeps the status', () => {
 		expect(classifyFailure(413, 'quota_exceeded')).toEqual({ kind: 'quota', status: 413 });
 	});

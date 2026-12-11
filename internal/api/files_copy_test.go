@@ -479,3 +479,20 @@ func TestCopyIntoADropFolderNamesNothing(t *testing.T) {
 		t.Error("the cut copy is not kept under the next free name")
 	}
 }
+
+// A copy that does not fit on the server's disk is told so by a code of its
+// own, disk_full, not the quota's: the page then says the disk is full.
+// The status stays 413.
+func TestCopyDiskFullHasItsOwnCode(t *testing.T) {
+	c := newCopyTest(t)
+	c.addFile("b", c.alexSpace, "", "b.txt", "bbb")
+	c.srv.uploads.freeSpace = func(string) (uint64, error) { return uploadDiskMargin + 2, nil }
+	d := wantError(t, c.post(c.alexC, map[string]any{"ids": []string{"b"}, "spaceId": c.alexSpace}),
+		http.StatusRequestEntityTooLarge, "disk_full")
+	if d.Message != errDiskFull.message {
+		t.Errorf("message %q, want the disk's", d.Message)
+	}
+	if ids := c.liveNamed(c.alexSpace, "", "b (2).txt"); len(ids) != 0 {
+		t.Errorf("a copy was made: %v", ids)
+	}
+}

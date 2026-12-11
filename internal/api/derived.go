@@ -136,7 +136,7 @@ func derivedError(err error) error {
 	switch {
 	case ae == errFileTypeBlocked:
 		return fmt.Errorf("%w: %w", ErrFileTypeBlocked, err)
-	case ae == errQuotaExceeded || ae.code == "quota_exceeded":
+	case ae == errQuotaExceeded || ae == errDiskFull || ae.code == "quota_exceeded":
 		return fmt.Errorf("%w: %w", ErrDerivedQuota, err)
 	case ae.status == http.StatusNotFound:
 		return fmt.Errorf("%w: %w", ErrNoFile, err)
