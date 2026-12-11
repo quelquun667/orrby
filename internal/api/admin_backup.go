@@ -421,9 +421,19 @@ func (s *Server) adminBackupSchedule(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
+	// The vault locked, whether a passphrase is saved is still known without
+	// opening it: the row is there or not. With none, going to "none"
+	// removes nothing, and works (the contract's gap 3).
+	saved := passSet
+	if locked {
+		if saved, err = s.backupPassphraseSaved(ctx); err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+	}
 	removePass, perr := backupSchedulePlan(old, req, passSet)
 	switch {
-	case locked && (newPass || removePass || (sched.Enabled && !req.NoPassphrase)):
+	case locked && (newPass || (removePass && saved) || (sched.Enabled && !req.NoPassphrase)):
 		// Nothing can be read, saved or removed: nothing changes.
 		s.writeTxError(w, r, errBackupVaultLocked)
 		return

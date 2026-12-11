@@ -228,13 +228,15 @@ var apiV1Routes = map[string]v1Route{
 	"POST /setup/verify-code":  {},
 	// The restore of a server backup at setup (setup_restore.go, #23).
 	"GET /setup/restore": {resp: []any{obj{"folder": obj{"path": typ[string](), "archives": typ[[]restoreArchive]()},
-		"upload": typ[*restoreUpload](), "download": typ[*restoreDownloadView](), "job": typ[*restoreJobView]()}}},
+		"upload": typ[*restoreUpload](), "download": typ[*restoreDownloadView](), "job": typ[*restoreJobView](),
+		"base_url_from_env": typ[bool]()}}},
 	// The restore from a bucket (setup_restore_s3.go, #54).
 	"POST /setup/restore/s3/list": {req: []any{typ[restoreS3ListRequest]()}, resp: []any{obj{
 		"archives": typ[[]restoreArchive](), "truncated": typ[bool]()}}},
 	"POST /setup/restore/s3/download": {req: []any{typ[restoreS3DownloadRequest]()}, resp: []any{obj{"upload": typ[*restoreUpload]()}}},
 	"POST /setup/restore/manifest": {req: []any{typ[restoreRequest]()}, resp: []any{obj{
-		"manifest": typ[serverbackup.Manifest](), "mounts": typ[[]restoreMount](), "will_migrate": typ[bool]()}}},
+		"manifest": typ[serverbackup.Manifest](), "protection": typ[string](), "mounts": typ[[]restoreMount](),
+		"will_migrate": typ[bool](), "base_url_from_env": typ[bool]()}}},
 	"POST /setup/restore":             {req: []any{typ[restoreRequest]()}},
 	"POST /setup/restore/upload":      {}, // tus
 	"HEAD /setup/restore/upload":      {}, // tus

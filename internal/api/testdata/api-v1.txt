@@ -1064,6 +1064,7 @@ GET /api/v1/setup/mounts response .mounts[].path string
 GET /api/v1/setup/mounts response .mounts[].problem string optional
 GET /api/v1/setup/mounts response .mounts[].readOnlyFs boolean
 GET /api/v1/setup/restore response . object
+GET /api/v1/setup/restore response .base_url_from_env boolean
 GET /api/v1/setup/restore response .download object nullable
 GET /api/v1/setup/restore response .download.error object nullable
 GET /api/v1/setup/restore response .download.error.attemptsLeft number nullable optional
@@ -2535,6 +2536,7 @@ POST /api/v1/setup/restore/manifest request .source object
 POST /api/v1/setup/restore/manifest request .source.folder string nullable
 POST /api/v1/setup/restore/manifest request .source.upload string nullable
 POST /api/v1/setup/restore/manifest response . object
+POST /api/v1/setup/restore/manifest response .base_url_from_env boolean
 POST /api/v1/setup/restore/manifest response .manifest object
 POST /api/v1/setup/restore/manifest response .manifest.accounts number
 POST /api/v1/setup/restore/manifest response .manifest.base_url string
@@ -2563,6 +2565,7 @@ POST /api/v1/setup/restore/manifest response .mounts[] object
 POST /api/v1/setup/restore/manifest response .mounts[].name string
 POST /api/v1/setup/restore/manifest response .mounts[].path string
 POST /api/v1/setup/restore/manifest response .mounts[].present boolean
+POST /api/v1/setup/restore/manifest response .protection string
 POST /api/v1/setup/restore/manifest response .will_migrate boolean
 POST /api/v1/setup/restore/s3/download request . object
 POST /api/v1/setup/restore/s3/download request .name string
@@ -3198,12 +3201,14 @@ map (*Server).publicLink kind
 map (*Server).publicLink maxFileBytes
 map (*Server).publicLink passwordRequired
 map (*Server).setupMounts mounts
+map (*Server).setupRestoreManifest base_url_from_env
 map (*Server).setupRestoreManifest manifest
 map (*Server).setupRestoreManifest mounts
 map (*Server).setupRestoreManifest protection
 map (*Server).setupRestoreManifest will_migrate
 map (*Server).setupRestoreS3List archives
 map (*Server).setupRestoreS3List truncated
+map (*Server).setupRestoreStatus base_url_from_env
 map (*Server).setupRestoreStatus download
 map (*Server).setupRestoreStatus folder
 map (*Server).setupRestoreStatus folder.archives

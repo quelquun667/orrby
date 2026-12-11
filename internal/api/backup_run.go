@@ -404,6 +404,51 @@ func (s *Server) backupLastOK(ctx context.Context) (time.Time, error) {
 	return time.Unix(n, 0), nil
 }
 
+// backupModeOf reads what a backup to the folder writes: the schedule, then
+// the passphrase when it asks for one (R7). A PUT that goes to "none" in
+// between saves the schedule and removes the passphrase in one
+// transaction: the passphrase missing, the schedule read again says
+// "none", and this backup goes without one, as that schedule says, rather
+// than fail with passphrase_not_set. A passphrase still saved is used, the
+// schedule saved meanwhile counting for the next backup.
+func (s *Server) backupModeOf(ctx context.Context) (backupSchedule, backupProtect, error) {
+	sched, err := s.backupScheduleOf(ctx)
+	if err != nil {
+		return sched, backupProtect{}, err
+	}
+	if sched.NoPassphrase {
+		return sched, backupProtect{open: true}, nil
+	}
+	if s.testHookBackupModeRead != nil {
+		s.testHookBackupModeRead()
+	}
+	pass, err := s.backupPassphrase(ctx)
+	if errors.Is(err, errBackupPassphraseNotSet) {
+		again, aerr := s.backupScheduleOf(ctx)
+		if aerr != nil {
+			return sched, backupProtect{}, aerr
+		}
+		if again.NoPassphrase {
+			return again, backupProtect{open: true}, nil
+		}
+	}
+	if err != nil {
+		return sched, backupProtect{}, err
+	}
+	return sched, backupProtect{passphrase: pass.Reveal()}, nil
+}
+
+// backupPassphraseSaved reports whether a passphrase is saved for the
+// automatic backup, from its row alone: it opens nothing, so it answers
+// with the vault locked too.
+func (s *Server) backupPassphraseSaved(ctx context.Context) (bool, error) {
+	_, err := s.q.GetSecret(ctx, backupPassphraseName)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // backupPassphrase reads the automatic backup's passphrase:
 // errBackupPassphraseNotSet, errBackupVaultLocked.
 func (s *Server) backupPassphrase(ctx context.Context) (secrets.Value, error) {
@@ -593,17 +638,9 @@ func (s *Server) recordFolderBackup(ctx context.Context, last backupLastJSON, au
 // prot is the protection written ("" when it failed before choosing one).
 func (s *Server) writeToFolder(ctx context.Context, job *backupJob) (name string, size int64, end serverbackup.End, prot string, err error) {
 	core := s.backupCoreOf()
-	sched, err := s.backupScheduleOf(ctx)
+	sched, p, err := s.backupModeOf(ctx)
 	if err != nil {
 		return "", 0, end, "", err
-	}
-	p := backupProtect{open: sched.NoPassphrase}
-	if !p.open {
-		pass, err := s.backupPassphrase(ctx)
-		if err != nil {
-			return "", 0, end, "", err
-		}
-		p.passphrase = pass.Reveal()
 	}
 	prot = p.protection()
 	if s.backupFolderProblem() != "" {

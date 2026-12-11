@@ -385,6 +385,9 @@ func (s *Server) setupRestoreStatus(w http.ResponseWriter, r *http.Request) {
 		"upload":   up,
 		"download": s.downloadView(up),
 		"job":      job,
+		// ORRBY_BASE_URL set: it wins over the backup's address and the
+		// page's, so the wizard asks nothing about the address (#95).
+		"base_url_from_env": s.envBaseURL != "",
 	})
 }
 
@@ -685,6 +688,9 @@ func (s *Server) setupRestoreManifest(w http.ResponseWriter, r *http.Request) {
 		"protection":   m.Protection,
 		"mounts":       restoreMounts(m.Mounts),
 		"will_migrate": m.Schema < s.restore.known,
+		// The same as GET /setup/restore's: the address of the backup is
+		// not the one the restored server will use.
+		"base_url_from_env": s.envBaseURL != "",
 	})
 }
 

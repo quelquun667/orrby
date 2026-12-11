@@ -393,3 +393,77 @@ func TestBaseURLConcurrentReads(t *testing.T) {
 	wg.Wait()
 	_ = admin
 }
+
+// An address saved in a form no browser writes in Origin ("https://x:",
+// #95's review) is kept the browser's way: the writes of the address go
+// through, the administrator's own included. The same form saved by an
+// earlier build is read back the same way at the next start.
+func TestBaseURLOriginFormAccepted(t *testing.T) {
+	e := newEnv(t)
+	admin := e.setupAdmin()
+	rec := putBase(e, admin, "https://files.example.com:")
+	wantStatus(t, rec, http.StatusOK)
+	if got := decodeJSONBody[baseURLJSON](t, rec); got.BaseURL != "https://files.example.com" {
+		t.Errorf("answer = %+v", got)
+	}
+	if savedInTable(e) != "https://files.example.com" {
+		t.Errorf("saved %q", savedInTable(e))
+	}
+	https := withHeader("Origin", "https://files.example.com")
+	c := sessionCookieOf(t, e.login("admin", adminPassword, false, https))
+	wantStatus(t, e.do(http.MethodPost, "/api/v1/account/tokens", map[string]any{"name": "x", "scope": "read"}, withCookie(c), https),
+		http.StatusCreated)
+	for _, v := range []string{"https://files.example.com:0", "https://files.example.com:65536", "http://[fe80::1%25eth0]:8080"} {
+		wantError(t, putBase(e, c, v, https), http.StatusUnprocessableEntity, "validation")
+	}
+	if savedInTable(e) != "https://files.example.com" {
+		t.Errorf("a refused address was saved: %q", savedInTable(e))
+	}
+
+	// An existing install: the raw form in the table, as an earlier build
+	// saved it.
+	if _, err := e.db.ExecContext(t.Context(), `UPDATE settings SET value = 'http://files.example.org:08080' WHERE key = 'base_url'`); err != nil {
+		t.Fatal(err)
+	}
+	n := reopen(t, e, "", nil)
+	if got := n.srv.baseURL(); got != "http://files.example.org:8080" {
+		t.Fatalf("read back at start: %q", got)
+	}
+	c = sessionCookieOf(t, n.login("admin", adminPassword, false, withHeader("Origin", "http://files.example.org:8080")))
+	if c == nil {
+		t.Fatal("no session")
+	}
+}
+
+// The addons' WebSocket check (SameOrigin) follows the saved address like
+// checkOrigin: the address's Origin is taken, the local network's is not,
+// and once the command clears it the local network's is taken again.
+func TestBaseURLWebSocketFollowsTheAddress(t *testing.T) {
+	e := newEnv(t)
+	admin := e.setupAdmin()
+	upgrade := func(origin string) bool {
+		t.Helper()
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://192.168.1.5:8080/api/v1/addons/notes/ws", nil)
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Connection", "Upgrade")
+		r.Header.Set("Upgrade", "websocket")
+		return e.srv.SameOrigin(r)
+	}
+	const local = "http://192.168.1.5:8080"
+	if !upgrade(local) || upgrade("https://files.example.com") {
+		t.Fatal("without an address, the request's host decides")
+	}
+	wantStatus(t, putBase(e, admin, "https://files.example.com"), http.StatusOK)
+	if !upgrade("https://files.example.com") {
+		t.Error("the address's Origin is refused")
+	}
+	if upgrade(local) {
+		t.Error("the local network's Origin is still taken once an address is saved")
+	}
+	if _, err := e.srv.ResetBaseURL(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !upgrade(local) || upgrade("https://files.example.com") {
+		t.Error("after the reset, the request's host decides again")
+	}
+}

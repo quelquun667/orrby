@@ -296,6 +296,9 @@ type Server struct {
 	// testHookDeleteBetween, set by tests only, runs between the two
 	// transactions of deleteUser.
 	testHookDeleteBetween func()
+	// testHookBackupModeRead, set by tests only, runs in backupModeOf
+	// between the reads of the schedule and of the passphrase.
+	testHookBackupModeRead func()
 	// testHookVaultResetJudged, set by tests only, runs once a vault reset
 	// is judged on the vault's state, before the request is asked whether
 	// it ended.
