@@ -4697,5 +4697,31 @@
 				"countPlural=other": "{countText} résultats"
 			}
 		}
+	],
+	"clip_menu_copy": "Copier",
+	"clip_menu_cut": "Couper",
+	"clip_menu_paste": "Coller",
+	"clip_menu_paste_here": "Coller dans ce dossier",
+	"clip_menu_select_all": "Tout sélectionner",
+	"clip_menu_refresh": "Actualiser",
+	"clip_menu_cut_flag": "Coupé",
+	"clip_bar_label": "Éléments à coller",
+	"clip_bar_one": "« {name} » à coller",
+	"clip_bar_paste": "Coller ici",
+	"clip_bar_clear": "Vider",
+	"clip_bar_many": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} élément à coller",
+				"countPlural=many": "{countText} d’éléments à coller",
+				"countPlural=other": "{countText} éléments à coller"
+			}
+		}
 	]
 }

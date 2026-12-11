@@ -4633,5 +4633,30 @@
 				"countPlural=other": "{countText} results"
 			}
 		}
+	],
+	"clip_menu_copy": "Copy",
+	"clip_menu_cut": "Cut",
+	"clip_menu_paste": "Paste",
+	"clip_menu_paste_here": "Paste into this folder",
+	"clip_menu_select_all": "Select all",
+	"clip_menu_refresh": "Refresh",
+	"clip_menu_cut_flag": "Cut",
+	"clip_bar_label": "Items to paste",
+	"clip_bar_one": "“{name}” to paste",
+	"clip_bar_paste": "Paste here",
+	"clip_bar_clear": "Clear",
+	"clip_bar_many": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} item to paste",
+				"countPlural=other": "{countText} items to paste"
+			}
+		}
 	]
 }
