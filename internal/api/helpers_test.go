@@ -27,9 +27,9 @@ const (
 
 // testEnv is the real router on a temporary database, with a settable clock.
 type testEnv struct {
-	t      *testing.T
-	srv    *Server
-	h      http.Handler
+	t   *testing.T
+	srv *Server
+	h   http.Handler
 	// origin is the Origin of the writes; "" means testOrigin.
 	origin string
 	db     *sql.DB
@@ -274,4 +274,3 @@ func (e *testEnv) useBaseURL(base string) {
 	e.srv.envBaseURL = base
 	e.origin = base
 }
-

@@ -293,4 +293,3 @@ func TestRestoredAddressInEffectAfterTheRestart(t *testing.T) {
 		t.Errorf("ORRBY_BASE_URL set: restored base_url = %q (%v), want the backup's %q", kept, err, backupBase)
 	}
 }
-
