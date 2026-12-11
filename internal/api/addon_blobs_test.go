@@ -273,8 +273,13 @@ func TestAddonBlobPutReservesBeforeWriting(t *testing.T) {
 					errs <- d.srv.AddonBlobPut(ctx, "devices", "send-"+strconv.Itoa(i), d.alex.ID, r, 10)
 				}()
 			}
-			// One Put reaches its reader; the four others end without it.
-			<-started
+			// One Put reaches its reader; the four others end without it. If
+			// none does (a full disk), the test fails instead of hanging.
+			select {
+			case <-started:
+			case <-time.After(30 * time.Second):
+				t.Fatal("no Put reached its reader")
+			}
 			refused := 0
 		wait:
 			for range puts - 1 {
