@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { toast } from 'svelte-sonner';
-	import { goto, invalidateAll } from '$app/navigation';
+	import { afterNavigate, goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import AddMenu from '#lib/components/app/AddMenu.svelte';
@@ -15,6 +15,7 @@
 	import OfflineBanner from '#lib/components/app/OfflineBanner.svelte';
 	import StaleBanner from '#lib/components/app/StaleBanner.svelte';
 	import { watchClosedAddons } from '#lib/addons/gone.ts';
+	import { fadePage } from '#lib/motion.ts';
 	import { menuEntryAt } from '#lib/addons/registry.ts';
 	// Registers the confirmation window with the client: a sensitive action refused for a stale sign-in asks it.
 	import { watchConfirmReturn } from '#lib/auth/confirm.svelte.ts';
@@ -229,19 +230,22 @@
 			moveFocus(shortcut);
 		}
 	}
+	let pageArea: HTMLElement | undefined = $state();
+	// The page area fades in after a change of page; the menu and the top bar stay (see lib/motion.ts).
+	afterNavigate((navigation) => fadePage(pageArea, navigation));
 </script>
 
 <svelte:window {onkeydown} />
 
 <div class="flex h-dvh w-full overflow-hidden bg-background">
 	{#if !shell.isPhone}
-		<aside class={cn('vt-sidebar shrink-0', shell.sidebarCollapsed ? 'w-16' : 'w-60')}>
+		<aside class={cn('shrink-0', shell.sidebarCollapsed ? 'w-16' : 'w-60')}>
 			<Sidebar collapsed={shell.sidebarCollapsed} />
 		</aside>
 	{/if}
 
 	<div
-		class="vt-card relative flex min-w-0 flex-1 flex-col overflow-hidden bg-card md:my-2 md:me-2 md:rounded-xl md:border"
+		class="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-card md:my-2 md:me-2 md:rounded-xl md:border"
 	>
 		{#if shell.isPhone}
 			<PhoneTopBar title={onExplorer ? undefined : pageTitle} home={onHome} />
@@ -251,7 +255,7 @@
 		<OfflineBanner />
 		<StaleBanner />
 		<PasswordNotice />
-		<main class="flex min-h-0 flex-1">
+		<main bind:this={pageArea} class="flex min-h-0 flex-1">
 			<!-- One explorer for all its routes, handed over by their chunks: from a folder to another, or back, the page stays and only its rows change (#199). Nothing until an explorer route was loaded; it draws nothing on the other routes. -->
 			<explorerHost.page />
 			{@render children()}

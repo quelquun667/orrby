@@ -1,6 +1,6 @@
 /*
  * What several places share about motion: whether the person asked for less of
- * it, and the short cross-fade between two pages. The durations and curves live
+ * it, and the short fade of the page area after a page change. The durations and curves live
  * in styles/tokens.css; the animations of the base components, in
  * styles/components.css and styles/shell.css.
  */
@@ -12,55 +12,56 @@ export function prefersReducedMotion(): boolean {
 		: false;
 }
 
-/** What `pageTransition` reads of SvelteKit's navigation (the argument of `onNavigate`). */
-export type PageNavigation = {
+/** What `fadePage` reads of SvelteKit's navigation (the argument of `afterNavigate`). */
+export type PageChange = {
+	type?: string;
 	from: { url: URL } | null;
 	to: { url: URL } | null;
-	complete: Promise<unknown>;
 };
 
-/** The View Transitions API, which not every browser has. */
-type TransitionDocument = Pick<Document, 'documentElement'> & {
-	startViewTransition?: (update: () => Promise<void>) => {
-		ready: Promise<unknown>;
-		finished: Promise<unknown>;
-		updateCallbackDone: Promise<unknown>;
-	};
-};
+/** The fade that is playing, so that the next page change can cancel it. */
+let running: Animation | null = null;
+
+/** A duration token (`120ms`, `0.12s`) in milliseconds, or the fallback when the page does not define it. */
+function tokenMs(name: string, fallback: number): number {
+	if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return fallback;
+	const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+	const value = Number.parseFloat(raw);
+	if (Number.isNaN(value)) return fallback;
+	return raw.endsWith('ms') ? value : raw.endsWith('s') ? value * 1000 : fallback;
+}
+
+function tokenText(name: string, fallback: string): string {
+	if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return fallback;
+	return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
 
 /**
- * `onNavigate` for the root layout: a short cross-fade between two pages. It
- * returns nothing (SvelteKit changes the page at once) when the browser has no
- * View Transitions API, when the person asked for less motion, or when only the
- * query or the fragment changes (typing in a search, a sort), so nothing waits.
- * While it plays, `<html data-vt="page">` lets the CSS keep the menu in place.
+ * For `afterNavigate`: the page area fades in over `--duration-fast` once the
+ * page has changed. Nothing waits and nothing is blocked (the page is already
+ * there, so the address and the screen cannot disagree). No fade on the first
+ * display, when only the query or the fragment changes (typing in a search, a
+ * sort), when the person asked for less motion, or where the browser has no
+ * Web Animations API. A fade still playing is cancelled before the next one.
  */
-export function pageTransition(
-	navigation: PageNavigation,
-	doc: TransitionDocument = document
-): Promise<void> | void {
-	if (typeof doc.startViewTransition !== 'function') return;
-	if (prefersReducedMotion()) return;
-	if (navigation.from?.url.pathname === navigation.to?.url.pathname) return;
+export function fadePage(
+	element: Pick<Element, 'animate'> | null | undefined,
+	change: PageChange
+): Animation | null {
+	if (!element || typeof element.animate !== 'function') return null;
+	if (change.type === 'enter' || !change.from || !change.to) return null;
+	if (change.from.url.pathname === change.to.url.pathname) return null;
+	if (prefersReducedMotion()) return null;
 
-	const root = doc.documentElement;
-	const clear = () => {
-		delete root.dataset.vt;
-	};
-	root.dataset.vt = 'page';
-	return new Promise<void>((resolve) => {
-		try {
-			const transition = doc.startViewTransition!(async () => {
-				resolve();
-				await navigation.complete;
-			});
-			// A skipped or interrupted transition rejects these; the page has changed all the same.
-			transition.ready.catch(() => {});
-			transition.updateCallbackDone.catch(() => {});
-			transition.finished.then(clear, clear);
-		} catch {
-			clear();
-			resolve();
-		}
+	running?.cancel();
+	const animation = element.animate([{ opacity: 0 }, { opacity: 1 }], {
+		duration: tokenMs('--duration-fast', 120),
+		easing: tokenText('--easing-out', 'cubic-bezier(0.22, 1, 0.36, 1)')
 	});
+	running = animation;
+	const done = () => {
+		if (running === animation) running = null;
+	};
+	animation.finished.then(done, done);
+	return animation;
 }

@@ -9,7 +9,6 @@ import { describe, expect, it } from 'vitest';
 const read = (name: string) => readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
 const components = read('components.css');
 const shell = read('shell.css');
-const theme = read('theme.css');
 
 /** The body of the `@media (prefers-reduced-motion: reduce)` blocks that follow `selector {`. */
 function reducedBlocks(css: string, selector: string): string {
@@ -36,11 +35,5 @@ describe('reduced motion in the style sheets', () => {
 
 	it('scales a surface only a little, from 0.96', () => {
 		expect(components).toMatch(/@keyframes ui-pop-in \{[^}]*\{[^}]*scale\(0\.96\)/);
-	});
-
-	it('keeps the page change on the short token and the menu where it is', () => {
-		expect(theme).toMatch(/html\[data-vt='page'\]::view-transition-old\(\*\)/);
-		expect(theme).toContain('animation-duration: var(--duration-fast)');
-		expect(theme).toContain('view-transition-name: sidebar');
 	});
 });

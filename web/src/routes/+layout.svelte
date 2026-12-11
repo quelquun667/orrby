@@ -4,8 +4,6 @@
 	// the budget, scripts/js-budget.mjs): the browser fetches the icon apart.
 	import favicon from '#lib/assets/favicon.svg?no-inline';
 	import ErrorCard from '#lib/components/auth/ErrorCard.svelte';
-	import { onNavigate } from '$app/navigation';
-	import { pageTransition } from '#lib/motion.ts';
 	import { applyDocumentLanguage } from '#lib/i18n/locale.ts';
 	import { theme } from '#lib/theme/theme.svelte.ts';
 	import Deferred from '#lib/components/app/Deferred.svelte';
@@ -16,9 +14,6 @@
 
 	applyDocumentLanguage();
 	$effect(() => theme.start());
-
-	// A short cross-fade from a page to another, where the browser can (see lib/motion.ts).
-	onNavigate((navigation) => pageTransition(navigation));
 </script>
 
 <svelte:head>
