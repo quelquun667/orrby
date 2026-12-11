@@ -670,6 +670,10 @@ func (o *optionalID) UnmarshalJSON(b []byte) error {
 type updateNodeRequest struct {
 	Name     *string    `json:"name"`
 	ParentID optionalID `json:"parentId"`
+	// OnConflict is what a move does when its name is taken in the target
+	// folder: "" or "error" refuses, "replace" or "keep_both"
+	// (files_move_conflict.go, #96).
+	OnConflict string `json:"onConflict"`
 }
 
 func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
@@ -682,6 +686,12 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 			writeValidation(w, "Some fields are invalid.", map[string]string{"name": code})
 			return
 		}
+	}
+	switch req.OnConflict {
+	case "", "error", moveReplace, moveKeepBoth:
+	default:
+		writeValidation(w, "Some fields are invalid.", map[string]string{"onConflict": auth.FieldInvalid})
+		return
 	}
 	u := currentSession(r).user
 	var out nodeJSON
@@ -705,6 +715,11 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 			parent = req.ParentID.ID
 		}
 		renamed, moved := name != n.Name, parent != n.ParentID.String
+		choose := req.OnConflict == moveReplace || req.OnConflict == moveKeepBoth
+		if choose && !moved {
+			return errConflictNotMove
+		}
+		now := s.now()
 		in := na.Parent
 		if moved {
 			target, err := checkTarget(ctx, q, u, n, parent)
@@ -726,7 +741,17 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 				return fmt.Errorf("list names in %q: %w", parent, err)
 			}
 			if slices.Contains(names, name) {
-				return errNameTaken
+				switch {
+				case moved && req.OnConflict == moveKeepBoth:
+					name = files.UniqueName(name, n.IsDir, func(s string) bool { return slices.Contains(names, s) })
+					renamed = name != n.Name
+				case moved && req.OnConflict == moveReplace:
+					if err := s.trashForMove(ctx, q, u, na, parent, name, now); err != nil {
+						return err
+					}
+				default:
+					return nameTaken(ctx, q, u, n.SpaceID, parent, name)
+				}
 			}
 			// A rename may not give a file a type its place refuses
 			// (a.txt to a.exe, #274).
@@ -744,7 +769,6 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return fmt.Errorf("update node %s: %w", n.ID, err)
 			}
-			now := s.now()
 			if renamed {
 				err := recordEvent(ctx, q, nodeEvent{Node: updated, Type: "rename",
 					OldName: sql.NullString{String: n.Name, Valid: true}, UserID: u.ID, At: now})
@@ -816,27 +840,7 @@ func (s *Server) trashNode(w http.ResponseWriter, r *http.Request) {
 		if err := canChangeNode(na); err != nil {
 			return err
 		}
-		sub, _, err := liveSubtree(ctx, q, na)
-		if err != nil {
-			return err
-		}
-		ids := make([]string, len(sub))
-		for i, n := range sub {
-			ids[i] = n.ID
-		}
-		now := s.now()
-		batch := uuid.NewString()
-		err = setDeletedAt(ctx, q, ids, sql.NullInt64{Int64: now.Unix(), Valid: true},
-			sql.NullString{String: batch, Valid: true})
-		if err != nil {
-			return err
-		}
-		if isMounted(na.Parent.Space) {
-			if err := s.trashMounted(ctx, q, na, batch); err != nil {
-				return err
-			}
-		}
-		return recordEvent(ctx, q, nodeEvent{Node: na.Node, Type: "delete", UserID: u.ID, At: now})
+		return s.trashLive(ctx, q, na, u.ID, s.now())
 	})
 	if err != nil {
 		s.writeTxError(w, r, err)
@@ -844,6 +848,33 @@ func (s *Server) trashNode(w http.ResponseWriter, r *http.Request) {
 	}
 	s.storageMemo.forget(u.ID) // the Storage page trashes, then reads its numbers again
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// trashLive puts a live node and every live node under it in the trash as
+// one batch, in the caller's transaction, once liveSubtree has checked that
+// the caller may change each of them: DELETE /nodes/{id}, and "replace" in a
+// move (trashForMove). The caller checked canChangeNode.
+func (s *Server) trashLive(ctx context.Context, q *store.Queries, na nodeAccess, userID int64, now time.Time) error {
+	sub, _, err := liveSubtree(ctx, q, na)
+	if err != nil {
+		return err
+	}
+	ids := make([]string, len(sub))
+	for i, n := range sub {
+		ids[i] = n.ID
+	}
+	batch := uuid.NewString()
+	err = setDeletedAt(ctx, q, ids, sql.NullInt64{Int64: now.Unix(), Valid: true},
+		sql.NullString{String: batch, Valid: true})
+	if err != nil {
+		return err
+	}
+	if isMounted(na.Parent.Space) {
+		if err := s.trashMounted(ctx, q, na, batch); err != nil {
+			return err
+		}
+	}
+	return recordEvent(ctx, q, nodeEvent{Node: na.Node, Type: "delete", UserID: userID, At: now})
 }
 
 // liveSubtree returns a live node and the live nodes under it, parents
