@@ -162,7 +162,7 @@
 				count: passphraseLength(passphrase),
 				min: MIN_PASSPHRASE
 			}) +
-				' ' +
+				'. ' +
 				m.backup_passphrase_advised()}
 			error={problem === 'mismatch' ? null : localError}
 			disabled={noPassphrase}
