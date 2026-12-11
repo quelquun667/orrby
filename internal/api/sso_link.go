@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -181,8 +180,10 @@ func (s *Server) startSSOLink(w http.ResponseWriter, r *http.Request) {
 		writeRateLimited(w, wait)
 		return
 	}
-	if !strings.HasPrefix(s.baseURL, "https://") && !strings.HasPrefix(s.baseURL, "http://") {
-		writeError(w, http.StatusServiceUnavailable, "sso_needs_base_url", "Single sign-on needs ORRBY_BASE_URL.")
+	redirect := s.ssoRedirectURL()
+	if redirect == "" {
+		writeError(w, http.StatusServiceUnavailable, "sso_needs_base_url",
+			"Single sign-on needs Orrby's address (Administration > Security, or ORRBY_BASE_URL).")
 		return
 	}
 	_, linked, err := identityOf(ctx, s.q, user.ID, issuer)
@@ -217,7 +218,7 @@ func (s *Server) startSSOLink(w http.ResponseWriter, r *http.Request) {
 	// else is signed in (a shared computer), their identity must not be
 	// linked silently (owner's decision, 2026-11-27).
 	authURL, err := el.Begin(ctx, addon.LoginStart{State: state, Nonce: nonce,
-		Challenge: base64.RawURLEncoding.EncodeToString(sum[:]), RedirectURL: s.ssoRedirectURL(), ForceLogin: true})
+		Challenge: base64.RawURLEncoding.EncodeToString(sum[:]), RedirectURL: redirect, ForceLogin: true})
 	if err != nil {
 		s.logger.WarnContext(ctx, "sso link start failed", "reason", addon.SSORefusalOf(err))
 		writeDirectoryUnavailable(w)
@@ -225,7 +226,7 @@ func (s *Server) startSSOLink(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := s.ssoPending.Put(key, limitNet(client), directory.Pending{State: state, Nonce: nonce, Verifier: verifier, Issuer: issuer,
 		Return: accountSSOPage, LinkUser: user.ID, LinkSession: directory.SessionPrint(sess.tokenHash),
-		LinkStamp: directory.CredentialStamp(user.PasswordHash.String), LinkStart: s.now()})
+		LinkStamp: directory.CredentialStamp(user.PasswordHash.String), LinkStart: s.now(), RedirectURL: redirect})
 	if err != nil {
 		s.internalError(w, r, err)
 		return

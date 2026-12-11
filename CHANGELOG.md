@@ -16,6 +16,13 @@ published.
 
 ### Fixed
 
+- **A sign-in refused behind a reverse proxy now says why.** When the proxy
+  does not pass the address you open, the login page and the setup wizard
+  say to set `ORRBY_BASE_URL` to it, where to set it, to restart Orrby, and
+  where to read on ([Nginx Proxy Manager](docs/installation.md#nginx-proxy-manager)).
+  The log says the same, at most once a minute, with the count of the
+  refusals it left out. The refusal itself is unchanged (`403` `forbidden`),
+  and now carries `"reason": "cross_origin"`.
 - **The Copy buttons work on a plain HTTP address.** On `http://<ip>:8080` or `http://orrby.local`, every Copy button (update commands, share links, access tokens, calendar and drive addresses, recovery codes) said it could not copy. They now copy there too.
 
 ## [1.7.0] - 2026-12-08

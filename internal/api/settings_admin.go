@@ -1,7 +1,8 @@
 package api
 
 // Instance settings an admin changes in Administration > Storage (and the
-// check for a new version, in Administration > About)
+// check for a new version, in Administration > About; Orrby's address, in
+// Administration > Security, read here and changed by PUT /admin/base-url)
 // (AdminSettings in web/src/lib/api/types.ts): GET and PATCH
 // /admin/settings, kept in the settings table.
 
@@ -41,6 +42,9 @@ type adminSettingsJSON struct {
 	// PersonalExport: each person may export their own data, the archive
 	// of GET /account/export and the exports of the addons (account_export.go).
 	PersonalExport bool `json:"personalExport"`
+	// Orrby's address (#95, base_url.go): read here, changed by PUT
+	// /admin/base-url only; PATCH refuses it as an unknown field.
+	baseURLJSON
 }
 
 // linkCreationDefault is the server's default of the permission "Create
@@ -72,7 +76,7 @@ func (s *Server) adminSettingsOf(ctx context.Context) (adminSettingsJSON, error)
 	}
 	export, err := s.personalExportOn(ctx)
 	return adminSettingsJSON{HomeDiskForQuotaUsers: on, LinkCreation: link, UpdateCheck: check,
-		PersonalExport: export}, err
+		PersonalExport: export, baseURLJSON: s.baseURLState()}, err
 }
 
 func (s *Server) getAdminSettings(w http.ResponseWriter, r *http.Request) {

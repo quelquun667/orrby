@@ -18,6 +18,10 @@ type meJSON struct {
 	// Update tells an administrator a newer release is out (updates.go);
 	// absent for everyone else, and when there is none.
 	Update *meUpdateJSON `json:"update,omitempty"`
+	// BaseURL is Orrby's address in effect, "" when none (#95): the pages
+	// show it for the calendar sync and the network drive, and say when
+	// they are open at another address.
+	BaseURL string `json:"baseUrl"`
 }
 
 // addedAddonJSON is an added addon as GET /auth/me shows it (AddedAddon).

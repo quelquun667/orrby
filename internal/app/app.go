@@ -344,7 +344,7 @@ func Run(ctx context.Context, o Options) (err error) {
 	// Then the lock is kept shared until Run returns, with or without the
 	// socket: a command that finds no socket then knows Orrby runs, and
 	// saves nothing for a start that may come much later.
-	ctlAdmin := controlAdmin{reg: addons, srv: apiServer}
+	ctlAdmin := controlAdmin{reg: addons, srv: apiServer, envBaseURL: cfg.BaseURL}
 	bootLock, locked := control.LockPending(cfg.DataDir, logger)
 	if locked {
 		control.ApplyPending(ctx, control.PendingOptions{DataDir: cfg.DataDir, Admin: ctlAdmin, Logger: logger})

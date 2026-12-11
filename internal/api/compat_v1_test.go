@@ -131,6 +131,7 @@ var apiV1Routes = map[string]v1Route{
 	"PATCH /admin/quotas":                    {req: []any{typ[map[string]json.RawMessage]()}, resp: []any{typ[quotaDefaultsJSON]()}},
 	"GET /admin/settings":                    {resp: []any{typ[adminSettingsJSON]()}},
 	"PATCH /admin/settings":                  {req: []any{typ[map[string]json.RawMessage]()}, resp: []any{typ[adminSettingsJSON]()}},
+	"PUT /admin/base-url":                    {req: []any{typ[baseURLRequest]()}, resp: []any{typ[baseURLJSON]()}},
 	"GET /admin/spaces":                      {resp: []any{obj{"spaces": typ[[]teamSpaceJSON]()}}},
 	"POST /admin/spaces":                     {req: []any{typ[teamSpaceRequest]()}, resp: []any{typ[teamSpaceJSON]()}},
 	"PATCH /admin/spaces/{id}":               {req: []any{typ[teamSpaceRequest]()}, resp: []any{typ[teamSpaceJSON]()}},

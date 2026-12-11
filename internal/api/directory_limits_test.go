@@ -112,7 +112,7 @@ func TestResetPasswordRefusesAnAdminDisabledAccount(t *testing.T) {
 // still starts.
 func TestSSOStartsLimitedPerAddress(t *testing.T) {
 	e, _ := newDirEnv(t, &fakeDirectory{})
-	e.srv.baseURL = "https://orrby.example"
+	e.srv.envBaseURL = "https://orrby.example"
 	// Adapted: a refused start goes back to the sign-in page (owner's
 	// decision, 2026-11-27); 429 stands for "/login?sso=busy".
 	start := func(remote string) int {
@@ -142,7 +142,7 @@ func TestSSOStartsLimitedPerAddress(t *testing.T) {
 // count, so 60 sign-ins end within the window.
 func TestSSOCallbacksAreNotCounted(t *testing.T) {
 	e, _ := newDirEnv(t, &fakeDirectory{})
-	e.srv.baseURL = "https://orrby.example"
+	e.srv.envBaseURL = "https://orrby.example"
 	for i := range ssoMaxPerIP * 2 {
 		rec := e.do(http.MethodGet, "/api/v1/auth/sso/callback?state=x&code=y", nil, withRemote("192.0.2.7:443"))
 		if rec.Code == http.StatusTooManyRequests {

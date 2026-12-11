@@ -58,6 +58,12 @@ type SyncRenewer interface {
 	RenewSyncGeneration(ctx context.Context, actor string) error
 }
 
+// AddressResetter is the Admin that answers OpAddressReset: the API
+// server's ResetBaseURL, and ORRBY_BASE_URL (env, "" when unset).
+type AddressResetter interface {
+	ResetAddress(ctx context.Context) (old, env string, err error)
+}
+
 const (
 	// maxRequest bounds a request (the settings of --config included).
 	maxRequest = 1 << 20
@@ -237,7 +243,7 @@ func (s *Server) do(actor string, req Request) Response {
 		return Response{Impact: &res, From: from, NoData: res.NoData, AddedAt: at}
 	case OpTwoFactorReset:
 		return s.resetTwoFactor(ctx, actor, req)
-	case OpPasswordReset, OpSecretsReset, OpSyncRenew:
+	case OpPasswordReset, OpSecretsReset, OpSyncRenew, OpAddressReset:
 		return s.resetAccess(ctx, actor, req)
 	case OpInstall:
 		if len(req.Config) > 0 {
@@ -298,11 +304,25 @@ func (s *Server) resetTwoFactor(ctx context.Context, actor string, req Request) 
 	}
 }
 
-// resetAccess answers OpPasswordReset, OpSecretsReset and OpSyncRenew.
+// resetAccess answers OpPasswordReset, OpSecretsReset, OpSyncRenew and
+// OpAddressReset.
 func (s *Server) resetAccess(ctx context.Context, actor string, req Request) Response {
 	if req.ID != "" || req.Erase || req.Confirm != "" || len(req.Config) > 0 ||
 		(req.Op == OpPasswordReset) != (req.User != "") {
 		return Response{Error: &Error{Code: CodeBadRequest, Message: req.Op + " takes a user only, or nothing"}}
+	}
+	if req.Op == OpAddressReset {
+		rs, ok := s.o.Admin.(AddressResetter)
+		if !ok {
+			return Response{Error: &Error{Code: CodeBadRequest, Message: "address reset is not available"}}
+		}
+		old, env, err := rs.ResetAddress(ctx)
+		if err != nil {
+			s.o.Logger.Error("control socket: address reset", "by", actor, "error", err.Error())
+			return Response{Error: &Error{Code: CodeInternal, Message: "the reset failed, nothing was changed (see the server log)"}}
+		}
+		s.o.Logger.Info("control socket: address reset", "by", actor, "old", old)
+		return Response{Old: old, Env: env}
 	}
 	if req.Op == OpSyncRenew {
 		rs, ok := s.o.Admin.(SyncRenewer)
