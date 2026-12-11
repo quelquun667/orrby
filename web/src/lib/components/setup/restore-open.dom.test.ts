@@ -99,6 +99,53 @@ describe('Restore: an archive without a passphrase', () => {
 		expect(document.getElementById('restore-passphrase')).toBeNull();
 	});
 
+	it('A4: warns that nothing proves who made it, instead of a neutral line', async () => {
+		await mountFlow(() => answer('none', ''));
+		await next();
+		const warning = document.querySelector('[data-restore-open-archive]')!;
+		expect(warning.textContent).toContain(m.restore_no_passphrase_done());
+		expect(m.restore_no_passphrase_done()).toMatch(/seulement|only/);
+		expect(warning.className).toContain('bg-warning-soft');
+		expect(warning.className).not.toContain('bg-secondary');
+	});
+
+	it('C5: the thread says "not needed" for the passphrase step it skipped, with no check', async () => {
+		await mountFlow(() => answer('none', ''));
+		await next();
+		const items = [...document.querySelectorAll('ol[aria-label] > li')];
+		expect(items).toHaveLength(4);
+		expect(items[0].querySelector('svg.lucide-check')).not.toBeNull();
+		expect(items[1].querySelector('svg.lucide-check')).toBeNull();
+		expect(items[1].querySelector('[data-step-skipped]')?.textContent?.trim()).toBe(
+			m.restore_step_not_needed()
+		);
+		expect(items[0].querySelector('[data-step-skipped]')).toBeNull();
+	});
+
+	it('C5: an archive that has a passphrase keeps its check on the passphrase step', async () => {
+		await mountFlow((request) => {
+			if (request.passphrase === '') {
+				throw new ApiError(
+					400,
+					'backup_passphrase_needed',
+					'This backup needs its passphrase'
+				);
+			}
+			return answer('passphrase', '');
+		});
+		await next();
+		const input = document.getElementById('restore-passphrase') as HTMLInputElement;
+		input.value = 'a quiet river at dawn';
+		input.dispatchEvent(new Event('input', { bubbles: true }));
+		flushSync();
+		document.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+		await settle();
+		expect(title()).toBe(m.restore_summary_title());
+		const items = [...document.querySelectorAll('ol[aria-label] > li')];
+		expect(items[1].querySelector('svg.lucide-check')).not.toBeNull();
+		expect(document.querySelector('[data-step-skipped]')).toBeNull();
+	});
+
 	it('goes back to the choice of the file, not to a passphrase it never asked', async () => {
 		await mountFlow(() => answer('none', ''));
 		await next();
@@ -163,6 +210,52 @@ describe('Restore: the address to keep', () => {
 		await settle();
 		expect(started).toHaveLength(1);
 		expect(started[0]).not.toHaveProperty('baseUrl');
+	});
+
+	it('C1: says where the address comes from and asks nothing when ORRBY_BASE_URL is set', async () => {
+		const started: RestoreRequest[] = [];
+		await mountFlow(() => ({ ...answer('none', other), baseUrlFromEnv: true }), started);
+		await next();
+		expect(document.querySelector('[data-restore-address]')).toBeNull();
+		expect(document.querySelector('[data-restore-address-keep]')).toBeNull();
+		const note = document.querySelector('[data-restore-address-env]')!;
+		expect(note.textContent).toContain('ORRBY_BASE_URL');
+		expect(note.textContent).toContain(location.origin);
+		document.querySelector<HTMLButtonElement>('[data-restore-run]')!.click();
+		await settle();
+		document.querySelector<HTMLButtonElement>('[data-restore-confirm-button]')!.click();
+		await settle();
+		expect(started[0]).not.toHaveProperty('baseUrl');
+	});
+
+	it('C1: without the variable it still asks, and says nothing of it', async () => {
+		await mountFlow(() => ({ ...answer('none', other), baseUrlFromEnv: false }));
+		await next();
+		expect(document.querySelector('[data-restore-address]')).not.toBeNull();
+		expect(document.querySelector('[data-restore-address-env]')).toBeNull();
+	});
+
+	it('shows each reset command as a block on the whole width, above its Copy button', async () => {
+		await mountFlow(() => answer('none', other));
+		await next();
+		const blocks = [
+			...document.querySelectorAll('[data-restore-address-hint] [data-command-block]')
+		];
+		expect(blocks).toHaveLength(2);
+		for (const block of blocks) {
+			const code = block.querySelector('code')!;
+			expect(code.className).toMatch(/\bw-full\b/);
+			expect(code.className).toMatch(/\bwhitespace-nowrap\b/);
+			expect(code.className).not.toMatch(/break-all|break-words/);
+			expect(block.firstElementChild).toBe(code);
+			expect(block.querySelector('button')).not.toBeNull();
+		}
+		// The hint is not inside the label of the radio: a button in a label would toggle it.
+		expect(document.querySelector('label [data-restore-address-hint]')).toBeNull();
+		const keep = document.querySelector('[data-restore-address-keep]')!;
+		expect(document.getElementById(keep.getAttribute('aria-describedby')!)).toBe(
+			document.querySelector('[data-restore-address-hint]')
+		);
 	});
 
 	it("sends the page's address when it is chosen", async () => {

@@ -846,6 +846,7 @@ export function createMockApi(options: MockOptions = {}): Api {
 		now,
 		demo: options.demoBackup,
 		restoreDemo: options.demoRestore,
+		baseUrlFromEnv: options.demoAddress === 'env',
 		checkSetupCode: (code) => checkSetupCode(read(), code),
 		requireAdmin: () => void adminUser(read())
 	});

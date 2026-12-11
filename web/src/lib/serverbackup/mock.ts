@@ -39,6 +39,8 @@ export interface MockServerBackupContext {
 	now(): number;
 	demo?: BackupDemo;
 	restoreDemo?: RestoreDemo;
+	/** `ORRBY_BASE_URL` is set on the demo server (`&address=env`): the summary says so. */
+	baseUrlFromEnv?: boolean;
 	/** Like the server: `setup_done` first, then the setup code. */
 	checkSetupCode(code: string): void;
 	/** The signed-in administrator; throws 401 or 403 otherwise. */
@@ -408,7 +410,8 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 				{ name: 'photos', path: '/mnt/photos', present: true },
 				{ name: 'archive', path: '/mnt/archive', present: false }
 			],
-			will_migrate: true
+			will_migrate: true,
+			...(context.baseUrlFromEnv ? { baseUrlFromEnv: true } : {})
 		};
 	}
 

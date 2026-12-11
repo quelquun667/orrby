@@ -246,7 +246,7 @@
 				label={saved.passphrase_set
 					? m.backup_auto_passphrase_new()
 					: m.backup_auto_passphrase_first()}
-				hint={m.backup_auto_passphrase_hint()}
+				hint={draft.noPassphrase ? undefined : m.backup_auto_passphrase_hint()}
 				bind:value={draft.passphrase}
 				password
 				autocomplete="new-password"
@@ -266,27 +266,32 @@
 							delete errors.passphrase;
 						}
 					}}
+					aria-describedby="backup-auto-open-warning"
 					data-backup-auto-open
 				/>
 				<span class="font-medium">{m.backup_no_passphrase_option()}</span>
 			</label>
-			{#if draft.noPassphrase}
-				<div
-					class="flex flex-col gap-2 rounded-lg bg-warning-soft p-3 text-sm"
-					data-backup-auto-open-warning
-				>
-					<p class="flex items-start gap-2">
-						<CircleAlertIcon
-							class="mt-0.5 size-4 shrink-0 text-warning"
-							aria-hidden="true"
-						/>
-						<span>{m.backup_no_passphrase_warning()}</span>
-					</p>
-					{#if saved.passphrase_set}
-						<p data-backup-auto-open-erase>{m.backup_no_passphrase_schedule_erase()}</p>
-					{/if}
-				</div>
-			{/if}
+			<div id="backup-auto-open-warning" role="status">
+				{#if draft.noPassphrase}
+					<div
+						class="flex flex-col gap-2 rounded-lg bg-warning-soft p-3 text-sm"
+						data-backup-auto-open-warning
+					>
+						<p class="flex items-start gap-2">
+							<CircleAlertIcon
+								class="mt-0.5 size-4 shrink-0 text-warning"
+								aria-hidden="true"
+							/>
+							<span>{m.backup_no_passphrase_warning()}</span>
+						</p>
+						{#if saved.passphrase_set}
+							<p data-backup-auto-open-erase>
+								{m.backup_no_passphrase_schedule_erase()}
+							</p>
+						{/if}
+					</div>
+				{/if}
+			</div>
 		</div>
 		{#if note}
 			<p role="alert" class="text-sm text-destructive" data-backup-note>{note}</p>

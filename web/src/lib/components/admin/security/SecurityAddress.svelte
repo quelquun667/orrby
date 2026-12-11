@@ -1,6 +1,4 @@
 <script lang="ts">
-	import CopyIcon from '@lucide/svelte/icons/copy';
-	import { toast } from 'svelte-sonner';
 	import {
 		addressInvalid,
 		addressWarnings,
@@ -14,7 +12,7 @@
 	import { ApiError, isCancelled } from '#lib/api/client.ts';
 	import type { AdminSettings } from '#lib/api/types.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
-	import { copyText } from '#lib/clipboard.ts';
+	import CommandBlock from '#lib/components/app/CommandBlock.svelte';
 	import Field from '#lib/components/auth/Field.svelte';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
@@ -71,6 +69,7 @@
 		return new Promise((resolve) => {
 			answer = resolve;
 			dialogOpen = true;
+			pending.askingPerson = true;
 		});
 	}
 
@@ -78,12 +77,28 @@
 		const resolve = answer;
 		answer = null;
 		dialogOpen = false;
+		pending.askingPerson = false;
+		confirmed = ok;
 		resolve?.(ok);
 	}
 
 	/** True once the confirmation was left some other way than the buttons (Escape, a click outside). */
 	function onOpenChange(open: boolean) {
 		if (!open && answer) settle(false);
+	}
+
+	/**
+	 * "Save" in the bar disappears once the address is saved, and the focus
+	 * with it (it would fall on the page). When the window closes on "Save",
+	 * the focus goes to the field of the address instead: it is still there,
+	 * and it is where an error is shown.
+	 */
+	let confirmed = false;
+	function closeFocus(event: Event) {
+		if (!confirmed) return;
+		confirmed = false;
+		event.preventDefault();
+		document.getElementById('address-field')?.focus({ preventScroll: true });
 	}
 
 	async function save() {
@@ -134,11 +149,6 @@
 		};
 		return group ? group.add(source) : pending.register(source);
 	});
-
-	async function copy(command: string) {
-		if (await copyText(command)) toast.success(m.admin_address_copied());
-		else toast.error(m.admin_address_copy_failed());
-	}
 
 	const WARNING_TEXT: Record<AddressWarning, (address: string) => string> = {
 		http_features: () => m.admin_address_warn_http_features(),
@@ -213,7 +223,7 @@
 </section>
 
 <Dialog.Root bind:open={dialogOpen} {onOpenChange}>
-	<Dialog.Content data-slot="address-confirm">
+	<Dialog.Content data-slot="address-confirm" onCloseAutoFocus={closeFocus}>
 		<Dialog.Header>
 			<Dialog.Title>{m.admin_address_confirm_title()}</Dialog.Title>
 			<Dialog.Description>
@@ -235,22 +245,7 @@
 		<div class="flex flex-col gap-2" data-address-commands>
 			<p class="text-sm text-muted-foreground">{m.admin_address_confirm_undo()}</p>
 			{#each [{ command: RESET_COMMAND, label: m.admin_address_copy_command() }, { command: RESET_COMMAND_DOCKER, label: m.admin_address_copy_docker() }] as { command, label } (command)}
-				<div class="flex items-center gap-2">
-					<code
-						class="rounded min-w-0 overflow-x-auto bg-muted px-2 py-1 text-sm break-normal"
-						data-address-command
-					>
-						{command}
-					</code>
-					<Button
-						type="button"
-						variant="secondary"
-						size="sm"
-						onclick={() => copy(command)}
-					>
-						<CopyIcon aria-hidden="true" />{label}
-					</Button>
-				</div>
+				<CommandBlock {command} {label} />
 			{/each}
 		</div>
 		<Dialog.Footer>

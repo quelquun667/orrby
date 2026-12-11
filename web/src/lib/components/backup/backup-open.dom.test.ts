@@ -45,6 +45,37 @@ afterEach(() => {
 });
 
 describe('Back up now, without a passphrase', () => {
+	it('ticked: the lost-passphrase box and the "advised" help of the greyed field are gone', () => {
+		instance = mount(BackupNow, { target: document.body, props: { estimate } });
+		flushSync();
+		expect(document.querySelector('[data-backup-lost]')?.textContent).toContain(
+			m.backup_lost_warning()
+		);
+		expect(document.getElementById('backup-passphrase-hint')?.textContent).toContain(
+			m.backup_passphrase_advised()
+		);
+		box().click();
+		flushSync();
+		expect(document.querySelector('[data-backup-lost]')).toBeNull();
+		expect(document.getElementById('backup-passphrase-hint')).toBeNull();
+		expect(document.body.textContent).not.toContain(m.backup_lost_warning());
+		box().click();
+		flushSync();
+		expect(document.querySelector('[data-backup-lost]')).not.toBeNull();
+	});
+
+	it('ticked: the warning is a status region that describes the box', () => {
+		instance = mount(BackupNow, { target: document.body, props: { estimate } });
+		flushSync();
+		const region = document.getElementById(box().getAttribute('aria-describedby') ?? 'none');
+		expect(region?.getAttribute('role')).toBe('status');
+		expect(region?.textContent?.trim()).toBe('');
+		box().click();
+		flushSync();
+		expect(region?.textContent).toContain(m.backup_no_passphrase_warning());
+		expect(region?.contains(document.querySelector('[data-backup-open-warning]'))).toBe(true);
+	});
+
 	it('is off by default, and the button waits for a passphrase', () => {
 		instance = mount(BackupNow, { target: document.body, props: { estimate } });
 		flushSync();
@@ -184,6 +215,23 @@ describe('the schedule without a passphrase', () => {
 		flushSync();
 		expect(open().checked).toBe(false);
 		expect(pending.count).toBe(0);
+	});
+
+	it('ticked: the warning is a status region that describes the box, and the field help is gone', async () => {
+		fakeServer(true);
+		instance = mount(BackupPage, { target: document.body });
+		await settle();
+		const region = document.getElementById(open().getAttribute('aria-describedby') ?? 'none');
+		expect(region?.getAttribute('role')).toBe('status');
+		expect(region?.textContent?.trim()).toBe('');
+		expect(document.getElementById('backup-auto-passphrase-hint')).not.toBeNull();
+		open().click();
+		flushSync();
+		expect(region?.textContent).toContain(m.backup_no_passphrase_warning());
+		expect(region?.contains(document.querySelector('[data-backup-auto-open-warning]'))).toBe(
+			true
+		);
+		expect(document.getElementById('backup-auto-passphrase-hint')).toBeNull();
 	});
 
 	it('warns that the saved passphrase is erased, only when there is one', async () => {

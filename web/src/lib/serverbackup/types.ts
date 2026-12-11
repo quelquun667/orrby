@@ -402,6 +402,11 @@ export interface RestoreManifestResponse {
 	manifest: BackupManifest;
 	mounts: RestoreMount[];
 	will_migrate: boolean;
+	/**
+	 * 1.8: `ORRBY_BASE_URL` is set on this server, so it wins over the address
+	 * of the backup: the restore does not ask which one to keep.
+	 */
+	baseUrlFromEnv?: boolean;
 }
 
 export interface ServerBackupApi {

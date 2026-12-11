@@ -93,6 +93,60 @@ describe('addressInvalid', () => {
 	it('tidies what is typed', () => {
 		expect(normalizeAddress('  https://files.example.com/ ')).toBe('https://files.example.com');
 	});
+
+	// The same rule as config.ParseBaseURL: what no browser sends as `Origin` is not kept as typed.
+	it('A1: leaves out an empty port, the leading zeros of a port and the default port', () => {
+		const same: [string, string][] = [
+			['https://files.example.com:', 'https://files.example.com'],
+			['https://files.example.com:0443', 'https://files.example.com'],
+			['https://files.example.com:443', 'https://files.example.com'],
+			['http://files.example.com:80/', 'http://files.example.com'],
+			['http://files.example.com:0080', 'http://files.example.com'],
+			['http://192.168.1.5:08080', 'http://192.168.1.5:8080'],
+			['https://files.example.com:80', 'https://files.example.com:80'],
+			['HTTPS://files.example.com', 'https://files.example.com'],
+			['https://[2001:db8::1]:443', 'https://[2001:db8::1]'],
+			['http://[::1]:8080', 'http://[::1]:8080']
+		];
+		for (const [typed, kept] of same) expect(normalizeAddress(typed), typed).toBe(kept);
+	});
+
+	it('A1: refuses a port out of 1 to 65535 and a zone in an IPv6 address', () => {
+		for (const text of [
+			'https://files.example.com:0',
+			'https://files.example.com:00',
+			'https://files.example.com:65536',
+			'https://files.example.com:99999',
+			'https://files.example.com:80a',
+			'https://files.example.com:-1',
+			'http://[fe80::1%25eth0]:8080',
+			'http://[fe80::1%eth0]:8080'
+		]) {
+			expect(addressInvalid(text), text).toBe(true);
+		}
+		for (const text of [
+			'https://files.example.com:',
+			'https://files.example.com:0443',
+			'https://files.example.com:65535',
+			'https://files.example.com:1'
+		]) {
+			expect(addressInvalid(text), text).toBe(false);
+		}
+	});
+
+	it('A1: what is sent is what the server keeps, so the page and the window agree', () => {
+		const sent = normalizeAddress('https://files.example.com:');
+		expect(sent).toBe('https://files.example.com');
+		expect(addressMismatch(sent, 'https://files.example.com')).toBe(false);
+		expect(
+			addressWarnings(
+				'https://files.example.com:0443',
+				'https://files.example.com',
+				'',
+				false
+			)
+		).toEqual(['entering_https']);
+	});
 });
 
 describe('addressWarnings', () => {

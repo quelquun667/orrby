@@ -5,7 +5,9 @@ import { ApiError } from '#lib/api/client.ts';
 import type { AdminSettings } from '#lib/api/types.ts';
 import { session } from '#lib/auth/session.svelte.ts';
 import { pending } from '#lib/forms/pending.svelte.ts';
+import * as m from '#lib/paraglide/messages.js';
 import { overwriteGetLocale } from '#lib/paraglide/runtime.js';
+import SaveBar from '#lib/forms/SaveBar.svelte';
 import SecurityAddress from './SecurityAddress.svelte';
 
 /*
@@ -163,6 +165,89 @@ describe('Save', () => {
 		});
 		expect(pending.count).toBe(0);
 		expect(field().value).toBe('https://files.example.com');
+	});
+
+	it('A1: sends the address the way the server keeps it, and the window shows that one', async () => {
+		await show();
+		type('https://files.example.com:0443/');
+		const saving = pending.save();
+		await settle();
+		expect(dialog()!.textContent).toContain('https://files.example.com');
+		expect(dialog()!.textContent).not.toContain(':0443');
+		[...dialog()!.querySelectorAll('button')]
+			.find((b) => ['Save', 'Save anyway'].includes(b.textContent?.trim() ?? ''))!
+			.click();
+		await saving;
+		expect(setBaseUrl).toHaveBeenCalledExactlyOnceWith({
+			baseUrl: 'https://files.example.com'
+		});
+	});
+
+	it('C6: after "Save" the focus is on the field of the address, not on the page', async () => {
+		await show();
+		type('https://files.example.com');
+		const saving = pending.save();
+		await settle();
+		const confirm = [...dialog()!.querySelectorAll('button')].find(
+			(b) => b.textContent?.trim() === 'Save' || b.textContent?.trim() === 'Save anyway'
+		)!;
+		confirm.click();
+		await saving;
+		await settle();
+		expect(pending.count).toBe(0);
+		expect(document.activeElement).toBe(field());
+	});
+
+	it('shows no wheel on the bar while the confirmation window waits, only while the server is called', async () => {
+		await show();
+		mounted.push(mount(SaveBar, { target: document.body }));
+		type('https://files.example.com');
+		const wheel = () =>
+			[...document.querySelectorAll('[data-slot="save-bar"] button')].some((b) =>
+				b.textContent?.includes(m.state_loading())
+			);
+		let release: () => void = () => {};
+		setBaseUrl.mockImplementation(
+			({ baseUrl }: { baseUrl: string }) =>
+				new Promise((resolve) => {
+					release = () =>
+						resolve({ baseUrl, baseUrlSaved: baseUrl, baseUrlFromEnv: false });
+				})
+		);
+		const saving = pending.save();
+		await settle();
+		expect(dialog()).not.toBeNull();
+		expect(pending.saving).toBe(true);
+		expect(pending.askingPerson).toBe(true);
+		expect(wheel()).toBe(false);
+		[...dialog()!.querySelectorAll('button')]
+			.find((b) => ['Save', 'Save anyway'].includes(b.textContent?.trim() ?? ''))!
+			.click();
+		await settle();
+		expect(pending.askingPerson).toBe(false);
+		expect(pending.saving).toBe(true);
+		expect(wheel()).toBe(true);
+		release();
+		await saving;
+		expect(pending.saving).toBe(false);
+	});
+
+	it('shows each reset command as a block on the whole width, above its Copy button', async () => {
+		await show();
+		type('https://files.example.com');
+		void pending.save();
+		await settle();
+		const blocks = [...dialog()!.querySelectorAll('[data-command-block]')];
+		expect(blocks).toHaveLength(2);
+		for (const block of blocks) {
+			const code = block.querySelector('code')!;
+			expect(code.className).toMatch(/\bw-full\b/);
+			expect(code.className).toMatch(/\bwhitespace-nowrap\b/);
+			expect(code.className).toMatch(/\boverflow-x-auto\b/);
+			expect(code.className).not.toMatch(/break-all|break-words/);
+			expect(block.firstElementChild).toBe(code);
+			expect(block.querySelector('button')!.textContent).toContain('Copy');
+		}
 	});
 
 	it('asks nothing special when the page is at the address, and a plain "Save" confirms', async () => {

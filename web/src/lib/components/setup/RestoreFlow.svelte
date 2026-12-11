@@ -3,9 +3,12 @@
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import FileUpIcon from '@lucide/svelte/icons/file-up';
+	import MinusIcon from '@lucide/svelte/icons/minus';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { api, ApiError, MOCK_API } from '#lib/api/index.ts';
+	import { RESET_COMMAND, RESET_COMMAND_DOCKER } from '#lib/admin/address.ts';
+	import CommandBlock from '#lib/components/app/CommandBlock.svelte';
 	import Field from '#lib/components/auth/Field.svelte';
 	import ProgressPanel from '#lib/components/backup/ProgressPanel.svelte';
 	import RestoreConfirmDialog from '#lib/components/setup/RestoreConfirmDialog.svelte';
@@ -123,8 +126,16 @@
 	const pickedName = $derived(pick?.kind === 'folder' ? pick.name : (pick?.name ?? ''));
 	/** The question of the address: the backup keeps one that is not the page's. */
 	const address = $derived(
-		summary ? addressChoice(summary.manifest.base_url, location.origin) : null
+		summary && summary.baseUrlFromEnv !== true
+			? addressChoice(summary.manifest.base_url, location.origin)
+			: null
 	);
+	/** `ORRBY_BASE_URL` is set on the server: it wins, so nothing is asked. */
+	const addressFromEnv = $derived(summary?.baseUrlFromEnv === true);
+
+	/** The passphrase step of an archive without one is never shown: it is "not needed", not done. */
+	const skipped = (index: number) =>
+		openArchive && STAGES[index] === 'passphrase' && index < stageIndex;
 
 	/** Focus goes to the first control of the stage, or to its title. */
 	async function focusStage() {
@@ -452,14 +463,21 @@
 					<span
 						class={[
 							'grid size-7 shrink-0 place-items-center rounded-full text-sm font-bold',
-							index < stageIndex && 'bg-primary text-primary-foreground',
+							index < stageIndex &&
+								!skipped(index) &&
+								'bg-primary text-primary-foreground',
+							index < stageIndex &&
+								skipped(index) &&
+								'bg-secondary text-muted-foreground ring-1 ring-border-strong',
 							index === stageIndex &&
 								'bg-primary-soft text-primary-ink ring-2 ring-primary',
 							index > stageIndex &&
 								'bg-secondary text-muted-foreground ring-1 ring-border-strong'
 						]}
 					>
-						{#if index < stageIndex}
+						{#if index < stageIndex && skipped(index)}
+							<MinusIcon class="size-4" aria-hidden="true" />
+						{:else if index < stageIndex}
 							<CheckIcon class="size-4" aria-hidden="true" />
 						{:else}
 							{index + 1}
@@ -475,6 +493,14 @@
 					>
 						{label()}
 					</span>
+					{#if skipped(index)}
+						<span
+							class="text-sm whitespace-nowrap text-muted-foreground not-md:sr-only"
+							data-step-skipped
+						>
+							{m.restore_step_not_needed()}
+						</span>
+					{/if}
 				</li>
 			{/each}
 		</ol>
@@ -742,8 +768,17 @@
 			</section>
 		{/if}
 		{#if openArchive}
-			<p class="mt-4 rounded-lg bg-secondary p-3 text-sm" data-restore-open-archive>
-				{m.restore_no_passphrase_done()}
+			<p
+				class="mt-4 flex items-start gap-2 rounded-lg bg-warning-soft p-3 text-sm"
+				data-restore-open-archive
+			>
+				<CircleAlertIcon class="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+				<span>{m.restore_no_passphrase_done()}</span>
+			</p>
+		{/if}
+		{#if addressFromEnv}
+			<p class="mt-4 rounded-lg bg-secondary p-3 text-sm" data-restore-address-env>
+				{m.restore_address_env({ address: location.origin })}
 			</p>
 		{/if}
 		{#if address}
@@ -765,17 +800,25 @@
 						value="keep"
 						checked={addressPick === 'keep'}
 						onchange={() => (addressPick = 'keep')}
+						aria-describedby="restore-address-keep-hint"
 						data-restore-address-keep
 					/>
-					<span class="min-w-0">
-						<span class="block font-semibold [overflow-wrap:anywhere]">
-							{m.restore_address_keep({ address: address.backup })}
-						</span>
-						<span class="block text-sm text-muted-foreground">
-							{m.restore_address_keep_hint()}
-						</span>
+					<span class="min-w-0 font-semibold [overflow-wrap:anywhere]">
+						{m.restore_address_keep({ address: address.backup })}
 					</span>
 				</label>
+				<div
+					id="restore-address-keep-hint"
+					class="flex flex-col gap-2 text-sm"
+					data-restore-address-hint
+				>
+					<p class="text-muted-foreground">{m.restore_address_keep_hint()}</p>
+					<CommandBlock command={RESET_COMMAND} label={m.admin_address_copy_command()} />
+					<CommandBlock
+						command={RESET_COMMAND_DOCKER}
+						label={m.admin_address_copy_docker()}
+					/>
+				</div>
 				<label
 					class="flex cursor-pointer items-start gap-3 rounded-lg border border-border-strong p-3 has-checked:border-primary has-checked:bg-primary-soft"
 				>

@@ -135,9 +135,11 @@
 			<p class="mt-1 text-muted-foreground">{m.backup_contains_no()}</p>
 		</div>
 	</div>
-	<p class="rounded-lg bg-warning-soft p-3 text-sm" data-backup-lost>
-		{m.backup_lost_warning()}
-	</p>
+	{#if !noPassphrase}
+		<p class="rounded-lg bg-warning-soft p-3 text-sm" data-backup-lost>
+			{m.backup_lost_warning()}
+		</p>
+	{/if}
 	<p class="text-sm text-muted-foreground" data-backup-estimate>
 		{m.backup_estimate({
 			size: formatBytes(estimate.database_bytes + estimate.object_bytes, locale)
@@ -160,12 +162,14 @@
 			bind:value={passphrase}
 			password
 			autocomplete="new-password"
-			hint={m.my_data_passphrase_count({
-				count: passphraseLength(passphrase),
-				min: MIN_PASSPHRASE
-			}) +
-				'. ' +
-				m.backup_passphrase_advised()}
+			hint={noPassphrase
+				? undefined
+				: m.my_data_passphrase_count({
+						count: passphraseLength(passphrase),
+						min: MIN_PASSPHRASE
+					}) +
+					'. ' +
+					m.backup_passphrase_advised()}
 			error={problem === 'mismatch' ? null : localError}
 			disabled={noPassphrase}
 		/>
@@ -189,19 +193,25 @@
 					noPassphrase = event.currentTarget.checked;
 					if (noPassphrase) passphrase = confirmation = '';
 				}}
+				aria-describedby="backup-open-warning"
 				data-backup-open
 			/>
 			<span class="font-medium">{m.backup_no_passphrase_option()}</span>
 		</label>
-		{#if noPassphrase}
-			<p
-				class="flex items-start gap-2 rounded-lg bg-warning-soft p-3 text-sm"
-				data-backup-open-warning
-			>
-				<CircleAlertIcon class="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
-				<span>{m.backup_no_passphrase_warning()}</span>
-			</p>
-		{/if}
+		<div id="backup-open-warning" role="status">
+			{#if noPassphrase}
+				<p
+					class="flex items-start gap-2 rounded-lg bg-warning-soft p-3 text-sm"
+					data-backup-open-warning
+				>
+					<CircleAlertIcon
+						class="mt-0.5 size-4 shrink-0 text-warning"
+						aria-hidden="true"
+					/>
+					<span>{m.backup_no_passphrase_warning()}</span>
+				</p>
+			{/if}
+		</div>
 		<div>
 			<Button
 				type="submit"

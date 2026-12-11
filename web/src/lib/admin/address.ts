@@ -41,36 +41,66 @@ export function isHttps(address: string): boolean {
 	return /^https:\/\//i.test(address);
 }
 
+/** The default port of each scheme: a browser leaves it out of `Origin`. */
+const DEFAULT_PORT = { http: 80, https: 443 } as const;
+
+/** scheme, host (an IPv6 one keeps its brackets) and what follows the first colon after it, if anything. */
+const ADDRESS_SHAPE = /^(https?):\/\/([^/?#@:[\]]+|\[[^/?#@\]]*\])(?::([^/?#@]*))?$/i;
+
 /**
- * What a person typed, tidied the way the server keeps it: no spaces around,
- * no closing slash. The server normalises further (the default port goes).
+ * What a person typed, tidied the way the server keeps it (the same rule as
+ * `config.ParseBaseURL`): no spaces around, no closing slash, the scheme in
+ * lower case, an empty port (`host:`) and the leading zeros of a port gone
+ * (`:0443`), and the default port of the scheme left out, because that is
+ * how a browser writes `Origin`. What cannot be read as an address (a port
+ * out of 1 to 65535, a zone in an IPv6 address, no host) comes back as
+ * typed: `addressInvalid` refuses it.
  */
 export function normalizeAddress(text: string): string {
-	return text.trim().replace(/\/+$/, '');
+	const typed = text.trim().replace(/\/+$/, '');
+	const shape = ADDRESS_SHAPE.exec(typed);
+	if (!shape) return typed;
+	const scheme = shape[1].toLowerCase() as 'http' | 'https';
+	const host = shape[2];
+	const port = shape[3] ?? '';
+	if (port === '') return `${scheme}://${host}`;
+	if (!/^\d+$/.test(port)) return typed;
+	const number = Number(port);
+	if (number < 1 || number > 65535) return typed;
+	return number === DEFAULT_PORT[scheme]
+		? `${scheme}://${host}`
+		: `${scheme}://${host}:${number}`;
 }
 
 /**
  * Whether the server would refuse this address (422): http or https, a host,
- * no user, no path, no query, no fragment. An empty text is valid (it clears).
+ * no user, no path, no query, no fragment, a port from 1 to 65535 (or none),
+ * no zone in an IPv6 address (`%eth0`: no browser writes it in `Origin`). An
+ * empty text is valid (it clears).
  */
 export function addressInvalid(text: string): boolean {
 	const typed = normalizeAddress(text);
 	if (typed === '') return false;
-	if (!/^https?:\/\/[^/?#]/i.test(typed)) return true;
+	if (!ADDRESS_SHAPE.test(typed)) return true;
 	let url: URL;
 	try {
 		url = new URL(typed);
 	} catch {
 		return true;
 	}
+	const port = ADDRESS_SHAPE.exec(typed)![3];
+	if (port !== undefined && (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535)) {
+		return true;
+	}
 	return (
 		url.hostname === '' ||
+		url.hostname.includes('%') ||
 		url.username !== '' ||
 		url.password !== '' ||
 		(url.pathname !== '/' && url.pathname !== '') ||
 		url.search !== '' ||
 		url.hash !== '' ||
-		/[?#]/.test(typed)
+		/[?#%]/.test(typed)
 	);
 }
 
