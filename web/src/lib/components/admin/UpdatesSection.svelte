@@ -11,13 +11,17 @@
 		docUrl,
 		dockerSteps,
 		noticeOf,
+		readShowSudo,
 		RECHECK_EVERY_MS,
 		RECHECK_MAX_READS,
+		shownCommand,
 		textParts,
 		type UpdateStep
 	} from '#lib/admin/updates.ts';
 	import { api, ApiError, type AdminUpdates } from '#lib/api/index.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
+	import InstallChoice from '#lib/components/admin/InstallChoice.svelte';
+	import SudoToggle from '#lib/components/admin/SudoToggle.svelte';
 	import Switch from '#lib/components/ui/switch/switch.svelte';
 	import { pending } from '#lib/forms/pending.svelte.ts';
 	import { formatExactDate } from '#lib/i18n/format.ts';
@@ -28,7 +32,8 @@
 	 * Administration > About, "Updates": the daily check for a new version,
 	 * its switch (saved with "Save", like the other settings), and when a
 	 * newer release is out, the steps of the way Orrby is installed, each
-	 * command with a copy button; the other installation is folded below.
+	 * command with a copy button. A choice above them (Docker or binary only)
+	 * starts on the installation detected; a box under them hides `sudo`.
 	 * Orrby never updates itself (owner's decision, 2026-12-04).
 	 */
 	let {
@@ -176,11 +181,10 @@
 	});
 
 	type Install = AdminUpdates['install'];
-	const other = $derived<Install>(updates.install === 'docker' ? 'binary' : 'docker');
-
-	function kindName(kind: Install): string {
-		return kind === 'docker' ? m.updates_install_docker() : m.updates_install_binary();
-	}
+	/** The steps shown: the installation detected at first, then the reader's choice. */
+	let chosen = $state<Install>(untrack(() => initial.install));
+	/** The "Show sudo" box: the browser's memory, ticked without one. */
+	let showSudo = $state(readShowSudo());
 
 	function stepsOf(kind: Install): UpdateStep[] {
 		return kind === 'docker'
@@ -244,13 +248,13 @@
 							role="region"
 							aria-label={m.updates_command_label({ n: String(i + 1) })}
 							class="rounded min-w-0 basis-full overflow-x-auto bg-secondary px-3 py-2 font-mono text-[0.8125rem] leading-relaxed break-words whitespace-pre-wrap focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:outline-none sm:flex-1 sm:basis-0 sm:break-normal sm:whitespace-pre"><code
-								>{step.command}</code
+								>{shownCommand(step.command, showSudo)}</code
 							></pre>
 						<button
 							type="button"
 							class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-secondary px-3 text-sm font-semibold hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:outline-none"
 							aria-label={m.updates_copy_label({ n: String(i + 1) })}
-							onclick={() => copy(`${kind}-${step.id}`, step.command ?? '')}
+							onclick={() => copy(`${kind}-${step.id}`, shownCommand(step.command ?? '', showSudo))}
 						>
 							{#if copied === `${kind}-${step.id}`}
 								<CheckIcon class="size-4" aria-hidden="true" />
@@ -329,18 +333,12 @@
 	{#if updates.state === 'available'}
 		<div class="flex flex-col gap-4 rounded-lg border border-border p-4" data-update-how>
 			<h4 class="font-semibold">{m.updates_how_title()}</h4>
-			<p class="text-sm text-muted-foreground">
-				{m.updates_detected({ kind: kindName(updates.install) })}
-			</p>
-			{@render steps(updates.install)}
-			<details class="rounded-md border border-border" data-other={other}>
-				<summary class="cursor-pointer px-3 py-2 font-semibold">
-					{m.updates_other({ kind: kindName(other) })}
-				</summary>
-				<div class="border-t border-border p-3">
-					{@render steps(other)}
-				</div>
-			</details>
+			<InstallChoice
+				bind:value={chosen}
+				detected={updates.install}
+				label={m.updates_install_choice()}
+			/>
+			{@render steps(chosen)}
 			<a
 				href={docUrl(updates.latest, 'upgrade.md', 'upgrade')}
 				target="_blank"
@@ -350,6 +348,7 @@
 				{m.updates_full_guide()}
 				<ExternalLinkIcon class="size-3.5" aria-hidden="true" />
 			</a>
+			<SudoToggle bind:show={showSudo} />
 		</div>
 	{/if}
 </section>

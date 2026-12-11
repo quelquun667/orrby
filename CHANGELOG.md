@@ -10,6 +10,14 @@ published.
 
 ## [Unreleased]
 
+### Changed
+
+- **Update steps, your choice of installation**: in **Administration** >
+  **About**, two buttons, **Docker** and **Binary only**, choose which steps
+  are shown (the detected installation first), and a box **Show sudo in the
+  commands** takes `sudo` out of what is shown and copied. The setup code step
+  has the same box, and the browser remembers it.
+
 ## [1.7.0] - 2026-12-08
 
 An administrator can now choose who can use each component that people use.

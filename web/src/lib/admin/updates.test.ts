@@ -7,7 +7,9 @@ import {
 	dockerSteps,
 	isRelease,
 	noticeOf,
-	textParts
+	shownCommand,
+	textParts,
+	withoutSudo
 } from './updates.ts';
 import type { AdminUpdates } from '#lib/api/types.ts';
 
@@ -93,5 +95,41 @@ describe('the update steps', () => {
 			expect(noticeOf({ ...base, state })).toBeNull();
 		}
 		expect(noticeOf(undefined)).toBeNull();
+	});
+});
+
+describe('the commands without sudo', () => {
+	it('take sudo from the start of a line and after |, &&, || and ;', () => {
+		expect(withoutSudo('sudo systemctl stop orrby')).toBe('systemctl stop orrby');
+		expect(withoutSudo('echo a | sudo tee /x')).toBe('echo a | tee /x');
+		expect(withoutSudo('cd /x && sudo make install')).toBe('cd /x && make install');
+		expect(withoutSudo('a || sudo b; sudo c')).toBe('a || b; c');
+		expect(withoutSudo('a\n\tsudo b\nsudo c')).toBe('a\n\tb\nc');
+	});
+
+	it('leave the other words alone', () => {
+		for (const text of [
+			'pseudo -x',
+			'echo sudo',
+			'sudoedit /etc/x',
+			'docker compose pull',
+			'journalctl -u orrby'
+		]) {
+			expect(withoutSudo(text), text).toBe(text);
+		}
+	});
+
+	it('change none of the update steps when sudo is shown, and only sudo when it is not', () => {
+		const steps = [...dockerSteps('1.2.0'), ...binarySteps('1.2.0', 'amd64')];
+		for (const step of steps) {
+			if (!step.command) continue;
+			expect(shownCommand(step.command, true)).toBe(step.command);
+			const plain = shownCommand(step.command, false);
+			expect(plain).not.toContain('sudo');
+			expect(plain).toBe(step.command.replaceAll('sudo ', ''));
+		}
+		expect(binarySteps('1.2.0', 'amd64').some((s) => s.command?.includes('sudo '))).toBe(true);
+		const install = binarySteps('1.2.0', 'amd64')[2].command!;
+		expect(shownCommand(install, false)).toBe(install.replaceAll('sudo ', ''));
 	});
 });

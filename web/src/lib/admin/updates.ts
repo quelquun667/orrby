@@ -83,6 +83,41 @@ export function textParts(text: string): { text: string; code: boolean }[] {
 		.filter((part) => part.text !== '');
 }
 
+/**
+ * The commands without `sudo`, for a root shell that has none: the word
+ * at the start of a line, or after `|`, `&&`, `||` or `;`. The commands
+ * above keep it, as the documentation writes them: this only changes
+ * what is shown and copied.
+ */
+export function withoutSudo(text: string): string {
+	return text.replace(/(^[ \t]*|[|&;]\s*)sudo[ \t]+/gm, '$1');
+}
+
+/** A command as shown and copied, with or without `sudo`. */
+export function shownCommand(command: string, showSudo: boolean): string {
+	return showSudo ? command : withoutSudo(command);
+}
+
+/** The browser keeps the "Show sudo" box here (the update steps and the setup code step). */
+export const SUDO_KEY = 'orrby.commands.sudo';
+
+/** The kept box: ticked, unless the browser kept exactly "false" (blocked or unreadable: ticked). */
+export function readShowSudo(): boolean {
+	try {
+		return localStorage.getItem(SUDO_KEY) !== 'false';
+	} catch {
+		return true;
+	}
+}
+
+export function keepShowSudo(show: boolean): void {
+	try {
+		localStorage.setItem(SUDO_KEY, show ? 'true' : 'false');
+	} catch {
+		// Blocked storage: the box works until the page is left.
+	}
+}
+
 /** The back-up page of each installation. */
 export function backupUrl(install: AdminUpdates['install'], version: string): string {
 	return install === 'docker'

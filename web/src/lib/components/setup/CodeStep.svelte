@@ -1,6 +1,8 @@
 <script lang="ts">
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import TerminalIcon from '@lucide/svelte/icons/terminal';
+	import { readShowSudo, shownCommand } from '#lib/admin/updates.ts';
+	import SudoToggle from '#lib/components/admin/SudoToggle.svelte';
 	import Field from '#lib/components/auth/Field.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -24,6 +26,9 @@
 		touch: () => void;
 		edit: () => void;
 	} = $props();
+
+	/** The "Show sudo" box: the browser's memory, ticked without one. */
+	let showSudo = $state(readShowSudo());
 
 	const COMMANDS = [
 		{
@@ -80,10 +85,11 @@
 				<code
 					class="max-w-full self-start rounded-md border border-border bg-card px-2.5 py-1 font-mono text-sm break-words"
 				>
-					{command}
+					{shownCommand(command, showSudo)}
 				</code>
 			</li>
 		{/each}
 	</ul>
+	<div class="mt-3"><SudoToggle bind:show={showSudo} /></div>
 	<p class="mt-3 text-sm text-muted-foreground">{m.setup_code_where_line()}</p>
 </section>
