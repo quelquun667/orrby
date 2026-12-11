@@ -164,6 +164,7 @@
  * page fade. The names exist only during the change, so the theme switch above
  * still fades everything.
  */
+html[data-vt='page']::view-transition-group(*),
 html[data-vt='page']::view-transition-old(*),
 html[data-vt='page']::view-transition-new(*) {
 	animation-duration: var(--duration-fast);
