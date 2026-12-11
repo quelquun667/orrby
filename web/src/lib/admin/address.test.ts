@@ -111,6 +111,16 @@ describe('addressInvalid', () => {
 		for (const [typed, kept] of same) expect(normalizeAddress(typed), typed).toBe(kept);
 	});
 
+	it('A1: leaves a port out of 1 to 65535 as typed, for addressInvalid to refuse', () => {
+		for (const typed of [
+			'https://files.example.com:0',
+			'https://files.example.com:00',
+			'https://files.example.com:65536'
+		]) {
+			expect(normalizeAddress(typed), typed).toBe(typed);
+		}
+	});
+
 	it('A1: refuses a port out of 1 to 65535 and a zone in an IPv6 address', () => {
 		for (const text of [
 			'https://files.example.com:0',
