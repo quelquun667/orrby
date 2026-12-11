@@ -17,7 +17,9 @@ import (
 
 type copyTest struct{ *filesTest }
 
-func newCopyTest(t *testing.T) *copyTest { return &copyTest{newFilesTest(t)} }
+func newCopyTest(t *testing.T, opts ...func(*Options)) *copyTest {
+	return &copyTest{newFilesTest(t, opts...)}
+}
 
 func (c *copyTest) post(cookie *http.Cookie, body map[string]any) *httptest.ResponseRecorder {
 	c.t.Helper()
@@ -152,6 +154,7 @@ func TestCopyChecksInOrder(t *testing.T) {
 		{"a trashed source", false, map[string]any{"ids": []string{"gone"}, "spaceId": a}, 404, "not_found", ""},
 		{"a hidden source before inside", false, map[string]any{"ids": []string{"secret", "docs"}, "spaceId": a, "parentId": "deep"}, 404, "not_found", ""},
 		{"a source seen, not readable", false, map[string]any{"ids": []string{"tl"}, "spaceId": a}, 403, "forbidden", ""},
+		{"a hidden source before an unreadable one", false, map[string]any{"ids": []string{"tl", "secret"}, "spaceId": a}, 404, "not_found", ""},
 		{"into a source's subfolder", false, map[string]any{"ids": []string{"b", "ra", "docs"}, "spaceId": a, "parentId": "deep"}, 422, "validation", "parentId=inside_source"},
 		{"into the source", false, map[string]any{"ids": []string{"docs"}, "spaceId": a, "parentId": "docs"}, 422, "validation", "parentId=inside_source"},
 		{"inside before the right", false, map[string]any{"ids": []string{"tro"}, "spaceId": 200, "parentId": "tro"}, 422, "validation", "parentId=inside_source"},
@@ -214,11 +217,10 @@ func TestCopyChecksInOrder(t *testing.T) {
 	}
 }
 
-// A folder copied whole, but for what the caller cannot see; its link,
-// favorite and rights stay with the original (a link too: nothing of the
-// copy writes share_links).
+// A folder copied whole, but for what the caller cannot see; its links,
+// favorite and rights stay with the original.
 func TestCopyFolderLeavesHiddenOut(t *testing.T) {
-	c := newCopyTest(t)
+	c := newCopyTest(t, withVault(t))
 	c.newTeamSpace()
 	c.addNode("tf", 200, "", "Folder", true)
 	c.addFile("tv", 200, "tf", "seen.txt", "seen")
@@ -228,9 +230,16 @@ func TestCopyFolderLeavesHiddenOut(t *testing.T) {
 	c.addNode("tdest", 200, "", "Dest", true)
 	c.exec(`INSERT INTO favorites (user_id, node_id) VALUES (?, 'tf')`, c.alex.ID)
 	c.exec(`INSERT INTO acl_entries (space_id, node_id, principal_type, principal_id, level) VALUES (200, 'tf', 'user', ?, 'full')`, c.admin.ID)
+	folderLink := c.newLink(c.alexC, map[string]any{"kind": "share", "nodeId": "tf"})
+	fileLink := c.newLink(c.alexC, map[string]any{"kind": "share", "nodeId": "tv"})
 	rec := c.post(c.alexC, map[string]any{"ids": []string{"tf"}, "spaceId": 200, "parentId": "tdest"})
 	wantStatus(t, rec, http.StatusCreated)
 	got := decodeAs[struct{ Nodes []nodeJSON }](t, rec)
+	if c.n(`SELECT count(*) FROM share_links`) != 2 ||
+		c.n(`SELECT count(*) FROM share_links WHERE id = ? AND node_id = 'tf'`, folderLink.Link.ID) != 1 ||
+		c.n(`SELECT count(*) FROM share_links WHERE id = ? AND node_id = 'tv'`, fileLink.Link.ID) != 1 {
+		t.Error("the links are not the original's two, on the original")
+	}
 	if len(got.Nodes) != 1 || got.Nodes[0].Name != "Folder" || *got.Nodes[0].ChildCount != 1 {
 		t.Fatalf("nodes %+v", got.Nodes)
 	}
@@ -244,8 +253,8 @@ func TestCopyFolderLeavesHiddenOut(t *testing.T) {
 	if c.content(200, cp, "seen.txt") != "seen" {
 		t.Error("seen.txt is not copied")
 	}
-	for _, q := range []string{`SELECT count(*) FROM share_links WHERE node_id = ?`, `SELECT count(*) FROM favorites WHERE node_id = ?`,
-		`SELECT count(*) FROM acl_entries WHERE node_id = ?`} {
+	for _, q := range []string{`SELECT count(*) FROM share_links WHERE node_id IN (SELECT id FROM nodes WHERE id = ? OR parent_id = ?1)`,
+		`SELECT count(*) FROM favorites WHERE node_id = ?`, `SELECT count(*) FROM acl_entries WHERE node_id = ?`} {
 		if n := c.n(q, cp); n != 0 {
 			t.Errorf("%s: %d", q, n)
 		}

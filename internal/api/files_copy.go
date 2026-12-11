@@ -280,11 +280,24 @@ type copyPlan struct {
 }
 
 // copySource resolves a selected item: 404 when it is not there for the
-// caller (hidden, trashed, gone), 403 when they see it without the right to
-// read it. Any other error is returned as it is: a failed read never lets a
-// copy through.
+// caller (hidden, trashed, gone, a file below read), 403 when they see it
+// without the right to read it: a folder they may only drop into, listed to
+// them (accessFolder finds it) but not readable (accessNode hides every node
+// below read). Any other error is returned as it is: a failed read never
+// lets a copy through.
 func copySource(ctx context.Context, q *store.Queries, user store.User, id string) (nodeAccess, error) {
 	na, err := accessNode(ctx, q, user, id)
+	if errors.Is(err, errNodeNotFound) {
+		if n, gerr := q.GetNode(ctx, id); gerr == nil && n.IsDir && !n.DeletedAt.Valid {
+			_, ferr := accessFolder(ctx, q, user, n.SpaceID, id)
+			if ferr == nil {
+				return na, errForbidden
+			}
+			if !errors.Is(ferr, errNodeNotFound) {
+				return na, ferr
+			}
+		}
+	}
 	if err != nil {
 		return na, err
 	}
@@ -329,8 +342,15 @@ func (s *Server) planCopy(ctx context.Context, user store.User, req copyRequest,
 		selected[id] = true
 	}
 	srcs := make([]store.Node, 0, len(req.IDs))
+	// A source seen but not readable (403) waits for the others: one not
+	// there at all (404) comes first in the order of the checks.
+	unreadable := false
 	for _, id := range req.IDs {
 		na, err := copySource(ctx, s.q, user, id)
+		if errors.Is(err, errForbidden) {
+			unreadable = true
+			continue
+		}
 		if err != nil {
 			return plan, err
 		}
@@ -340,6 +360,9 @@ func (s *Server) planCopy(ctx context.Context, user store.User, req copyRequest,
 			continue
 		}
 		plan.tops = append(plan.tops, copyTop{src: na, mounted: isMounted(na.Parent.Space)})
+	}
+	if unreadable {
+		return plan, errForbidden
 	}
 	if err := checkCopyTarget(srcs, fa.Path); err != nil {
 		return plan, err

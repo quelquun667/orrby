@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 
 	"github.com/quelquun667/orrby/internal/addon"
@@ -34,12 +35,19 @@ func (k copyKind) Cleanup(ctx context.Context, t addon.Task) error {
 	return k.s.copyCleanup(ctx, copyTaskID(t.ID), t.ID, p)
 }
 
-// Run copies, as the owner may now.
+// Run copies, as the owner may now. A copy whose last transaction is made
+// (copyDone: a stop of Orrby came between it and the end of the task) is
+// not made again.
 func (k copyKind) Run(ctx context.Context, t addon.Task, progress func(float64)) (addon.TaskResult, error) {
 	s := k.s
 	p, err := decodeCopyParams(t.Params)
 	if err != nil {
 		return addon.TaskResult{}, &addon.TaskError{Code: "failed", Err: err}
+	}
+	if done, err := s.copyDone(ctx, t.ID); err != nil {
+		return addon.TaskResult{}, copyTaskError(err)
+	} else if done {
+		return addon.TaskResult{OutputNodeID: p.Parent}, nil
 	}
 	user, err := s.q.GetUserByID(ctx, int64(t.Owner))
 	if err := uploaderStillAllowed(user, err); err != nil {
@@ -52,25 +60,36 @@ func (k copyKind) Run(ctx context.Context, t addon.Task, progress func(float64))
 		return addon.TaskResult{}, copyTaskError(err)
 	}
 	run := s.newCopyRun(user, plan, copyTaskID(t.ID), t.ID, progress)
-	err = run.do(ctx)
-	bg := context.WithoutCancel(ctx)
-	if err == nil || run.rep.Copied > 0 || len(run.rep.Skipped) > 0 {
-		rep := run.rep
-		rep.Partial = nil
-		if err != nil {
-			rep.Items = []copyItemJSON{}
-		}
-		body, _ := json.Marshal(rep) //nolint:errchkjson // plain struct
-		if err == nil {
-			if serr := s.q.SetTaskResult(bg, store.SetTaskResultParams{Result: sql.NullString{String: string(body), Valid: true}, ID: t.ID}); serr != nil {
-				s.logger.ErrorContext(bg, "copy: record the summary", slog.Int64("task", t.ID), slog.String("error", serr.Error()))
-			}
-		}
-	}
-	if err != nil {
+	if err := run.do(ctx); err != nil {
 		return addon.TaskResult{}, copyTaskError(err)
 	}
+	if isMounted(plan.target.Space) {
+		// No transaction makes a copy into a mounted space (its renames
+		// do): the report is written here. A managed one wrote it in its
+		// last transaction.
+		rep := run.rep
+		rep.Partial, rep.Done = nil, true
+		body, _ := json.Marshal(rep) //nolint:errchkjson // plain struct
+		bg := context.WithoutCancel(ctx)
+		if serr := s.q.SetTaskResult(bg, store.SetTaskResultParams{Result: sql.NullString{String: string(body), Valid: true}, ID: t.ID}); serr != nil {
+			s.logger.ErrorContext(bg, "copy: record the summary", slog.Int64("task", t.ID), slog.String("error", serr.Error()))
+		}
+	}
 	return addon.TaskResult{OutputNodeID: p.Parent}, nil
+}
+
+// copyDone reports whether task taskID's copy is whole (its report says
+// Done).
+func (s *Server) copyDone(ctx context.Context, taskID int64) (bool, error) {
+	t, err := s.q.GetTask(ctx, taskID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read task %d: %w", taskID, err)
+	}
+	var rep copyReport
+	return t.Result.Valid && json.Unmarshal([]byte(t.Result.String), &rep) == nil && rep.Done, nil
 }
 
 // copyTaskError is the code a failed copy shows (R7 of #98).

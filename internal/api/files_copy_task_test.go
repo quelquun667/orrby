@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/space"
 	"github.com/quelquun667/orrby/internal/tasks"
 )
 
@@ -265,8 +267,12 @@ func TestCopyChunksUnderAMovedOrTrashedCopy(t *testing.T) {
 	}
 }
 
-// fakeStager records the stages a cleanup removes.
-type fakeStager struct{ aborted []string }
+// fakeStager records what a copy does in a mounted space (the signatures
+// of space.Stage and MountedSpace.Write); taken names answer ErrExists.
+type fakeStager struct {
+	aborted, calls []string
+	taken          map[string]bool
+}
 
 type fakeStage struct {
 	f  *fakeStager
@@ -274,36 +280,141 @@ type fakeStage struct {
 }
 
 func (f *fakeStager) CopyStage(_ context.Context, dir, id string) (copyStage, error) {
+	f.calls = append(f.calls, "stage "+id)
 	return fakeStage{f: f, id: dir + "|" + id}, nil
 }
-func (fakeStage) Mkdir(string) error { return nil }
-func (fakeStage) Write(context.Context, string, io.Reader) (int64, error) {
-	return 0, nil
+
+func (f *fakeStager) Write(_ context.Context, _ space.Ref, name string, r io.Reader, _ space.WriteOptions) (space.Ref, space.Entry, error) {
+	if f.taken[name] {
+		return space.Ref{}, space.Entry{}, space.ErrExists
+	}
+	n, err := io.Copy(io.Discard, r)
+	f.calls = append(f.calls, "write "+name)
+	return space.Ref{Path: name}, space.Entry{Size: n}, err
 }
-func (fakeStage) Commit(string) error { return nil }
+
+func (s fakeStage) Mkdir(_ context.Context, rel string, _ time.Time) (space.Entry, error) {
+	s.f.calls = append(s.f.calls, "mkdir "+rel)
+	return space.Entry{}, nil
+}
+
+func (s fakeStage) Write(_ context.Context, rel string, r io.Reader, _ time.Time) (space.Entry, error) {
+	n, err := io.Copy(io.Discard, r)
+	s.f.calls = append(s.f.calls, "put "+rel)
+	return space.Entry{Size: n}, err
+}
+
+func (s fakeStage) Commit(name string) error {
+	if s.f.taken[name] {
+		return space.ErrExists
+	}
+	s.f.calls = append(s.f.calls, "commit "+name)
+	return nil
+}
+
 func (s fakeStage) Abort() error {
 	s.f.aborted = append(s.f.aborted, s.id)
 	return nil
+}
+
+func withFakeStager(t *testing.T, fs *fakeStager) {
+	old := copyStagerFor
+	copyStagerFor = func(*Server, int64) (copyStager, error) { return fs, nil }
+	t.Cleanup(func() { copyStagerFor = old })
+}
+
+// Into a mounted space: one stage per copied folder (the stage is the
+// folder itself, rel ""), a file alone through the space's Write, and a
+// name taken on the disk (ErrExists) takes the next one.
+func TestCopyIntoAMountedSpaceStagesEachFolder(t *testing.T) {
+	c := newCopyTest(t)
+	fs := &fakeStager{taken: map[string]bool{"Docs": true, "b.txt": true}}
+	withFakeStager(t, fs)
+	c.addNode("docs", c.alexSpace, "", "Docs", true)
+	c.addNode("sub", c.alexSpace, "docs", "Sub", true)
+	c.addFile("da", c.alexSpace, "docs", "a.txt", "aaa")
+	c.addFile("sc", c.alexSpace, "sub", "c.txt", "cc")
+	c.addFile("b", c.alexSpace, "", "b.txt", "b")
+	sp, err := c.srv.q.GetSpace(t.Context(), c.mountedSpace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := copyPlan{target: folderAccess{Space: sp}}
+	for _, ids := range [][]string{{"docs", "sub", "da", "sc"}, {"b"}} {
+		na, err := accessNode(t.Context(), c.srv.q, c.alex, ids[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		top := copyTop{src: na}
+		for _, id := range ids {
+			n, err := c.srv.q.GetNode(t.Context(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			top.nodes = append(top.nodes, n)
+		}
+		plan.tops = append(plan.tops, top)
+	}
+	run := c.srv.newCopyRun(c.alex, plan, "m1", 0, nil)
+	if err := run.toMounted(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	want := "[stage m1-0 mkdir  mkdir Sub put a.txt put Sub/c.txt commit Docs (2) write b (2).txt]"
+	if got := fmt.Sprint(fs.calls); got != want {
+		t.Errorf("calls %s\nwant  %s", got, want)
+	}
+	if run.rep.Copied != 3 || run.rep.Bytes != 6 || len(fs.aborted) != 0 {
+		t.Errorf("copied %d, %d bytes, aborted %v", run.rep.Copied, run.rep.Bytes, fs.aborted)
+	}
+}
+
+// A stop of Orrby between the last transaction and the end of the task: the
+// queue runs Cleanup, then Run again, which copies nothing again (the last
+// transaction wrote that the copy is whole). A managed copy writes nothing
+// after its last transaction, so a run to its end leaves what such a stop
+// would.
+func TestCopyStopAfterTheLastCommit(t *testing.T) {
+	for _, chunk := range []int{2000, 3} {
+		t.Run(fmt.Sprint("chunk ", chunk), func(t *testing.T) {
+			c := newCopyTest(t)
+			c.bigFolder(7)
+			copyChunk = chunk
+			t.Cleanup(func() { copyChunk = 2000 })
+			task := c.queueCopy(copyRequest{IDs: []string{"docs"}, SpaceID: c.alexSpace, ParentID: ptr("dest"),
+				OnConflict: map[string]string{"docs": "replace"}})
+			if err := c.runCopy(t.Context(), task); err != nil {
+				t.Fatal(err)
+			}
+			nodes, events := c.n(`SELECT count(*) FROM nodes`), c.n(`SELECT count(*) FROM node_events`)
+			task.Attempt = 2
+			if err := (copyKind{s: c.srv}).Cleanup(t.Context(), task); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.runCopy(t.Context(), task); err != nil {
+				t.Fatal(err)
+			}
+			ids := c.liveNamed(c.alexSpace, "dest", "Docs")
+			if c.n(`SELECT count(*) FROM nodes`) != nodes || c.n(`SELECT count(*) FROM node_events`) != events || len(ids) != 1 ||
+				c.n(`SELECT count(*) FROM nodes WHERE parent_id = ?`, ids[0]) != 7 {
+				t.Fatalf("copied again: %d nodes (was %d), copies %v", c.n(`SELECT count(*) FROM nodes`), nodes, ids)
+			}
+			var rep copyReport
+			row, err := c.srv.q.GetTask(t.Context(), task.ID)
+			if err != nil || json.Unmarshal([]byte(row.Result.String), &rep) != nil {
+				t.Fatal(err, row.Result)
+			}
+			if !rep.Done || rep.Copied != 7 || len(rep.Items) != 1 || rep.Items[0].ID != ids[0] || len(rep.Partial) != 0 {
+				t.Errorf("report %+v", rep)
+			}
+		})
+	}
 }
 
 // The cleanup of a copy into a mounted space removes its stages.
 func TestCopyCleanupRemovesTheStages(t *testing.T) {
 	c := newCopyTest(t)
 	fs := &fakeStager{}
-	copyStagerFor = func(*Server, int64) (copyStager, error) { return fs, nil }
-	t.Cleanup(func() {
-		copyStagerFor = func(s *Server, id int64) (copyStager, error) {
-			ms, err := s.openMount(id)
-			if err != nil {
-				return nil, errSpaceOffline
-			}
-			st, ok := ms.(copyStager)
-			if !ok {
-				return nil, errNotImplemented
-			}
-			return st, nil
-		}
-	})
+	withFakeStager(t, fs)
 	c.addNode("mdir", c.mountedSpace, "", "Films", true)
 	c.exec(`UPDATE nodes SET rel_path = 'Films' WHERE id = 'mdir'`)
 	params, _ := encodeCopyParams(copyParams{IDs: []string{"a", "b"}, Space: c.mountedSpace, Parent: "mdir"})

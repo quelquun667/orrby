@@ -40,6 +40,7 @@ import (
 	"github.com/quelquun667/orrby/internal/db/store"
 	"github.com/quelquun667/orrby/internal/files"
 	"github.com/quelquun667/orrby/internal/quota"
+	"github.com/quelquun667/orrby/internal/space"
 	"github.com/quelquun667/orrby/internal/storage"
 )
 
@@ -71,19 +72,25 @@ type objectCopier interface {
 	Copy(ctx context.Context, srcKey, dstKey string) (int64, error)
 }
 
-// copyStage is where a copy into a mounted space is written before it
-// shows (space.Stage): a folder .orrby-copy-<id> in the target folder,
-// holding one item, renamed to its name without replacing anything.
+// copyStage is a folder being copied into a mounted space (space.Stage):
+// the hidden folder .orrby-copy-<id> of the target folder is the copied
+// folder itself (rel "" in Mkdir), renamed to its name by Commit without
+// replacing anything (space.ErrExists: Commit again with "name (2)"). One
+// per copied folder; a file copied alone goes through the space's Write.
 type copyStage interface {
-	Mkdir(rel string) error
-	Write(ctx context.Context, rel string, r io.Reader) (int64, error)
+	Mkdir(ctx context.Context, rel string, modTime time.Time) (space.Entry, error)
+	Write(ctx context.Context, rel string, r io.Reader, modTime time.Time) (space.Entry, error)
 	Commit(name string) error
 	Abort() error
 }
 
-// copyStager makes the stages of a mounted space ((*space.MountedSpace).CopyStage).
+// copyStager is what a copy needs of a mounted space (*space.MountedSpace):
+// CopyStage (the real one returns space.Stage: an adapter of a few lines
+// until copyStage is space.Stage, at the merge with the storage side) and
+// Write, for a file copied alone.
 type copyStager interface {
 	CopyStage(ctx context.Context, dir string, id string) (copyStage, error)
+	Write(ctx context.Context, dir space.Ref, name string, r io.Reader, o space.WriteOptions) (space.Ref, space.Entry, error)
 }
 
 // copyStagerFor returns the stage maker of the mounted space spaceID; tests
@@ -100,7 +107,8 @@ var copyStagerFor = func(s *Server, spaceID int64) (copyStager, error) {
 	return st, nil
 }
 
-// copyStageID names the stage of the i-th top-level item of copy id.
+// copyStageID names the stage of the i-th top-level item of copy id (a
+// folder; Cleanup aborts one for every index of the params).
 func copyStageID(id string, i int) string { return id + "-" + strconv.Itoa(i) }
 
 // copyTaskID is the id of the copy a task makes: its Cleanup finds what a
@@ -112,7 +120,7 @@ func copyIntent(id string) string { return "copy:" + id }
 
 // copyReport is a copy task's result (CopyReport in web/src/lib/api/types.ts).
 // Partial, internal, holds the top-level items committed by the chunks of
-// a copy not finished.
+// a copy not finished; Done marks one finished.
 type copyReport struct {
 	Copied  int            `json:"copied"`
 	Bytes   int64          `json:"bytes"`
@@ -120,6 +128,10 @@ type copyReport struct {
 	Skipped []copySkipJSON `json:"skipped"`
 	More    int            `json:"more"`
 	Partial []string       `json:"partial,omitempty"`
+	// Done, internal, says the copy is whole: written by the last
+	// transaction itself, so that a run cut right after it (a stop of
+	// Orrby before the task ends) copies nothing again.
+	Done bool `json:"done,omitempty"`
 }
 
 type copyItemJSON struct {
@@ -458,20 +470,33 @@ func (r *copyRun) commit(ctx context.Context, tx *sql.Tx, q *store.Queries, part
 			return res, err
 		}
 	}
-	if !single && r.taskID != 0 {
-		var partial []string
+	if r.taskID != 0 {
+		// A task records in this transaction what a stop after it must
+		// find: the top-level items made so far (Cleanup removes them), or
+		// the whole report once the copy is whole (Run then copies nothing
+		// again).
+		rep := copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}}
+		if last {
+			rep = r.rep
+			rep.Items, rep.Done = []copyItemJSON{}, true
+			for _, c := range objs {
+				rep.Copied++
+				rep.Bytes += c.size
+			}
+		}
 		for i, n := range r.made {
 			if m, ok := res.made[i]; ok {
 				n = m
 			}
-			if n.ID != "" {
-				partial = append(partial, n.ID)
+			switch {
+			case n.ID == "":
+			case last:
+				rep.Items = append(rep.Items, copyItemJSON{ID: n.ID, Name: n.Name})
+			default:
+				rep.Partial = append(rep.Partial, n.ID)
 			}
 		}
-		if last {
-			partial = nil // the copy is whole: nothing for a Cleanup to take
-		}
-		body, _ := json.Marshal(copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}, Partial: partial}) //nolint:errchkjson // plain struct
+		body, _ := json.Marshal(rep) //nolint:errchkjson // plain struct
 		if err := q.SetTaskResult(ctx, store.SetTaskResultParams{Result: sql.NullString{String: string(body), Valid: true}, ID: r.taskID}); err != nil {
 			return res, err
 		}
@@ -571,6 +596,9 @@ func (r *copyRun) copyBytes(ctx context.Context, top int, cur store.Node) (copie
 		return copied{}, fmt.Errorf("copy: %w", err)
 	}
 	r.keys = append(r.keys, key)
+	// What (*storage.Holder).Copy does (the storage's own copy, or a read
+	// then a Put); the call becomes that one at the merge with the storage
+	// side.
 	st := r.s.currentStorage()
 	var n int64
 	var err error
@@ -615,9 +643,11 @@ func (r *copyRun) openSource(ctx context.Context, top int, cur store.Node) (io.R
 	return ms.Open(ctx, nodeRef(cur))
 }
 
-// toMounted copies into a mounted space: each top-level item is written in
-// its stage, then renamed into place without replacing anything, and the
-// folder is scanned again so that the index shows it.
+// toMounted copies into a mounted space: each top-level folder is written
+// in its own stage, then every item is put in place at the end, the folders
+// by a rename that never replaces anything and the files by the space's
+// Write (whole or not at all), and the folder is scanned again so that the
+// index shows them.
 func (r *copyRun) toMounted(ctx context.Context) error {
 	sp := r.plan.target.Space
 	stager, err := copyStagerFor(r.s, sp.ID)
@@ -634,20 +664,26 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 		}
 	}()
 	for i, t := range r.plan.tops {
+		if !t.src.Node.IsDir {
+			continue // written alone, at the end
+		}
 		if stages[i], err = stager.CopyStage(ctx, dir, copyStageID(r.id, i)); err != nil {
 			return diskError("stage the copy", err)
 		}
 		rel := map[string]string{}
 		for _, n := range t.nodes {
-			if n.ID == t.src.Node.ID {
-				rel[n.ID] = n.Name
-			} else if p, ok := rel[n.ParentID.String]; ok {
-				rel[n.ID] = p + "/" + n.Name
-			} else {
+			switch p, ok := rel[n.ParentID.String]; {
+			case n.ID == t.src.Node.ID:
+				rel[n.ID] = "" // the stage is the copied folder itself
+			case !ok:
 				continue
+			case p == "":
+				rel[n.ID] = n.Name
+			default:
+				rel[n.ID] = p + "/" + n.Name
 			}
 			if n.IsDir {
-				if err := stages[i].Mkdir(rel[n.ID]); err != nil {
+				if _, err := stages[i].Mkdir(ctx, rel[n.ID], time.Unix(n.UpdatedAt, 0)); err != nil {
 					return diskError("stage a folder", err)
 				}
 				continue
@@ -674,7 +710,7 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		name, replaced := top.src.Node.Name, false
+		replaced := false
 		if top.choice == moveReplace {
 			err := r.s.withTx(ctx, func(q *store.Queries) error {
 				var e error
@@ -684,27 +720,73 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
+			if replaced {
+				delete(used, top.src.Node.Name)
+			}
 		}
-		if used[name] && !replaced {
-			name = files.UniqueName(name, top.src.Node.IsDir, func(s string) bool { return used[s] })
-		}
-		if err := stages[i].Commit(name); err != nil {
+		written := true
+		name, err := onDisk(dir, top.src.Node.Name, top.src.Node.IsDir, true, used, func(name string) error {
+			if top.src.Node.IsDir {
+				return stages[i].Commit(name)
+			}
+			var err error
+			written, err = r.writeAlone(ctx, stager, i, name)
+			return err
+		})
+		if err != nil {
 			if replaced {
 				r.s.untrashMounted(ctx, r.s.q, top.there)
 			}
-			return diskError("put the copy in place", err)
+			return err
 		}
 		stages[i] = nil
-		names[i] = name
+		if written {
+			names[i] = name
+		}
 	}
 	r.s.refreshListing(ctx, r.plan.target)
 	for i, name := range names {
+		if name == "" {
+			continue
+		}
 		rows, err := r.s.q.ChildByName(ctx, store.ChildByNameParams{SpaceID: sp.ID, ParentID: nullID(targetID), Name: name})
 		if err == nil && len(rows) > 0 {
 			r.made[i] = rows[0]
 		}
 	}
 	return nil
+}
+
+// writeAlone writes the file top-level item top under name in the target
+// folder (the space's Write: whole or not at all, never replacing: a name
+// taken is space.ErrExists). A source gone is skipped (false).
+func (r *copyRun) writeAlone(ctx context.Context, stager copyStager, top int, name string) (bool, error) {
+	n := r.plan.tops[top].src.Node
+	cur, err := r.s.q.GetNode(ctx, n.ID)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && cur.DeletedAt.Valid) {
+		r.rep.skip(n.Name, "gone")
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read %s: %w", n.ID, err)
+	}
+	rc, err := r.openSource(ctx, top, cur)
+	if errors.Is(err, storage.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+		r.rep.skip(n.Name, "gone")
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rc.Close() }()
+	_, e, err := stager.Write(ctx, dirRef(r.plan.target.Folder), name, ctxReader{ctx: ctx, r: rc}, space.WriteOptions{})
+	if err != nil {
+		return false, err
+	}
+	r.rep.Copied++
+	r.rep.Bytes += e.Size
+	r.tick(e.Size)
+	return true, nil
 }
 
 // stageFile writes the file n at rel in st, or skips it when it is gone.
@@ -726,13 +808,13 @@ func (r *copyRun) stageFile(ctx context.Context, st copyStage, top int, n store.
 		return err
 	}
 	defer func() { _ = rc.Close() }()
-	size, err := st.Write(ctx, rel, ctxReader{ctx: ctx, r: rc})
+	e, err := st.Write(ctx, rel, ctxReader{ctx: ctx, r: rc}, time.Unix(cur.UpdatedAt, 0))
 	if err != nil {
 		return diskError("stage a file", err)
 	}
 	r.rep.Copied++
-	r.rep.Bytes += size
-	r.tick(size)
+	r.rep.Bytes += e.Size
+	r.tick(e.Size)
 	return nil
 }
 

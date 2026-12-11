@@ -117,3 +117,57 @@ func TestCopyCommitCostBreakdown(t *testing.T) {
 		run("prepared, without "+tr+" and those above", prepared)
 	}
 }
+
+// TestCopyCommitCost measures the transaction of one chunk of a copy
+// (copyChunk nodes: 1 folder then 19 files, again and again) through the
+// real copyRun.commit, history recorded: how long a chunk holds the
+// writes. A long test: it logs the time and bounds nothing.
+func TestCopyCommitCost(t *testing.T) {
+	if testing.Short() {
+		t.Skip("long: a measure")
+	}
+	f := newFilesEnv(t)
+	ctx := t.Context()
+	f.exec(`INSERT INTO history_spaces (space_id, recording, floor_at) VALUES (?, 1, 0)`, f.alexSpace)
+	f.addNode("src", f.alexSpace, "", "Source", true)
+	fa, err := accessFolder(ctx, f.srv.q, f.alex, f.alexSpace, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	na, err := accessNode(ctx, f.srv.q, f.alex, "src")
+	if err != nil {
+		t.Fatal(err)
+	}
+	top := copyTop{src: na, nodes: append([]store.Node{na.Node}, costRows(copyChunk-1, "src")...)}
+	run := f.srv.newCopyRun(f.alex, copyPlan{target: fa, tops: []copyTop{top}}, "cost", 0, nil)
+	part := make([]copyItem, 0, len(top.nodes))
+	objs := map[string]copied{}
+	for _, n := range top.nodes {
+		part = append(part, copyItem{n: n})
+		if n.IsDir {
+			continue
+		}
+		key := uuid.NewString()
+		if err := f.srv.beginStoring(ctx, key, copyIntent("cost")); err != nil {
+			t.Fatal(err)
+		}
+		objs[n.ID] = copied{key: key, sha: n.Sha256.String, mime: n.Mime, size: n.Size}
+	}
+	start := time.Now()
+	err = f.srv.withSQLTx(ctx, func(tx *sql.Tx, q *store.Queries) error {
+		_, err := run.commit(ctx, tx, q, part, objs, true, true)
+		return err
+	})
+	d := time.Since(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range objs {
+		f.srv.endStoring(c.key)
+	}
+	var made int
+	if err := f.db.QueryRowContext(ctx, `SELECT count(*) FROM node_events WHERE type = 'create' AND object_key IN (SELECT object_key FROM nodes WHERE parent_id IS NOT NULL)`).Scan(&made); err != nil || made < len(objs) {
+		t.Errorf("%d files made (%v), want %d", made, err, len(objs))
+	}
+	t.Logf("one chunk of %d nodes: %v (%v per node)", len(part), d, d/time.Duration(len(part)))
+}
