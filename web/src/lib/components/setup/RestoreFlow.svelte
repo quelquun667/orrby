@@ -783,7 +783,7 @@
 		{/if}
 		{#if address}
 			<fieldset
-				class="mt-4 flex flex-col gap-2 rounded-lg border border-border p-3"
+				class="mt-4 flex min-w-0 flex-col gap-2 rounded-lg border border-border p-3"
 				data-restore-address
 			>
 				<legend class="px-1 font-semibold">{m.restore_address_title()}</legend>
@@ -809,7 +809,7 @@
 				</label>
 				<div
 					id="restore-address-keep-hint"
-					class="flex flex-col gap-2 text-sm"
+					class="flex min-w-0 flex-col gap-2 text-sm"
 					data-restore-address-hint
 				>
 					<p class="text-muted-foreground">{m.restore_address_keep_hint()}</p>

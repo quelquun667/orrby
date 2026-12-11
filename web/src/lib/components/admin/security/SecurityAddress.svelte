@@ -242,7 +242,7 @@
 				{WARNING_TEXT[warning](dialogAddress)}
 			</p>
 		{/each}
-		<div class="flex flex-col gap-2" data-address-commands>
+		<div class="flex min-w-0 flex-col gap-2" data-address-commands>
 			<p class="text-sm text-muted-foreground">{m.admin_address_confirm_undo()}</p>
 			{#each [{ command: RESET_COMMAND, label: m.admin_address_copy_command() }, { command: RESET_COMMAND_DOCKER, label: m.admin_address_copy_docker() }] as { command, label } (command)}
 				<CommandBlock {command} {label} />

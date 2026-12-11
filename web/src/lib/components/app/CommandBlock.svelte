@@ -18,9 +18,9 @@
 	}
 </script>
 
-<div class="flex flex-col items-start gap-2" data-command-block>
+<div class="flex w-full max-w-full min-w-0 flex-col items-start gap-2" data-command-block>
 	<code
-		class="rounded block w-full overflow-x-auto bg-muted px-2 py-1 font-mono text-sm break-normal whitespace-nowrap"
+		class="rounded block w-full max-w-full min-w-0 overflow-x-auto bg-muted px-2 py-1 font-mono text-sm break-normal whitespace-nowrap"
 		tabindex="0"
 		data-address-command
 	>
