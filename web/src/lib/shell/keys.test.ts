@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	clipboardEventApplies,
+	inFileArea,
 	isTyping,
 	searchHint,
 	shortcutApplies,
@@ -157,5 +158,22 @@ describe('clipboardEventApplies', () => {
 		expect(clipboardEventApplies({ ...base, textSelected: true })).toBe(false);
 		const inMenu = { tagName: 'DIV', closest: (s: string) => (s.includes('menu') ? {} : null) };
 		expect(clipboardEventApplies({ ...base, target: inMenu as never })).toBe(false);
+	});
+});
+
+describe('inFileArea on the list region', () => {
+	it('accepts the list region itself, not a control inside it', () => {
+		const region = {
+			tagName: 'SECTION',
+			hasAttribute: (name: string) => name === 'data-file-list'
+		};
+		expect(inFileArea(region as never)).toBe(true);
+		expect(
+			inFileArea({
+				tagName: 'BUTTON',
+				hasAttribute: () => false,
+				closest: () => null
+			} as never)
+		).toBe(false);
 	});
 });
