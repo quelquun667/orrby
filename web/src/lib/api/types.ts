@@ -1984,6 +1984,13 @@ export interface CopyReport {
 	items: { id: string; name: string }[];
 	skipped: { name: string; reason: string }[];
 	more: number;
+	/** How many files the copy was to make (1.8: a copy cut keeps `copied` of them). */
+	planned?: number;
+	/**
+	 * A copy cancelled or failed keeps what it made (#98): the names of the
+	 * top-level items kept in the target folder (`output`), as they are named now.
+	 */
+	kept?: string[];
 }
 
 export interface NodeBody {

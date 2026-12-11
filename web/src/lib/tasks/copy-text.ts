@@ -3,6 +3,8 @@ import { formatBytes } from '#lib/i18n/format.ts';
 import { getLocale } from '#lib/i18n/locale.ts';
 import {
 	task_files_copy_done,
+	task_files_copy_kept,
+	task_files_copy_quoted,
 	task_files_copy_skipped,
 	task_files_copy_title,
 	task_files_copy_title_root
@@ -33,4 +35,23 @@ export function copyTaskDone(task: Pick<Task, 'result'>): string | null {
 	});
 	const left = (report.skipped?.length ?? 0) + (report.more ?? 0);
 	return left > 0 ? `${text} · ${task_files_copy_skipped({ count: left })}` : text;
+}
+
+/**
+ * What a copy cancelled or failed kept, as a copy cut on a desktop does:
+ * "2 files of 7 copied, kept in “Docs (2)”". Null when it kept nothing, and
+ * for another kind of task.
+ */
+export function copyTaskKept(task: Pick<Task, 'kind' | 'result'>): string | null {
+	if (task.kind !== COPY_KIND) return null;
+	const report = task.result as Partial<CopyReport> | null | undefined;
+	const kept = report?.kept ?? [];
+	if (!report || typeof report.copied !== 'number' || report.copied <= 0 || kept.length === 0) {
+		return null;
+	}
+	return task_files_copy_kept({
+		count: report.copied,
+		total: report.planned ?? report.copied,
+		names: kept.map((name) => task_files_copy_quoted({ name })).join(', ')
+	});
 }

@@ -113,8 +113,11 @@ func TestCopyRunChecksTheRightsAgain(t *testing.T) {
 	}
 }
 
-// A run cut (a cancel, or Orrby stopping) leaves nothing once Cleanup ran,
-// the item a "replace" was to trash intact; the run after makes one copy.
+// A run cut (a cancel, or Orrby stopping) leaves nothing it did not commit
+// once Cleanup ran, the item a "replace" was to trash intact. A copy in one
+// transaction leaves nothing, and the run after makes one copy; a chunked
+// one keeps its first chunk under "Docs (2)", named in the result, and the
+// run after a stop makes no second copy beside it.
 func TestCopyCutThenAgain(t *testing.T) {
 	for _, chunk := range []int{2000, 3} {
 		t.Run(fmt.Sprint("chunk ", chunk), func(t *testing.T) {
@@ -147,9 +150,6 @@ func TestCopyCutThenAgain(t *testing.T) {
 			if err := (copyKind{s: c.srv}).Cleanup(t.Context(), task); err != nil {
 				t.Fatal(err)
 			}
-			if n := c.n(`SELECT count(*) FROM nodes WHERE parent_id = 'dest' OR name = 'Docs (2)'`); n != 1 {
-				t.Errorf("%d nodes in Dest after the cleanup, want the old one", n)
-			}
 			if c.n(`SELECT count(*) FROM upload_intents`) != 0 || len(keys) == 0 {
 				t.Errorf("intents left, or none seen (%d)", len(keys))
 			}
@@ -160,6 +160,26 @@ func TestCopyCutThenAgain(t *testing.T) {
 			}
 			copyBeforeCommit = nil
 			task.Attempt = 2
+			if chunk == 3 {
+				kept := c.liveNamed(c.alexSpace, "dest", "Docs (2)")
+				if len(kept) != 1 || c.n(`SELECT count(*) FROM nodes WHERE parent_id = ? AND deleted_at IS NULL`, kept[0]) != 2 {
+					t.Fatalf("the first chunk is not kept: %v", kept)
+				}
+				rep, err := c.srv.copyResult(t.Context(), task.ID)
+				if err != nil || rep.Copied != 2 || rep.Planned != 7 || fmt.Sprint(rep.Kept) != "[Docs (2)]" {
+					t.Errorf("result %+v (%v), want 2 of 7 kept in Docs (2)", rep, err)
+				}
+				if err := c.runCopy(t.Context(), task); taskCode(err) != "failed" || !errors.Is(err, errCopyCut) {
+					t.Fatalf("the run after a stop: %v", err)
+				}
+				if n := c.n(`SELECT count(*) FROM nodes WHERE parent_id = 'dest'`); n != 2 || c.deletedAt("old").Valid {
+					t.Errorf("%d nodes in Dest, or the old one trashed, after the run after a stop", n)
+				}
+				return
+			}
+			if n := c.n(`SELECT count(*) FROM nodes WHERE parent_id = 'dest' OR name = 'Docs (2)'`); n != 1 {
+				t.Errorf("%d nodes in Dest after the cleanup, want the old one", n)
+			}
 			if err := c.runCopy(t.Context(), task); err != nil {
 				t.Fatal(err)
 			}
@@ -222,7 +242,8 @@ func TestCopyChunks(t *testing.T) {
 }
 
 // A copy being made that someone trashes stops at its next chunk
-// (target_gone, then Cleanup removes it); one moved goes on where it is.
+// (target_gone; Cleanup leaves it in the trash, kept nowhere else); one
+// moved goes on where it is.
 func TestCopyChunksUnderAMovedOrTrashedCopy(t *testing.T) {
 	for _, trash := range []bool{true, false} {
 		t.Run(map[bool]string{true: "trashed", false: "moved"}[trash], func(t *testing.T) {
@@ -251,8 +272,11 @@ func TestCopyChunksUnderAMovedOrTrashedCopy(t *testing.T) {
 				if err := (copyKind{s: c.srv}).Cleanup(t.Context(), task); err != nil {
 					t.Fatal(err)
 				}
-				if n := c.n(`SELECT count(*) FROM nodes WHERE name = 'Docs (2)'`); n != 0 {
-					t.Errorf("the trashed copy stayed (%d)", n)
+				if n := c.n(`SELECT count(*) FROM nodes WHERE name = 'Docs (2)' AND deleted_at IS NOT NULL`); n != 1 {
+					t.Errorf("the trashed copy left the trash (%d)", n)
+				}
+				if rep, _ := c.srv.copyResult(t.Context(), task.ID); len(rep.Kept) != 0 || rep.Copied != 2 {
+					t.Errorf("result %+v, want 2 copied, none kept", rep)
 				}
 				return
 			}
@@ -264,6 +288,54 @@ func TestCopyChunksUnderAMovedOrTrashedCopy(t *testing.T) {
 				t.Errorf("moved copy %v", ids)
 			}
 		})
+	}
+}
+
+// A file someone moved into a chunked copy while it was made stays after a
+// cancel and Cleanup, and so does the copy (REV98-B, 1 of PR #109).
+func TestCopyCutKeepsWhatWasMovedIn(t *testing.T) {
+	c := newCopyTest(t)
+	c.bigFolder(7)
+	c.addFile("mine", c.alexSpace, "", "Mine.txt", "precious")
+	copyChunk = 3
+	t.Cleanup(func() { copyChunk = 2000 })
+	task := c.queueCopy(copyRequest{IDs: []string{"docs"}, SpaceID: c.alexSpace, ParentID: ptr("dest"),
+		OnConflict: map[string]string{"docs": "keep_both"}})
+	ctx, cancel := context.WithCancel(t.Context())
+	var copyID string
+	withCopyHook(t, func(_ context.Context, done int) {
+		if done != 3 {
+			return
+		}
+		ids := c.liveNamed(c.alexSpace, "dest", "Docs (2)")
+		if len(ids) != 1 {
+			t.Fatalf("the copy being made is not visible: %v", ids)
+		}
+		copyID = ids[0]
+		c.exec(`UPDATE nodes SET parent_id = ? WHERE id = 'mine'`, copyID)
+		cancel()
+	})
+	if err := c.runCopy(ctx, task); err == nil {
+		t.Fatal("a cancelled run succeeded")
+	}
+	if err := (copyKind{s: c.srv}).Cleanup(t.Context(), task); err != nil {
+		t.Fatal(err)
+	}
+	if n := c.n(`SELECT count(*) FROM nodes WHERE id = 'mine' AND parent_id = ? AND deleted_at IS NULL`, copyID); n != 1 {
+		t.Errorf("Mine.txt, moved into the copy being made, is gone after Cleanup (%d)", n)
+	}
+	if c.content(c.alexSpace, copyID, "Mine.txt") != "precious" {
+		t.Error("Mine.txt lost its content")
+	}
+	if n := c.n(`SELECT count(*) FROM nodes WHERE parent_id = ? AND deleted_at IS NULL`, copyID); n != 3 {
+		t.Errorf("%d items in the copy kept, want its 2 files and Mine.txt", n)
+	}
+	// Cleanup again (the queue may call it twice): nothing changes.
+	if err := (copyKind{s: c.srv}).Cleanup(t.Context(), task); err != nil {
+		t.Fatal(err)
+	}
+	if rep, _ := c.srv.copyResult(t.Context(), task.ID); fmt.Sprint(rep.Kept) != "[Docs (2)]" || rep.Copied != 2 {
+		t.Errorf("result %+v", rep)
 	}
 }
 

@@ -29,7 +29,7 @@
 	} from '#lib/tasks/model.ts';
 	import { importTaskErrorText } from '#lib/account/data/text.ts';
 	import { taskErrorText } from '#lib/tasks/error-text.ts';
-	import { COPY_KIND, copyTaskDone, copyTaskTitle } from '#lib/tasks/copy-text.ts';
+	import { COPY_KIND, copyTaskDone, copyTaskKept, copyTaskTitle } from '#lib/tasks/copy-text.ts';
 	import { taskResultHref } from '#lib/tasks/show.ts';
 	import { panelSummaryText } from '#lib/tasks/summary-text.ts';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
@@ -194,10 +194,19 @@
 					? activity_task_done({ name: task.output.name })
 					: upload_status_done();
 			case 'cancelled':
-				return upload_status_cancelled();
+				return withKept(task, upload_status_cancelled());
 			case 'failed':
-				return importTaskErrorText(task.errorCode) || taskErrorText(task.errorCode);
+				return withKept(
+					task,
+					importTaskErrorText(task.errorCode) || taskErrorText(task.errorCode)
+				);
 		}
+	}
+
+	/** A copy cut keeps what it made: the status says how much, and where. */
+	function withKept(task: Task, text: string): string {
+		const kept = copyTaskKept(task);
+		return kept ? `${text} · ${kept}` : text;
 	}
 
 	async function act(run: () => Promise<void>): Promise<void> {

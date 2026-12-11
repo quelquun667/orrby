@@ -4700,5 +4700,31 @@
 				"countPlural=other": "{countText} items to paste"
 			}
 		}
-	]
+	],
+	"task_files_copy_kept": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"input total",
+				"input names"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} file of {total} copied, kept in {names}",
+				"countPlural=other": "{count} files of {total} copied, kept in {names}"
+			}
+		}
+	],
+	"task_files_copy_part": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural", "input total"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} file of {total} copied",
+				"countPlural=other": "{count} files of {total} copied"
+			}
+		}
+	],
+	"task_files_copy_quoted": "“{name}”"
 }

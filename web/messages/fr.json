@@ -4767,5 +4767,33 @@
 				"countPlural=other": "{countText} éléments à coller"
 			}
 		}
-	]
+	],
+	"task_files_copy_kept": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"input total",
+				"input names"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} fichier sur {total} copié, gardé dans {names}",
+				"countPlural=many": "{count} de fichiers sur {total} copiés, gardés dans {names}",
+				"countPlural=other": "{count} fichiers sur {total} copiés, gardés dans {names}"
+			}
+		}
+	],
+	"task_files_copy_part": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural", "input total"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} fichier sur {total} copié",
+				"countPlural=many": "{count} de fichiers sur {total} copiés",
+				"countPlural=other": "{count} fichiers sur {total} copiés"
+			}
+		}
+	],
+	"task_files_copy_quoted": "« {name} »"
 }

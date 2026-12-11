@@ -19,9 +19,18 @@ package api
 //
 // "Replace" happens in the last transaction only: the item there goes to
 // the trash and the copy takes its name. A copy cancelled or failed before
-// leaves it in place. What a failed copy made goes: its objects with their
-// intents, and the top-level items a chunked task committed (recorded in
-// the task's result, in each chunk's transaction), by Cleanup.
+// leaves it in place.
+//
+// A copy cancelled or failed keeps what it committed, as a copy cut on a
+// desktop does (coordinator's decision, 2026-12-11): the top-level items a
+// chunked task committed stay, under the free name they showed under
+// ("name (2)" when the name is taken, a "replace" included), with all that
+// was put in them meanwhile, and the task's result says how many files of
+// how many are there and under which names (Kept, written by Cleanup). Only
+// what was never committed goes, by Cleanup: the objects with their
+// intents, the stages in a mounted space. A run after a stop of Orrby that
+// finds such a copy makes no second one beside it: the task fails, the copy
+// kept; Retry makes a whole one.
 
 import (
 	"context"
@@ -110,15 +119,21 @@ func copyTaskID(taskID int64) string { return "t" + strconv.FormatInt(taskID, 10
 func copyIntent(id string) string { return "copy:" + id }
 
 // copyReport is a copy task's result (CopyReport in web/src/lib/api/types.ts).
-// Partial, internal, holds the top-level items committed by the chunks of
-// a copy not finished; Done marks one finished.
 type copyReport struct {
 	Copied  int            `json:"copied"`
 	Bytes   int64          `json:"bytes"`
 	Items   []copyItemJSON `json:"items"`
 	Skipped []copySkipJSON `json:"skipped"`
 	More    int            `json:"more"`
-	Partial []string       `json:"partial,omitempty"`
+	// Planned is how many files the copy was to make: one cut keeps Copied
+	// of them.
+	Planned int `json:"planned"`
+	// Kept names the top-level items a copy cancelled or failed left in
+	// place, as they are named when Cleanup ran.
+	Kept []string `json:"kept,omitempty"`
+	// Partial, internal, holds the top-level items committed by the chunks
+	// of a copy not finished.
+	Partial []string `json:"partial,omitempty"`
 	// Placed, internal, holds the top-level items a copy into a mounted
 	// space put in place (renamed or written) before a stop cut it: the
 	// run after the stop leaves them as they are and copies the others.
@@ -209,7 +224,7 @@ type copyRun struct {
 func (s *Server) newCopyRun(user store.User, plan copyPlan, id string, taskID int64, progress func(float64)) *copyRun {
 	return &copyRun{s: s, user: user, plan: plan, id: id, taskID: taskID, progress: progress,
 		newID: map[string]string{}, made: make([]store.Node, len(plan.tops)), childCount: map[string]int64{},
-		rep: copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}}}
+		rep: copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}, Planned: plan.files}}
 }
 
 // do makes the copy: reserved, written, committed. On failure what it
@@ -497,17 +512,14 @@ func (r *copyRun) commit(ctx context.Context, tx *sql.Tx, q *store.Queries, part
 	}
 	if r.taskID != 0 {
 		// A task records in this transaction what a stop after it must
-		// find: the top-level items made so far (Cleanup removes them), or
-		// the whole report once the copy is whole (Run then copies nothing
-		// again).
-		rep := copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}}
-		if last {
-			rep = r.rep
-			rep.Items, rep.Done = []copyItemJSON{}, true
-			for _, c := range objs {
-				rep.Copied++
-				rep.Bytes += c.size
-			}
+		// find: the files committed so far and the top-level items made
+		// (a copy cut keeps them, Cleanup names them), or the whole report
+		// once the copy is whole (Run then copies nothing again).
+		rep := r.rep
+		rep.Items, rep.Done = []copyItemJSON{}, last
+		for _, c := range objs {
+			rep.Copied++
+			rep.Bytes += c.size
 		}
 		for i, n := range r.made {
 			if m, ok := res.made[i]; ok {
@@ -810,7 +822,12 @@ func (r *copyRun) notePlaced(ctx context.Context, p copyPlaced) {
 	if r.taskID == 0 {
 		return
 	}
-	body, _ := json.Marshal(copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}, Placed: r.placed}) //nolint:errchkjson // plain struct
+	rep := copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}, Planned: r.rep.Planned, Placed: r.placed}
+	for _, pl := range r.placed {
+		rep.Copied += pl.Copied
+		rep.Bytes += pl.Bytes
+	}
+	body, _ := json.Marshal(rep) //nolint:errchkjson // plain struct
 	bg := context.WithoutCancel(ctx)
 	if err := r.s.q.SetTaskResult(bg, store.SetTaskResultParams{Result: sql.NullString{String: string(body), Valid: true}, ID: r.taskID}); err != nil {
 		r.s.logger.ErrorContext(bg, "copy: record an item put in place", slog.Int64("task", r.taskID), slog.String("error", err.Error()))
@@ -969,9 +986,10 @@ func copyQuotaAtCommit(ctx context.Context, q *store.Queries, sp store.Space, by
 
 // ---- Cleanup ----
 
-// copyCleanup removes what copy id wrote and did not finish: its objects
-// with their intents, the top-level items its task committed chunk by chunk
-// (taskID), and its stages in a mounted space. Safe to call again.
+// copyCleanup removes what copy id wrote and never committed: its objects
+// with their intents, and its stages in a mounted space. What its task
+// committed chunk by chunk, or put in place in a mounted space, stays: the
+// task's result names it (copyKeep). Safe to call again.
 func (s *Server) copyCleanup(ctx context.Context, id string, taskID int64, p copyParams) error {
 	intents, err := s.q.ListUploadIntents(ctx)
 	if err != nil {
@@ -989,20 +1007,8 @@ func (s *Server) copyCleanup(ctx context.Context, id string, taskID int64, p cop
 	}
 	s.deleteQueuedBlobs(ctx, keys)
 	if taskID != 0 {
-		t, err := s.q.GetTask(ctx, taskID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if err := s.copyKeep(ctx, taskID); err != nil {
 			return err
-		}
-		var rep copyReport
-		if err == nil && t.Result.Valid && json.Unmarshal([]byte(t.Result.String), &rep) == nil && len(rep.Partial) > 0 {
-			for _, top := range rep.Partial {
-				if err := s.dropCopyTop(ctx, top); err != nil {
-					return err
-				}
-			}
-			if err := s.q.SetTaskResult(ctx, store.SetTaskResultParams{ID: taskID}); err != nil {
-				return err
-			}
 		}
 	}
 	sp, err := s.q.GetSpace(ctx, p.Space)
@@ -1031,20 +1037,32 @@ func (s *Server) copyCleanup(ctx context.Context, id string, taskID int64, p cop
 	return nil
 }
 
-// dropCopyTop deletes for good a top-level item a copy committed and did
-// not finish, and everything under it, by chunks (shrinkTree).
-func (s *Server) dropCopyTop(ctx context.Context, id string) error {
-	if _, err := s.q.GetNode(ctx, id); errors.Is(err, sql.ErrNoRows) {
-		return nil
+// copyKeep names, in the result of task taskID, the top-level items its
+// copy not finished keeps: those its chunks committed (Partial) still live,
+// under their name now, and those put in place in a mounted space (Placed).
+// Nothing of them is deleted: someone may have put files in them while
+// they were being filled (REV98-B).
+func (s *Server) copyKeep(ctx context.Context, taskID int64) error {
+	rep, err := s.copyResult(ctx, taskID)
+	if err != nil || rep.Done || len(rep.Partial)+len(rep.Placed) == 0 {
+		return err
 	}
-	keys, err := s.shrinkTree(ctx, id, func(store.Node) bool { return true })
-	if err == nil {
-		err = s.withTx(ctx, func(q *store.Queries) error {
-			k, err := deleteTree(ctx, q, id, s.now())
-			keys = append(keys, k...)
-			return err
-		})
+	rep.Kept = nil
+	for _, id := range rep.Partial {
+		n, err := s.q.GetNode(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("read the copy %s: %w", id, err)
+		}
+		if !n.DeletedAt.Valid {
+			rep.Kept = append(rep.Kept, n.Name)
+		}
 	}
-	s.deleteQueuedBlobs(ctx, keys)
-	return err
+	for _, p := range rep.Placed {
+		rep.Kept = append(rep.Kept, p.Name)
+	}
+	body, _ := json.Marshal(rep) //nolint:errchkjson // plain struct
+	return s.q.SetTaskResult(ctx, store.SetTaskResultParams{Result: sql.NullString{String: string(body), Valid: true}, ID: taskID})
 }

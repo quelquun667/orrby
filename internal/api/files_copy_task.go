@@ -5,8 +5,9 @@ package api
 // and plans the copy again (every check of the route: the rights may have
 // changed since it was queued), then copies. A run cut by a stop of Orrby
 // starts again from its beginning by itself once Cleanup removed what it
-// wrote: nothing of it was visible but the chunks of a large one, and a
-// copy asks no confirmation (unlike account.import).
+// wrote and never committed (a copy asks no confirmation, unlike
+// account.import); a large one whose chunks committed some of it keeps
+// them, and fails rather than make a second copy beside them (errCopyCut).
 
 import (
 	"context"
@@ -20,6 +21,10 @@ import (
 	"github.com/quelquun667/orrby/internal/db/store"
 	"github.com/quelquun667/orrby/internal/storage"
 )
+
+// errCopyCut: a stop of Orrby cut a copy after some of its chunks
+// committed; they stay, and Retry makes a whole copy.
+var errCopyCut = errors.New("a stop of Orrby cut the copy: what it made stays")
 
 // copyKind runs the copies (the queue's kind).
 type copyKind struct{ s *Server }
@@ -36,18 +41,22 @@ func (k copyKind) Cleanup(ctx context.Context, t addon.Task) error {
 }
 
 // Run copies, as the owner may now. A copy whose last transaction is made
-// (copyDone: a stop of Orrby came between it and the end of the task) is
-// not made again.
+// (Done: a stop of Orrby came between it and the end of the task) is not
+// made again, nor one a stop cut between two chunks (errCopyCut).
 func (k copyKind) Run(ctx context.Context, t addon.Task, progress func(float64)) (addon.TaskResult, error) {
 	s := k.s
 	p, err := decodeCopyParams(t.Params)
 	if err != nil {
 		return addon.TaskResult{}, &addon.TaskError{Code: "failed", Err: err}
 	}
-	if done, err := s.copyDone(ctx, t.ID); err != nil {
+	was, err := s.copyResult(ctx, t.ID)
+	switch {
+	case err != nil:
 		return addon.TaskResult{}, copyTaskError(err)
-	} else if done {
+	case was.Done:
 		return addon.TaskResult{OutputNodeID: p.Parent}, nil
+	case len(was.Partial) > 0:
+		return addon.TaskResult{}, copyTaskError(errCopyCut)
 	}
 	user, err := s.q.GetUserByID(ctx, int64(t.Owner))
 	if err := uploaderStillAllowed(user, err); err != nil {
@@ -63,12 +72,8 @@ func (k copyKind) Run(ctx context.Context, t addon.Task, progress func(float64))
 	if isMounted(plan.target.Space) {
 		// A stop may have cut a run after it put some items in place:
 		// they stay, and the others are copied.
-		rep, err := s.copyResult(ctx, t.ID)
-		if err != nil {
-			return addon.TaskResult{}, copyTaskError(err)
-		}
-		run.placed = rep.Placed
-		run.plan.leaveOut(rep.Placed)
+		run.placed = was.Placed
+		run.plan.leaveOut(was.Placed)
 	}
 	if err := run.do(ctx); err != nil {
 		return addon.TaskResult{}, copyTaskError(err)
@@ -86,13 +91,6 @@ func (k copyKind) Run(ctx context.Context, t addon.Task, progress func(float64))
 		}
 	}
 	return addon.TaskResult{OutputNodeID: p.Parent}, nil
-}
-
-// copyDone reports whether task taskID's copy is whole (its report says
-// Done).
-func (s *Server) copyDone(ctx context.Context, taskID int64) (bool, error) {
-	rep, err := s.copyResult(ctx, taskID)
-	return rep.Done, err
 }
 
 // copyResult reads task taskID's report as its runs left it (empty when
