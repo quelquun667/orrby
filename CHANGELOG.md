@@ -13,6 +13,7 @@ published.
 ### Changed
 
 - Sending a folder of many small files is faster: a small file goes in one request, and 5 files go at once instead of 3 (1,100 files, 300 MB, no proxy in front: 31 s down to 16 s). The upload panel shows the time left for the whole upload.
+- **Cancel all.** The upload panel has a **Cancel all** button while files are waiting or sending. It asks first, saying how many files are left and that the ones already uploaded stay, then stops everything that is left and ends each started upload on the server, so nothing half-written stays.
 
 ### Fixed
 
