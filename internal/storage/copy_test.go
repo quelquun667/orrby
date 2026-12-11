@@ -269,6 +269,8 @@ type copyFake struct {
 	mu      sync.Mutex
 	content map[string][]byte // small objects, by name
 	sizes   map[string]int64  // objects only described (no bytes), by name
+	// headFail answers a HEAD on these names with this status.
+	headFail map[string]int
 	// copyCode and copyErr, when set, answer every copy request.
 	copyCode int
 	copyErr  string
@@ -278,7 +280,7 @@ type copyFake struct {
 }
 
 func newCopyFake() *copyFake {
-	return &copyFake{content: map[string][]byte{}, sizes: map[string]int64{}}
+	return &copyFake{content: map[string][]byte{}, sizes: map[string]int64{}, headFail: map[string]int{}}
 }
 
 func (f *copyFake) size(name string) (int64, bool) {
@@ -303,7 +305,7 @@ func (f *copyFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	xml := func(code int, body string) {
 		w.Header().Set("Content-Type", "application/xml")
 		w.WriteHeader(code)
-		_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?>`+body)
+		_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?>`+body) //nolint:gosec // G705: a fake service's answer to a test
 	}
 	const date = "2026-12-11T10:00:00.000Z"
 	copySrc := r.Header.Get("X-Amz-Copy-Source")
@@ -312,6 +314,8 @@ func (f *copyFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	case name == "" && q.Has("uploads"):
 		xml(200, `<ListMultipartUploadsResult><Bucket>orrby-bucket</Bucket><IsTruncated>false</IsTruncated></ListMultipartUploadsResult>`)
+	case r.Method == http.MethodHead && f.headFail[name] != 0:
+		w.WriteHeader(f.headFail[name])
 	case r.Method == http.MethodHead:
 		size, ok := f.size(name)
 		if !ok {
@@ -506,5 +510,24 @@ func TestS3CopyRefusesExisting(t *testing.T) {
 	defer f.mu.Unlock()
 	if f.copies != 0 || string(f.content[dst]) != "old" {
 		t.Errorf("%d copy requests, dst = %q; want none and dst intact", f.copies, f.content[dst])
+	}
+}
+
+// A failed check of the copy's key (the service refuses the HEAD) never
+// lets the copy through as if the key were free.
+func TestS3CopyKeyCheckFails(t *testing.T) {
+	t.Parallel()
+	f := newCopyFake()
+	s := newFakeS3Store(t, f)
+	src, dst := uuid.NewString(), uuid.NewString()
+	f.content[src] = []byte("hello")
+	f.headFail[dst] = http.StatusForbidden
+	if _, err := s.Copy(t.Context(), src, dst); err == nil {
+		t.Fatal("Copy with a refused check of the copy's key succeeded")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.copies != 0 || f.puts != 0 {
+		t.Errorf("%d copy requests and %d PUT after a refused check, want none", f.copies, f.puts)
 	}
 }

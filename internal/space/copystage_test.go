@@ -212,7 +212,7 @@ func TestCopyStageNeverFollowsLinks(t *testing.T) {
 	if names := dirNames(t, outside); len(names) != 1 {
 		t.Errorf("outside holds %v: a link was followed", names)
 	}
-	if b, _ := os.ReadFile(outside + "/target.txt"); string(b) != "outside" {
+	if b, _ := os.ReadFile(outside + "/target.txt"); string(b) != "outside" { //nolint:gosec // G304: the test's own folder
 		t.Errorf("the link's target = %q: written through the link", b)
 	}
 	// The stage swapped for a link to another folder: refused.
