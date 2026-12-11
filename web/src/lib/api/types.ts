@@ -4841,7 +4841,11 @@ export type AuditDetailKey =
 	| 'ok'
 	| 'sent'
 	| 'removed'
-	| 'warnings';
+	| 'warnings'
+	| 'protection'
+	| 'unprotected'
+	| 'no_passphrase'
+	| 'passphrase_removed';
 
 export interface AuditResponse {
 	events: AuditEvent[];

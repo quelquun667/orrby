@@ -86,6 +86,8 @@ type command struct {
 	// orrby backup: the file written (--out) or checked (--in), and the
 	// passphrase's file.
 	out, in, passFile string
+	// noPass is --no-passphrase (orrby backup --out only).
+	noPass bool
 }
 
 // usageError is a wrong command line: its message key and arguments.

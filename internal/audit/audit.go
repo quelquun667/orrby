@@ -348,6 +348,10 @@ var DetailKeys = []string{
 	// what one copy did.
 	"endpoint", "bucket", "prefix", "path_style", "keys_changed",
 	"trigger", "ok", "sent", "removed", "warnings",
+	// A backup without a passphrase (1.8.0): the protection of a backup
+	// written or restored, the archives a copy sent without one, and the
+	// schedule's choice.
+	"protection", "unprotected", "no_passphrase", "passphrase_removed",
 }
 
 // ReasonUnknownName is the reason of a failed sign-in under a name no

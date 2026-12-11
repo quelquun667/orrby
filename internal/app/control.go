@@ -78,6 +78,10 @@ func (c controlAdmin) BackupToFile(ctx context.Context, path, passphrase string,
 	return c.srv.BackupToFile(ctx, path, passphrase, progress)
 }
 
+func (c controlAdmin) BackupToFileOpen(ctx context.Context, path string, progress func(serverbackup.Progress)) (serverbackup.Manifest, serverbackup.End, error) {
+	return c.srv.BackupToFileOpen(ctx, path, progress)
+}
+
 func (c controlAdmin) Configurable(id string) (known, configurable bool) {
 	return c.reg.Configurable(id)
 }

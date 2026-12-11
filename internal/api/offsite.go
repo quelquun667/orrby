@@ -16,6 +16,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -335,6 +336,9 @@ type offsiteOutcome struct {
 	sent, removed []string
 	warnings      []offsiteWarningJSON
 	bytes         int64
+	// unprotected counts the archives sent without a passphrase (their
+	// header says so: serverbackup.Protection).
+	unprotected int
 	// bucket is the listing after the copy, nil when it could not list.
 	bucket *offsiteBucketJSON
 	// err is the first failure, code its code.
@@ -368,7 +372,7 @@ func (s *Server) runOffsite(ctx context.Context, job *offsiteJob, set offsiteSet
 		last.Warnings = []offsiteWarningJSON{}
 	}
 	details := map[string]any{"trigger": job.trigger, "ok": last.OK, "sent": len(out.sent),
-		"removed": len(out.removed), "warnings": len(out.warnings)}
+		"removed": len(out.removed), "warnings": len(out.warnings), "unprotected": out.unprotected}
 	rctx := context.WithoutCancel(ctx)
 	switch {
 	case out.err == nil:
@@ -512,7 +516,10 @@ func (s *Server) copyOffsite(ctx context.Context, job *offsiteJob, set offsiteSe
 	removeOK := true
 	for _, name := range plan.Send {
 		protected := name == newest || name == job.written
-		sent, err := s.offsiteSend(ctx, job, bucket, name)
+		sent, open, err := s.offsiteSend(ctx, job, bucket, name)
+		if sent && open {
+			out.unprotected++
+		}
 		switch {
 		case err != nil:
 			out.fail(offsiteCodeOf(err), err)
@@ -578,26 +585,32 @@ func (s *Server) offsiteFolder() (entries []serverbackup.ArchiveEntry, sizes map
 	return entries, sizes, newest, nil
 }
 
-// offsiteSend sends one archive of the folder, opened just now: false
-// without error when the rotation removed it meanwhile.
-func (s *Server) offsiteSend(ctx context.Context, job *offsiteJob, bucket offsiteBucket, name string) (bool, error) {
+// offsiteSend sends one archive of the folder, opened just now, as it is:
+// false without error when the rotation removed it meanwhile. open: its
+// header says it has no passphrase.
+func (s *Server) offsiteSend(ctx context.Context, job *offsiteJob, bucket offsiteBucket, name string) (sent, open bool, err error) {
 	f, info, err := openArchiveFile(filepath.Join(s.backupDir, name))
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
+		return false, false, nil
 	}
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	defer func() { _ = f.Close() }()
+	prot, perr := serverbackup.Protection(f)
+	open = perr == nil && prot == serverbackup.ProtectionNone
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return false, false, err
+	}
 	job.update(func(j *offsiteJob) { j.name = name })
 	_ = bucket.AbortUploads(ctx, name)
 	if err := bucket.Put(ctx, name, f, info.Size(), func(n int64) {
 		job.update(func(j *offsiteJob) { j.bytesDone += n })
 	}); err != nil {
-		return false, err
+		return false, false, err
 	}
 	job.update(func(j *offsiteJob) { j.sent++ })
-	return true, nil
+	return true, open, nil
 }
 
 // offsiteListing lists the bucket after a copy: the backups' names only,

@@ -13,11 +13,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 
@@ -74,6 +76,9 @@ type backupArchiveJSON struct {
 	Name      string    `json:"name"`
 	Size      int64     `json:"size"`
 	CreatedAt time.Time `json:"created_at"`
+	// Protection is read from the file's age header (R9): "passphrase",
+	// "none", or "unknown" when the header cannot be read.
+	Protection string `json:"protection"`
 }
 
 // backupStateJSON is GET /admin/backup.
@@ -96,6 +101,8 @@ type backupScheduleRequest struct {
 	Time       string  `json:"time"`
 	Keep       int     `json:"keep"`
 	Passphrase *string `json:"passphrase,omitempty"`
+	// NoPassphrase: the automatic backup without a passphrase (R6).
+	NoPassphrase bool `json:"no_passphrase"`
 }
 
 // backupState reads everything GET /admin/backup shows.
@@ -164,7 +171,86 @@ func (s *Server) backupArchives(core backupCore) []backupArchiveJSON {
 	if len(out) > backupArchivesMax {
 		out = out[:backupArchivesMax]
 	}
+	for i := range out {
+		out[i].Protection = archiveProtection(filepath.Join(s.backupDir, out[i].Name))
+	}
 	return out
+}
+
+// backupProtectionUnknown is the protection of a file whose header cannot
+// be read.
+const backupProtectionUnknown = "unknown"
+
+// archiveProtection reads the protection of the archive at path from its
+// age header (serverbackup.Protection: at most 4 KiB, no key derived).
+func archiveProtection(path string) string {
+	f, _, err := openArchiveFile(path)
+	if err != nil {
+		return backupProtectionUnknown
+	}
+	defer func() { _ = f.Close() }()
+	p, err := serverbackup.Protection(f)
+	if err != nil {
+		return backupProtectionUnknown
+	}
+	return p
+}
+
+// readBackupDownloadForm reads POST /admin/backup's body, a form or JSON:
+// passphrase, and no_passphrase ("1" or "true" in a form, true in JSON).
+// Both together: 400 bad_request. Only no_passphrase makes an open archive;
+// an empty passphrase without it is a passphrase, refused later as too
+// short. False once it answered. Never readExportPassphrase: the personal
+// export does not take no_passphrase.
+func readBackupDownloadForm(w http.ResponseWriter, r *http.Request) (backupProtect, bool) {
+	var p backupProtect
+	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "application/x-www-form-urlencoded" {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		if err := r.ParseForm(); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", "The request body is not a valid form.")
+			return p, false
+		}
+		p.passphrase = r.PostForm.Get("passphrase")
+		open := r.PostForm.Get("no_passphrase")
+		r.PostForm, r.Form = nil, nil
+		switch open {
+		case "", "0", "false":
+		case "1", "true":
+			p.open = true
+		default:
+			writeError(w, http.StatusBadRequest, "bad_request", "no_passphrase is 1 or absent.")
+			return backupProtect{}, false
+		}
+	} else {
+		var req struct {
+			Passphrase   json.RawMessage `json:"passphrase"`
+			NoPassphrase bool            `json:"no_passphrase"`
+		}
+		if !decodeJSON(w, r, &req) {
+			return p, false
+		}
+		p.open = req.NoPassphrase
+		if len(req.Passphrase) > 0 {
+			if !utf8.Valid(req.Passphrase) {
+				// Passed on as sent, to be refused (exportPassphraseError).
+				p.passphrase = string(req.Passphrase)
+			} else {
+				var v *string
+				if err := json.Unmarshal(req.Passphrase, &v); err != nil {
+					writeError(w, http.StatusBadRequest, "bad_request", "The request body is not valid JSON for this endpoint.")
+					return backupProtect{}, false
+				}
+				if v != nil {
+					p.passphrase = *v
+				}
+			}
+		}
+	}
+	if p.open && p.passphrase != "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "Send a passphrase or no_passphrase, not both.")
+		return backupProtect{}, false
+	}
+	return p, true
 }
 
 // GET /admin/backup
@@ -212,13 +298,15 @@ func (s *Server) adminBackupDownload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "Send the passphrase in the body, never in the address.")
 		return
 	}
-	passphrase, ok := readExportPassphrase(w, r)
+	prot, ok := readBackupDownloadForm(w, r)
 	if !ok {
 		return
 	}
-	if err := exportPassphraseError(passphrase); err != nil {
-		s.writeTxError(w, r, err)
-		return
+	if !prot.open {
+		if err := exportPassphraseError(prot.passphrase); err != nil {
+			s.writeTxError(w, r, err)
+			return
+		}
 	}
 	ctx := r.Context()
 	job, ok := s.backups.start(backupKindDownload, s.now())
@@ -232,9 +320,9 @@ func (s *Server) adminBackupDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fw := &firstByteWriter{w: w, rc: http.NewResponseController(w), name: s.backupCoreOf().fileName(s.now())}
-	_, end, err := s.runBackup(ctx, job, fw, passphrase)
+	_, end, err := s.runBackup(ctx, job, fw, prot)
 	if err == nil {
-		s.auditBackupDownload(r, end, fw.n, "")
+		s.auditBackupDownload(r, end, fw.n, prot, "")
 		return
 	}
 	if !fw.started {
@@ -256,7 +344,7 @@ func (s *Server) adminBackupDownload(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.logger.WarnContext(ctx, "backup download stopped", slog.String("error", err.Error()))
 	}
-	s.auditBackupDownload(r, end, fw.n, reason)
+	s.auditBackupDownload(r, end, fw.n, prot, reason)
 	panic(http.ErrAbortHandler)
 }
 
@@ -284,8 +372,9 @@ func (s *Server) downloadSpace(ctx context.Context) error {
 
 // auditBackupDownload writes the line of a backup sent (reason "" when
 // whole), even when the session ended meanwhile.
-func (s *Server) auditBackupDownload(r *http.Request, end serverbackup.End, size int64, reason string) {
-	details := map[string]any{"mode": "browser", "objects": end.Objects, "bytes": size, "missing": end.MissingCount}
+func (s *Server) auditBackupDownload(r *http.Request, end serverbackup.End, size int64, prot backupProtect, reason string) {
+	details := map[string]any{"mode": "browser", "objects": end.Objects, "bytes": size, "missing": end.MissingCount,
+		"protection": prot.protection()}
 	if reason != "" {
 		details["reason"] = reason
 	}
@@ -299,34 +388,47 @@ func (s *Server) adminBackupSchedule(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	sched := backupSchedule{Enabled: req.Enabled, Frequency: req.Frequency, Weekday: req.Weekday, Time: req.Time, Keep: req.Keep}
+	sched := backupSchedule{Enabled: req.Enabled, Frequency: req.Frequency, Weekday: req.Weekday, Time: req.Time, Keep: req.Keep,
+		NoPassphrase: req.NoPassphrase}
 	if err := validateBackupSchedule(sched); err != nil {
 		s.writeTxError(w, r, err)
 		return
 	}
 	newPass := req.Passphrase != nil && *req.Passphrase != ""
+	if req.NoPassphrase && newPass {
+		s.writeTxError(w, r, errBackupPassphraseAndNone)
+		return
+	}
 	if newPass {
 		if err := exportPassphraseError(*req.Passphrase); err != nil {
 			s.writeTxError(w, r, err)
 			return
 		}
 	}
-	passSet := false
+	old, err := s.backupScheduleOf(ctx)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	passSet, locked := false, false
 	switch _, err := s.backupPassphrase(ctx); {
 	case err == nil:
 		passSet = true
 	case errors.Is(err, errBackupPassphraseNotSet):
 	case errors.Is(err, errBackupVaultLocked):
-		if newPass || sched.Enabled {
-			s.writeTxError(w, r, err)
-			return
-		}
+		locked = true
 	default:
 		s.internalError(w, r, err)
 		return
 	}
-	if sched.Enabled && !passSet && !newPass {
-		s.writeTxError(w, r, errBackupPassphraseRequired)
+	removePass, perr := backupSchedulePlan(old, req, passSet)
+	switch {
+	case locked && (newPass || removePass || (sched.Enabled && !req.NoPassphrase)):
+		// Nothing can be read, saved or removed: nothing changes.
+		s.writeTxError(w, r, errBackupVaultLocked)
+		return
+	case perr != nil:
+		s.writeTxError(w, r, perr)
 		return
 	}
 	if sched.Enabled && s.backupFolderProblem() != "" {
@@ -343,7 +445,7 @@ func (s *Server) adminBackupSchedule(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.saveBackupSchedule(r, sched, newPass); err != nil {
+	if err := s.saveBackupSchedule(r, sched, newPass, removePass); err != nil {
 		s.internalError(w, r, err)
 		return
 	}
@@ -356,20 +458,28 @@ func (s *Server) adminBackupSchedule(w http.ResponseWriter, r *http.Request) {
 }
 
 // saveBackupSchedule writes the schedule and its audit line in one
-// transaction.
-func (s *Server) saveBackupSchedule(r *http.Request, sched backupSchedule, passChanged bool) error {
+// transaction; removePass removes the saved passphrase in it too (R6).
+func (s *Server) saveBackupSchedule(r *http.Request, sched backupSchedule, passChanged, removePass bool) error {
 	raw, err := jsonString(sched)
 	if err != nil {
 		return err
 	}
-	ev := audit.Event{Action: audit.BackupSchedule, Details: map[string]any{
+	details := map[string]any{
 		"enabled": sched.Enabled, "frequency": sched.Frequency, "weekday": sched.Weekday,
 		"time": sched.Time, "keep": sched.Keep, "passphrase_changed": passChanged,
-	}}
+		"no_passphrase": sched.NoPassphrase, "passphrase_removed": false,
+	}
 	ctx := r.Context()
 	return s.withTx(ctx, func(q *store.Queries) error {
 		if err := q.SetSetting(ctx, store.SetSettingParams{Key: backupScheduleKey, Value: raw}); err != nil {
 			return err
+		}
+		if removePass {
+			n, err := q.DeleteSecret(ctx, backupPassphraseName)
+			if err != nil {
+				return err
+			}
+			details["passphrase_removed"] = n > 0
 		}
 		// Turned off: the failure of an automatic backup no longer calls
 		// for anything (backupAlertAfter).
@@ -378,7 +488,7 @@ func (s *Server) saveBackupSchedule(r *http.Request, sched backupSchedule, passC
 				return err
 			}
 		}
-		return s.audit(ctx, q, r, ev)
+		return s.audit(ctx, q, r, audit.Event{Action: audit.BackupSchedule, Details: details})
 	})
 }
 
@@ -390,12 +500,20 @@ func (s *Server) adminBackupRun(w http.ResponseWriter, r *http.Request) {
 		s.writeTxError(w, r, errBackupRunning)
 		return
 	}
-	if _, err := s.backupPassphrase(ctx); err != nil {
-		if errors.Is(err, errBackupVaultLocked) {
-			err = errBackupPassphraseNotSet
-		}
-		s.writeTxError(w, r, err)
+	sched, err := s.backupScheduleOf(ctx)
+	if err != nil {
+		s.internalError(w, r, err)
 		return
+	}
+	// Without a passphrase, the vault is not read (it may be locked).
+	if !sched.NoPassphrase {
+		if _, err := s.backupPassphrase(ctx); err != nil {
+			if errors.Is(err, errBackupVaultLocked) {
+				err = errBackupPassphraseNotSet
+			}
+			s.writeTxError(w, r, err)
+			return
+		}
 	}
 	if s.backupFolderProblem() != "" {
 		s.writeTxError(w, r, errBackupFolderUnusable)

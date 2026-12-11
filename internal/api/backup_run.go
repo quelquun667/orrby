@@ -100,6 +100,7 @@ type backupCore struct {
 	estimate  func(ctx context.Context, db *sql.DB) (serverbackup.Estimate, error)
 	snapshot  func(ctx context.Context, db *sql.DB, dir string) (string, error)
 	write     func(ctx context.Context, dst io.Writer, passphrase string, src serverbackup.Source, progress func(serverbackup.Progress)) (serverbackup.Manifest, serverbackup.End, error)
+	writeOpen func(ctx context.Context, dst io.Writer, src serverbackup.Source, progress func(serverbackup.Progress)) (serverbackup.Manifest, serverbackup.End, error)
 	fileName  func(time.Time) string
 	parseName func(string) (time.Time, bool)
 	toRemove  func(names []string, keep int, protect string) []string
@@ -114,6 +115,9 @@ func (c backupCore) filled() backupCore {
 	}
 	if c.write == nil {
 		c.write = serverbackup.Write
+	}
+	if c.writeOpen == nil {
+		c.writeOpen = serverbackup.WriteOpen
 	}
 	if c.fileName == nil {
 		c.fileName = serverbackup.FileName
@@ -223,11 +227,29 @@ func (s *Server) backupWorkDir() string {
 	return s.uploadDir
 }
 
-// runBackup writes a backup of the server to dst with passphrase: the
-// deletes held, the database copied, then the archive. The hold is
+// backupProtect is how a backup is protected: with passphrase, or open
+// (serverbackup.WriteOpen, the file key in the clear). Only a request that
+// says so sets open; an empty passphrase without it stays a passphrase,
+// which Write refuses (ErrPassphraseTooShort), never an open archive.
+type backupProtect struct {
+	open       bool
+	passphrase string
+}
+
+// protection is the manifest's word for p (the audit's protection).
+func (p backupProtect) protection() string {
+	if p.open {
+		return serverbackup.ProtectionNone
+	}
+	return serverbackup.ProtectionPassphrase
+}
+
+// runBackup writes a backup of the server to dst, protected as prot says:
+// the deletes held, the database copied, then the archive. The hold is
 // released whatever ends it (an error, a cancel, a panic), and the queue of
-// deletes drained behind it.
-func (s *Server) runBackup(ctx context.Context, job *backupJob, dst io.Writer, passphrase string) (serverbackup.Manifest, serverbackup.End, error) {
+// deletes drained behind it. Every backup goes through here, and only here
+// chooses Write or WriteOpen.
+func (s *Server) runBackup(ctx context.Context, job *backupJob, dst io.Writer, prot backupProtect) (serverbackup.Manifest, serverbackup.End, error) {
 	core := s.backupCoreOf()
 	if err := s.storageServes(); err != nil {
 		return serverbackup.Manifest{}, serverbackup.End{}, errBackupStorage
@@ -265,7 +287,15 @@ func (s *Server) runBackup(ctx context.Context, job *backupJob, dst io.Writer, p
 	}
 	src := serverbackup.Source{DatabaseCopy: copyPath, SecretKey: key, Storage: s.currentStorage(),
 		OrrbyVersion: s.version, Now: s.now}
-	m, end, err := core.write(ctx, dst, passphrase, src, job.set)
+	var (
+		m   serverbackup.Manifest
+		end serverbackup.End
+	)
+	if prot.open {
+		m, end, err = core.writeOpen(ctx, dst, src, job.set)
+	} else {
+		m, end, err = core.write(ctx, dst, prot.passphrase, src, job.set)
+	}
 	job.setManifest(m)
 	if errors.Is(err, serverbackup.ErrPassphraseTooShort) {
 		err = errPassphraseTooShort
@@ -470,7 +500,7 @@ func (s *Server) backupNames() ([]os.DirEntry, error) {
 // automatic one, the audit log) whatever it is, and returned.
 func (s *Server) backupToFolder(ctx context.Context, job *backupJob, auto bool) error {
 	start := s.now()
-	name, size, end, err := s.writeToFolder(ctx, job)
+	name, size, end, prot, err := s.writeToFolder(ctx, job)
 	last := backupLastJSON{Kind: backupKindFolder, At: start.UTC(), OK: err == nil, Name: name, Size: size,
 		DurationMS: s.now().Sub(start).Milliseconds(), Missing: end.MissingCount}
 	mode := "now"
@@ -480,6 +510,9 @@ func (s *Server) backupToFolder(ctx context.Context, job *backupJob, auto bool) 
 	details := map[string]any{"mode": mode, "objects": end.Objects, "bytes": size, "missing": end.MissingCount}
 	if name != "" {
 		details["name"] = name
+	}
+	if prot != "" {
+		details["protection"] = prot
 	}
 	// Stopped because Orrby stops: not a failure to warn about.
 	stopped := err != nil && (ctx.Err() != nil || errors.Is(err, context.Canceled))
@@ -555,53 +588,60 @@ func (s *Server) recordFolderBackup(ctx context.Context, last backupLastJSON, au
 
 // writeToFolder checks the folder and its free space, writes the archive
 // as <name>.tmp (0600), renames it, then rotates. Nothing is removed unless
-// the new backup is in place.
-func (s *Server) writeToFolder(ctx context.Context, job *backupJob) (name string, size int64, end serverbackup.End, err error) {
+// the new backup is in place. The schedule is read once, before the
+// passphrase (R7): a schedule saved meanwhile counts for the next backup.
+// prot is the protection written ("" when it failed before choosing one).
+func (s *Server) writeToFolder(ctx context.Context, job *backupJob) (name string, size int64, end serverbackup.End, prot string, err error) {
 	core := s.backupCoreOf()
-	pass, err := s.backupPassphrase(ctx)
-	if err != nil {
-		return "", 0, end, err
-	}
 	sched, err := s.backupScheduleOf(ctx)
 	if err != nil {
-		return "", 0, end, err
+		return "", 0, end, "", err
 	}
+	p := backupProtect{open: sched.NoPassphrase}
+	if !p.open {
+		pass, err := s.backupPassphrase(ctx)
+		if err != nil {
+			return "", 0, end, "", err
+		}
+		p.passphrase = pass.Reveal()
+	}
+	prot = p.protection()
 	if s.backupFolderProblem() != "" {
-		return "", 0, end, errBackupFolderUnusable
+		return "", 0, end, prot, errBackupFolderUnusable
 	}
 	s.removeBackupLeftovers(core)
 	est, err := core.estimate(ctx, s.db)
 	if err != nil {
-		return "", 0, end, fmt.Errorf("backup: estimate: %w", err)
+		return "", 0, end, prot, fmt.Errorf("backup: estimate: %w", err)
 	}
 	free, err := s.backupFree(s.backupDir)
 	if err != nil {
-		return "", 0, end, fmt.Errorf("backup: free space of the folder: %w", err)
+		return "", 0, end, prot, fmt.Errorf("backup: free space of the folder: %w", err)
 	}
 	// The copy of the database stays next to the archive until the end
 	// when both are on one disk.
 	if !backupSpaceOK(free, est, backupSameDisk(s.backupDir, s.backupWorkDir())) {
-		return "", 0, end, errBackupNoSpace
+		return "", 0, end, prot, errBackupNoSpace
 	}
 	name = core.fileName(s.now())
 	final := filepath.Join(s.backupDir, name)
 	tmp := final + backupTmpSuffix
-	size, end, err = s.writeBackupFile(ctx, job, tmp, pass.Reveal())
+	size, end, err = s.writeBackupFile(ctx, job, tmp, p)
 	if err != nil {
-		return "", 0, end, err
+		return "", 0, end, prot, err
 	}
 	if err := os.Rename(tmp, final); err != nil {
 		_ = os.Remove(tmp)
-		return "", 0, end, fmt.Errorf("backup: rename: %w", err)
+		return "", 0, end, prot, fmt.Errorf("backup: rename: %w", err)
 	}
 	syncDir(s.backupDir)
 	s.rotateBackups(core, sched.Keep, name)
-	return name, size, end, nil
+	return name, size, end, prot, nil
 }
 
 // writeBackupFile writes the backup to path, a new file (0600), and syncs
 // it; on any error the file is removed.
-func (s *Server) writeBackupFile(ctx context.Context, job *backupJob, path, passphrase string) (size int64, end serverbackup.End, err error) {
+func (s *Server) writeBackupFile(ctx context.Context, job *backupJob, path string, prot backupProtect) (size int64, end serverbackup.End, err error) {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // G304: the backup folder's own name, or the command's checked path
 	if err != nil {
 		return 0, end, fmt.Errorf("backup: create the file: %w", err)
@@ -614,7 +654,7 @@ func (s *Server) writeBackupFile(ctx context.Context, job *backupJob, path, pass
 		}
 	}()
 	cw := &backupCounter{w: f}
-	_, end, err = s.runBackup(ctx, job, cw, passphrase)
+	_, end, err = s.runBackup(ctx, job, cw, prot)
 	if err == nil {
 		err = f.Sync()
 	}
@@ -707,6 +747,20 @@ func (s *Server) BackupToFile(ctx context.Context, path, passphrase string, prog
 	if err := exportPassphraseError(passphrase); err != nil {
 		return serverbackup.Manifest{}, serverbackup.End{}, ErrBackupPassphrase
 	}
+	return s.backupToFile(ctx, path, backupProtect{passphrase: passphrase}, progress)
+}
+
+// BackupToFileOpen is BackupToFile without a passphrase, for `orrby backup
+// --out <file> --no-passphrase`: the archive's file key is in its header,
+// and anyone who has the file reads it. A function of its own rather than
+// a flag: an empty passphrase never becomes "without" by mistake.
+func (s *Server) BackupToFileOpen(ctx context.Context, path string, progress func(serverbackup.Progress)) (serverbackup.Manifest, serverbackup.End, error) {
+	return s.backupToFile(ctx, path, backupProtect{open: true}, progress)
+}
+
+// backupToFile is BackupToFile and BackupToFileOpen, once the protection is
+// known.
+func (s *Server) backupToFile(ctx context.Context, path string, prot backupProtect, progress func(serverbackup.Progress)) (serverbackup.Manifest, serverbackup.End, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return serverbackup.Manifest{}, serverbackup.End{}, errBackupPath
 	}
@@ -727,7 +781,7 @@ func (s *Server) BackupToFile(ctx context.Context, path, passphrase string, prog
 	defer s.backups.finish(job)
 	job.notify = progress
 	tmp := path + backupTmpSuffix
-	size, end, err := s.writeBackupFile(ctx, job, tmp, passphrase)
+	size, end, err := s.writeBackupFile(ctx, job, tmp, prot)
 	m := job.manifest()
 	if err == nil {
 		// A link never replaces a file that appeared meanwhile.
@@ -743,7 +797,8 @@ func (s *Server) BackupToFile(ctx context.Context, path, passphrase string, prog
 			syncDir(filepath.Dir(path))
 		}
 	}
-	details := map[string]any{"mode": "command", "objects": end.Objects, "bytes": size, "missing": end.MissingCount}
+	details := map[string]any{"mode": "command", "objects": end.Objects, "bytes": size, "missing": end.MissingCount,
+		"protection": prot.protection()}
 	if err != nil {
 		details["reason"] = backupErrorOf(err).Code
 	}

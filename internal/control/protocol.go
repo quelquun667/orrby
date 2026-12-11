@@ -131,6 +131,9 @@ type Request struct {
 	// Passphrase the backup's (never logged).
 	Out        string `json:"out,omitempty"`
 	Passphrase string `json:"passphrase,omitempty"` //nolint:gosec // G117: sent on the local socket only
+	// NoPassphrase asks OpBackup for a backup without a passphrase
+	// (`orrby backup --no-passphrase`); never with Passphrase.
+	NoPassphrase bool `json:"no_passphrase,omitempty"`
 }
 
 // Response is what the running Orrby answers.
