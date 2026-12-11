@@ -18,8 +18,10 @@ import {
 	copy_done_many,
 	copy_err_forbidden,
 	copy_err_inside,
+	copy_err_quota,
 	copy_err_too_large,
-	copy_started
+	copy_started,
+	task_files_copy_err_no_space
 } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/i18n/locale.ts';
 import { activity } from '#lib/tasks/activity.svelte.ts';
@@ -86,8 +88,9 @@ export function copyErrorMessage(error: unknown): string {
 			});
 		}
 		if (error.code === 'too_many_tasks') return activity_too_many();
-		if (error.code === 'no_room')
-			return fileErrorMessage(new ApiError(413, 'quota_exceeded', ''));
+		// `quota_exceeded` is the quota; `no_space` is what the server's task gives for a full disk.
+		if (error.code === 'quota_exceeded') return copy_err_quota();
+		if (error.code === 'no_space') return task_files_copy_err_no_space();
 		if (error.status === 403) return copy_err_forbidden();
 	}
 	return fileErrorMessage(error);
@@ -129,13 +132,20 @@ function nothing(): Outcome {
 async function copyBatch(
 	batch: readonly ClipItem[],
 	target: PasteTarget,
-	ask: Ask
+	ask: Ask,
+	given: Readonly<Record<string, CopyChoice>> = {}
 ): Promise<Outcome> {
 	let items = [...batch];
-	const chosen: Record<string, CopyChoice> = {};
+	// What was answered so far, kept for the items tried one by one after a 404.
+	const chosen: Record<string, CopyChoice> = { ...given };
 	for (let round = 1; items.length > 0; round++) {
 		try {
-			const onConflict = Object.keys(chosen).length > 0 ? { ...chosen } : undefined;
+			// Only the items of this request: the server refuses a key that is not in `ids`.
+			const answered = items.filter((item) => chosen[item.id] !== undefined);
+			const onConflict =
+				answered.length > 0
+					? Object.fromEntries(answered.map((item) => [item.id, chosen[item.id]]))
+					: undefined;
 			const response = await explorer.api.copyNodes({
 				ids: items.map((item) => item.id),
 				spaceId: target.spaceId,
@@ -168,7 +178,7 @@ async function copyBatch(
 				continue;
 			}
 			if (error instanceof ApiError && error.status === 404 && items.length > 1) {
-				return oneByOne(items, target, ask);
+				return oneByOne(items, target, ask, chosen);
 			}
 			const out = nothing();
 			if (error instanceof ApiError && error.status === 404) out.gone.push(...items);
@@ -182,11 +192,12 @@ async function copyBatch(
 async function oneByOne(
 	items: readonly ClipItem[],
 	target: PasteTarget,
-	ask: Ask
+	ask: Ask,
+	chosen: Readonly<Record<string, CopyChoice>>
 ): Promise<Outcome> {
 	const total = nothing();
 	for (const item of items) {
-		const out = await copyBatch([item], target, ask);
+		const out = await copyBatch([item], target, ask, chosen);
 		total.nodes.push(...out.nodes);
 		total.tasks.push(...out.tasks);
 		total.replaced.push(...out.replaced);
@@ -342,6 +353,8 @@ export async function pasteInto(target: PasteTarget): Promise<void> {
 				leaving,
 				{ id: target.parentId, name: target.name },
 				{
+					// A source that is gone is said once, with its name, below.
+					announced: (error) => error instanceof ApiError && error.status === 404,
 					onResult: (entry, error) => {
 						if (error === null) out.add(entry.id);
 						else if (error instanceof ApiError && error.status === 404) {
