@@ -272,6 +272,13 @@ describe('the time left for all the files, in words', () => {
 		expect(m.upload_total_left({ time: '1 h 5 min', count: 2 }, { locale: 'fr' })).toBe(
 			'Environ 1 h 5 min restantes'
 		);
+		// The time left of one file agrees the same way.
+		expect(m.upload_time_left({ time: '1 s', count: 1 }, { locale: 'fr' })).toBe(
+			'1 s restante'
+		);
+		expect(m.upload_time_left({ time: '3 s', count: 3 }, { locale: 'fr' })).toBe(
+			'3 s restantes'
+		);
 		// English does not change with the count.
 		expect(m.upload_total_left({ time: '1 min', count: 1 }, { locale: 'en' })).toBe(
 			'About 1 min left'

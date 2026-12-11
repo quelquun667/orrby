@@ -2397,7 +2397,16 @@
 			}
 		}
 	],
-	"upload_time_left": "{time} left",
+	"upload_time_left": [
+		{
+			"declarations": ["input count", "input time", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{time} left",
+				"countPlural=other": "{time} left"
+			}
+		}
+	],
 	"upload_error_file_type": "{name} was not sent: this type of file is not allowed here.",
 	"user_menu_label": "Account menu",
 	"view_grid": "Grid",

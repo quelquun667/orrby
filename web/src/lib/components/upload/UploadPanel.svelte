@@ -285,7 +285,12 @@
 				if (task.speed > 0)
 					parts.push(upload_speed({ speed: formatBytes(task.speed, locale) }));
 				if (task.remaining !== null && task.speed > 0) {
-					parts.push(upload_time_left({ time: durationText(task.remaining) }));
+					parts.push(
+						upload_time_left({
+							time: durationText(task.remaining),
+							count: durationCount(task.remaining)
+						})
+					);
 				}
 				return parts.join(' · ');
 			}
