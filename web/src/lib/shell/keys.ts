@@ -68,18 +68,24 @@ export function inOverlay(target: KeyLike['target']): boolean {
 
 /**
  * True when F2 and Delete may act on the selected file: focus is in the file
- * list (a row), or nowhere in particular (the page body, as after a click on
- * empty space or when a dialog gives focus back). On the sidebar, a sort
- * header or any other control the key is not about the selection.
+ * list (a row), on the list itself (the region that takes the focus after a
+ * click on its empty space, or when the row that had it is gone), or nowhere in
+ * particular (the page body, as after a click on empty space or when a dialog
+ * gives focus back). On the sidebar, a sort header or any other control the key
+ * is not about the selection.
  */
 export function inFileArea(target: KeyLike['target']): boolean {
 	if (!target) return true;
-	const { tagName, closest } = target as {
+	const { tagName, closest, hasAttribute } = target as {
 		tagName?: string;
 		closest?: (selector: string) => unknown;
+		hasAttribute?: (name: string) => boolean;
 	};
 	const tag = tagName?.toUpperCase();
 	if (tag === 'BODY' || tag === 'HTML') return true;
+	// The list region itself only: a button inside it (the toolbar) is a control.
+	if (typeof hasAttribute === 'function' && hasAttribute.call(target, 'data-file-list'))
+		return true;
 	return typeof closest === 'function' && closest.call(target, '[data-file-row]') !== null;
 }
 
