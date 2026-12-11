@@ -47,7 +47,7 @@
 		class="mt-5 flex items-start gap-2 rounded-lg bg-destructive-soft p-3 text-destructive"
 	>
 		<CircleAlertIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-		<span>{problem}</span>
+		<span class="min-w-0 break-words">{problem}</span>
 	</p>
 {/if}
 

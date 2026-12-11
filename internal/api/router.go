@@ -31,6 +31,13 @@ func newRouter(logger *slog.Logger, frontend fs.FS, s *Server) http.Handler {
 		baseURL, trusted = s.baseURL, s.trusted
 	}
 
+	// #90: the refusals of checkOrigin, logged one a minute at most for the
+	// whole server, on its clock.
+	warn := &originWarner{logger: logger, now: time.Now, baseURLSet: baseURL != ""}
+	if s != nil {
+		warn.now = func() time.Time { return s.now() }
+	}
+
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(requestLogger(logger))
@@ -46,7 +53,7 @@ func newRouter(logger *slog.Logger, frontend fs.FS, s *Server) http.Handler {
 	r.Route("/api", func(r chi.Router) {
 		// #276: the first checks of an API token, before the same-origin
 		// check of cookie sessions, which a bearer token skips.
-		r.Use(apiAuthorization(baseURL))
+		r.Use(apiAuthorization(baseURL, warn))
 		// Unknown API routes answer in JSON, never with the app shell.
 		r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 			writeError(w, http.StatusNotFound, "not_found", "No such API endpoint.")
@@ -116,8 +123,8 @@ func wellKnownCalDAV(added bool) (status int, location string) {
 // skips checkOrigin, and only it; any other Authorization (Basic
 // included), 401. Without an Authorization header, checkOrigin as before.
 // The token itself is read by loadSession (loadAPIToken).
-func apiAuthorization(baseURL string) func(http.Handler) http.Handler {
-	origin := checkOrigin(baseURL)
+func apiAuthorization(baseURL string, warn *originWarner) func(http.Handler) http.Handler {
+	origin := checkOrigin(baseURL, warn)
 	return func(next http.Handler) http.Handler {
 		checked := origin(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

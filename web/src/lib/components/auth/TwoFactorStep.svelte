@@ -1,6 +1,7 @@
 <script lang="ts">
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import { ApiError, type User } from '#lib/api/index.ts';
+	import { isOriginRefused, originRefusedMessage } from '#lib/api/origin-refused.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import Field from '#lib/components/auth/Field.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -25,7 +26,9 @@
 
 	let code = $state('');
 	let busy = $state(false);
-	let problem = $state<'code' | 'rate' | 'unavailable' | 'network' | 'generic' | null>(null);
+	let problem = $state<'code' | 'rate' | 'unavailable' | 'network' | 'origin' | 'generic' | null>(
+		null
+	);
 	let left = $state<number | null>(null);
 	let input = $state<HTMLInputElement | null>(null);
 
@@ -43,6 +46,8 @@
 				return m.twofa_error_unavailable();
 			case 'network':
 				return m.err_network();
+			case 'origin':
+				return originRefusedMessage();
 			case 'generic':
 				return m.err_generic();
 			default:
@@ -79,6 +84,8 @@
 				problem = 'unavailable';
 			} else if (error.code === 'network') {
 				problem = 'network';
+			} else if (isOriginRefused(error)) {
+				problem = 'origin';
 			} else {
 				problem = 'generic';
 			}
@@ -99,7 +106,7 @@
 			class="flex items-start gap-2 rounded-lg bg-destructive-soft p-3 text-destructive"
 		>
 			<CircleAlertIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-			<span>{message}</span>
+			<span class="min-w-0 break-words">{message}</span>
 		</p>
 	{/if}
 	<Field
