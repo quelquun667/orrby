@@ -485,6 +485,8 @@ export interface ApiErrorBody {
 		message: string;
 		/** Only with `validation`. */
 		fields?: FieldErrors;
+		/** 1.8, only with a move's `validation` `name: taken` (PATCH /nodes/{id}): the item already there, when the caller sees it. */
+		conflict?: MoveConflict;
 		/** Only with `storage_test_failed`: the S3 findings (`s3.*`). */
 		findings?: CheckFinding[];
 		/** Only with `before_floor`: the oldest instant the space can rebuild, in Unix seconds. */
@@ -1903,6 +1905,23 @@ export interface CreateFolderRequest {
 export interface UpdateNodeRequest {
 	name?: string;
 	parentId?: string | null;
+	/**
+	 * 1.8, a move only (a new `parentId`): what to do when the name is taken
+	 * there. Absent or `error`: 422 `validation` `name: taken`, with the item
+	 * there in `conflict`. `replace` puts that item in the trash (a folder
+	 * with everything in it) and moves, in one step; `keep_both` moves under
+	 * the next free name, "name (2).ext". On a request that does not move:
+	 * 422 `onConflict: invalid`.
+	 */
+	onConflict?: 'error' | 'replace' | 'keep_both';
+}
+
+/** The item that already holds a name a move asked for (`ApiErrorBody`). `size` is 0 for a folder. */
+export interface MoveConflict {
+	id: string;
+	name: string;
+	isDir: boolean;
+	size: number;
 }
 
 export interface NodeBody {

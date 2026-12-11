@@ -11,6 +11,8 @@ export interface ConflictQuestion {
 	conflict: Conflict;
 	/** How many conflicts of this upload come after this one. */
 	remaining: number;
+	/** An upload, or a move in the explorer (move.ts): the dialog's words follow. */
+	kind: 'upload' | 'move';
 }
 
 class ConflictPrompt {
@@ -19,7 +21,11 @@ class ConflictPrompt {
 	opener: HTMLElement | null = null;
 	#resolve: ((answer: Answer) => void) | null = null;
 
-	ask(conflict: Conflict, remaining: number): Promise<Answer> {
+	ask(
+		conflict: Conflict,
+		remaining: number,
+		kind: 'upload' | 'move' = 'upload'
+	): Promise<Answer> {
 		if (this.current === null && typeof document !== 'undefined') {
 			const active = document.activeElement;
 			this.opener = active instanceof HTMLElement && active !== document.body ? active : null;
@@ -28,7 +34,7 @@ class ConflictPrompt {
 		this.#resolve?.({ choice: 'skip', all: false });
 		return new Promise((resolve) => {
 			this.#resolve = resolve;
-			this.current = { conflict, remaining };
+			this.current = { conflict, remaining, kind };
 		});
 	}
 

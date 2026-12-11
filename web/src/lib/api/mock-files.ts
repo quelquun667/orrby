@@ -276,10 +276,39 @@ export function updateNode(
 			!isInside(files, target.id, node.id);
 		if (!usable) fields.parentId = 'invalid';
 	}
+	const moved = parentId !== node.parentId;
+	const choice = request.onConflict === 'replace' || request.onConflict === 'keep_both';
+	if (choice && !moved) fields.onConflict = 'invalid';
 	if (Object.keys(fields).length > 0) throw validation(fields);
-	if (namesIn(files, spaceId, parentId, node.id).has(name)) throw validation({ name: 'taken' });
-	if (name !== node.name || parentId !== node.parentId) node.modifiedAt = now;
-	node.name = name;
+	let finalName = name;
+	const taken = namesIn(files, spaceId, parentId, node.id);
+	if (taken.has(name)) {
+		const there = liveIn(files, spaceId, parentId).find((n) => n.name === name)!;
+		if (moved && request.onConflict === 'keep_both') finalName = freeName(name, taken);
+		else if (moved && request.onConflict === 'replace') {
+			// Like the server: never a folder the moved node is in.
+			if (isInside(files, node.id, there.id)) throw validation({ onConflict: 'invalid' });
+			trashNode(files, spaceId, there.id, now);
+		} else {
+			const conflict = {
+				id: there.id,
+				name: there.name,
+				isDir: there.isDir,
+				size: there.isDir ? 0 : there.size
+			};
+			throw new ApiError(
+				422,
+				'validation',
+				'A file or folder with this name already exists here.',
+				{
+					fields: { name: 'taken' },
+					conflict
+				}
+			);
+		}
+	}
+	if (finalName !== node.name || moved) node.modifiedAt = now;
+	node.name = finalName;
 	node.parentId = parentId;
 	return node;
 }

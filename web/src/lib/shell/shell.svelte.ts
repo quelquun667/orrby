@@ -38,7 +38,7 @@ class ShellState {
 	/** The Ctrl+K palette (search and commands). */
 	paletteOpen = $state(false);
 	/** The "Move to..." dialog: the entry being moved. */
-	moving = $state<{ id: string } | null>(null);
+	moving = $state<{ id: string; ids?: readonly string[] } | null>(null);
 
 	get isPhone(): boolean {
 		return this.#phone.current;

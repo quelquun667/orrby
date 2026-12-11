@@ -16,6 +16,7 @@
 		action_retry,
 		dialog_move_description,
 		dialog_move_title,
+		dialog_move_title_many,
 		dialog_picker_empty,
 		dialog_picker_inside,
 		dialog_picker_label,
@@ -37,6 +38,11 @@
 	const entry = $derived(
 		shell.moving ? (files.entries.find((e) => e.id === shell.moving!.id) ?? null) : null
 	);
+	// Every entry of the move: the checked rows of the selection bar, or the one.
+	const entries = $derived.by(() => {
+		const ids = shell.moving?.ids ?? (shell.moving ? [shell.moving.id] : []);
+		return files.entries.filter((e) => ids.includes(e.id));
+	});
 	let picker = $state<FolderPicker | null>(null);
 	let error = $state<string | null>(null);
 	let pending = $state(false);
@@ -60,7 +66,9 @@
 	});
 
 	const block = $derived(
-		entry && picker?.status === 'ready' ? moveBlock(entry, picker.target) : null
+		entry && picker?.status === 'ready'
+			? (entries.map((e) => moveBlock(e, picker!.target)).find((b) => b !== null) ?? null)
+			: null
 	);
 	const rootName = $derived(
 		picker?.space && picker.space.kind !== 'personal' ? picker.space.name : nav_my_files()
@@ -79,7 +87,10 @@
 		if (!entry || !picker || block) return;
 		pending = true;
 		const folder = picker.path.at(-1)?.name ?? rootName;
-		error = await moveTo(entry, { id: picker.currentId, name: folder });
+		error = await moveTo(entries.length > 0 ? entries : [entry], {
+			id: picker.currentId,
+			name: folder
+		});
 		pending = false;
 		if (!error) shell.moving = null;
 	}
@@ -89,7 +100,11 @@
 	<Dialog.Content onOpenAutoFocus={focusFirstControl}>
 		<div class="grid gap-4">
 			<Dialog.Header>
-				<Dialog.Title>{dialog_move_title({ name: entry?.name ?? '' })}</Dialog.Title>
+				<Dialog.Title>
+					{entries.length > 1
+						? dialog_move_title_many({ count: entries.length })
+						: dialog_move_title({ name: entry?.name ?? '' })}
+				</Dialog.Title>
 				<Dialog.Description>{dialog_move_description()}</Dialog.Description>
 			</Dialog.Header>
 
