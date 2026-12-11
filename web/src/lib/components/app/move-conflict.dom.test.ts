@@ -389,6 +389,19 @@ describe('the focus after a move', () => {
 		expect(document.activeElement).toBe(rows.a);
 	});
 
+	it('goes back to the skipped row when what had the focus is gone', async () => {
+		const rows = drawList(['a', 'b']);
+		serverThatMoves(new Set(['a']));
+		// The menu that started the move is gone: no opener to give the focus back to.
+		const gone = document.createElement('button');
+		const done = moveEntries([entry('a', 'a.txt')], target, { opener: gone });
+		await settle();
+		footer()[2].click();
+		await done;
+		await later(350);
+		expect(document.activeElement).toBe(rows.a);
+	});
+
 	it('goes to the list when no row is left', async () => {
 		const rows = drawList(['a']);
 		rows.a.focus();
