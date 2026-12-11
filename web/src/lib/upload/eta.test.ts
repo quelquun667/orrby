@@ -154,7 +154,7 @@ describe('stepEta', () => {
 
 	it('is done when no file is left', () => {
 		const state = stepEta(
-			{ samples: [{ time: 0, bytes: 0, files: 0 }], shown: 12, shownAt: 0 },
+			{ samples: [{ time: 0, bytes: 0, files: 0 }], shown: 12, shownAt: 0, progressAt: 0 },
 			{ now: 1000, bytesDone: 10, filesDone: 1, bytesLeft: 0, filesLeft: 0, moving: false }
 		);
 		expect(state.shown).toBeNull();

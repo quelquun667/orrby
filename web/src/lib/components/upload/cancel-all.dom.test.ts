@@ -181,23 +181,16 @@ describe('Cancel all, on a computer', () => {
 });
 
 /**
- * What a browser would hit at the middle of the screen among the layers of
- * dialogs and sheets: the highest `z-N` class wins, and at an equal one the
- * layer later in the page. jsdom has no layout, so this reads the real classes
- * of the rendered layers, which is where the phone defect was (a question
- * under the sheet it was asked from, the sheet answering the taps).
+ * The `z-N` class of a layer of dialog or sheet. jsdom has no layout, so the
+ * stacking is read from the real classes of the rendered layers, which is where
+ * the phone defect was (a question under the sheet it was asked from, the sheet
+ * answering the taps). Where two layers tie, the page order decides in a
+ * browser, and it is not the same from one opening to the next (the question was
+ * first in the page, the sheet after it), so a tie is not enough: the question
+ * must be strictly higher.
  */
-function topLayer(): Element | undefined {
-	const layers = [
-		...document.querySelectorAll(
-			'[data-slot="dialog-content"], [data-slot="sheet-content"], [data-slot="dialog-overlay"]'
-		)
-	];
-	const order = [...document.querySelectorAll('*')];
-	const z = (element: Element) =>
-		Number(/(?:^|\s)z-(\d+)(?:\s|$)/.exec(element.getAttribute('class') ?? '')?.[1] ?? 0);
-	return layers.sort((a, b) => z(b) - z(a) || order.indexOf(b) - order.indexOf(a))[0];
-}
+const zOf = (element: Element) =>
+	Number(/(?:^|\s)z-(\d+)(?:\s|$)/.exec(element.getAttribute('class') ?? '')?.[1] ?? 0);
 
 describe('Cancel all, on a phone', () => {
 	async function openSheet(count: number) {
@@ -222,7 +215,9 @@ describe('Cancel all, on a phone', () => {
 		const box = dialog()!;
 		expect(box).not.toBeNull();
 		// What is hit at the middle of the question is the question, not the sheet.
-		expect(box.contains(topLayer()!)).toBe(true);
+		const sheet = [...document.querySelectorAll('[data-slot="sheet-content"]')];
+		expect(sheet).toHaveLength(1);
+		for (const layer of sheet) expect(zOf(box)).toBeGreaterThan(zOf(layer));
 		const keep = box.querySelector<HTMLButtonElement>('[data-slot="dialog-footer"] button')!;
 		expect(keep.textContent?.trim()).toBe(m.upload_cancel_all_keep());
 		expect(document.activeElement).toBe(keep);

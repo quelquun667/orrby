@@ -16,6 +16,7 @@ import { UploadQueueState } from './queue.svelte.ts';
 // hand over its own build, which sends over its network stack. The same file the page runs.
 vi.mock(
 	'tus-js-client',
+	// @ts-expect-error -- the browser build is plain JavaScript, with no declarations
 	() => import('../../../node_modules/tus-js-client/lib.esm/browser/index.js')
 );
 
