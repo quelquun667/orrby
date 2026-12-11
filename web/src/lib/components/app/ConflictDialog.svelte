@@ -60,7 +60,9 @@
 		if (!open) answer('skip', false);
 	}}
 >
+	<!-- Above "Move to...", which stays open while a move asks (move.ts). -->
 	<Dialog.Content
+		class="z-[60]"
 		showCloseButton={false}
 		onOpenAutoFocus={focusSafest}
 		onCloseAutoFocus={restoreFocus}
