@@ -10,7 +10,8 @@ import type {
 	PathItem,
 	PlacedNode,
 	Space,
-	SpaceKind
+	SpaceKind,
+	UpdateNodeRequest
 } from '#lib/api/types.ts';
 import { session } from '#lib/auth/session.svelte.ts';
 import { getLocale } from '#lib/i18n/locale.ts';
@@ -893,15 +894,24 @@ export class Explorer {
 
 	/**
 	 * Moves into a folder, or to the space root with `null`. The row leaves the
-	 * list at once and comes back if the server refuses.
+	 * list at once and comes back if the server refuses. `onConflict` is the
+	 * answer to a name taken there (move.ts). Resolves with the moved node.
 	 */
-	async move(id: string, parentId: string | null): Promise<void> {
-		if (isProvisional(id)) return;
+	async move(
+		id: string,
+		parentId: string | null,
+		onConflict?: 'replace' | 'keep_both',
+		replaceId?: string
+	): Promise<FileNode | null> {
+		if (isProvisional(id)) return null;
 		const op = this.#begin();
 		const taken = this.#takeOut(id);
 		let node: FileNode;
 		try {
-			({ node } = await this.api.updateNode(id, { parentId }));
+			const request: UpdateNodeRequest = onConflict
+				? { parentId, onConflict, ...(replaceId ? { replaceId } : {}) }
+				: { parentId };
+			({ node } = await this.api.updateNode(id, request));
 		} catch (error) {
 			if (taken && op.place === this.#place) this.#putBack(taken);
 			this.#end(op);
@@ -916,6 +926,7 @@ export class Explorer {
 		if (node.isDir) this.cache.markStale((view) => within(view, node.id));
 		this.#end(op);
 		if (inside) void this.reload();
+		return node;
 	}
 
 	/**

@@ -10,6 +10,12 @@ published.
 
 ## [Unreleased]
 
+### New
+
+- **Moving onto a name already there** asks, as an upload does: Replace
+  (the old item goes to the trash), Keep both ("name (2)") or Skip, with
+  Apply to all. Several checked items can be moved at once.
+
 ### Fixed
 
 - **A sign-in refused behind a reverse proxy now says why.** When the proxy

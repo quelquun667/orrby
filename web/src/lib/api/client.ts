@@ -6,6 +6,7 @@ import type {
 	ConfirmHow,
 	ErrorCode,
 	FieldErrors,
+	MoveConflict,
 	ServerErrorCode
 } from '#lib/api/types.ts';
 import { createHttpMyData } from '#lib/account/data/client.ts';
@@ -30,6 +31,8 @@ export class ApiError extends Error {
 	readonly confirm: ConfirmHow | undefined;
 	/** 1.3: the numbers and the reason some import errors carry (`ErrorDetails`), flat in the body. */
 	readonly details: ErrorDetails | undefined;
+	/** 1.8, only with a move's `name: taken`: the item already there (types.ts, `MoveConflict`). */
+	readonly conflict: MoveConflict | undefined;
 
 	constructor(
 		status: number,
@@ -43,6 +46,7 @@ export class ApiError extends Error {
 			attemptsLeft?: number;
 			confirm?: ConfirmHow;
 			details?: ErrorDetails;
+			conflict?: MoveConflict;
 		} = {}
 	) {
 		super(message);
@@ -56,6 +60,7 @@ export class ApiError extends Error {
 		this.attemptsLeft = options.attemptsLeft;
 		this.confirm = options.confirm;
 		this.details = options.details;
+		this.conflict = options.conflict;
 	}
 }
 
@@ -114,6 +119,7 @@ async function parseErrorBody(response: Response): Promise<ApiError> {
 			floor: typeof error.floor === 'number' ? error.floor : undefined,
 			attemptsLeft: error.attemptsLeft,
 			confirm: error.confirm,
+			conflict: error.conflict,
 			details: errorDetails(error as unknown as Record<string, unknown>)
 		});
 	}
