@@ -77,6 +77,10 @@ const (
 	// Metadata keys the server sets on every upload, whatever the client sent.
 	metaOwner     = "orrbyUserId"      // who created the upload
 	metaQuotaUser = "orrbyQuotaUserId" // whose quota it counts in, if any
+	// metaWholeInCreation marks an upload whose creation request carried
+	// the whole file (creation-with-upload, the web page's small files):
+	// cheap to send again, so a complete one is not kept for uploadFinishCap.
+	metaWholeInCreation = "orrbyWholeInCreation"
 	// A drop link's upload (drop.go): the link it was made under, and what
 	// the visitor typed in "Your name", cleaned (sharing.UploaderName).
 	metaLink         = "orrbyLinkId"
@@ -322,6 +326,29 @@ type createSlot struct {
 	// account that sees its quota only (homeDiskShown false). Their zero
 	// values are an admin's: the exact free room, named.
 	roundFree, hideDisk bool
+	// whole: the creation request carries the whole file (see
+	// metaWholeInCreation).
+	whole bool
+}
+
+// serverMeta adds the slot's own keys to the metadata the server stores.
+func (c *createSlot) serverMeta(meta tusd.MetaData) tusd.MetaData {
+	if c.whole {
+		meta[metaWholeInCreation] = "1"
+	}
+	return meta
+}
+
+// carriesBytes reports whether a creation request carries bytes of the file
+// (tus creation-with-upload), as tusd decides it.
+func carriesBytes(r *http.Request) bool {
+	return r.Header.Get("Content-Type") == "application/offset+octet-stream"
+}
+
+// carriesWholeFile reports whether a creation request carries the whole file.
+func carriesWholeFile(r *http.Request) bool {
+	return carriesBytes(r) && r.ContentLength >= 0 &&
+		r.Header.Get("Upload-Length") == strconv.FormatInt(r.ContentLength, 10)
 }
 
 // diskCheck refuses an upload of size bytes that does not fit in free bytes
@@ -513,15 +540,24 @@ func (s *Server) serveTus(next http.Handler, w http.ResponseWriter, r *http.Requ
 		return
 	}
 	rc := http.NewResponseController(w)
+	var kept func() string
 	switch {
 	case id == "" && r.Method == http.MethodPost:
 		if r.Header.Get("Upload-Length") == "" {
 			writeError(w, http.StatusBadRequest, "bad_request", "Upload-Length is required.")
 			return
 		}
-		slot := &createSlot{}
+		slot := &createSlot{whole: carriesWholeFile(r)}
 		defer s.endCreation(slot)
+		// Runs before endCreation: a person who cancels while the file is on its way in
+		// the creation request leaves nothing behind. Only a creation that carries
+		// bytes: one without them answers its Location before it ends, and the
+		// client may already be sending the file to it.
+		if carriesBytes(r) {
+			defer s.abandonCreation(r.Context(), slot)
+		}
 		r = r.WithContext(context.WithValue(r.Context(), createSlotKey{}, slot))
+		kept = func() string { return s.keptUpload(slot) }
 	case id != "" && (r.Method == http.MethodHead || r.Method == http.MethodPatch || r.Method == http.MethodDelete):
 		info, err := s.uploadInfo(r.Context(), id)
 		if errors.Is(err, tusd.ErrNotFound) && r.Method != http.MethodDelete && s.answerFinished(w, r, sess, id) {
@@ -574,7 +610,23 @@ func (s *Server) serveTus(next http.Handler, w http.ResponseWriter, r *http.Requ
 	// The last PATCH runs the finish in tusd's hook: it pushes these
 	// deadlines back while the file moves to the storage.
 	r = r.WithContext(withDeadlines(r.Context(), s.deadlinePusher(rc)))
-	next.ServeHTTP(relativeLocation{ResponseWriter: w, base: base, drop: linkID != 0}, r)
+	next.ServeHTTP(relativeLocation{ResponseWriter: w, base: base, drop: linkID != 0, kept: kept}, r)
+}
+
+// keptUpload is the id of the upload a creation made while its info file is
+// still there, "" otherwise (a refused finish deletes it). The upload is
+// complete when its finish failed (storage down, database busy), or partial
+// when the body stopped short (a read that failed while the client stayed, a
+// full disk, more bytes than Upload-Length): either way the client asks HEAD
+// for its offset, then sends the rest with PATCH, or HEAD finishes it.
+func (s *Server) keptUpload(slot *createSlot) string {
+	if slot.id == "" {
+		return ""
+	}
+	if _, err := os.Stat(filepath.Join(s.uploadDir, slot.id+".info")); err != nil {
+		return ""
+	}
+	return slot.id
 }
 
 // uploadInfo reads an upload's info; tusd.ErrNotFound if there is none.
@@ -600,9 +652,22 @@ type relativeLocation struct {
 	http.ResponseWriter
 	base string
 	drop bool
+	// kept, on a creation, names the upload it made when that upload is
+	// still on the disk (see keptUpload); nil on any other request.
+	kept func() string
 }
 
 func (w relativeLocation) WriteHeader(code int) {
+	// A creation that carried the file (creation-with-upload) and ended in
+	// an error that is not a refusal leaves an upload behind (see
+	// keptUpload: complete or not), and tusd answers the error without its
+	// Location. Given it, the client takes that upload back with HEAD, then
+	// PATCH, instead of sending the file again as a new upload.
+	if code >= http.StatusBadRequest && w.kept != nil && w.Header().Get("Location") == "" {
+		if id := w.kept(); id != "" {
+			w.Header().Set("Location", uploadBasePath+id)
+		}
+	}
 	if w.drop {
 		h := w.Header()
 		for k := range h {
@@ -871,7 +936,7 @@ func (s *Server) beforeUploadCreate(ev tusd.HookEvent) (tusd.HTTPResponse, tusd.
 	}
 	return tusd.HTTPResponse{}, tusd.FileInfoChanges{
 		ID:       slot.id,
-		MetaData: uploadMetaFor(meta, sess.user.ID, quotaUserID),
+		MetaData: slot.serverMeta(uploadMetaFor(meta, sess.user.ID, quotaUserID)),
 	}, nil
 }
 
@@ -1317,6 +1382,31 @@ func (s *Server) endCreation(slot *createSlot) {
 	default:
 		p.creating = false
 	}
+}
+
+// abandonCreation deletes the upload a creation request that carried bytes
+// made when the client left before the request ended (the person cancelled, the
+// network dropped) and the upload is not complete: the client never saw its
+// Location, so nobody could continue it, and it would sit in the upload folder
+// until the cleaning of idle uploads. A complete one is a file the client sent
+// whole: the finish decides. serveTus calls it only for a creation that carried
+// bytes: one without them gave its Location before it ended.
+func (s *Server) abandonCreation(ctx context.Context, slot *createSlot) {
+	if slot.id == "" || ctx.Err() == nil {
+		return
+	}
+	// The request context is cancelled: the deletion must not be.
+	ctx = context.WithoutCancel(ctx)
+	s.underUploadLock(ctx, slot.id, func() {
+		// Read under the lock: a request that held it may have completed
+		// or finished the upload meanwhile.
+		info, err := s.uploadInfo(ctx, slot.id)
+		if err != nil || uploadComplete(info) {
+			return
+		}
+		removeUploadFiles(s.uploadFiles(slot.id))
+		s.forgetUpload(slot.id)
+	})
 }
 
 // uploadFiles is the info of the upload id as far as its files go.
@@ -2170,7 +2260,9 @@ func (s *Server) dropUpload(info tusd.FileInfo) {
 // more than maxAge (a big upload on a slow line is still writing),
 // now and then every interval, until ctx is done. A complete upload whose
 // finish is blocked (S3 down) is kept for uploadFinishCap instead: its bytes
-// are all there, and the client keeps asking for the finish.
+// are all there, and the client keeps asking for the finish. Not one whose
+// whole file came in its creation request: sending it again costs little, and
+// a kept one its client never takes back would hold its place for days.
 func (s *Server) CleanUploads(ctx context.Context, every, maxAge time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -2186,9 +2278,11 @@ func (s *Server) CleanUploads(ctx context.Context, every, maxAge time.Duration) 
 
 // uploadKeptFor is how long after its last write an upload is kept: maxAge
 // for one still receiving bytes, at least uploadFinishCap for a complete one
-// (all its bytes are here; only its finish into the storage is missing).
+// (all its bytes are here; only its finish into the storage is missing),
+// maxAge again for a complete one whose whole file came in its creation
+// request (metaWholeInCreation).
 func uploadKeptFor(info tusd.FileInfo, maxAge time.Duration) time.Duration {
-	if bytesAllHere(info) {
+	if bytesAllHere(info) && info.MetaData[metaWholeInCreation] == "" {
 		return max(maxAge, uploadFinishCap)
 	}
 	return maxAge
@@ -2281,7 +2375,16 @@ func (s *Server) abortStaleParts(ctx context.Context) {
 // removeUpload deletes an upload under its lock, so a running request
 // stops first.
 func (s *Server) removeUpload(ctx context.Context, info tusd.FileInfo) bool {
-	lock, err := s.uploads.init().NewLock(info.ID)
+	return s.underUploadLock(ctx, info.ID, func() {
+		removeUploadFiles(info)
+		s.forgetUpload(info.ID)
+	})
+}
+
+// underUploadLock runs fn under the lock of upload id, waiting at most
+// uploadLockTimeout for it; false, without running fn, if it did not get it.
+func (s *Server) underUploadLock(ctx context.Context, id string, fn func()) bool {
+	lock, err := s.uploads.init().NewLock(id)
 	if err != nil {
 		return false
 	}
@@ -2291,8 +2394,7 @@ func (s *Server) removeUpload(ctx context.Context, info tusd.FileInfo) bool {
 		return false
 	}
 	defer lock.Unlock() //nolint:errcheck // the memory locker never fails
-	removeUploadFiles(info)
-	s.forgetUpload(info.ID)
+	fn()
 	return true
 }
 

@@ -2271,6 +2271,37 @@
 	"trash_restore_label": "Restore {name}",
 	"upload_action_for": "{action}: {name}",
 	"upload_action_restart": "Start again",
+	"upload_cancel_all": "Cancel all",
+	"upload_cancel_all_keep": "Keep uploading",
+	"upload_cancel_all_sent": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "The file already uploaded stays in Orrby.",
+				"countPlural=other": "The {countText} files already uploaded stay in Orrby."
+			}
+		}
+	],
+	"upload_cancel_all_sent_none": "Files already uploaded, if any, stay in Orrby.",
+	"upload_cancel_all_title": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Cancel the file that is left?",
+				"countPlural=other": "Cancel the {countText} files that are left?"
+			}
+		}
+	],
 	"upload_clear": "Clear",
 	"upload_collapse": "Collapse",
 	"upload_duration_hm": "{hours} h {minutes} min",
@@ -2370,7 +2401,26 @@
 			}
 		}
 	],
-	"upload_time_left": "{time} left",
+	"upload_total_left": [
+		{
+			"declarations": ["input count", "input time", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "About {time} left",
+				"countPlural=other": "About {time} left"
+			}
+		}
+	],
+	"upload_time_left": [
+		{
+			"declarations": ["input count", "input time", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{time} left",
+				"countPlural=other": "{time} left"
+			}
+		}
+	],
 	"upload_error_file_type": "{name} was not sent: this type of file is not allowed here.",
 	"user_menu_label": "Account menu",
 	"view_grid": "Grid",

@@ -30,7 +30,7 @@
 		bind:ref
 		data-slot="dialog-content"
 		class={cn(
-			'group/dialog ui-pop fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-lg bg-popover p-5 text-popover-foreground shadow-overlay outline-none sm:max-w-lg sm:p-6',
+			'group/dialog ui-pop fixed top-1/2 left-1/2 z-60 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-lg bg-popover p-5 text-popover-foreground shadow-overlay outline-none sm:max-w-lg sm:p-6',
 			className
 		)}
 		data-close-button={showCloseButton ? '' : undefined}
