@@ -5,6 +5,7 @@ import type { CopyConflict, CopyRequest, CopyResponse, FileNode } from '#lib/api
 import * as m from '#lib/paraglide/messages.js';
 import { getLocale, setLocale } from '#lib/paraglide/runtime.js';
 import { copyTaskDone } from '#lib/tasks/copy-text.ts';
+import { taskErrorText } from '#lib/tasks/error-text.ts';
 import { clipboard } from './clipboard.svelte.ts';
 import type { ClipItem } from './clipboard.ts';
 import { conflictPrompt } from './conflict.svelte.ts';
@@ -133,15 +134,13 @@ describe('the words of a refused copy', () => {
 		expect(text).toContain(getLocale() === 'fr' ? 'quota' : 'quota');
 	});
 
-	it('no_space talks about the room on the server disk', () => {
-		expect(copyErrorMessage(new ApiError(507, 'no_space', ''))).toBe(
-			m.task_files_copy_err_no_space()
-		);
+	it('the words of a task that ran out of disk are the ones of the panel', () => {
+		expect(taskErrorText('no_space')).toBe(m.task_files_copy_err_no_space());
+		expect(taskErrorText('quota_exceeded')).toBe(m.activity_error_quota());
 	});
 
-	it('the two are not the generic words of a 413', () => {
+	it('quota_exceeded is not the generic words of a 413', () => {
 		expect(copyErrorMessage(new ApiError(413, 'quota_exceeded', ''))).not.toBe(m.err_quota());
-		expect(copyErrorMessage(new ApiError(507, 'no_space', ''))).not.toBe(m.err_generic());
 	});
 });
 

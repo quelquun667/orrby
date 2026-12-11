@@ -20,8 +20,7 @@ import {
 	copy_err_inside,
 	copy_err_quota,
 	copy_err_too_large,
-	copy_started,
-	task_files_copy_err_no_space
+	copy_started
 } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/i18n/locale.ts';
 import { activity } from '#lib/tasks/activity.svelte.ts';
@@ -88,9 +87,8 @@ export function copyErrorMessage(error: unknown): string {
 			});
 		}
 		if (error.code === 'too_many_tasks') return activity_too_many();
-		// `quota_exceeded` is the quota; `no_space` is what the server's task gives for a full disk.
+		// The server gives `quota_exceeded` (413) for the quota and, on this path, for a full disk too (errDiskFull).
 		if (error.code === 'quota_exceeded') return copy_err_quota();
-		if (error.code === 'no_space') return task_files_copy_err_no_space();
 		if (error.status === 403) return copy_err_forbidden();
 	}
 	return fileErrorMessage(error);
