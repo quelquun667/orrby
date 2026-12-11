@@ -14,6 +14,7 @@
 	import Field from '#lib/components/auth/Field.svelte';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
 	import Switch from '#lib/components/ui/switch/switch.svelte';
+	import type { PendingGroup } from '#lib/forms/pending-group.svelte.ts';
 	import { pending } from '#lib/forms/pending.svelte.ts';
 	import { formatExactDate } from '#lib/i18n/format.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
@@ -31,6 +32,9 @@
 	 * shown is the one read from the directory, read-only. The links' rule
 	 * never follows it.
 	 */
+
+	/** The page's group of pending changes (1.8: Orrby's address shares the save bar); alone, the panel registers itself. */
+	let { group }: { group?: PendingGroup } = $props();
 
 	type RuleName = 'accounts' | 'links';
 	const RULES: { name: RuleName; title: () => string; hint: () => string }[] = [
@@ -153,15 +157,16 @@
 		if (saved) load(saved);
 	}
 
-	$effect(() =>
-		pending.register({
+	$effect(() => {
+		const source = {
 			get count() {
 				return count;
 			},
 			save,
 			discard
-		})
-	);
+		};
+		return group ? group.add(source) : pending.register(source);
+	});
 
 	function kindsLabel(n: number): string {
 		if (n === 0) return m.passwords_min_kinds_none();
