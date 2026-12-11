@@ -2320,9 +2320,9 @@
 			],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "Annuler le fichier restant ?",
-				"countPlural=other": "Annuler les {countText} fichiers restants ?",
-				"countPlural=many": "Annuler les {countText} de fichiers restants ?"
+				"countPlural=one": "Annuler le fichier restant ?",
+				"countPlural=other": "Annuler les {countText} fichiers restants ?",
+				"countPlural=many": "Annuler les {countText} de fichiers restants ?"
 			}
 		}
 	],
