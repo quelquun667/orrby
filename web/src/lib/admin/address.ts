@@ -102,14 +102,23 @@ export function addressMismatch(base: string, origin: string): boolean {
 
 /** What the confirmation of a change tells, and the field under the address (`http_features`). */
 export type AddressWarning =
-	'http_features' | 'other_page' | 'https_from_http' | 'sso_redirect' | 'leaving_https';
+	| 'http_features'
+	| 'other_page'
+	| 'https_from_http'
+	| 'entering_https'
+	| 'sso_redirect'
+	| 'leaving_https';
 
 /**
  * The warnings of an address about to be saved, in the order they are shown.
  * `address` is what is typed (tidied or not), `pageOrigin` where this page is
  * open, `current` the address in effect now, `ssoOn` whether the single
  * sign-on component is added. Clearing the address warns of nothing but the
- * https it leaves.
+ * https it leaves. An https address after none or an http one renames the
+ * session cookie (`__Host-`), and a session opened since 1.0 is not read
+ * under its old name: behind a proxy Orrby is not told of, people signed in
+ * over https may have to sign in again once (`entering_https`); from an
+ * http page, `https_from_http` already says more.
  */
 export function addressWarnings(
 	address: string,
@@ -123,6 +132,7 @@ export function addressWarnings(
 	if (next !== '') {
 		if (addressMismatch(next, pageOrigin)) warnings.push('other_page');
 		if (isHttps(next) && /^http:/i.test(pageOrigin)) warnings.push('https_from_http');
+		else if (isHttps(next) && !isHttps(current)) warnings.push('entering_https');
 	}
 	if (isHttps(current) && !isHttps(next)) warnings.push('leaving_https');
 	if (ssoOn && next !== '' && next !== current) warnings.push('sso_redirect');

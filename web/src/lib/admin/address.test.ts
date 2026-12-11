@@ -98,13 +98,13 @@ describe('addressInvalid', () => {
 describe('addressWarnings', () => {
 	const page = 'http://192.168.1.5:8080';
 
-	it('warns that http gives up two features, and nothing for https', () => {
+	it('warns that http cannot install Orrby as an app, and not for https', () => {
 		expect(addressWarnings('http://192.168.1.5:8080', page, '', false)).toEqual([
 			'http_features'
 		]);
 		expect(
 			addressWarnings('https://files.example.com', 'https://files.example.com', '', false)
-		).toEqual([]);
+		).not.toContain('http_features');
 	});
 
 	it('W6: warns when the page is not at the address', () => {
@@ -123,6 +123,21 @@ describe('addressWarnings', () => {
 		]);
 		expect(addressWarnings('https://192.168.1.5:8080', page, '', false)).toContain(
 			'https_from_http'
+		);
+	});
+
+	it('warns of signing in again once when an https address follows none or an http one', () => {
+		const https = 'https://files.example.com';
+		expect(addressWarnings(https, https, '', false)).toEqual(['entering_https']);
+		expect(addressWarnings(https, https, 'http://192.168.1.5:8080', false)).toEqual([
+			'entering_https'
+		]);
+		// Already https: nothing changes for the cookies.
+		expect(addressWarnings(https, https, 'https://old.example.com', false)).toEqual([]);
+		// From an http page, https_from_http says more.
+		expect(addressWarnings(https, page, '', false)).not.toContain('entering_https');
+		expect(addressWarnings('http://192.168.1.5:8080', page, '', false)).not.toContain(
+			'entering_https'
 		);
 	});
 
@@ -146,7 +161,7 @@ describe('addressWarnings', () => {
 	it('names the callback of single sign-on when the component is added and the address changes', () => {
 		expect(
 			addressWarnings('https://files.example.com', 'https://files.example.com', '', true)
-		).toEqual(['sso_redirect']);
+		).toEqual(['entering_https', 'sso_redirect']);
 		expect(
 			addressWarnings(
 				'https://files.example.com',

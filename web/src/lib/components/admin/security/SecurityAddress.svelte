@@ -144,6 +144,7 @@
 		http_features: () => m.admin_address_warn_http_features(),
 		other_page: (address) => m.admin_address_warn_other_page({ address }),
 		https_from_http: (address) => m.admin_address_warn_https_from_http({ address }),
+		entering_https: () => m.admin_address_warn_entering_https(),
 		leaving_https: () => m.admin_address_warn_leaving_https(),
 		sso_redirect: (address) =>
 			m.admin_address_warn_sso_redirect({ callback: ssoCallback(address) })
@@ -235,7 +236,10 @@
 			<p class="text-sm text-muted-foreground">{m.admin_address_confirm_undo()}</p>
 			{#each [{ command: RESET_COMMAND, label: m.admin_address_copy_command() }, { command: RESET_COMMAND_DOCKER, label: m.admin_address_copy_docker() }] as { command, label } (command)}
 				<div class="flex items-center gap-2">
-					<code class="rounded min-w-0 bg-muted px-2 py-1 text-sm break-all">
+					<code
+						class="rounded min-w-0 overflow-x-auto bg-muted px-2 py-1 text-sm break-normal"
+						data-address-command
+					>
 						{command}
 					</code>
 					<Button
