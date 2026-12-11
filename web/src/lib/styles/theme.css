@@ -157,3 +157,31 @@
 	animation-duration: var(--duration-base);
 	animation-timing-function: var(--easing-out);
 }
+
+/*
+ * Page change (lib/motion.ts sets <html data-vt="page"> while it plays): a
+ * shorter cross-fade, and the menu stays where it is while the top bar and the
+ * page fade. The names exist only during the change, so the theme switch above
+ * still fades everything.
+ */
+html[data-vt='page']::view-transition-old(*),
+html[data-vt='page']::view-transition-new(*) {
+	animation-duration: var(--duration-fast);
+	animation-timing-function: var(--easing-out);
+}
+
+html[data-vt='page'] .vt-sidebar {
+	view-transition-name: sidebar;
+}
+
+html[data-vt='page'] .vt-card > header {
+	view-transition-name: topbar;
+}
+
+html[data-vt='page']::view-transition-old(sidebar) {
+	display: none;
+}
+
+html[data-vt='page']::view-transition-new(sidebar) {
+	animation: none;
+}

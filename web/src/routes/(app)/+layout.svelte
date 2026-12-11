@@ -235,13 +235,13 @@
 
 <div class="flex h-dvh w-full overflow-hidden bg-background">
 	{#if !shell.isPhone}
-		<aside class={cn('shrink-0', shell.sidebarCollapsed ? 'w-16' : 'w-60')}>
+		<aside class={cn('vt-sidebar shrink-0', shell.sidebarCollapsed ? 'w-16' : 'w-60')}>
 			<Sidebar collapsed={shell.sidebarCollapsed} />
 		</aside>
 	{/if}
 
 	<div
-		class="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-card md:my-2 md:me-2 md:rounded-xl md:border"
+		class="vt-card relative flex min-w-0 flex-1 flex-col overflow-hidden bg-card md:my-2 md:me-2 md:rounded-xl md:border"
 	>
 		{#if shell.isPhone}
 			<PhoneTopBar title={onExplorer ? undefined : pageTitle} home={onHome} />
