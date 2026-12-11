@@ -2,6 +2,8 @@
 
 Last checked: 2026-11-29, on amd64, with the image built from the repository's `Dockerfile` at `main` (9ce2cfe, tagged locally; with a release, use its version number instead): Docker Compose (the image and the Compose file, with a `docker-compose.override.yml` that sets `ORRBY_BASE_URL` and mounts one folder read-only), the setup code in the logs, the setup itself through the API, the Tools container, and the error messages of a wrong setting. The binary and systemd route was run as a system service in a Debian 13 container with systemd ([Binary and systemd](#binary-and-systemd)), and the Caddy and nginx examples were run in front of the image ([Behind a reverse proxy](#behind-a-reverse-proxy)).
 
+Last checked: 2026-12-11 for the address saved in Administration > Security, in the paragraph after "Set options" and in "Nginx Proxy Manager": the image built from the pull request #106 (02706e83, version `1.8.0-ess`), in Docker, with nginx rewriting `Host` (details in [Orrby's address](configuration.md#orrbys-address)). The rest of the page was not run again.
+
 Orrby is one program that serves the web interface and the API, and keeps everything in one data folder. Two ways to run it:
 
 - [Docker Compose](#docker-compose): the recommended way.
@@ -65,6 +67,8 @@ services:
 ```
 
 Once it is set, open Orrby through that address only: by another name or address, the login and every change are refused (`Cross-origin request refused.`).
+
+Once Orrby is set up, you can also save the address in **Administration** > **Security**, in the box **Orrby's address**, instead of the variable; the variable wins when both are there ([Orrby's address](configuration.md#orrbys-address)). Before the first administrator exists, only the variable can set it, and only the variable puts the `setup_url` link in the setup log line. If a saved address turns out wrong, `docker exec orrby orrby admin reset-address` clears it ([the command](configuration.md#if-the-address-is-wrong)); with a container named otherwise, `docker exec <container> orrby admin reset-address`.
 
 After any change to `docker-compose.override.yml` or `.env`, run `docker compose up -d` again: Compose recreates the container with the new values. The data stays in the volume. A value Orrby does not accept stops it at startup with the reason in the log (`docker logs orrby`), for example `ORRBY_PORT must be a port number between 1 and 65535, got "abc"`.
 
@@ -330,6 +334,8 @@ Nginx Proxy Manager does not always pass the `Host` header the browser sent: Orr
   ```
   "level":"WARN","msg":"cross-origin request refused: the address of the page (origin) is not the one Orrby received (host); if this is Orrby's own page behind a reverse proxy, set ORRBY_BASE_URL to the address in the browser's address bar (not the origin below: the client chooses it), or make the proxy pass the Host header unchanged","origin":"http://orrby.home.arpa:18172","host":"host.docker.internal:18171","base_url_set":false,"suppressed":0,"path":"/api/v1/auth/login"
   ```
+
+From 1.8.0, once you can sign in by another address (the published port of the container, say), you can save the first value in **Administration** > **Security** instead of the variable: the window warns that the page is not open at that address, which is the case here. Tried with nginx rewriting `Host`: the address of the proxy saved from the direct port, a folder created through the proxy, and the direct port then showing the band `Orrby is set to <address>: from this page, your changes will be refused.` If the proxy is the only way in, the variable is the only way.
 
 Set two values, whatever the proxy:
 

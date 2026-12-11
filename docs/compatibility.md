@@ -2,6 +2,8 @@
 
 Last checked: 2026-11-29, against `main` at 9ce2cfe (schema 36). The tests named below were run that day and pass; the update, the roll back and the refusal of a newer database were tried on images (see [Upgrade and roll back](upgrade.md)). The parts held by review only are listed at the end.
 
+Last checked: 2026-12-11 for the commands of the list below that 1.8.0 adds or names (`orrby admin reset-address`, `orrby backup` with `--no-passphrase` and `check`): against the pull request #106 at 02706e83 (schema 40). The fixed list of the API routes (`internal/api/testdata/api-v1.txt`) only gains routes and fields in that pull request, and 1.8.0 adds no migration. The rest of the page was not run again.
+
 From 1.0, an update of Orrby never breaks your data, your scripts, your setup or the links you have sent. This page says what is kept from one version to the next, what is not, and which tests hold the promise.
 
 ## What is kept
@@ -45,7 +47,7 @@ The same rule, only add, holds for:
 
 - the settings of the components (the JSON of Administration > Components, and of `orrby install <name> --config <file>`): a setting is never removed or renamed, and an older settings file keeps working;
 - the variables `ORRBY_*` of [configuration.md](configuration.md): a variable keeps its name, its meaning and its default;
-- the commands `orrby list`, `orrby install`, `orrby uninstall`, `orrby 2fa reset`, `orrby admin reset-password`, `orrby secrets reset` and `orrby backup` (with `--out`, `--in`, `--passphrase-file`, `--no-passphrase` and `check`): their names, options and exit codes;
+- the commands `orrby list`, `orrby install`, `orrby uninstall`, `orrby 2fa reset`, `orrby admin reset-password`, `orrby admin reset-address`, `orrby secrets reset` and `orrby backup` (with `--out`, `--in`, `--passphrase-file`, `--no-passphrase` and `check`): their names, options and exit codes;
 - the Compose files of `deploy/`: the services `orrby` and `orrby-tools`, the container name `orrby`, and the volumes `data` (`orrby_data`) and `tools-secret` keep their names, so your `docker-compose.override.yml` and your data volume keep working.
 
 ## Going back to an older version

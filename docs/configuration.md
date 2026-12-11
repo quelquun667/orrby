@@ -2,6 +2,8 @@
 
 Last checked: 2026-12-05 for `ORRBY_BACKUP_DIR` and `TZ` (a binary of `main` at 413e6c87: `TZ=Europe/Paris` gave `Server time (Europe/Paris).` on the backup page; the default folder was `server-backups` under the data folder; the refusal of a relative `ORRBY_BACKUP_DIR` is read from `internal/config`, not run). The rest, last checked 2026-11-29, every `ORRBY_*` variable that `internal/config` and `cmd/orrby-tools` read, against `main` (9ce2cfe): the table has a row for each of them, with its default, and no row for a variable that no code reads. The error messages below are the ones the image built from `main` printed for each wrong value (`ORRBY_PORT`, `ORRBY_HEAVY_JOBS`, `ORRBY_HASH_MAX_MBPS`, `ORRBY_TRUSTED_PROXIES`, `ORRBY_BASE_URL`, `ORRBY_TOOLS_LISTEN`, `ORRBY_FFMPEG`, `ORRBY_DATA_DIR`, and `ORRBY_TOOLS_LISTEN` with `ORRBY_FFMPEG`). Run again on that image: a start with `ORRBY_BASE_URL` set and the refusal of another origin (`403 Cross-origin request refused.`), the Tools container with `ORRBY_TOOLS_LISTEN`. Not run again: the rules of the Tools container and of `ORRBY_FFMPEG` (checked on 2026-11-17, with the tests of `internal/tools`), and the behavior of `ORRBY_HASH_MAX_MBPS` (checked in 0.2 against its tests).
 
+Last checked: 2026-12-11 for `ORRBY_BASE_URL` and [Orrby's address](#orrbys-address) (the pull request #106, version `1.8.0-ess`, in Docker); the other sections were not run again.
+
 Orrby is configured with environment variables, read once at startup: change one, then restart Orrby. A variable that is not set takes its default. A wrong value stops Orrby at startup, with the reason in the log, and nothing is changed. Everything else (storage, users, rights, the audience of the installation) is chosen in the web interface and kept in the database.
 
 Where to set them: with Docker Compose, in a `docker-compose.override.yml` ([Installation](installation.md#set-options)); with systemd, as `Environment=` lines of the unit ([Installation](installation.md#binary-and-systemd)).
@@ -13,7 +15,7 @@ Where to set them: with Docker Compose, in a `docker-compose.override.yml` ([Ins
 | `ORRBY_MOUNTS_DIR`      | `/mnt`                        | The folder under which Orrby offers existing folders to show as they are: a folder is offered when it is directly inside this one. Orrby never shows a folder outside it, nor the data folder.                                                                                                                                                                                                 |
 | `ORRBY_BACKUP_DIR`      | `<ORRBY_DATA_DIR>/server-backups` | The folder where the automatic server backups are written (an absolute path). Orrby creates it, readable by its owner only. See below. |
 | `TZ`                    | `UTC` in the Docker image     | Not an `ORRBY_*` variable: the time zone of the server, which says what time the automatic backup runs. See below. |
-| `ORRBY_BASE_URL`        | not set                       | The public address of Orrby, for example `https://files.example.com`. Scheme and host (and a port if it is not the usual one), no path. Needed behind a reverse proxy with https: see below.                                                                                                                                                                                                   |
+| `ORRBY_BASE_URL`        | not set                       | The public address of Orrby, for example `https://files.example.com`. Scheme and host (and a port if it is not the usual one), no path. Needed behind a reverse proxy with https: see below. It wins over the address saved in Administration > Security ([Orrby's address](#orrbys-address)).                                                                                                                                                                                                   |
 | `ORRBY_TRUSTED_PROXIES` | not set (no proxy is trusted) | The reverse proxies whose `X-Forwarded-For` header is believed: IP addresses or CIDR ranges, separated by commas.                                                                                                                                                                                                                                                                              |
 | `ORRBY_TOOLS_LISTEN`    | not set                       | Where Orrby serves files to the Tools container (ffmpeg, for video previews): the name or address of Orrby on the internal network of the Compose file, and a port. Set by `deploy/docker-compose.yml` to `orrby-internal:8090`. See below.                                                                                                                                                       |
 | `ORRBY_TOOLS_URL`       | `http://orrby-tools:8081`     | The Tools container, with `ORRBY_TOOLS_LISTEN`.                                                                                                                                                                                                                                                                                                                                                |
@@ -74,7 +76,7 @@ ORRBY_BASE_URL=https://files.example.com
 ```
 
 - With `https`, session cookies are marked `Secure`: Orrby must then be opened through that https address. Orrby says so at startup (`ORRBY_BASE_URL is https: session cookies are Secure, so Orrby must be opened over https`). Over https, Orrby's cookies are named with the `__Host-` prefix (`__Host-orrby_session`, `__Host-orrby_sso`, `__Host-orrby_device_<user id>`): a browser then refuses a cookie of that name set by another site of the same domain.
-- It is the only address Orrby accepts as the origin of a write (a login, an upload). Without it, Orrby accepts the address the browser used, whatever the name.
+- It is the only address Orrby accepts as the origin of a write (a login, an upload). Without it, and without an address saved in **Administration** > **Security** ([Orrby's address](#orrbys-address)), Orrby accepts the address the browser used, whatever the name.
 
 **Set it even on a home network.** Without `ORRBY_BASE_URL`, Orrby answers to any host name. A web page you open elsewhere can then pass for Orrby: its name is first resolved to the attacker's server, then to Orrby's local address (DNS rebinding), and the page, now "the same site", can try passwords on Orrby's login from your computer and read the answers. It sends none of your cookies, so it does not get your session, but it gets around the fact that Orrby is reachable from your network only. With `ORRBY_BASE_URL` set (`http://192.0.2.10:8080` is fine on a home network), Orrby refuses a write whose origin is any other name.
 
@@ -83,6 +85,53 @@ ORRBY_BASE_URL=https://files.example.com
 - The setup checkup uses it to look at the certificate (valid, not about to expire, matching the name).
 
 The usual port is left out (`https://files.example.com:443` is kept as `https://files.example.com`), as browsers do. Anything but a bare `http` or `https` address is refused: `ORRBY_BASE_URL must look like https://files.example.com, got "files.example.com"`.
+
+## Orrby's address
+
+Last checked: 2026-12-11, on the image built from the pull request that adds it (#106, 02706e83; version `1.8.0-ess`, schema 40), in Docker. Tried: the command `orrby admin reset-address` (every message below, with and without `ORRBY_BASE_URL`), the field and its confirmation window in **Administration** > **Security**, the band shown from another address, and the addresses of **My account** > Calendar sync and Network drive. Not tried: a real single sign-on provider after a change of address (only the tests, with a stand-in provider), and a real public https certificate.
+
+Without `ORRBY_BASE_URL`, the address can be saved in **Administration** > **Security**, in the box **Orrby's address**: the address people open Orrby at, without a path (`https://files.example.com`). It does what the variable does (see [ORRBY_BASE_URL](#orrby_base_url)): Orrby accepts only that address for sign-ins and changes, cookies are `Secure` for an https address, share links, the Calendar and Network drive addresses and the return address of single sign-on start with it.
+
+- **The variable wins.** While `ORRBY_BASE_URL` is set, the box is read-only and says `Set by ORRBY_BASE_URL on the server: it wins. To change it here, remove the variable from the Compose file and restart Orrby.` An address saved before stays kept and takes effect again if you remove the variable (the log says `ORRBY_BASE_URL is set and wins over the address saved in Administration > Security`).
+- **Saving.** The box is saved with **Save**, like the other settings. A window asks first: `Orrby will only accept <address> for sign-ins and changes.`, with the command that clears the address and **Copy the command** buttons. It adds a warning when it applies:
+  - the page is not open at that address (`This page is not open at that address: it will no longer be able to save anything. Reopen Orrby at <address> after saving.`; the button becomes **Save anyway**). This is the normal case behind a proxy that rewrites the address: you save the public address from the local one;
+  - the address is `https` and you are on `http` (`You are on http: cookies will become secure, and everyone on http will be signed out. Only save if <address> really answers over https.`);
+  - you leave an `https` address (`Everyone may be signed out once.`), or you go to one (`People who are signed in may have to sign in again once.`);
+  - single sign-on is added (`The return address of single sign-on becomes <address>/api/v1/auth/sso/callback: change it at your provider too.`).
+  An administrator who signed in a while ago is asked for the password first ([Confirm it is you](accounts.md#confirm-it-is-you)).
+- **At once.** The new address applies from the answer of the save, without a restart. Orrby saves it in its normalized form: the usual port and a trailing slash are removed (`https://files.example.com:443` is saved as `https://files.example.com`), as for the variable. An address Orrby refuses (not `http` or `https`, no host, a path, a query) is shown under the box.
+- **From another address.** A page opened at an address other than the saved one shows the band `Orrby is set to <address>: from this page, your changes will be refused.` with a link to the right address. Tried: the page of the direct port of the container showed it after the address of a proxy was saved; the proxy's own page kept working.
+- **What does not follow.** A share link already sent keeps the address it was sent with: copy it again from Orrby. The return address of single sign-on changes at your provider by hand. The header `Strict-Transport-Security` (`max-age=31536000`) that Orrby sends over an https address stays in the browsers that got it for a year, whatever you save afterwards: do not save an `https` address that does not answer over https.
+- **No new data.** The address is one row of the settings: no migration (the schema stays 40), and an Orrby put back to 1.7.0 ignores it. A restored backup keeps it, unless the restore wizard is told to use the address of its own page ([The address after a restore](backup-restore.md#the-address-after-a-restore)).
+
+### If the address is wrong
+
+A saved address that does not lead to Orrby leaves nobody able to change anything. Clear it on the server (it never touches `ORRBY_BASE_URL`):
+
+```sh
+orrby admin reset-address
+```
+
+With Docker, the container is named `orrby` in the Compose file of this repository; in general it is `docker exec <container> orrby admin reset-address`:
+
+```sh
+docker exec orrby orrby admin reset-address
+```
+
+Without Docker, as for the other commands, run it as the account Orrby runs as, with the same `ORRBY_DATA_DIR`. It runs on the server only, through the local socket, with Orrby running, and takes no argument. What it printed (the messages come out in English in the image):
+
+```
+Orrby's saved address (https://files.example.com) is cleared: Orrby accepts any address again.
+```
+
+with exit code 0, and the sign-in and the changes work again at once, without a restart. When no address was saved, it prints `No address was saved.` and exits with 0 as well. While `ORRBY_BASE_URL` is set, it adds a line, because the variable still wins:
+
+```
+No address was saved.
+ORRBY_BASE_URL (https://files.example.com) is still set and wins: remove it from the Compose file and restart Orrby.
+```
+
+An argument after the command prints `Write: orrby admin reset-address, with nothing after it.` and `Run orrby --help for the commands.`, with exit code 2. Exit code 1 (the server failed, nothing changed) and 3 (Orrby is not running) are read from the code, not tried. The Journal records the change (`setting.update` on `base_url`, by the command).
 
 ## ORRBY_TRUSTED_PROXIES
 
