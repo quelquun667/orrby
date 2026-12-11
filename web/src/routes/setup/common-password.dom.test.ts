@@ -51,13 +51,11 @@ describe('the setup wizard and an account password', () => {
 		vi.spyOn(api, 'verifySetupCode').mockResolvedValue(undefined as never);
 		vi.spyOn(api, 'setupCheckup').mockResolvedValue({ findings: [] } as never);
 		vi.spyOn(session, 'completeSetup').mockImplementation(() => {});
-		const setup = vi
-			.spyOn(api, 'setup')
-			.mockRejectedValue(
-				new ApiError(422, 'validation', 'Some fields are invalid.', {
-					fields: { 'admin.password': 'common' }
-				})
-			);
+		const setup = vi.spyOn(api, 'setup').mockRejectedValue(
+			new ApiError(422, 'validation', 'Some fields are invalid.', {
+				fields: { 'admin.password': 'common' }
+			})
+		);
 		instance = mount(Page, { target: document.body });
 		await settle();
 		type('setup-code', 'ABCD-EFGH-JKLM');
@@ -91,7 +89,9 @@ describe('the setup wizard and an account password', () => {
 		type('setup-username', 'alex');
 		type('setup-password', 'Alex-in-the-orchard');
 		await next();
-		expect(document.getElementById('setup-password')?.getAttribute('aria-invalid')).toBe('true');
+		expect(document.getElementById('setup-password')?.getAttribute('aria-invalid')).toBe(
+			'true'
+		);
 		expect(document.body.textContent).toContain(m.err_password_has_username());
 		type('setup-password', 'abababababab');
 		await next();

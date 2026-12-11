@@ -22,7 +22,9 @@ const hard: PasswordRule = {
 
 describe('passwordHint', () => {
 	it('keeps the advice about a long sentence when the rule asks for no kind', () => {
-		expect(passwordHint(DEFAULT_ACCOUNT_RULE)).toBe(account(m.setup_password_hint({ min: 10 })));
+		expect(passwordHint(DEFAULT_ACCOUNT_RULE)).toBe(
+			account(m.setup_password_hint({ min: 10 }))
+		);
 		expect(passwordHint({ ...DEFAULT_ACCOUNT_RULE, minLength: 16 })).toBe(
 			account(m.setup_password_hint({ min: 16 }))
 		);

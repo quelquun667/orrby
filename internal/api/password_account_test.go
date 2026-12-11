@@ -52,7 +52,7 @@ func TestAccountPasswordAdminRefusesWeak(t *testing.T) {
 	}
 	// The same password is fine for another name.
 	wantStatus(t, e.do(http.MethodPost, "/api/v1/admin/users",
-		map[string]any{"username": "kim", "password": "keys-of-SAM-2026", "isAdmin": false}, withCookie(admin)), http.StatusCreated)
+		map[string]any{"username": "kim", "password": "keys-of-SAM-2026", "isAdmin": false}, withCookie(admin)), http.StatusCreated) //nolint:gosec // a test password
 
 	// Reset: the account's own name, not the administrator's.
 	id := e.createUser(admin, "alex", false)
@@ -60,7 +60,7 @@ func TestAccountPasswordAdminRefusesWeak(t *testing.T) {
 		"reset common", "password", auth.FieldCommon)
 	wantPasswordField(t, e.do(http.MethodPatch, userPath(id), map[string]any{"password": "new-key-for-alex"}, withCookie(admin)),
 		"reset username", "password", auth.FieldHasUsername)
-	wantStatus(t, e.do(http.MethodPatch, userPath(id), map[string]any{"password": "new-key-for-admin"}, withCookie(admin)), http.StatusOK)
+	wantStatus(t, e.do(http.MethodPatch, userPath(id), map[string]any{"password": "new-key-for-admin"}, withCookie(admin)), http.StatusOK) //nolint:gosec // a test password
 	wantStatus(t, e.login("alex", "new-key-for-admin", false), http.StatusOK)
 	// A reset of an account that is not there stays a 404.
 	wantError(t, e.do(http.MethodPatch, userPath(999), map[string]any{"password": "Velvet-harbor-42"}, withCookie(admin)),
