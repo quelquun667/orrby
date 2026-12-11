@@ -37,8 +37,13 @@ class ShellState {
 	helpOpen = $state(false);
 	/** The Ctrl+K palette (search and commands). */
 	paletteOpen = $state(false);
-	/** The "Move to..." dialog: the entry being moved. */
-	moving = $state<{ id: string } | null>(null);
+	/**
+	 * The "Move to..." dialog: the entry being moved, and what had the focus
+	 * when it opened (given back after a question about a taken name, move.ts).
+	 */
+	moving = $state<{ id: string; ids?: readonly string[]; opener?: HTMLElement | null } | null>(
+		null
+	);
 
 	get isPhone(): boolean {
 		return this.#phone.current;

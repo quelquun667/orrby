@@ -1,7 +1,7 @@
 import type { PasswordRule } from '#lib/api/types.ts';
 import { getLocale } from '#lib/i18n/locale.ts';
 import * as m from '#lib/paraglide/messages.js';
-import { missingKinds, type PasswordKind } from './rules.ts';
+import { MIN_DISTINCT, missingKinds, type PasswordKind } from './rules.ts';
 
 /*
  * The kinds of character of a password rule, in words (#275): "an
@@ -34,6 +34,10 @@ export function kindsInWords(kinds: readonly PasswordKind[]): string {
  * any (the default of accounts), the advice about a long sentence.
  */
 export function passwordHint(rule: PasswordRule): string {
+	return `${ruleHint(rule)} ${m.passwords_hint_account({ min: MIN_DISTINCT })}`;
+}
+
+function ruleHint(rule: PasswordRule): string {
 	const asked = askedKinds(rule);
 	if (asked.length === 0 && rule.minKinds === 0)
 		return m.setup_password_hint({ min: rule.minLength });

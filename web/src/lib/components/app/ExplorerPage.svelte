@@ -176,9 +176,12 @@
 	<title>{ready ? explorer.title : ''} · Orrby</title>
 </svelte:head>
 
+<!-- data-file-list: where the focus lands when the row that had it is gone (move.ts). -->
 <section
 	aria-label={files_list_label()}
-	class="relative flex min-w-0 flex-1 flex-col px-4 pt-5 max-md:pt-3"
+	data-file-list
+	tabindex="-1"
+	class="relative flex min-w-0 flex-1 flex-col px-4 pt-5 outline-none max-md:pt-3"
 	{@attach dropZone(() => zone)}
 	{@attach prefetchOnAim}
 >

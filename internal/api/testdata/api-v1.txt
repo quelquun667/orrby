@@ -1064,6 +1064,11 @@ GET /api/v1/setup/restore response .download.error.code string
 GET /api/v1/setup/restore response .download.error.confirm object nullable optional
 GET /api/v1/setup/restore response .download.error.confirm.method string
 GET /api/v1/setup/restore response .download.error.confirm.needsCode boolean
+GET /api/v1/setup/restore response .download.error.conflict object nullable optional
+GET /api/v1/setup/restore response .download.error.conflict.id string
+GET /api/v1/setup/restore response .download.error.conflict.isDir boolean
+GET /api/v1/setup/restore response .download.error.conflict.name string
+GET /api/v1/setup/restore response .download.error.conflict.size number
 GET /api/v1/setup/restore response .download.error.fields object optional
 GET /api/v1/setup/restore response .download.error.fields.* string
 GET /api/v1/setup/restore response .download.error.findings array optional
@@ -1093,6 +1098,11 @@ GET /api/v1/setup/restore response .job.error.code string
 GET /api/v1/setup/restore response .job.error.confirm object nullable optional
 GET /api/v1/setup/restore response .job.error.confirm.method string
 GET /api/v1/setup/restore response .job.error.confirm.needsCode boolean
+GET /api/v1/setup/restore response .job.error.conflict object nullable optional
+GET /api/v1/setup/restore response .job.error.conflict.id string
+GET /api/v1/setup/restore response .job.error.conflict.isDir boolean
+GET /api/v1/setup/restore response .job.error.conflict.name string
+GET /api/v1/setup/restore response .job.error.conflict.size number
 GET /api/v1/setup/restore response .job.error.fields object optional
 GET /api/v1/setup/restore response .job.error.fields.* string
 GET /api/v1/setup/restore response .job.error.findings array optional
@@ -1675,9 +1685,11 @@ PATCH /api/v1/links/{id} response .optionsLocked boolean
 PATCH /api/v1/links/{id} response .state string
 PATCH /api/v1/nodes/{id} request . object
 PATCH /api/v1/nodes/{id} request .name string nullable
+PATCH /api/v1/nodes/{id} request .onConflict string
 PATCH /api/v1/nodes/{id} request .parentId object
 PATCH /api/v1/nodes/{id} request .parentId.ID string
 PATCH /api/v1/nodes/{id} request .parentId.Set boolean
+PATCH /api/v1/nodes/{id} request .replaceId string
 PATCH /api/v1/nodes/{id} response . object
 PATCH /api/v1/nodes/{id} response .node object
 PATCH /api/v1/nodes/{id} response .node.childCount number nullable optional
@@ -3014,6 +3026,11 @@ error body .error.code string
 error body .error.confirm object nullable optional
 error body .error.confirm.method string
 error body .error.confirm.needsCode boolean
+error body .error.conflict object nullable optional
+error body .error.conflict.id string
+error body .error.conflict.isDir boolean
+error body .error.conflict.name string
+error body .error.conflict.size number
 error body .error.fields object optional
 error body .error.fields.* string
 error body .error.findings array optional
@@ -3033,6 +3050,7 @@ error confirm_by_sso
 error confirm_mismatch
 error confirm_required
 error conflict
+error conflict_changed
 error conflict_stale
 error cross_site
 error directory_unavailable

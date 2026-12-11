@@ -1,7 +1,6 @@
 import { ApiError } from '../client.ts';
 import type { AdminPasswordRules, FieldErrors, PasswordRule, PasswordRules } from '../types.ts';
 import {
-	checkPassword,
 	DEFAULT_ACCOUNT_RULE,
 	DEFAULT_LINK_RULE,
 	RULE_MIN_KINDS_HIGH,
@@ -10,6 +9,7 @@ import {
 	ruleFromDirectory
 } from '#lib/auth/rules.ts';
 import type { PasswordsApi } from '../teams/passwords.ts';
+import { mockAccountPassword } from '../mock-passwords.ts';
 import type { MockTeamsContext } from './context.ts';
 
 /*
@@ -89,7 +89,11 @@ export function mockPasswords(context: MockTeamsContext): PasswordsApi {
 		async changeOwnPassword(request) {
 			await context.delay();
 			context.signedIn();
-			const code = checkPassword(rules.accounts, request.newPassword);
+			const code = mockAccountPassword(
+				rules.accounts,
+				request.newPassword,
+				context.signedIn().username
+			);
 			if (code) throw validation({ newPassword: code });
 			if (request.currentPassword === '' || request.currentPassword === MOCK_WRONG_PASSWORD)
 				throw new ApiError(403, 'wrong_password', 'This password is not right');

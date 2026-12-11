@@ -81,7 +81,7 @@ func TestSessionClosedAdminCreateAcrossPasswordChange(t *testing.T) {
 	e := newEnv(t)
 	stolen := e.setupAdmin()
 	send := holdRequest(t, e, http.MethodPost, "/api/v1/admin/users",
-		map[string]any{"username": "mallory", "password": "mallory-password-1", "isAdmin": true}, stolen)
+		map[string]any{"username": "mallory", "password": "stolen-pass-word-1", "isAdmin": true}, stolen)
 	own := e.login("admin", adminPassword, false)
 	wantStatus(t, own, http.StatusOK)
 	wantStatus(t, e.do(http.MethodPost, "/api/v1/account/password",
@@ -104,7 +104,7 @@ func TestSessionClosedAdminWriteAcrossDemotion(t *testing.T) {
 	wantStatus(t, bobRec, http.StatusOK)
 	bob := sessionCookieOf(t, bobRec)
 	send := holdRequest(t, e, http.MethodPost, "/api/v1/admin/users",
-		map[string]any{"username": "mallory", "password": "mallory-password-1", "isAdmin": true}, bob)
+		map[string]any{"username": "mallory", "password": "stolen-pass-word-1", "isAdmin": true}, bob)
 	wantStatus(t, e.do(http.MethodPatch, userPath(bobID), map[string]any{"isAdmin": false}, withCookie(admin)), http.StatusOK)
 	rec := send()
 	wantError(t, rec, http.StatusForbidden, "forbidden")

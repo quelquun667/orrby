@@ -45,7 +45,7 @@ func TestAdminApplyEraseAsksAConfirmation(t *testing.T) {
 	e.wantError(e.apply(e.admin, e.erases(e.erase("xa", "removed"))), http.StatusForbidden, "confirm_required")
 	unchanged("erase from removed", "removed", copies)
 
-	e.want(e.do(http.MethodPost, "/api/v1/auth/confirm", `{"password":"admin-password-1"}`, e.admin),
+	e.want(e.do(http.MethodPost, "/api/v1/auth/confirm", `{"password":"owner-pass-first-1"}`, e.admin),
 		http.StatusNoContent)
 	e.want(e.apply(e.admin, e.erases(e.erase("xa", "removed"))), http.StatusOK)
 	if tableExists(t, e.db, "a_xa_items") || addonRow(t, e.db, "xa") != "" {

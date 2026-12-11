@@ -10,10 +10,12 @@ published.
 
 ## [Unreleased]
 
-### Changed
+### New
 
-- Sending a folder of many small files is faster: a small file goes in one request, and 5 files go at once instead of 3 (1,100 files, 300 MB, no proxy in front: 31 s down to 16 s). The upload panel shows the time left for the whole upload.
-- **Cancel all.** The upload panel has a **Cancel all** button while files are waiting or sending. It asks first, saying how many files are left and that the ones already uploaded stay, then stops everything that is left and ends each started upload on the server, so nothing half-written stays. A file whose last bytes had already arrived is shown as sent, not cancelled, and a small file already on its way in its first request is left to finish. On a phone the question now opens above the list. The time left is hidden when no byte has arrived for 10 seconds,, and the French text agrees with one minute or one second.
+- **Moving onto a name already there** asks, as an upload does: Replace
+  (the old item goes to the trash), Keep both ("name (2)") or Skip, with
+  Apply to all. Several checked items can be moved at once.
+- **Cancel all.** The upload panel has a **Cancel all** button while files are waiting or sending. It asks first, saying how many files are left and that the ones already uploaded stay, then stops everything that is left and ends each started upload on the server, so nothing half-written stays. A file whose last bytes had already arrived is shown as sent, not cancelled, and a small file already on its way in its first request is left to finish. On a phone the question now opens above the list. The time left is hidden when no byte has arrived for 10 seconds, and the French text agrees with one minute or one second.
 
 ### Fixed
 
@@ -25,6 +27,18 @@ published.
   refusals it left out. The refusal itself is unchanged (`403` `forbidden`),
   and now carries `"reason": "cross_origin"`.
 - **The Copy buttons work on a plain HTTP address.** On `http://<ip>:8080` or `http://orrby.local`, every Copy button (update commands, share links, access tokens, calendar and drive addresses, recovery codes) said it could not copy. They now copy there too.
+
+### Changed
+
+- **Update steps, your choice of installation**: in **Administration** >
+  **About**, three buttons, **Docker**, **Podman** and **Binary only**, choose
+  which steps are shown, starting on the detected installation. Orrby now
+  tells Podman from Docker (`install` is `podman` in `GET /admin/about`), and
+  the upgrade guide has a Podman section (not run yet).
+- A new account password can no longer contain the username, repeat a few
+  characters, or be one of the most used passwords. Passwords already set
+  keep working ([The password of an account](docs/accounts.md#the-password-of-an-account)).
+- Sending a folder of many small files is faster: a small file goes in one request, and 5 files go at once instead of 3 (1,100 files, 300 MB, no proxy in front: 31 s down to 16 s). The upload panel shows the time left for the whole upload.
 
 ## [1.7.0] - 2026-12-08
 

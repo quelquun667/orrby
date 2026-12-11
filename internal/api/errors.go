@@ -29,6 +29,9 @@ type errorDetail struct {
 	// Reason comes with restore_s3_unreachable: a storage.S3Reason word,
 	// never the service's own message.
 	Reason string `json:"reason,omitempty"`
+	// Conflict names the item that holds the name, with a move's 422
+	// validation name: taken (#96, files_move_conflict.go).
+	Conflict *conflictJSON `json:"conflict,omitempty"`
 }
 
 // maxBodyBytes caps JSON request bodies.

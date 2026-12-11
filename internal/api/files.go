@@ -670,6 +670,15 @@ func (o *optionalID) UnmarshalJSON(b []byte) error {
 type updateNodeRequest struct {
 	Name     *string    `json:"name"`
 	ParentID optionalID `json:"parentId"`
+	// OnConflict is what a move does when its name is taken in the target
+	// folder: "" or "error" refuses, "replace" or "keep_both"
+	// (files_move_conflict.go, #96).
+	OnConflict string `json:"onConflict"`
+	// ReplaceID, with "replace" only, is the id of the item the refusal
+	// named (errorDetail.Conflict): another item there now answers 409
+	// conflict_changed. Without it, "replace" trashes whatever holds the
+	// name.
+	ReplaceID string `json:"replaceId"`
 }
 
 func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
@@ -683,12 +692,28 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	switch req.OnConflict {
+	case "", "error", moveReplace, moveKeepBoth:
+	default:
+		writeValidation(w, "Some fields are invalid.", map[string]string{"onConflict": auth.FieldInvalid})
+		return
+	}
+	if req.ReplaceID != "" && req.OnConflict != moveReplace {
+		s.writeTxError(w, r, errReplaceIDAlone)
+		return
+	}
 	u := currentSession(r).user
 	var out nodeJSON
+	// replaced: an item went to the trash for "replace", in a transaction
+	// that committed; failed: the move itself did not happen then (a mounted
+	// space whose disk refused it and kept the replaced item in its trash).
+	replaced := false
+	var failed error
 	// Not cancelled with the request: in a mounted space the disk may have
 	// changed already, and the index must follow it (context.WithoutCancel).
 	err := s.withTx(context.WithoutCancel(r.Context()), func(q *store.Queries) error {
 		ctx := context.WithoutCancel(r.Context())
+		replaced, failed = false, nil
 		na, err := accessNode(ctx, q, u, chi.URLParam(r, "id"))
 		if err != nil {
 			return err
@@ -705,6 +730,11 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 			parent = req.ParentID.ID
 		}
 		renamed, moved := name != n.Name, parent != n.ParentID.String
+		choose := req.OnConflict == moveReplace || req.OnConflict == moveKeepBoth
+		if choose && !moved {
+			return errConflictNotMove
+		}
+		now := s.now()
 		in := na.Parent
 		if moved {
 			target, err := checkTarget(ctx, q, u, n, parent)
@@ -725,9 +755,24 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return fmt.Errorf("list names in %q: %w", parent, err)
 			}
+			var there *nodeAccess // the item "replace" trashes
 			if slices.Contains(names, name) {
-				return errNameTaken
+				switch {
+				case moved && req.OnConflict == moveKeepBoth:
+					name = files.UniqueName(name, n.IsDir, func(s string) bool { return slices.Contains(names, s) })
+					renamed = name != n.Name
+				case moved && req.OnConflict == moveReplace:
+					t, err := replaceTarget(ctx, q, na, in, name, req.ReplaceID)
+					if err != nil {
+						return err
+					}
+					there = &t
+				default:
+					return nameTaken(ctx, q, in, name)
+				}
 			}
+			// Everything that can refuse comes before the trash of "replace",
+			// which a mounted space does on the disk at once (#96).
 			// A rename may not give a file a type its place refuses
 			// (a.txt to a.exe, #274).
 			if renamed && !n.IsDir {
@@ -735,8 +780,26 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 					return err
 				}
 			}
-			if isMounted(na.Parent.Space) {
+			mounted := isMounted(na.Parent.Space)
+			if mounted {
+				if _, err := s.checkPlaceMounted(ctx, q, na, in, name); err != nil {
+					return err
+				}
+			}
+			if there != nil {
+				if err := s.trashLive(ctx, q, *there, u.ID, now); err != nil {
+					return err
+				}
+				replaced = true
+			}
+			if mounted {
 				if err := s.placeMounted(ctx, q, na, in, name, moved); err != nil {
+					if there != nil && !s.untrashMounted(ctx, q, *there) {
+						// The replaced item stays in the trash, on the disk
+						// as in the index; the move does not happen.
+						failed = err
+						return nil
+					}
 					return err
 				}
 			}
@@ -744,7 +807,6 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return fmt.Errorf("update node %s: %w", n.ID, err)
 			}
-			now := s.now()
 			if renamed {
 				err := recordEvent(ctx, q, nodeEvent{Node: updated, Type: "rename",
 					OldName: sql.NullString{String: n.Name, Valid: true}, UserID: u.ID, At: now})
@@ -764,6 +826,12 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 		out, err = nodeWithCount(ctx, q, in, n)
 		return err
 	})
+	if err == nil && replaced {
+		s.storageMemo.forget(u.ID) // after the commit, as trashNode does
+	}
+	if err == nil {
+		err = failed
+	}
 	if err == nil {
 		err = s.markLinked(r.Context(), u.ID, []*nodeJSON{&out})
 	}
@@ -816,27 +884,7 @@ func (s *Server) trashNode(w http.ResponseWriter, r *http.Request) {
 		if err := canChangeNode(na); err != nil {
 			return err
 		}
-		sub, _, err := liveSubtree(ctx, q, na)
-		if err != nil {
-			return err
-		}
-		ids := make([]string, len(sub))
-		for i, n := range sub {
-			ids[i] = n.ID
-		}
-		now := s.now()
-		batch := uuid.NewString()
-		err = setDeletedAt(ctx, q, ids, sql.NullInt64{Int64: now.Unix(), Valid: true},
-			sql.NullString{String: batch, Valid: true})
-		if err != nil {
-			return err
-		}
-		if isMounted(na.Parent.Space) {
-			if err := s.trashMounted(ctx, q, na, batch); err != nil {
-				return err
-			}
-		}
-		return recordEvent(ctx, q, nodeEvent{Node: na.Node, Type: "delete", UserID: u.ID, At: now})
+		return s.trashLive(ctx, q, na, u.ID, s.now())
 	})
 	if err != nil {
 		s.writeTxError(w, r, err)
@@ -844,6 +892,33 @@ func (s *Server) trashNode(w http.ResponseWriter, r *http.Request) {
 	}
 	s.storageMemo.forget(u.ID) // the Storage page trashes, then reads its numbers again
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// trashLive puts a live node and every live node under it in the trash as
+// one batch, in the caller's transaction, once liveSubtree has checked that
+// the caller may change each of them: DELETE /nodes/{id}, and "replace" in a
+// move (replaceTarget). The caller checked canChangeNode.
+func (s *Server) trashLive(ctx context.Context, q *store.Queries, na nodeAccess, userID int64, now time.Time) error {
+	sub, _, err := liveSubtree(ctx, q, na)
+	if err != nil {
+		return err
+	}
+	ids := make([]string, len(sub))
+	for i, n := range sub {
+		ids[i] = n.ID
+	}
+	batch := uuid.NewString()
+	err = setDeletedAt(ctx, q, ids, sql.NullInt64{Int64: now.Unix(), Valid: true},
+		sql.NullString{String: batch, Valid: true})
+	if err != nil {
+		return err
+	}
+	if isMounted(na.Parent.Space) {
+		if err := s.trashMounted(ctx, q, na, batch); err != nil {
+			return err
+		}
+	}
+	return recordEvent(ctx, q, nodeEvent{Node: na.Node, Type: "delete", UserID: userID, At: now})
 }
 
 // liveSubtree returns a live node and the live nodes under it, parents
