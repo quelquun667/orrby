@@ -13,10 +13,10 @@ published.
 ### Changed
 
 - **Update steps, your choice of installation**: in **Administration** >
-  **About**, two buttons, **Docker** and **Binary only**, choose which steps
-  are shown (the detected installation first), and a box **Show sudo in the
-  commands** takes `sudo` out of what is shown and copied. The setup code step
-  has the same box, and the browser remembers it.
+  **About**, three buttons, **Docker**, **Podman** and **Binary only**, choose
+  which steps are shown, starting on the detected installation. Orrby now
+  tells Podman from Docker (`install` is `podman` in `GET /admin/about`), and
+  the upgrade guide has a Podman section (not run yet).
 
 ## [1.7.0] - 2026-12-08
 
