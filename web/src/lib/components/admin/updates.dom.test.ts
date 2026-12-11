@@ -72,7 +72,6 @@ afterEach(() => {
 	document.body.innerHTML = '';
 	session.user = null;
 	session.update = null;
-	localStorage.clear();
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 });

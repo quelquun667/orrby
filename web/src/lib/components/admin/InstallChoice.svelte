@@ -3,10 +3,10 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.ts';
 
-	type Install = 'docker' | 'binary';
+	type Install = 'docker' | 'podman' | 'binary';
 
 	/*
-	 * The choice between the Docker steps and the binary steps: a group of two
+	 * The choice between the Docker steps and the binary steps: a group of three
 	 * radio buttons. One stop for Tab (the chosen one), the arrows move and
 	 * choose, with a visible focus. The detected installation carries a small
 	 * mention.
@@ -19,30 +19,34 @@
 
 	const OPTIONS: { id: Install; name: () => string }[] = [
 		{ id: 'docker', name: () => m.updates_install_docker() },
+		{ id: 'podman', name: () => m.updates_install_podman() },
 		{ id: 'binary', name: () => m.updates_install_binary() }
 	];
 
 	let buttons: Record<Install, HTMLButtonElement | undefined> = $state({
 		docker: undefined,
+		podman: undefined,
 		binary: undefined
 	});
 
 	async function onkeydown(event: KeyboardEvent) {
+		const ids = OPTIONS.map((o) => o.id);
+		const at = ids.indexOf(value);
 		let next: Install | null = null;
 		switch (event.key) {
 			case 'ArrowRight':
 			case 'ArrowDown':
-				next = value === 'docker' ? 'binary' : 'docker';
+				next = ids[(at + 1) % ids.length];
 				break;
 			case 'ArrowLeft':
 			case 'ArrowUp':
-				next = value === 'binary' ? 'docker' : 'binary';
+				next = ids[(at + ids.length - 1) % ids.length];
 				break;
 			case 'Home':
-				next = 'docker';
+				next = ids[0];
 				break;
 			case 'End':
-				next = 'binary';
+				next = ids[ids.length - 1];
 				break;
 		}
 		if (!next) return;

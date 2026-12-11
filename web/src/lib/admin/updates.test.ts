@@ -2,14 +2,14 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
 	archiveArch,
+	backupUrl,
 	binarySteps,
 	docUrl,
 	dockerSteps,
 	isRelease,
 	noticeOf,
-	shownCommand,
-	textParts,
-	withoutSudo
+	podmanSteps,
+	textParts
 } from './updates.ts';
 import type { AdminUpdates } from '#lib/api/types.ts';
 
@@ -23,7 +23,11 @@ const docs = ['upgrade.md', 'installation.md']
 
 describe('the update steps', () => {
 	it('repeat the documentation, line by line', () => {
-		const steps = [...dockerSteps('1.2.0'), ...binarySteps('1.2.0', 'amd64')];
+		const steps = [
+			...dockerSteps('1.2.0'),
+			...podmanSteps('1.2.0'),
+			...binarySteps('1.2.0', 'amd64')
+		];
 		const lines = steps
 			.flatMap((step) => step.command?.split('\n') ?? [])
 			// The values filled in: the doc writes the version and the processor as examples.
@@ -98,38 +102,43 @@ describe('the update steps', () => {
 	});
 });
 
-describe('the commands without sudo', () => {
-	it('take sudo from the start of a line and after |, &&, || and ;', () => {
-		expect(withoutSudo('sudo systemctl stop orrby')).toBe('systemctl stop orrby');
-		expect(withoutSudo('echo a | sudo tee /x')).toBe('echo a | tee /x');
-		expect(withoutSudo('cd /x && sudo make install')).toBe('cd /x && make install');
-		expect(withoutSudo('a || sudo b; sudo c')).toBe('a || b; c');
-		expect(withoutSudo('a\n\tsudo b\nsudo c')).toBe('a\n\tb\nc');
+describe('the Podman steps', () => {
+	/** The lines of the code blocks of "With Podman" in docs/upgrade.md, whole. */
+	function podmanSection(): string[] {
+		const page = readFileSync(new URL('../../../../docs/upgrade.md', import.meta.url), 'utf8');
+		const start = page.indexOf('### With Podman');
+		const end = page.indexOf('\n### ', start + 1);
+		expect(start).toBeGreaterThan(-1);
+		return page
+			.slice(start, end)
+			.split('```sh\n')
+			.slice(1)
+			.flatMap((block) => block.split('```')[0].split('\n'))
+			.filter((line) => line !== '');
+	}
+
+	it('are the Docker ones with the Podman commands', () => {
+		const ids = (steps: { id: string }[]) => steps.map((s) => s.id);
+		expect(ids(podmanSteps('1.2.0'))).toEqual(ids(dockerSteps('1.2.0')));
+		expect(podmanSteps('1.2.0').map((s) => s.command)).toEqual([
+			undefined,
+			'export ORRBY_IMAGE_TAG=1.2.0',
+			'podman compose pull\npodman compose up -d',
+			"podman logs orrby | grep 'database ready'"
+		]);
 	});
 
-	it('leave the other words alone', () => {
-		for (const text of [
-			'pseudo -x',
-			'echo sudo',
-			'sudoedit /etc/x',
-			'docker compose pull',
-			'journalctl -u orrby'
-		]) {
-			expect(withoutSudo(text), text).toBe(text);
-		}
+	it('repeat the lines of the "With Podman" section of the documentation, whole', () => {
+		const lines = podmanSection();
+		const commands = podmanSteps('1.2.0')
+			.flatMap((s) => s.command?.split('\n') ?? [])
+			.map((line) => line.replace(/^export ORRBY_IMAGE_TAG=1\.2\.0$/, 'export ORRBY_IMAGE_TAG=<new version>'));
+		expect(commands).toHaveLength(4);
+		for (const line of commands) expect(lines, line).toContain(line);
 	});
 
-	it('change none of the update steps when sudo is shown, and only sudo when it is not', () => {
-		const steps = [...dockerSteps('1.2.0'), ...binarySteps('1.2.0', 'amd64')];
-		for (const step of steps) {
-			if (!step.command) continue;
-			expect(shownCommand(step.command, true)).toBe(step.command);
-			const plain = shownCommand(step.command, false);
-			expect(plain).not.toContain('sudo');
-			expect(plain).toBe(step.command.replaceAll('sudo ', ''));
-		}
-		expect(binarySteps('1.2.0', 'amd64').some((s) => s.command?.includes('sudo '))).toBe(true);
-		const install = binarySteps('1.2.0', 'amd64')[2].command!;
-		expect(shownCommand(install, false)).toBe(install.replaceAll('sudo ', ''));
+	it('send the back-up link to the page of Docker', () => {
+		expect(backupUrl('podman', '1.2.0')).toBe(backupUrl('docker', '1.2.0'));
+		expect(backupUrl('binary', '1.2.0')).not.toBe(backupUrl('docker', '1.2.0'));
 	});
 });

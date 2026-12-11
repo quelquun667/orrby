@@ -196,17 +196,34 @@ func later(a, b time.Time) time.Time {
 	return a
 }
 
-// InstallDocker is the install kind of the published image, whose
-// Dockerfile sets ORRBY_INSTALL=docker; anything else is InstallBinary.
+// The install kinds: InstallDocker is the published image run by Docker (its
+// Dockerfile sets ORRBY_INSTALL=docker), InstallPodman the same image run by
+// Podman, anything else InstallBinary.
 const (
 	InstallDocker = "docker"
+	InstallPodman = "podman"
 	InstallBinary = "binary"
 )
 
-// InstallKind reads ORRBY_INSTALL.
+// InstallKind reads the kind: docker and podman as they are, anything else
+// is InstallBinary.
 func InstallKind(env string) string {
-	if env == InstallDocker {
-		return InstallDocker
+	switch env {
+	case InstallDocker, InstallPodman:
+		return env
 	}
 	return InstallBinary
+}
+
+// DetectInstall is the kind of this run, from ORRBY_INSTALL (env), the
+// container variable (`container=podman` under Podman) and whether
+// /run/.containerenv exists (Podman writes it in its containers, Docker does
+// not). The image sets ORRBY_INSTALL=docker whichever engine runs it: with
+// that, either sign of Podman makes it podman.
+func DetectInstall(env, container string, containerenvFile bool) string {
+	kind := InstallKind(env)
+	if kind == InstallDocker && (container == "podman" || containerenvFile) {
+		return InstallPodman
+	}
+	return kind
 }

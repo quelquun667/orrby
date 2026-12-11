@@ -2084,8 +2084,8 @@ export interface AdminUpdates {
 	/** The last request failed: why ("" when it succeeded); `errorStatus` for `status`. */
 	error: '' | UpdateError;
 	errorStatus: number;
-	/** How Orrby is installed: `docker` (the published image) or `binary`. */
-	install: 'docker' | 'binary';
+	/** How Orrby is installed: `docker` or `podman` (the published image, run by that engine), or `binary`. */
+	install: 'docker' | 'podman' | 'binary';
 	/** The processor (Go's GOARCH: amd64, arm64), for the archive to download. */
 	arch: string;
 }

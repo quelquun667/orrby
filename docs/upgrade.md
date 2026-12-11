@@ -367,7 +367,7 @@ To go back to 0.1.0: 0.1.0 refuses a database at schema 25 and changes nothing (
 
 ## Upgrade
 
-From 1.2.0, Orrby tells administrators when a new version is out: once a day it asks GitHub for the number of the latest release, and when it is newer than the one running, a banner shows at the top of Administration and a dot on its menu entry. Administration, About, **Updates** gives the new version, a link to what changed and the steps below for the way Orrby is installed (Docker Compose, or the binary with systemd), each command with a copy button. Orrby never updates itself. To turn the check off, untick **Check every day for a new version** in Administration, About, then **Save**: Orrby then makes no request at all, and the notice goes. What the request sends: see [Installation](installation.md#what-orrby-sends-out).
+From 1.2.0, Orrby tells administrators when a new version is out: once a day it asks GitHub for the number of the latest release, and when it is newer than the one running, a banner shows at the top of Administration and a dot on its menu entry. Administration, About, **Updates** gives the new version, a link to what changed and the steps below for the way Orrby is installed (Docker Compose, Podman, or the binary with systemd), each command with a copy button, and a choice of the other ways above them. Orrby never updates itself. To turn the check off, untick **Check every day for a new version** in Administration, About, then **Save**: Orrby then makes no request at all, and the notice goes. What the request sends: see [Installation](installation.md#what-orrby-sends-out).
 
 1. Back up first (see [Back up and restore](backup-restore.md)), and note the version you run now: that is the tag to go back to. Orrby writes it in its log when it starts, and shows it in Administration, About (the same page gives the data folder and the schema number of the database, which "Read the logs" below also explains):
 
@@ -405,6 +405,29 @@ From 1.2.0, Orrby tells administrators when a new version is out: once a day it 
    The copy is named `orrby-<old schema>-to-<new schema>-<UTC date and time>.db`. The schema your database is at is the `schema_version` of the `database ready` line, at every start (`docker logs orrby | grep 'database ready'`). Orrby keeps the last 3 copies, plus the one taken before the update in progress. Each migration is applied whole or not at all, but an update that runs several keeps the ones that succeeded before the one that failed. The server does not start, the log says why and names the copy, and the copy is still there. An older version of Orrby then refuses the partly migrated database: to run it again, restore the copy (see "Roll back").
 
 An update that does not change the schema takes no copy. These copies only protect the database, in the same volume: they do not replace the backup of step 1.
+
+### With Podman
+
+Not run yet: these commands were written from the Docker ones and have not been run on a machine with Podman (a rootless Podman with `podman compose` and the `deploy/docker-compose.yml` of the release). This note is replaced by the date of the check and what was run when it is done.
+
+The image and the volume are the same as with Docker, so the back-up and the roll back are the same too ([Back up and restore](backup-restore.md)). Orrby knows it runs under Podman when the image is run by Podman (`container=podman`, or the file `/run/.containerenv` in the container): Administration, About then shows **Podman** as the detected installation. In the folder of `docker-compose.yml`. It takes `latest` by default; if you set `ORRBY_IMAGE_TAG`, change it first, in your shell or in the `.env` file next to `docker-compose.yml`:
+
+```sh
+export ORRBY_IMAGE_TAG=<new version>
+```
+
+Then pull the new image and restart:
+
+```sh
+podman compose pull
+podman compose up -d
+```
+
+Read the log (the line `database ready` gives the schema of the database, as in step 3 above):
+
+```sh
+podman logs orrby | grep 'database ready'
+```
 
 ### Without Docker (binary and systemd)
 

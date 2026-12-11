@@ -296,8 +296,9 @@ func Run(ctx context.Context, o Options) (err error) {
 		Tools:          toolsClient,
 		Tasks:          taskQueue,
 		Updates:        updates,
-		// The published image sets ORRBY_INSTALL=docker (Dockerfile).
-		Install: os.Getenv("ORRBY_INSTALL"),
+		// The published image sets ORRBY_INSTALL=docker (Dockerfile); Podman
+		// runs it too, and says so by `container=podman` and /run/.containerenv.
+		Install: update.DetectInstall(os.Getenv("ORRBY_INSTALL"), os.Getenv("container"), fileExists("/run/.containerenv")),
 		Restore: api.RestoreOptions{BackupDir: cfg.BackupDir, Done: askRestart},
 	})
 	if err != nil {
@@ -500,4 +501,11 @@ func memoryLimit(logger *slog.Logger, heavyJobs int) int64 {
 		"preview_memory", sysmem.PreviewMemory(total), "preview_max_pixels", sysmem.MaxPixels(total),
 		"heavy_jobs", heavyJobs)
 	return total
+}
+
+// fileExists tells whether a file or folder is there (a Podman container has
+// /run/.containerenv; see update.DetectInstall).
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
