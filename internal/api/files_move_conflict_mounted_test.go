@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/quelquun667/orrby/internal/space"
@@ -18,10 +19,17 @@ import (
 // it back. After each failure the index and the disk say the same thing.
 
 // moveFaultSpace is the fake mounted space whose Move, and Restore, can
-// fail.
+// fail. It counts the items sent to the .trash: a refusal must not touch
+// the disk, even when what it moved goes back.
 type moveFaultSpace struct {
 	*fakeSpace
 	failMove, failRestore bool
+	trashes               atomic.Int32
+}
+
+func (s *moveFaultSpace) Trash(ctx context.Context, r space.Ref, batch string) (space.Ref, error) {
+	s.trashes.Add(1)
+	return s.fakeSpace.Trash(ctx, r, batch)
 }
 
 func (s *moveFaultSpace) Move(ctx context.Context, r space.Ref, dir space.Ref, name string) (space.Ref, error) {
@@ -122,6 +130,19 @@ func TestMoveConflictMountedChecksBeforeTheTrash(t *testing.T) {
 			wantError(t, rec, c.status, c.code)
 			mm.wantInPlace(there, "Dest/"+c.name)
 			mm.wantInPlace(mm.mine, "x.txt")
+			// No trace: the replaced item was never sent to the trash and back, and
+			// the index has no entry for it in the trash nor in its history.
+			if n := mm.sp.trashes.Load(); n != 0 {
+				t.Errorf("%d items sent to the .trash on the disk, want 0", n)
+			}
+			if n := mm.count(`SELECT count(*) FROM node_events WHERE type IN ('delete', 'move') AND node_id IN (?, ?)`, there, mm.mine); n != 0 {
+				t.Errorf("%d delete or move events, want 0", n)
+			}
+			rec = mm.do(http.MethodGet, "/api/v1/trash", nil, withCookie(mm.adminC))
+			wantStatus(t, rec, http.StatusOK)
+			if items := decodeAs[trashBody](t, rec).Items; len(items) != 0 {
+				t.Errorf("trash list: %d items, want 0", len(items))
+			}
 			if left := trashEntries(mm.mountEnv, "ent"); len(left) != 0 {
 				t.Errorf("left in .trash: %v", left)
 			}

@@ -167,6 +167,11 @@ func replaceTarget(ctx context.Context, q *store.Queries, moving nodeAccess, in 
 	if there.Node.ID == moving.Node.ID || slices.ContainsFunc(moving.Parent.Path, inIt) {
 		return nodeAccess{}, errReplaceOwnFolder
 	}
+	// canChangeNode(there) asks for the right on the folder (the caller's move
+	// into it needs it already) and on the item itself, which trashLive checks
+	// again as the top of canChangeSubtree: no case is refused by this call
+	// alone (the mutation that removes it survives), it is kept as the plain
+	// reading of "may trash this item", before trashLive reads the subtree.
 	if err := canChangeNode(there); err != nil {
 		return nodeAccess{}, err
 	}
