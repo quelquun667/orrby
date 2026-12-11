@@ -54,6 +54,8 @@
 	const leaving = $derived(files.isLeaving(entry.id));
 	// Cut, waiting for a Paste (Orrby's clipboard): half strength, and said to screen readers.
 	const cut = $derived(clipboard.isCut(entry.id));
+	// aria-description (ARIA 1.3) is not in the element types yet: spread, not written as an attribute.
+	const cutNote = $derived(cut ? { 'aria-description': clip_menu_cut_flag() } : {});
 	const arrived = $derived(files.arrivedId === entry.id);
 	const now = new Date();
 	const isFolder = $derived(entry.kind === 'folder');
@@ -174,14 +176,13 @@
 	aria-setsize={count}
 >
 	{#if layout === 'rows'}
-		<!-- svelte-ignore a11y_role_supports_aria_props_implicit -->
 		<button
 			type="button"
 			aria-pressed={selected}
 			data-file-row
 			tabindex={tabbable ? 0 : -1}
 			data-entry-id={entry.id}
-			aria-description={cut ? clip_menu_cut_flag() : undefined}
+			{...cutNote}
 			data-drop={dropTarget}
 			onclick={(event) => pick(entry.id, event)}
 			ondblclick={open}
@@ -236,14 +237,13 @@
 			</span>
 		</button>
 	{:else}
-		<!-- svelte-ignore a11y_role_supports_aria_props_implicit -->
 		<button
 			type="button"
 			aria-pressed={selected}
 			data-file-row
 			tabindex={tabbable ? 0 : -1}
 			data-entry-id={entry.id}
-			aria-description={cut ? clip_menu_cut_flag() : undefined}
+			{...cutNote}
 			data-drop={dropTarget}
 			onclick={(event) => pick(entry.id, event)}
 			ondblclick={open}

@@ -46,7 +46,12 @@
 		aria-label={clip_bar_label()}
 		class="ui-enter fixed right-[5.5rem] bottom-5 left-4 z-30 flex min-h-14 items-center gap-1 rounded-xl border bg-card ps-3 pe-1 shadow-overlay md:hidden"
 	>
-		<span class="min-w-0 flex-1 truncate text-sm font-semibold" role="status">{label}</span>
+		<span
+			class="line-clamp-2 min-w-0 flex-1 text-sm leading-tight font-semibold break-words"
+			role="status"
+		>
+			{label}
+		</span>
 		<Button variant="ghost" class="h-11 px-2.5" onclick={paste}>
 			<ClipboardPasteIcon aria-hidden="true" />
 			{clip_bar_paste()}

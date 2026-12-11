@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyMenuItems, keepsBrowserMenu, shortcutHint } from './empty-menu.ts';
+import { emptyMenuItems, keepsBrowserMenu, pasteBarShown, shortcutHint } from './empty-menu.ts';
 
 const keys = (items: { key: string }[]) => items.map((item) => item.key);
 
@@ -50,6 +50,20 @@ describe('shortcutHint', () => {
 		expect(shortcutHint('C', 'Linux x86_64')).toBe('Ctrl+C');
 		expect(shortcutHint('X', 'Win32')).toBe('Ctrl+X');
 		expect(shortcutHint('C', 'MacIntel')).toBe('⌘C');
+	});
+});
+
+describe('pasteBarShown', () => {
+	const base = { clipCount: 2, inCollection: false, canWrite: true };
+
+	it('shows the bar when Orrby holds something and a folder that can be written is open', () => {
+		expect(pasteBarShown(base)).toBe(true);
+	});
+
+	it('hides it with nothing to paste, in a collection, or without the right to write', () => {
+		expect(pasteBarShown({ ...base, clipCount: 0 })).toBe(false);
+		expect(pasteBarShown({ ...base, inCollection: true })).toBe(false);
+		expect(pasteBarShown({ ...base, canWrite: false })).toBe(false);
 	});
 });
 

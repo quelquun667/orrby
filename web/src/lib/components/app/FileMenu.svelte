@@ -133,13 +133,17 @@
 	<ContextMenu.Item onSelect={() => clipboard.copy(clipEntries)}>
 		<CopyIcon aria-hidden="true" />
 		{clip_menu_copy()}
-		<ContextMenu.Shortcut>{shortcutHint('C', platform)}</ContextMenu.Shortcut>
+		<ContextMenu.Shortcut class="max-md:hidden">
+			{shortcutHint('C', platform)}
+		</ContextMenu.Shortcut>
 	</ContextMenu.Item>
 	{#if explorer.mayChange}
 		<ContextMenu.Item onSelect={() => clipboard.cut(clipEntries)}>
 			<ScissorsIcon aria-hidden="true" />
 			{clip_menu_cut()}
-			<ContextMenu.Shortcut>{shortcutHint('X', platform)}</ContextMenu.Shortcut>
+			<ContextMenu.Shortcut class="max-md:hidden">
+				{shortcutHint('X', platform)}
+			</ContextMenu.Shortcut>
 		</ContextMenu.Item>
 	{/if}
 	{#if pasteable}
