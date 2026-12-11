@@ -1,4 +1,5 @@
 <script lang="ts">
+	import CheckIcon from '@lucide/svelte/icons/check';
 	import { tick } from 'svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.ts';
@@ -14,14 +15,18 @@
 	let {
 		value = $bindable(),
 		detected,
-		label
-	}: { value: Install; detected: Install; label: string } = $props();
+		label,
+		controls
+	}: { value: Install; detected: Install; label: string; controls?: string } = $props();
 
 	const OPTIONS: { id: Install; name: () => string }[] = [
 		{ id: 'docker', name: () => m.updates_install_docker() },
 		{ id: 'podman', name: () => m.updates_install_podman() },
 		{ id: 'binary', name: () => m.updates_install_binary() }
 	];
+
+	// A value no button has (a newer server): the first stays reachable by Tab.
+	const known = $derived(OPTIONS.some((o) => o.id === value));
 
 	let buttons: Record<Install, HTMLButtonElement | undefined> = $state({
 		docker: undefined,
@@ -57,13 +62,13 @@
 	}
 </script>
 
-<div role="radiogroup" aria-label={label} class="flex flex-wrap gap-2" data-install-choice>
+<div role="radiogroup" aria-label={label} class="flex flex-wrap gap-2" aria-controls={controls} data-install-choice>
 	{#each OPTIONS as option (option.id)}
 		<button
 			type="button"
 			role="radio"
 			aria-checked={value === option.id}
-			tabindex={value === option.id ? 0 : -1}
+			tabindex={value === option.id || (!known && option.id === OPTIONS[0].id) ? 0 : -1}
 			data-install={option.id}
 			bind:this={buttons[option.id]}
 			class={cn(
@@ -73,6 +78,9 @@
 			onclick={() => (value = option.id)}
 			{onkeydown}
 		>
+			{#if value === option.id}
+				<CheckIcon class="size-4" aria-hidden="true" data-checked />
+			{/if}
 			{option.name()}
 			{#if detected === option.id}
 				<span class="text-xs font-normal text-muted-foreground" data-detected>

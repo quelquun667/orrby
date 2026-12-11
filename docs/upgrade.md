@@ -410,7 +410,9 @@ An update that does not change the schema takes no copy. These copies only prote
 
 Not run yet: these commands were written from the Docker ones and have not been run on a machine with Podman (a rootless Podman with `podman compose` and the `deploy/docker-compose.yml` of the release). This note is replaced by the date of the check and what was run when it is done.
 
-The image and the volume are the same as with Docker, so the back-up and the roll back are the same too ([Back up and restore](backup-restore.md)). Orrby knows it runs under Podman when the image is run by Podman (`container=podman`, or the file `/run/.containerenv` in the container): Administration, About then shows **Podman** as the detected installation. In the folder of `docker-compose.yml`. It takes `latest` by default; if you set `ORRBY_IMAGE_TAG`, change it first, in your shell or in the `.env` file next to `docker-compose.yml`:
+The image and the volume are the same as with Docker, so the back-up and the roll back are the same too ([Back up and restore](backup-restore.md)). Orrby knows it runs under Podman when the image is run by Podman (`container=podman`, or the file `/run/.containerenv` in the container): Administration, About then shows **Podman** as the detected installation.
+
+Go to the folder of `docker-compose.yml`. The file takes `latest` by default; if you set `ORRBY_IMAGE_TAG`, change it first, in your shell or in the `.env` file next to `docker-compose.yml`:
 
 ```sh
 export ORRBY_IMAGE_TAG=<new version>

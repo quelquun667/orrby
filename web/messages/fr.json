@@ -3854,7 +3854,7 @@
 	"updates_install_podman": "Podman",
 	"updates_install_binary": "Programme seul",
 	"updates_install_choice": "Installation à mettre à jour",
-	"updates_detected_mark": "détectée",
+	"updates_detected_mark": "détecté",
 	"updates_backup_link": "Sauvegarder et restaurer",
 	"updates_step_backup": "Sauvegardez d’abord :",
 	"updates_step_tag": "Si vous avez fixé une version avec ORRBY_IMAGE_TAG, dans votre shell ou dans le fichier .env, changez-la d’abord ; sinon, passez à l’étape suivante. docker-compose.yml prend latest par défaut :",

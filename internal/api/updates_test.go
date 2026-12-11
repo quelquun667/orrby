@@ -184,9 +184,9 @@ func TestUpdatesUnreleasedBuild(t *testing.T) {
 	}
 }
 
-// A build made by make carries the tag's v ("v1.1.0"): the pages say 1.1.0.
 // The image run by Podman is told apart from the one run by Docker: the
-// `install` of GET /admin/about is the kind the app gives (update.DetectInstall).
+// `install` of GET /admin/about is the kind the app gives (update.DetectInstall):
+// this test proves the normalisation of the value, not the detection.
 func TestUpdatesInstallKinds(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
 		{"docker", "docker"}, {"podman", "podman"}, {"", "binary"}, {"k8s", "binary"},
@@ -203,6 +203,7 @@ func TestUpdatesInstallKinds(t *testing.T) {
 	}
 }
 
+// A build made by make carries the tag's v ("v1.1.0"): the pages say 1.1.0.
 func TestUpdatesCurrentHasNoLeadingV(t *testing.T) {
 	e := newEnv(t, func(o *Options) { o.Version = "v1.1.0" })
 	admin := e.setupAdmin()

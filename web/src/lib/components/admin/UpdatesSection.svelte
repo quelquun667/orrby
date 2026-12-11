@@ -5,6 +5,7 @@
 	import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
 	import { onDestroy, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { copyText } from '#lib/clipboard.ts';
 	import {
 		backupUrl,
 		binarySteps,
@@ -126,15 +127,14 @@
 	let copied = $state<string | null>(null);
 	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 	async function copy(id: string, command: string) {
-		try {
-			await navigator.clipboard.writeText(command);
+		if (await copyText(command)) {
 			copied = id;
 			toast.success(m.addons_tools_copied());
 			clearTimeout(copiedTimer);
 			copiedTimer = setTimeout(() => {
 				copied = null;
 			}, 2000);
-		} catch {
+		} else {
 			toast.error(m.addons_tools_copy_failed());
 		}
 	}
@@ -209,7 +209,7 @@
 <!-- The links of this section go to GitHub (the release, the documentation at its tag). -->
 <!-- eslint-disable svelte/no-navigation-without-resolve -->
 {#snippet steps(kind: Install)}
-	<ol class="flex flex-col gap-3" data-steps={kind}>
+	<ol id="updates-steps" class="flex flex-col gap-3" data-steps={kind}>
 		{#each stepsOf(kind) as step, i (step.id)}
 			<li class="flex flex-col gap-2">
 				<p>
@@ -333,6 +333,7 @@
 				bind:value={chosen}
 				detected={updates.install}
 				label={m.updates_install_choice()}
+				controls="updates-steps"
 			/>
 			{@render steps(chosen)}
 			<a

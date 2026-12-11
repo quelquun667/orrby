@@ -10,6 +10,10 @@ published.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Copy buttons work on a plain HTTP address.** On `http://<ip>:8080` or `http://orrby.local`, every Copy button (update commands, share links, access tokens, calendar and drive addresses, recovery codes) said it could not copy. They now copy there too.
+
 ### Changed
 
 - **Update steps, your choice of installation**: in **Administration** >
@@ -368,7 +372,7 @@ before sensitive actions, and fixes many things found while checking it.
 - **Components and WebDAV**: a component can no longer set a cookie or clear
   the site's data; a page stored in a space no longer runs through the drive;
   a WebDAV upload under about 16 KB per second is cut. `orrby install`, `orrby
-  list` and Save on Components no longer wait 5 s without the Tools container.
+list` and Save on Components no longer wait 5 s without the Tools container.
 
 ### Upgrade
 

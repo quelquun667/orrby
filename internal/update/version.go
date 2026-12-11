@@ -227,3 +227,9 @@ func DetectInstall(env, container string, containerenvFile bool) string {
 	}
 	return kind
 }
+
+// DetectInstallFrom reads the three signs of DetectInstall from the host:
+// getenv gives a variable (os.Getenv), exists tells whether a file is there.
+func DetectInstallFrom(getenv func(string) string, exists func(string) bool) string {
+	return DetectInstall(getenv("ORRBY_INSTALL"), getenv("container"), exists("/run/.containerenv"))
+}

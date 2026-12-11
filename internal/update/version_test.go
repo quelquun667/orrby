@@ -187,3 +187,34 @@ func TestDetectInstall(t *testing.T) {
 		}
 	}
 }
+
+// DetectInstallFrom reads ORRBY_INSTALL, container and /run/.containerenv
+// from the host, and nothing else.
+func TestDetectInstallFrom(t *testing.T) {
+	cases := []struct {
+		name string
+		vars map[string]string
+		file bool
+		want string
+	}{
+		{"image on Docker", map[string]string{"ORRBY_INSTALL": "docker"}, false, InstallDocker},
+		{"image, container=podman", map[string]string{"ORRBY_INSTALL": "docker", "container": "podman"}, false, InstallPodman},
+		{"image, /run/.containerenv", map[string]string{"ORRBY_INSTALL": "docker"}, true, InstallPodman},
+		{"podman set by hand", map[string]string{"ORRBY_INSTALL": "podman"}, false, InstallPodman},
+		{"binary with the signs", map[string]string{"container": "podman"}, true, InstallBinary},
+		{"nothing", nil, false, InstallBinary},
+	}
+	for _, c := range cases {
+		var asked []string
+		got := DetectInstallFrom(
+			func(k string) string { return c.vars[k] },
+			func(p string) bool { asked = append(asked, p); return c.file && p == "/run/.containerenv" },
+		)
+		if got != c.want {
+			t.Errorf("%s: DetectInstallFrom = %q, want %q", c.name, got, c.want)
+		}
+		if len(asked) != 1 || asked[0] != "/run/.containerenv" {
+			t.Errorf("%s: files looked at = %v, want /run/.containerenv", c.name, asked)
+		}
+	}
+}

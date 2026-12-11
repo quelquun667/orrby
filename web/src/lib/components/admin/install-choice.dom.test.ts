@@ -95,6 +95,23 @@ describe('the choice of installation', () => {
 		expect(radio('binary').getAttribute('tabindex')).toBe('-1');
 	});
 
+	it('keeps the group reachable by Tab when the value is unknown', () => {
+		section({ ...available, install: 'k8s' as AdminUpdates['install'] });
+		expect(radio('docker').getAttribute('tabindex')).toBe('0');
+		expect(radio('podman').getAttribute('tabindex')).toBe('-1');
+		expect(radio('binary').getAttribute('tabindex')).toBe('-1');
+	});
+
+	it('names the block of steps it controls and marks the chosen one with a check', () => {
+		section({ ...available, install: 'podman' });
+		const id = document.querySelector('[role="radiogroup"]')!.getAttribute('aria-controls');
+		expect(id).toBeTruthy();
+		expect(document.getElementById(id!)).toBe(document.querySelector('[data-steps="podman"]'));
+		for (const kind of KINDS) {
+			expect(radio(kind).querySelector('[data-checked]') !== null).toBe(kind === 'podman');
+		}
+	});
+
 	it('changes with the arrows, moving the focus and showing the other steps', async () => {
 		section(available);
 		radio('docker').focus();
