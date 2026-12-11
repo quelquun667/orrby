@@ -10,6 +10,7 @@
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import { tick, type Component } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { copyText } from '#lib/clipboard.ts';
 	import { api } from '#lib/api/index.ts';
 	import type { ShareLink } from '#lib/api/types.ts';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
@@ -91,12 +92,10 @@
 	async function copy(link: ShareLink) {
 		try {
 			const { url } = await api.linkUrl(link.id);
-			await navigator.clipboard.writeText(url);
-			toast(m.share_copied());
+			if (await copyText(url)) toast(m.share_copied());
+			else toast.error(m.share_copy_failed());
 		} catch (error) {
-			toast.error(
-				error instanceof DOMException ? m.share_copy_failed() : copyErrorMessage(error)
-			);
+			toast.error(copyErrorMessage(error));
 		}
 	}
 

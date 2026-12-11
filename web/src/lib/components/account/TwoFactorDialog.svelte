@@ -7,6 +7,7 @@
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import { tick } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { copyText } from '#lib/clipboard.ts';
 	import { api, ApiError } from '#lib/api/index.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import type { TwoFactorSetup } from '#lib/api/types.ts';
@@ -186,12 +187,8 @@
 	}
 
 	async function copy() {
-		try {
-			await navigator.clipboard.writeText(codes.join('\n'));
-			copied = true;
-		} catch {
-			// No clipboard here (plain HTTP): the codes stay on screen to write down.
-		}
+		// When no copy works the codes stay on screen to write down.
+		if (await copyText(codes.join('\n'))) copied = true;
 	}
 </script>
 

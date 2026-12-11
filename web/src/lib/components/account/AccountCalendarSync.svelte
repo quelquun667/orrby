@@ -2,6 +2,7 @@
 	import CalendarSyncIcon from '@lucide/svelte/icons/calendar-sync';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import { toast } from 'svelte-sonner';
+	import { copyText } from '#lib/clipboard.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as m from '#lib/paraglide/messages.js';
@@ -18,12 +19,8 @@
 	const username = $derived(session.user?.username ?? '');
 
 	async function copy() {
-		try {
-			await navigator.clipboard.writeText(address);
-			toast.success(m.account_sync_copied());
-		} catch {
-			toast.error(m.account_sync_copy_failed());
-		}
+		if (await copyText(address)) toast.success(m.account_sync_copied());
+		else toast.error(m.account_sync_copy_failed());
 	}
 </script>
 
