@@ -2944,7 +2944,8 @@ export interface HomeLayoutRequest {
  * error body: the name (422); the folder (404; 403 below `drop` or in a
  * read-only space; 503 `space_offline` in an offline mounted space); the
  * quota and the disk (413 `quota_exceeded` when the file does not fit in the
- * quota or on the server's disk, which always keeps 1 GiB free beyond what
+ * quota, 413 `disk_full` when it does not fit on the server's disk; a drop
+ * link's visitor gets `quota_exceeded` for both. The disk always keeps 1 GiB free beyond what
  * the uploads in progress may still write; an upload into a mounted space
  * must also fit, with the others going there, on that space's disk); at most 100
  * unfinished uploads per person (429 `rate_limited`). An upload into a
