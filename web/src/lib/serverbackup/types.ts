@@ -293,6 +293,11 @@ export interface RestoreState {
 	/** null for an upload from a file, or a finished one. */
 	download?: RestoreDownload | null;
 	job: RestoreJob | null;
+	/**
+	 * ORRBY_BASE_URL is set on the server, so a restore keeps no address of
+	 * its own. The page reads it from the manifest (RestoreManifestResponse).
+	 */
+	base_url_from_env?: boolean;
 }
 
 /**

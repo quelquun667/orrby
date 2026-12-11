@@ -1,8 +1,9 @@
 {
+	"base_url_from_env": false,
 	"download": {
 		"error": null,
 		"state": "running",
-		"upload_id": "b54201e610ceeadfebe70bcfdacf406f"
+		"upload_id": "2d3f8b939558a41ab34f8d25513bdadd"
 	},
 	"folder": {
 		"archives": [],
@@ -10,7 +11,7 @@
 	},
 	"job": null,
 	"upload": {
-		"id": "b54201e610ceeadfebe70bcfdacf406f",
+		"id": "2d3f8b939558a41ab34f8d25513bdadd",
 		"name": "orrby-backup-20261205T030000Z.orrby",
 		"received": 1,
 		"s3": {

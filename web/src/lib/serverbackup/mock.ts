@@ -559,7 +559,8 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			return {
 				folder: { path: '/data/server-backups', archives: folderArchives },
 				...bucketState(),
-				job: job()
+				job: job(),
+				base_url_from_env: context.baseUrlFromEnv ?? false
 			};
 		},
 		async restoreManifest(code, request) {
