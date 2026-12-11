@@ -3,6 +3,7 @@ package api
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -234,13 +235,18 @@ func (s *Server) SameOrigin(r *http.Request) bool {
 }
 
 // checkOrigin refuses cross-site unsafe requests (CSRF) with 403 forbidden.
-func checkOrigin(baseURL string) func(http.Handler) http.Handler {
+// Each refusal goes to warn, which logs one a minute at most (a nil warn
+// logs nothing): behind a proxy that does not pass Host, every sign-in is
+// refused this way, and the log is the only place that can say why. The
+// answer itself never changes.
+func checkOrigin(baseURL string, warn *originWarner) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.Method {
 			case http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace:
 			default:
 				if !originAllowed(r.Header.Get("Origin"), r.Header.Get("Referer"), r.Host, baseURL) {
+					warn.refused(r)
 					writeError(w, http.StatusForbidden, "forbidden", "Cross-origin request refused.")
 					return
 				}
@@ -248,6 +254,82 @@ func checkOrigin(baseURL string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// originWarnEvery is the least time between two logged refusals of
+// checkOrigin, for the whole server: anyone can send a refused request, and
+// must not be able to fill the log with them.
+const originWarnEvery = time.Minute
+
+// originWarnDue reports whether a refusal at now may be logged, the last
+// one logged at last (zero: none yet). Pure.
+func originWarnDue(last, now time.Time) bool {
+	return last.IsZero() || !now.Before(last.Add(originWarnEvery))
+}
+
+// originWarner logs the refusals of checkOrigin, one every originWarnEvery
+// at most. now is the server's clock; baseURLSet, whether ORRBY_BASE_URL is
+// set.
+type originWarner struct {
+	logger     *slog.Logger
+	now        func() time.Time
+	baseURLSet bool
+
+	mu   sync.Mutex
+	last time.Time
+}
+
+func (o *originWarner) refused(r *http.Request) {
+	if o == nil || o.logger == nil {
+		return
+	}
+	now := o.now()
+	o.mu.Lock()
+	due := originWarnDue(o.last, now)
+	if due {
+		o.last = now
+	}
+	o.mu.Unlock()
+	if !due {
+		return
+	}
+	o.logger.WarnContext(r.Context(), "cross-origin request refused: the address of the page (origin) is not "+
+		"the one Orrby received (host); if this is Orrby's own page behind a reverse proxy, set ORRBY_BASE_URL "+
+		"to the address people open, or make the proxy pass the Host header unchanged",
+		slog.String("origin", requestOrigin(r.Header.Get("Origin"), r.Header.Get("Referer"))),
+		slog.String("host", clipLog(r.Host)),
+		slog.Bool("base_url_set", o.baseURLSet),
+		slog.String("path", redactPath(r.URL.Path)))
+}
+
+// requestOrigin is what a refused request came from, for the log: the
+// scheme and host of its Origin (or, without one, its Referer), never a
+// path, a query or credentials. "none" without either, "invalid" when it is
+// not a URL with a host; "null" (sent by sandboxed pages) stays "null".
+func requestOrigin(origin, referer string) string {
+	src := origin
+	if src == "" {
+		src = referer
+	}
+	switch src {
+	case "":
+		return "none"
+	case "null":
+		return "null"
+	}
+	u, err := url.Parse(src)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "invalid"
+	}
+	return clipLog(strings.ToLower(u.Scheme) + "://" + u.Host)
+}
+
+// clipLog cuts a value a client chose to 255 bytes, for the log.
+func clipLog(s string) string {
+	if len(s) > 255 {
+		return s[:255]
+	}
+	return s
 }
 
 // contentSecurityPolicy only lets the page load its own scripts, styles,
