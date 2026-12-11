@@ -151,6 +151,16 @@ describe('the Menu key', () => {
 		expect(document.activeElement).toBe(menuItems()[0]);
 	});
 
+	it('does nothing in a text field inside a row (the rename field)', () => {
+		openFolder([plan]);
+		render(FileList);
+		const row = document.querySelector<HTMLElement>('[data-file-row]')!;
+		const field = document.createElement('input');
+		row.append(field);
+		press(field, { key: 'ContextMenu' });
+		expect(menuItems()).toHaveLength(0);
+	});
+
 	it('does nothing in a text field', () => {
 		openFolder([plan]);
 		render(FileList);

@@ -3,6 +3,7 @@ import { flushSync } from 'svelte';
 import { clipboard } from '#lib/files/clipboard.svelte.ts';
 import { files } from '#lib/files/explorer.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
+import { shell } from '#lib/shell/shell.svelte.ts';
 import FileList from './FileList.svelte';
 import {
 	cleanUp,
@@ -24,7 +25,10 @@ vi.mock('#lib/files/copy.ts', () => ({ pasteHere }));
 const rows = [entry('a', 'plan.txt'), entry('b', 'notes.txt')];
 
 beforeEach(() => pasteHere.mockClear());
-afterEach(cleanUp);
+afterEach(() => {
+	vi.restoreAllMocks();
+	cleanUp();
+});
 
 /** The part of the list that is not a row: the list's own element. */
 const emptyPart = () => document.querySelector('ul')!;
@@ -109,6 +113,14 @@ describe('the menu of the empty part of the list', () => {
 		expect(texts).toContain(m.action_rename());
 		expect(texts).not.toContain(m.clip_menu_refresh());
 		expect(texts).not.toContain(m.clip_menu_select_all());
+	});
+
+	it('has no empty menu on a phone, where a long press on the empty part does nothing', () => {
+		vi.spyOn(shell, 'isPhone', 'get').mockReturnValue(true);
+		openFolder(rows);
+		render(FileList);
+		contextMenuOn(emptyPart());
+		expect(menuItems()).toHaveLength(0);
 	});
 
 	it('never opens in a text field, where the browser keeps its menu', () => {
