@@ -187,6 +187,7 @@ var apiV1Routes = map[string]v1Route{
 
 	"POST /nodes":                    {req: []any{typ[createFolderRequest]()}, resp: []any{typ[nodeBody]()}},
 	"GET /nodes/{id}":                {resp: []any{typ[nodeResponse]()}},
+	"POST /nodes/copy":               {req: []any{typ[copyRequest]()}, resp: []any{obj{"nodes": typ[[]nodeJSON]()}, obj{"task": typ[taskJSON]()}}},
 	"PATCH /nodes/{id}":              {req: []any{typ[updateNodeRequest]()}, resp: []any{typ[nodeBody]()}},
 	"DELETE /nodes/{id}":             {},
 	"GET /nodes/{id}/access":         {resp: []any{typ[nodeAccessJSON](), typ[ownAccessJSON]()}},
