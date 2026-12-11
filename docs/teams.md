@@ -1,6 +1,6 @@
 # Teams
 
-Last checked: 2026-11-29, on `main` at 2503570 (binary built by `make`, version v0.7.0-26-g2503570, on an instance set up with "For a team"): the screens of **Administration** were read one by one, and a group, a team space, a folder with its own permissions, a quota, a file type rule, both password rules, an API token and the deletion of an account were tried through the API and the drive. The update from 0.5.0 was last tried on 2026-11-26 ([From 0.5.0 to 0.6.0](upgrade.md#from-050-to-060)).
+Last checked: 2026-12-11 for the copy into a drop folder; 2026-11-29 for the rest, on `main` at 2503570 (binary built by `make`, version v0.7.0-26-g2503570, on an instance set up with "For a team"): the screens of **Administration** were read one by one, and a group, a team space, a folder with its own permissions, a quota, a file type rule, both password rules, an API token and the deletion of an account were tried through the API and the drive. The update from 0.5.0 was last tried on 2026-11-26 ([From 0.5.0 to 0.6.0](upgrade.md#from-050-to-060)).
 
 What Orrby offers to share a server between the people of a team: groups, team spaces, permissions per folder, quotas, file type rules, password rules, a journal, an overview and personal API tokens. Everything here is set by an administrator in **Administration**, except the permissions of a folder (whoever has full control of it) and the API tokens (each person, in **My account**). Administration opens on **Overview**, then **Users**, **Groups**, **Team spaces**, **Quotas and filtering**, **Security**, **Storage**, **Components**, **Journal** and **About**.
 
@@ -20,7 +20,7 @@ Administrators can open every team space and every mounted space with full contr
 
 **Permissions…** in the menu of a file or a folder says who can reach it, people and groups, at one of four levels:
 
-- **Drop only**: send files in, without seeing what is there;
+- **Drop only**: send files in, without seeing what is there; a copy into such a folder never shows a name already taken (it gives "name (2)" without asking, and **Replace** is refused; [Files: copy, cut and paste](files.md#drop-folders));
 - **Read**: list, open and download (not send);
 - **Edit**: also create, rename, move and delete;
 - **Full control**: also change the permissions.

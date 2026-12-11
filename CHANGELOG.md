@@ -19,12 +19,24 @@ published.
 - **Copy on the server**: files and folders, with all they hold, are copied
   into a folder you may write to, in any space (`POST /api/v1/nodes/copy`).
   The copy counts in the used space and is refused beyond the quota; a name
-  already there asks the same question as a move. Up to 100 files and
-  128 MiB it is made at once; a larger one runs as a task in Activity and
-  starts again by itself after a restart. The storage copies the bytes
-  itself when it can (an S3 service without Orrby downloading them); in a
-  mounted space, each copied folder appears on the disk whole. Links,
-  favorites and rights stay with the original. No database change.
+  already there asks the same question as a move (in a drop-only folder it
+  asks nothing: "name (2)"). Up to 100 files and 128 MiB it is made at once;
+  a larger one runs as a task in Activity and can be cancelled. A copy that
+  is cancelled or fails keeps what it already copied, and Activity says how
+  many out of how many, and where. A restart of Orrby stops a copy made of
+  several batches ("Retry" copies everything again); a copy not yet started
+  starts again by itself. The storage copies the bytes itself when it can
+  (an S3 service without Orrby downloading them); in a mounted space, each
+  copied folder appears on the disk whole. Links, favorites and rights stay
+  with the original. No database change.
+- **Copy, Cut and Paste in the explorer** ([Files: copy, cut and paste](docs/files.md)):
+  Ctrl+C, Ctrl+X and Ctrl+V, the Menu key and Shift+F10, and a right click
+  with a menu for an item and a menu for the empty space (New folder, Upload,
+  Paste, Select all, Refresh). On a phone, a long press and a **Paste here**
+  bar. Ctrl+V also sends files copied on the computer, and screenshots
+  ("Screenshot 2026-12-11 14-05-33.png"); folders do not paste, and the page
+  says so. Cut and Paste between two spaces is refused, with a **Copy here**
+  button.
 
 ### Fixed
 
@@ -39,6 +51,9 @@ published.
 
 ### Changed
 
+- **A full disk now answers `413 disk_full`**, for an upload and for a copy,
+  instead of `quota_exceeded`; a visitor of a drop link still reads
+  `quota_exceeded`.
 - **Update steps, your choice of installation**: in **Administration** >
   **About**, three buttons, **Docker**, **Podman** and **Binary only**, choose
   which steps are shown, starting on the detected installation. Orrby now
