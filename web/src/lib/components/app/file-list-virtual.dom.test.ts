@@ -475,14 +475,16 @@ describe('the context menu', () => {
 		expect(files.selectedId).toBe(id(7));
 	});
 
-	it('does not open between the rows', () => {
+	it('opens the menu of the empty part, not a row menu, between the rows (#98)', () => {
 		render(entries(1000));
 		const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
 		ul.dispatchEvent(event);
 		flushSync();
-		expect(document.querySelector('[role="menu"]')).toBeNull();
-		// The browser keeps its own menu there.
-		expect(event.defaultPrevented).toBe(false);
+		expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+		const texts = menuItems().map((item) => item.textContent ?? '');
+		expect(texts.some((text) => text.includes(m.clip_menu_refresh()))).toBe(true);
+		expect(texts.some((text) => text.includes(m.action_rename()))).toBe(false);
+		expect(event.defaultPrevented).toBe(true);
 	});
 
 	it('opened from the keyboard, it gives the focus back to its row on Escape', async () => {

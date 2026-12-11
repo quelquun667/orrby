@@ -298,7 +298,8 @@
 	oncopy={(event) => onclipboardout(event, false)}
 	oncut={(event) => onclipboardout(event, true)}
 	onpaste={(event) => {
-		if (clipboardApplies(event, false)) handlePaste(event);
+		// In the past nothing is written: files pasted there would land in the present.
+		if (!timeMachine.past && clipboardApplies(event, false)) handlePaste(event);
 	}}
 />
 
