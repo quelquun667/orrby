@@ -60,6 +60,16 @@ func (k copyKind) Run(ctx context.Context, t addon.Task, progress func(float64))
 		return addon.TaskResult{}, copyTaskError(err)
 	}
 	run := s.newCopyRun(user, plan, copyTaskID(t.ID), t.ID, progress)
+	if isMounted(plan.target.Space) {
+		// A stop may have cut a run after it put some items in place:
+		// they stay, and the others are copied.
+		rep, err := s.copyResult(ctx, t.ID)
+		if err != nil {
+			return addon.TaskResult{}, copyTaskError(err)
+		}
+		run.placed = rep.Placed
+		run.plan.leaveOut(rep.Placed)
+	}
 	if err := run.do(ctx); err != nil {
 		return addon.TaskResult{}, copyTaskError(err)
 	}
@@ -81,15 +91,48 @@ func (k copyKind) Run(ctx context.Context, t addon.Task, progress func(float64))
 // copyDone reports whether task taskID's copy is whole (its report says
 // Done).
 func (s *Server) copyDone(ctx context.Context, taskID int64) (bool, error) {
+	rep, err := s.copyResult(ctx, taskID)
+	return rep.Done, err
+}
+
+// copyResult reads task taskID's report as its runs left it (empty when
+// there is none).
+func (s *Server) copyResult(ctx context.Context, taskID int64) (copyReport, error) {
+	var rep copyReport
 	t, err := s.q.GetTask(ctx, taskID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return rep, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("read task %d: %w", taskID, err)
+		return rep, fmt.Errorf("read task %d: %w", taskID, err)
 	}
-	var rep copyReport
-	return t.Result.Valid && json.Unmarshal([]byte(t.Result.String), &rep) == nil && rep.Done, nil
+	if t.Result.Valid && json.Unmarshal([]byte(t.Result.String), &rep) != nil {
+		return copyReport{}, nil
+	}
+	return rep, nil
+}
+
+// leaveOut takes the top-level items already in place (placed) out of what
+// the copy reserves and measures its progress against; they stay in tops,
+// for the report.
+func (p *copyPlan) leaveOut(placed []copyPlaced) {
+	ids := map[string]bool{}
+	for _, pl := range placed {
+		ids[pl.ID] = true
+	}
+	for _, t := range p.tops {
+		if !ids[t.src.Node.ID] {
+			continue
+		}
+		for _, n := range t.nodes {
+			if !n.IsDir {
+				p.files--
+				p.bytes -= n.Size
+			}
+		}
+		p.nodes -= len(t.nodes)
+	}
+	p.files, p.bytes, p.nodes = max(p.files, 0), max(p.bytes, 0), max(p.nodes, 0)
 }
 
 // copyTaskError is the code a failed copy shows (R7 of #98).

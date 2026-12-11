@@ -31,6 +31,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
@@ -66,32 +68,21 @@ VALUES (?, ?, 'create', ?, ?, ?, ?)`
 	copyDeleteIntentSQL = `DELETE FROM upload_intents WHERE object_key = ?`
 )
 
-// objectCopier is storage.Copier: a copy inside the storage, without the
-// bytes going through Orrby when it can.
-type objectCopier interface {
-	Copy(ctx context.Context, srcKey, dstKey string) (int64, error)
-}
+// copyStage is a folder being copied into a mounted space: the hidden
+// folder .orrby-copy-<id> of the target folder is the copied folder itself
+// (rel "" in Mkdir), renamed to its name by Commit without replacing
+// anything (space.ErrExists: Commit again with "name (2)"). One per copied
+// folder; a file copied alone goes through the space's Write.
+type copyStage = space.Stage
 
-// copyStage is a folder being copied into a mounted space (space.Stage):
-// the hidden folder .orrby-copy-<id> of the target folder is the copied
-// folder itself (rel "" in Mkdir), renamed to its name by Commit without
-// replacing anything (space.ErrExists: Commit again with "name (2)"). One
-// per copied folder; a file copied alone goes through the space's Write.
-type copyStage interface {
-	Mkdir(ctx context.Context, rel string, modTime time.Time) (space.Entry, error)
-	Write(ctx context.Context, rel string, r io.Reader, modTime time.Time) (space.Entry, error)
-	Commit(name string) error
-	Abort() error
-}
-
-// copyStager is what a copy needs of a mounted space (*space.MountedSpace):
-// CopyStage (the real one returns space.Stage: an adapter of a few lines
-// until copyStage is space.Stage, at the merge with the storage side) and
-// Write, for a file copied alone.
+// copyStager is what a copy needs of a mounted space: CopyStage, and Write
+// for a file copied alone.
 type copyStager interface {
 	CopyStage(ctx context.Context, dir string, id string) (copyStage, error)
 	Write(ctx context.Context, dir space.Ref, name string, r io.Reader, o space.WriteOptions) (space.Ref, space.Entry, error)
 }
+
+var _ copyStager = (*space.MountedSpace)(nil)
 
 // copyStagerFor returns the stage maker of the mounted space spaceID; tests
 // replace it.
@@ -128,10 +119,41 @@ type copyReport struct {
 	Skipped []copySkipJSON `json:"skipped"`
 	More    int            `json:"more"`
 	Partial []string       `json:"partial,omitempty"`
+	// Placed, internal, holds the top-level items a copy into a mounted
+	// space put in place (renamed or written) before a stop cut it: the
+	// run after the stop leaves them as they are and copies the others.
+	Placed []copyPlaced `json:"placed,omitempty"`
 	// Done, internal, says the copy is whole: written by the last
 	// transaction itself, so that a run cut right after it (a stop of
 	// Orrby before the task ends) copies nothing again.
 	Done bool `json:"done,omitempty"`
+}
+
+// copyPlaced is a top-level item a copy into a mounted space put in place
+// (ID: its source), under Name, with what it added to the report.
+type copyPlaced struct {
+	ID      string         `json:"id"`
+	Name    string         `json:"name"`
+	Copied  int            `json:"copied"`
+	Bytes   int64          `json:"bytes"`
+	Skipped []copySkipJSON `json:"skipped,omitempty"`
+	More    int            `json:"more,omitempty"`
+}
+
+// since is what the report gained since it was the report was.
+func (r *copyReport) since(was copyReport) copyPlaced {
+	return copyPlaced{Copied: r.Copied - was.Copied, Bytes: r.Bytes - was.Bytes,
+		Skipped: slices.Clone(r.Skipped[len(was.Skipped):]), More: r.More - was.More}
+}
+
+// add counts again what an item put in place by an earlier run added.
+func (r *copyReport) add(p copyPlaced) {
+	r.Copied += p.Copied
+	r.Bytes += p.Bytes
+	for _, s := range p.Skipped {
+		r.skip(s.Name, s.Reason)
+	}
+	r.More += p.More
 }
 
 type copyItemJSON struct {
@@ -177,8 +199,11 @@ type copyRun struct {
 	made       []store.Node
 	childCount map[string]int64
 	rep        copyReport
-	doneBytes  int64
-	doneFiles  int64
+	// placed holds the top-level items in place in a mounted space: by an
+	// earlier run of the task (read back by Run), then by this one.
+	placed    []copyPlaced
+	doneBytes int64
+	doneFiles int64
 }
 
 func (s *Server) newCopyRun(user store.User, plan copyPlan, id string, taskID int64, progress func(float64)) *copyRun {
@@ -596,18 +621,18 @@ func (r *copyRun) copyBytes(ctx context.Context, top int, cur store.Node) (copie
 		return copied{}, fmt.Errorf("copy: %w", err)
 	}
 	r.keys = append(r.keys, key)
-	// What (*storage.Holder).Copy does (the storage's own copy, or a read
-	// then a Put); the call becomes that one at the merge with the storage
-	// side.
-	st := r.s.currentStorage()
+	// The storage copies the object itself when it can: s.storage is a
+	// *storage.Holder, whose Copy hands the copy to the current storage
+	// (copy_file_range, S3 CopyObject or ComposeObject), or reads the object
+	// and puts it back. A file of a mounted space is read from its disk.
 	var n int64
 	var err error
-	if c, ok := st.(objectCopier); ok && !r.plan.tops[top].mounted {
+	if c, ok := r.s.storage.(storage.Copier); ok && !r.plan.tops[top].mounted {
 		n, err = c.Copy(ctx, cur.ObjectKey.String, key)
 	} else {
 		var rc io.ReadCloser
 		if rc, err = r.openSource(ctx, top, cur); err == nil {
-			n, err = st.Put(ctx, key, ctxReader{ctx: ctx, r: rc})
+			n, err = r.s.storage.Put(ctx, key, ctxReader{ctx: ctx, r: rc})
 			_ = rc.Close()
 		}
 	}
@@ -656,6 +681,11 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 	}
 	dir := relOf(r.plan.target.Folder)
 	stages := make([]copyStage, len(r.plan.tops))
+	got := make([]copyPlaced, len(r.plan.tops))
+	placed := map[string]copyPlaced{}
+	for _, p := range r.placed {
+		placed[p.ID] = p
+	}
 	defer func() {
 		for _, st := range stages {
 			if st != nil {
@@ -664,9 +694,10 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 		}
 	}()
 	for i, t := range r.plan.tops {
-		if !t.src.Node.IsDir {
-			continue // written alone, at the end
+		if _, ok := placed[t.src.Node.ID]; ok || !t.src.Node.IsDir {
+			continue // in place since a run a stop cut, or written alone at the end
 		}
+		was := r.rep
 		if stages[i], err = stager.CopyStage(ctx, dir, copyStageID(r.id, i)); err != nil {
 			return diskError("stage the copy", err)
 		}
@@ -692,6 +723,7 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 				return err
 			}
 		}
+		got[i] = r.rep.since(was)
 	}
 	if copyBeforeCommit != nil {
 		copyBeforeCommit(ctx, 0)
@@ -706,6 +738,11 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 	names := make([]string, len(r.plan.tops))
 	for i := range r.plan.tops {
 		top := &r.plan.tops[i]
+		if p, ok := placed[top.src.Node.ID]; ok {
+			names[i] = p.Name
+			r.rep.add(p)
+			continue
+		}
 		used, err := usedNames(ctx, r.s.q, sp.ID, targetID)
 		if err != nil {
 			return err
@@ -725,6 +762,7 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 			}
 		}
 		written := true
+		was := r.rep
 		name, err := onDisk(dir, top.src.Node.Name, top.src.Node.IsDir, true, used, func(name string) error {
 			if top.src.Node.IsDir {
 				return stages[i].Commit(name)
@@ -742,6 +780,12 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 		stages[i] = nil
 		if written {
 			names[i] = name
+			p := got[i]
+			if !top.src.Node.IsDir {
+				p = r.rep.since(was)
+			}
+			p.ID, p.Name = top.src.Node.ID, name
+			r.notePlaced(ctx, p)
 		}
 	}
 	r.s.refreshListing(ctx, r.plan.target)
@@ -755,6 +799,22 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// notePlaced records in the task's result that the top-level item p is in
+// place in the mounted space, so that a run a stop cuts after it leaves it
+// there instead of copying it again under "name (2)" (Run reads it back).
+// A copy outside a task has nothing to record.
+func (r *copyRun) notePlaced(ctx context.Context, p copyPlaced) {
+	r.placed = append(r.placed, p)
+	if r.taskID == 0 {
+		return
+	}
+	body, _ := json.Marshal(copyReport{Items: []copyItemJSON{}, Skipped: []copySkipJSON{}, Placed: r.placed}) //nolint:errchkjson // plain struct
+	bg := context.WithoutCancel(ctx)
+	if err := r.s.q.SetTaskResult(bg, store.SetTaskResultParams{Result: sql.NullString{String: string(body), Valid: true}, ID: r.taskID}); err != nil {
+		r.s.logger.ErrorContext(bg, "copy: record an item put in place", slog.Int64("task", r.taskID), slog.String("error", err.Error()))
+	}
 }
 
 // writeAlone writes the file top-level item top under name in the target
