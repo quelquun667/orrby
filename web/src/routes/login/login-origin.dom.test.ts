@@ -74,8 +74,8 @@ describe('a sign-in refused as cross-origin', () => {
 		vi.spyOn(session, 'login').mockRejectedValue(refused());
 		await signIn();
 		expect(document.getElementById('login-error')?.textContent?.trim()).toBe(
-			`Orrby a refusé la connexion : l’adresse de cette page (${location.origin}) n’est pas ` +
-				"celle que le serveur reçoit, souvent à cause d’un proxy. Réglez ORRBY_BASE_URL sur cette adresse."
+			`Orrby a refusé la connexion\u00a0: l’adresse de cette page (${location.origin}) n’est pas ` +
+				'celle que le serveur reçoit, souvent à cause d’un proxy. Réglez ORRBY_BASE_URL sur cette adresse.'
 		);
 	});
 

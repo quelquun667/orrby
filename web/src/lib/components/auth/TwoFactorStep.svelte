@@ -26,9 +26,9 @@
 
 	let code = $state('');
 	let busy = $state(false);
-	let problem = $state<
-		'code' | 'rate' | 'unavailable' | 'network' | 'origin' | 'generic' | null
-	>(null);
+	let problem = $state<'code' | 'rate' | 'unavailable' | 'network' | 'origin' | 'generic' | null>(
+		null
+	);
 	let left = $state<number | null>(null);
 	let input = $state<HTMLInputElement | null>(null);
 

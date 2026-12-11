@@ -32,6 +32,7 @@
 		| 'busy'
 		| 'network'
 		| 'generic'
+		| 'origin'
 		| 'expired'
 		| 'directory'
 		| 'sso_failed'
