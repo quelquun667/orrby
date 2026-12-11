@@ -129,7 +129,9 @@ describe('an account password the rule refuses', () => {
 	it('asks for four emojis as four characters, not as UTF-16 units', async () => {
 		const change = vi.spyOn(api.teams.passwords, 'changeOwnPassword');
 		await open(defaults);
-		await submit('\u{1F600}\u{1F601}\u{1F602}\u{1F923}\u{1F600}\u{1F601}\u{1F602}\u{1F923}\u{1F600}\u{1F601}');
+		await submit(
+			'\u{1F600}\u{1F601}\u{1F602}\u{1F923}\u{1F600}\u{1F601}\u{1F602}\u{1F923}\u{1F600}\u{1F601}'
+		);
 		expect(document.body.textContent).toContain(m.err_password_repetitive({ min: 5 }));
 		expect(change).not.toHaveBeenCalled();
 	});

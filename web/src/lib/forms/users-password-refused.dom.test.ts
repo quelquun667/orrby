@@ -64,7 +64,8 @@ function type(id: string, value: string) {
 
 const buttonNamed = (name: string) =>
 	[...document.querySelectorAll<HTMLButtonElement>('button')].find(
-		(button) => button.textContent?.trim() === name || button.getAttribute('aria-label') === name
+		(button) =>
+			button.textContent?.trim() === name || button.getAttribute('aria-label') === name
 	);
 
 /** The row of an account, by its name. */
@@ -74,7 +75,8 @@ const rowOf = (name: string) =>
 	);
 
 /** The words of the alert a row shows under its account, or null when it shows none. */
-const alertOf = (name: string) => rowOf(name)?.querySelector('[role="alert"]')?.textContent?.trim() ?? null;
+const alertOf = (name: string) =>
+	rowOf(name)?.querySelector('[role="alert"]')?.textContent?.trim() ?? null;
 
 async function open() {
 	instance = mount(UsersPage, { target: document.body });
@@ -121,11 +123,15 @@ describe('Users: a password the server refuses', () => {
 			expect(reset).toBeDefined();
 			reset!.click();
 			flushSync();
-			await vi.waitFor(() => expect(document.getElementById('reset-password')).not.toBeNull());
+			await vi.waitFor(() =>
+				expect(document.getElementById('reset-password')).not.toBeNull()
+			);
 			type('reset-password', 'a long and steady sentence');
 			// The row's button carries the same words: the dialog's is the submit one.
 			document
-				.querySelector<HTMLButtonElement>('[data-slot="dialog-content"] button[type="submit"]')!
+				.querySelector<HTMLButtonElement>(
+					'[data-slot="dialog-content"] button[type="submit"]'
+				)!
 				.click();
 			flushSync();
 			await save();
