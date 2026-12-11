@@ -321,32 +321,36 @@ nginx passes every method to Orrby, WebDAV's (`PROPFIND`, `MKCOL`, `MOVE`, `COPY
 
 ### Nginx Proxy Manager
 
-Nginx Proxy Manager does not always pass the `Host` header the browser sent: Orrby then receives the proxy's upstream (its "Forward Hostname / IP" and port) instead of the name you open. Without `ORRBY_BASE_URL`, Orrby accepts a write only from a page on the host it receives, so the login is refused:
+Nginx Proxy Manager does not always pass the `Host` header the browser sent: Orrby then receives the proxy's upstream (its "Forward Hostname / IP" and port) instead of the name you open. Without `ORRBY_BASE_URL`, Orrby accepts a write only from a page on the host it receives, so the login is refused. From 1.7.1:
 
-- the login page says: `Orrby refused the sign-in: the address of this page (http://orrby.home.arpa) is not the one the server receives, often because of a proxy. Set ORRBY_BASE_URL to this address.` (the setup wizard says the same);
-- the server answers `403` `{"error":{"code":"forbidden","message":"Cross-origin request refused."}}`;
-- the log has a warning, at most once a minute (`docker logs orrby | grep cross-origin`; this one is from the check below):
+- the login page says: `Orrby refused the sign-in: the address of this page (http://orrby.home.arpa) is not the one the server receives, often because of a proxy. Set ORRBY_BASE_URL to this address (in the Compose file, in a docker-compose.override.yml or in the systemd unit), then restart Orrby. More: https://github.com/quelquun667/orrby/blob/main/docs/installation.md#nginx-proxy-manager` (the setup wizard says the same, about "the request");
+- the server answers `403` `{"error":{"code":"forbidden","message":"Cross-origin request refused.","reason":"cross_origin"}}` (the `reason` is how the page tells this refusal from another `forbidden`; before 1.7.1 there was none);
+- the log has a warning, at most once a minute for the whole server (`docker logs orrby | grep cross-origin`, `journalctl -u orrby | grep cross-origin`; this one is from the check below). `suppressed` counts the refusals that were not logged since the previous line:
 
   ```
-  "level":"WARN","msg":"cross-origin request refused: the address of the page (origin) is not the one Orrby received (host); if this is Orrby's own page behind a reverse proxy, set ORRBY_BASE_URL to the address people open, or make the proxy pass the Host header unchanged","origin":"http://orrby.home.arpa:18172","host":"host.docker.internal:18171","base_url_set":false,"path":"/api/v1/auth/login"
+  "level":"WARN","msg":"cross-origin request refused: the address of the page (origin) is not the one Orrby received (host); if this is Orrby's own page behind a reverse proxy, set ORRBY_BASE_URL to the address in the browser's address bar (not the origin below: the client chooses it), or make the proxy pass the Host header unchanged","origin":"http://orrby.home.arpa:18172","host":"host.docker.internal:18171","base_url_set":false,"suppressed":0,"path":"/api/v1/auth/login"
   ```
 
 Set two values, whatever the proxy:
 
-- `ORRBY_BASE_URL`: the exact address you open, with its scheme and port if it has one (`http://orrby.home.arpa`, the `origin` of the warning). Orrby then checks the page's address against it and ignores the `Host` it receives.
-- `ORRBY_TRUSTED_PROXIES`: the address of the proxy as Orrby sees it, the `peer` of the warning `X-Forwarded-For from a peer that is not a trusted proxy is ignored` (`docker logs orrby | grep trusted`), which Orrby logs once the login goes through. Without it, every visitor shares the proxy's login limits.
+- `ORRBY_BASE_URL`: the exact address in the address bar of your browser when you open Orrby, with its scheme and port if it has one (`http://orrby.home.arpa`); the page of the refusal shows it. Do not copy the `origin` of the warning: the sender of a refused request chooses it, and the log keeps one line a minute. Orrby then checks the page's address against `ORRBY_BASE_URL` and ignores the `Host` it receives.
+- `ORRBY_TRUSTED_PROXIES`: the address of the proxy as Orrby sees it. Do not copy one from an example: it depends on how the proxy reaches Orrby. Open Orrby through the proxy once `ORRBY_BASE_URL` is set, then read the `peer` of this warning (`docker logs orrby | grep trusted`), which Orrby logs once the login goes through, and write that `peer` as the value. With the Compose file of this page and a proxy on the same machine, it is the gateway of the Compose network (the check below saw `172.28.0.1`), not the address of the proxy's container ([which address](#behind-a-reverse-proxy) above). Without the setting, every visitor shares the proxy's login limits.
 
-With Docker or Podman, in `docker-compose.override.yml` next to `docker-compose.yml`, then `docker compose up -d`:
+  ```
+  "level":"WARN","msg":"X-Forwarded-For from a peer that is not a trusted proxy is ignored; if Orrby runs behind a reverse proxy, set ORRBY_TRUSTED_PROXIES to its address, otherwise all clients share the proxy's address and its rate limits","peer":"172.28.0.1"
+  ```
+
+With Docker or Podman, in `docker-compose.override.yml` next to `docker-compose.yml`, then `docker compose up -d` (this restarts Orrby):
 
 ```yaml
 services:
   orrby:
     environment:
       ORRBY_BASE_URL: http://orrby.home.arpa
-      ORRBY_TRUSTED_PROXIES: 172.17.0.2
+      ORRBY_TRUSTED_PROXIES: 172.28.0.1 # the peer of your own log line, not this one
 ```
 
-With the binary, the same two lines go in the `Environment=` lines of the systemd unit ([Binary and systemd](#binary-and-systemd)).
+With the binary, the same two lines go in the `Environment=` lines of the systemd unit ([Binary and systemd](#binary-and-systemd)), then `sudo systemctl restart orrby`. The setup code changes at each restart: read the new one in the log ([The setup code](#the-setup-code)).
 
 Last checked: 2026-12-11, with the binary built from this branch on port 18171 behind `nginx:1.28-alpine` in a container (`proxy_pass http://host.docker.internal:18171;` and `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`, no `proxy_set_header Host`, as when a proxy does not pass it), the page's name sent by curl:
 
@@ -356,4 +360,4 @@ curl -s -X POST http://127.0.0.1:18172/api/v1/auth/login \
   -H 'Content-Type: application/json' -d '{"username":"alex","password":"wrong-password"}'
 ```
 
-Without `ORRBY_BASE_URL`: `403 forbidden` twice, and the one warning shown above. With `ORRBY_BASE_URL=http://orrby.home.arpa:18172`: `401 invalid_credentials` (the login went through to the password check), and one `not a trusted proxy` warning with `"peer":"172.17.0.2"` (the nginx container). With `ORRBY_TRUSTED_PROXIES=172.17.0.2` as well: `401 invalid_credentials` and no warning. Nginx Proxy Manager itself was not run; the request it makes when it does not pass `Host` is the one above.
+Without `ORRBY_BASE_URL`: `403 forbidden` twice, and the one warning shown above. With `ORRBY_BASE_URL=http://orrby.home.arpa:18172`: `401 invalid_credentials` (the login went through to the password check), and one `not a trusted proxy` warning with `"peer":"172.17.0.2"` (the nginx container, which was on the default Docker network for the binary). With `ORRBY_TRUSTED_PROXIES=172.17.0.2` as well: `401 invalid_credentials` and no warning. With the Compose file of this page (image 1.7.0, project `revorig171`, nginx on the same host), the `peer` was the gateway of the network, `172.28.0.1`, and the warning stayed after the address of the proxy's container was set: the `peer` of your own log is the one to use. Nginx Proxy Manager itself was not run; the request it makes when it does not pass `Host` is the one above.

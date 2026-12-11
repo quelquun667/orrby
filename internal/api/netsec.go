@@ -247,7 +247,10 @@ func checkOrigin(baseURL string, warn *originWarner) func(http.Handler) http.Han
 			default:
 				if !originAllowed(r.Header.Get("Origin"), r.Header.Get("Referer"), r.Host, baseURL) {
 					warn.refused(r)
-					writeError(w, http.StatusForbidden, "forbidden", "Cross-origin request refused.")
+					// reason tells this refusal from any other 403 forbidden: the
+					// code and the message stay as they were (#90).
+					writeErrorBody(w, http.StatusForbidden, errorDetail{Code: "forbidden",
+						Message: "Cross-origin request refused.", Reason: reasonCrossOrigin})
 					return
 				}
 			}
@@ -255,6 +258,10 @@ func checkOrigin(baseURL string, warn *originWarner) func(http.Handler) http.Han
 		})
 	}
 }
+
+// reasonCrossOrigin is the "reason" of the 403 forbidden that checkOrigin
+// answers, so that the page can tell it from another forbidden (#90).
+const reasonCrossOrigin = "cross_origin"
 
 // originWarnEvery is the least time between two logged refusals of
 // checkOrigin, for the whole server: anyone can send a refused request, and
@@ -267,6 +274,24 @@ func originWarnDue(last, now time.Time) bool {
 	return last.IsZero() || !now.Before(last.Add(originWarnEvery))
 }
 
+// originWarnState is what the warner remembers: when it last logged, and how
+// many refusals it has not logged since.
+type originWarnState struct {
+	last       time.Time
+	suppressed int
+}
+
+// originWarnStep decides what a refusal at now does: whether it is logged,
+// and, if so, how many refusals went unlogged since the previous line (the
+// count restarts at 0), else the count grows by one. Pure.
+func originWarnStep(st originWarnState, now time.Time) (next originWarnState, logIt bool, suppressed int) {
+	if originWarnDue(st.last, now) {
+		return originWarnState{last: now}, true, st.suppressed
+	}
+	st.suppressed++
+	return st, false, 0
+}
+
 // originWarner logs the refusals of checkOrigin, one every originWarnEvery
 // at most. now is the server's clock; baseURLSet, whether ORRBY_BASE_URL is
 // set.
@@ -275,8 +300,8 @@ type originWarner struct {
 	now        func() time.Time
 	baseURLSet bool
 
-	mu   sync.Mutex
-	last time.Time
+	mu sync.Mutex
+	st originWarnState
 }
 
 func (o *originWarner) refused(r *http.Request) {
@@ -285,20 +310,20 @@ func (o *originWarner) refused(r *http.Request) {
 	}
 	now := o.now()
 	o.mu.Lock()
-	due := originWarnDue(o.last, now)
-	if due {
-		o.last = now
-	}
+	next, due, suppressed := originWarnStep(o.st, now)
+	o.st = next
 	o.mu.Unlock()
 	if !due {
 		return
 	}
 	o.logger.WarnContext(r.Context(), "cross-origin request refused: the address of the page (origin) is not "+
 		"the one Orrby received (host); if this is Orrby's own page behind a reverse proxy, set ORRBY_BASE_URL "+
-		"to the address people open, or make the proxy pass the Host header unchanged",
+		"to the address in the browser's address bar (not the origin below: the client chooses it), or make the "+
+		"proxy pass the Host header unchanged",
 		slog.String("origin", requestOrigin(r.Header.Get("Origin"), r.Header.Get("Referer"))),
 		slog.String("host", clipLog(r.Host)),
 		slog.Bool("base_url_set", o.baseURLSet),
+		slog.Int("suppressed", suppressed),
 		slog.String("path", redactPath(r.URL.Path)))
 }
 
@@ -324,10 +349,11 @@ func requestOrigin(origin, referer string) string {
 	return clipLog(strings.ToLower(u.Scheme) + "://" + u.Host)
 }
 
-// clipLog cuts a value a client chose to 255 bytes, for the log.
+// clipLog cuts a value a client chose to 255 bytes, for the log, never in
+// the middle of a character.
 func clipLog(s string) string {
 	if len(s) > 255 {
-		return s[:255]
+		return strings.ToValidUTF8(s[:255], "")
 	}
 	return s
 }

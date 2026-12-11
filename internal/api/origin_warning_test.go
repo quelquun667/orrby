@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // #90: a refusal of checkOrigin may be logged a minute after the last one
@@ -31,6 +32,58 @@ func TestOriginWarnDue(t *testing.T) {
 		if got := originWarnDue(tt.last, tt.now); got != tt.want {
 			t.Errorf("%s: originWarnDue = %v, want %v", tt.name, got, tt.want)
 		}
+	}
+}
+
+// The warner counts the refusals it does not log, and reports the count on
+// the next line it logs, then starts again from 0.
+func TestOriginWarnStep(t *testing.T) {
+	t.Parallel()
+	t0 := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	st, logIt, n := originWarnStep(originWarnState{}, t0)
+	if !logIt || n != 0 {
+		t.Fatalf("first refusal: logIt=%v suppressed=%d, want true and 0", logIt, n)
+	}
+	for i := 1; i <= 3; i++ {
+		var l bool
+		st, l, _ = originWarnStep(st, t0.Add(time.Duration(i)*10*time.Second))
+		if l {
+			t.Fatalf("refusal %d s after the line is logged", i*10)
+		}
+	}
+	if st.suppressed != 3 {
+		t.Fatalf("suppressed = %d after 3 silent refusals, want 3", st.suppressed)
+	}
+	st, logIt, n = originWarnStep(st, t0.Add(time.Minute))
+	if !logIt || n != 3 {
+		t.Fatalf("a minute later: logIt=%v suppressed=%d, want true and 3", logIt, n)
+	}
+	if st.suppressed != 0 || !st.last.Equal(t0.Add(time.Minute)) {
+		t.Fatalf("state after the line = %+v, want the count at 0 and the new time", st)
+	}
+	_, logIt, n = originWarnStep(st, t0.Add(2*time.Minute))
+	if !logIt || n != 0 {
+		t.Fatalf("next line with nothing unlogged: logIt=%v suppressed=%d, want true and 0", logIt, n)
+	}
+}
+
+// A value cut at 255 bytes never ends in half a character.
+func TestClipLogKeepsCharacters(t *testing.T) {
+	t.Parallel()
+	// "é" is 2 bytes: the 255th byte would be the first half of the last one.
+	in := strings.Repeat("a", 254) + "é" + "tail"
+	got := clipLog(in)
+	if want := strings.Repeat("a", 254); got != want {
+		t.Errorf("clipLog = %d bytes %q, want 254 letters and no half character", len(got), got[len(got)-3:])
+	}
+	if !utf8.ValidString(got) {
+		t.Error("clipLog returned invalid UTF-8")
+	}
+	if got := clipLog(strings.Repeat("é", 200)); len(got) != 254 || !utf8.ValidString(got) {
+		t.Errorf("200 characters of 2 bytes: %d bytes, valid=%v, want 254 bytes", len(got), utf8.ValidString(got))
+	}
+	if got := clipLog("short"); got != "short" {
+		t.Errorf("clipLog(short) = %q", got)
 	}
 }
 
@@ -70,6 +123,9 @@ func TestOriginRefusalWarning(t *testing.T) {
 		if d.Message != "Cross-origin request refused." {
 			t.Fatalf("message = %q, want the unchanged CSRF refusal", d.Message)
 		}
+		if d.Reason != "cross_origin" {
+			t.Fatalf("reason = %q, want cross_origin", d.Reason)
+		}
 	}
 
 	// httptest requests have Host example.com.
@@ -81,6 +137,7 @@ func TestOriginRefusalWarning(t *testing.T) {
 	for _, want := range []string{
 		"level=WARN", "ORRBY_BASE_URL", "pass the Host header",
 		"origin=http://orrby.home.arpa", "host=example.com", "base_url_set=false", "path=/api/v1/auth/login",
+		"suppressed=0", "address bar",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("warning without %q: %s", want, out)
@@ -106,6 +163,10 @@ func TestOriginRefusalWarning(t *testing.T) {
 	out = buf.String()
 	if n := strings.Count(out, originWarning); n != 2 {
 		t.Fatalf("%d warnings a minute later, want 2: %s", n, out)
+	}
+	// The three refusals of the minute before were not logged: the line says so.
+	if !strings.Contains(out, "suppressed=3") {
+		t.Errorf("second warning without suppressed=3: %s", out)
 	}
 	if strings.Contains(out, "secret-name") || strings.Contains(out, "token=abc") {
 		t.Errorf("the Referer's path or query is logged: %s", out)

@@ -17,7 +17,13 @@ vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/login') } 
  * instead of "Something went wrong".
  */
 
-const refused = () => new ApiError(403, 'forbidden', 'Cross-origin request refused.');
+const refused = () =>
+	new ApiError(403, 'forbidden', 'Cross-origin request refused.', {
+		details: { reason: 'cross_origin' }
+	});
+/** A server before the reason existed (1.7.0): the same refusal without it. */
+const refusedByOldServer = () => new ApiError(403, 'forbidden', 'Cross-origin request refused.');
+const help = 'https://github.com/quelquun667/orrby/blob/main/docs/installation.md#nginx-proxy-manager';
 
 let mounted: object[] = [];
 
@@ -63,10 +69,30 @@ describe('a sign-in refused as cross-origin', () => {
 		vi.spyOn(session, 'login').mockRejectedValue(refused());
 		await signIn();
 		const text = document.getElementById('login-error')?.textContent?.trim() ?? '';
-		expect(text).toBe(m.err_origin_refused({ address: location.origin }));
+		expect(text).toBe(m.err_origin_refused({ address: location.origin, help }));
 		expect(text).toContain(location.origin);
 		expect(text).toContain('ORRBY_BASE_URL');
+		expect(text).toContain('docker-compose.override.yml');
+		expect(text).toContain('systemd');
+		expect(text).toContain('restart Orrby');
+		expect(text).toContain(help);
 		expect(text).not.toContain(m.err_generic());
+	});
+
+	it('a server without the reason (1.7.0 and before) is read the same way', async () => {
+		vi.spyOn(session, 'login').mockRejectedValue(refusedByOldServer());
+		await signIn();
+		expect(document.getElementById('login-error')?.textContent?.trim()).toBe(
+			m.err_origin_refused({ address: location.origin, help })
+		);
+	});
+
+	it('a 403 forbidden with another reason is not read as this refusal', async () => {
+		vi.spyOn(session, 'login').mockRejectedValue(
+			new ApiError(403, 'forbidden', 'No.', { details: { reason: 'something_else' } })
+		);
+		await signIn();
+		expect(document.getElementById('login-error')?.textContent?.trim()).toBe(m.err_generic());
 	});
 
 	it('in French, with the formal address', async () => {
@@ -75,7 +101,9 @@ describe('a sign-in refused as cross-origin', () => {
 		await signIn();
 		expect(document.getElementById('login-error')?.textContent?.trim()).toBe(
 			`Orrby a refusé la connexion\u00a0: l’adresse de cette page (${location.origin}) n’est pas ` +
-				'celle que le serveur reçoit, souvent à cause d’un proxy. Réglez ORRBY_BASE_URL sur cette adresse.'
+				'celle que le serveur reçoit, souvent à cause d’un proxy. Réglez ORRBY_BASE_URL sur cette adresse ' +
+				'(dans le Compose, dans un docker-compose.override.yml ou dans l’unité systemd), puis redémarrez ' +
+				`Orrby. Pour en savoir plus\u00a0: ${help}`
 		);
 	});
 
@@ -92,7 +120,7 @@ describe('a sign-in refused as cross-origin', () => {
 		type('login-code', '123456');
 		await submit();
 		expect(document.getElementById('login-code-error')?.textContent?.trim()).toBe(
-			m.err_origin_refused({ address: location.origin })
+			m.err_origin_refused({ address: location.origin, help })
 		);
 	});
 });

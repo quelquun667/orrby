@@ -168,7 +168,7 @@
 
 	/** The text for a refused setup code. */
 	function codeErrorMessage(error: unknown): string {
-		if (isOriginRefused(error)) return originRefusedMessage();
+		if (isOriginRefused(error)) return originRefusedMessage('request');
 		if (error instanceof ApiError) {
 			if (error.code === 'setup_code_invalid') return m.setup_code_wrong();
 			if (error.code === 'setup_code_expired') return m.setup_code_expired();
@@ -283,7 +283,7 @@
 			} else if (error instanceof ApiError && error.code === 'network') {
 				submitError = m.err_network();
 			} else if (isOriginRefused(error)) {
-				submitError = originRefusedMessage();
+				submitError = originRefusedMessage('request');
 			} else {
 				submitError = m.err_generic();
 			}
