@@ -301,6 +301,8 @@ func copySource(ctx context.Context, q *store.Queries, user store.User, id strin
 	if err != nil {
 		return na, err
 	}
+	// accessNode hides every node below read already (no test fails without
+	// this check, REV98-A M1): it stays as the plain reading of "may copy".
 	if !canReadNode(na) {
 		return na, errForbidden
 	}
