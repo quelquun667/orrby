@@ -481,39 +481,78 @@ func (s *Server) trashMounted(ctx context.Context, q *store.Queries, na nodeAcce
 	return nil
 }
 
+// restoreUndo sends an item restoreMounted brought back to the .trash batch
+// it came from, on the disk, once the transaction that should have recorded
+// the restore did not commit (#112).
+type restoreUndo struct {
+	ms       space.Space
+	restored space.Ref // where the item is now
+	trashed  space.Ref // where it was in .trash, and goes back to
+	batch    string
+}
+
 // restoreMounted brings a trashed node of a mounted space back into the
 // folder fa under a free name, and moves its batch's paths. Run before the
-// batch is cleared. It returns the name used.
-func (s *Server) restoreMounted(ctx context.Context, q *store.Queries, fa folderAccess, n store.Node, target string) (string, error) {
+// batch is cleared. It returns the name used, and what puts the item back in
+// its .trash when the transaction does not commit (nil when nothing was
+// moved on the disk).
+func (s *Server) restoreMounted(ctx context.Context, q *store.Queries, fa folderAccess, n store.Node, target string) (string, *restoreUndo, error) {
 	if !n.TrashRelPath.Valid {
 		// Trashed with its folder, but recorded nowhere in .trash: nothing
 		// on the disk to bring back.
-		return "", errNodeNotFound
+		return "", nil, errNodeNotFound
 	}
 	ms, err := s.mountFor(fa.Space, fa.Level, access.Modify)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	used, err := usedNames(ctx, q, n.SpaceID, target)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	trashed := space.Ref{Path: n.TrashRelPath.String, Dir: n.IsDir}
 	var ref space.Ref
+	var undo *restoreUndo
 	name, err := onDisk(relOf(fa.Folder), n.Name, n.IsDir, true, used, func(name string) (err error) {
 		ref, err = ms.Restore(ctx, trashed, dirRef(fa.Folder), name)
-		return err
+		if err != nil {
+			return err
+		}
+		// Recorded once the paths below are the index's: until then, the
+		// disk may have to take the item back as it was.
+		undo = &restoreUndo{ms: ms, restored: ref, trashed: trashed, batch: n.TrashBatch.String}
+		return nil
 	})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	_, err = q.RestoreMountedPaths(ctx, store.RestoreMountedPathsParams{
 		NewRel: sql.NullString{String: ref.Path, Valid: true}, OldRel: n.RelPath.String,
 		SpaceID: n.SpaceID, TrashBatch: n.TrashBatch})
 	if err != nil {
-		return "", fmt.Errorf("restore the paths of %s: %w", n.ID, err)
+		return "", undo, fmt.Errorf("restore the paths of %s: %w", n.ID, err)
 	}
-	return name, nil
+	return name, undo, nil
+}
+
+// undoRestore puts an item restoreMounted brought back to the .trash batch it
+// came from, when the restore does not commit: the index then still has it in
+// the trash, and the disk must agree (#112). It runs outside the transaction
+// that failed, and never fails the request: when the disk refuses too, the
+// item stays where the restore left it, and the log names both paths.
+func (s *Server) undoRestore(ctx context.Context, u *restoreUndo) {
+	if u == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	goesBack := fmt.Sprintf("%s/%s", space.TrashDir, u.batch)
+	if _, err := u.ms.Trash(ctx, u.restored, u.batch); err != nil {
+		s.logger.ErrorContext(ctx, "mounted space: restore: the item stays restored on the disk",
+			slog.String("path", u.restored.Path),
+			slog.String("trash", u.trashed.Path),
+			slog.String("back to", goesBack),
+			slog.String("error", err.Error()))
+	}
 }
 
 // purge is a delete for good left to do once its transaction is committed.
