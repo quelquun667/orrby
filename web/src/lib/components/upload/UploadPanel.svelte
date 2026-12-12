@@ -18,18 +18,29 @@
 	import { ApiError } from '#lib/api/client.ts';
 	import type { Task } from '#lib/api/types.ts';
 	import { explorer } from '#lib/files/explorer.svelte.ts';
+	import { watchCopyTasks } from '#lib/files/copy-follow.ts';
 	import { spaces } from '#lib/files/spaces.svelte.ts';
 	import { activity } from '#lib/tasks/activity.svelte.ts';
 	import {
 		quarter,
 		resultName,
 		taskActions,
+		copyRootSpace,
 		taskPercent,
 		taskSummary
 	} from '#lib/tasks/model.ts';
 	import { importTaskErrorText } from '#lib/account/data/text.ts';
 	import { taskErrorText } from '#lib/tasks/error-text.ts';
-	import { resultHref } from '#lib/tasks/show.ts';
+	import {
+		COPY_KIND,
+		copyTaskCancelled,
+		copyTaskDone,
+		copyTaskInterrupted,
+		copyTaskKept,
+		copyTaskShowName,
+		copyTaskTitle
+	} from '#lib/tasks/copy-text.ts';
+	import { taskResultHref } from '#lib/tasks/show.ts';
 	import { panelSummaryText } from '#lib/tasks/summary-text.ts';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -72,6 +83,7 @@
 		upload_error_name,
 		upload_error_network,
 		upload_error_quota,
+		upload_error_disk_full,
 		upload_error_session,
 		upload_error_unknown,
 		upload_error_too_large,
@@ -143,6 +155,10 @@
 		return () => activity.stop();
 	});
 
+	// A large copy that ended shows its items in the folder it went to (#98). The panel is the one
+	// that follows the tasks, and stays mounted once the app has opened.
+	$effect(() => watchCopyTasks(activity.tasks));
+
 	let collapsed = $state(false);
 	let sheetOpen = $state(false);
 
@@ -154,6 +170,7 @@
 
 	const errorText: Record<FailureKind, (input: { name: string }) => string> = {
 		quota: upload_error_quota,
+		disk_full: upload_error_disk_full,
 		file_type: upload_error_file_type,
 		name: upload_error_name,
 		folder_gone: upload_error_folder_gone,
@@ -173,6 +190,7 @@
 	}
 
 	function taskName(task: Task): string {
+		if (task.kind === COPY_KIND) return copyTaskTitle(task, spaces.list);
 		return (
 			task.input?.name ??
 			(task.kind === 'account.import' ? my_data_task_name() : activity_task_default())
@@ -187,14 +205,29 @@
 				return activity_task_running({ percent: taskPercent(task) });
 			case 'done':
 				if (task.kind === 'account.import') return my_data_task_done();
+				if (task.kind === COPY_KIND) return copyTaskDone(task) ?? upload_status_done();
 				return task.output
 					? activity_task_done({ name: task.output.name })
 					: upload_status_done();
 			case 'cancelled':
-				return upload_status_cancelled();
+				if (task.kind === COPY_KIND)
+					return copyTaskCancelled(task, upload_status_cancelled());
+				return withKept(task, upload_status_cancelled());
 			case 'failed':
-				return importTaskErrorText(task.errorCode) || taskErrorText(task.errorCode);
+				return (
+					copyTaskInterrupted(task) ??
+					withKept(
+						task,
+						importTaskErrorText(task.errorCode) || taskErrorText(task.errorCode)
+					)
+				);
 		}
+	}
+
+	/** A copy cut keeps what it made: the status says how much, and where. */
+	function withKept(task: Task, text: string): string {
+		const kept = copyTaskKept(task);
+		return kept ? `${text} · ${kept}` : text;
 	}
 
 	async function act(run: () => Promise<void>): Promise<void> {
@@ -212,13 +245,20 @@
 	/** "Show": the folder of the result, with the result selected. */
 	function showResult(task: Task): void {
 		const out = task.output;
-		if (!out) return;
+		const href = taskResultHref(task, spaces.list);
+		const spaceId = out ? out.spaceId : copyRootSpace(task);
+		if (!href || spaceId === null) return;
 		sheetOpen = false;
 		// The folder may be kept from before the result was made: ask for it again.
-		explorer.invalidate({ spaceId: out.spaceId, parentId: out.parentId });
-		// The address is resolved by resultHref (nav.ts), with the query added.
+		// A copy's output is the folder it went to (none for a space root); a
+		// conversion's, a file in its folder.
+		explorer.invalidate({
+			spaceId,
+			parentId: out ? (task.kind === COPY_KIND ? out.id : out.parentId) : null
+		});
+		// The address is resolved by taskResultHref (nav.ts), with the query added.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(resultHref(out, spaces.list));
+		void goto(href);
 	}
 
 	// Screen readers hear the summary every quarter, not every percent.
@@ -492,7 +532,7 @@
 				{@render iconButton(
 					upload_action_for({
 						action: activity_show(),
-						name: resultName(task) ?? taskName(task)
+						name: copyTaskShowName(task) ?? resultName(task) ?? taskName(task)
 					}),
 					() => showResult(task),
 					FolderOpenIcon

@@ -63,6 +63,11 @@ describe('tasks model', () => {
 			clear: true
 		});
 		expect(taskActions(task(1, 'done', { output: out })).show).toBe(true);
+		// A copy to a space root: no output, the space in its result (C7).
+		const root = { kind: 'files.copy', result: { copied: 1, spaceId: 3 } };
+		expect(taskActions(task(1, 'done', root)).show).toBe(true);
+		expect(taskActions(task(1, 'done', { ...root, result: { copied: 1 } })).show).toBe(false);
+		expect(taskActions(task(1, 'failed', root)).show).toBe(false);
 		// A result gone (trash, rights) has nothing to show.
 		expect(taskActions(task(1, 'done')).show).toBe(false);
 		expect(taskActions(task(1, 'cancelled'))).toEqual({

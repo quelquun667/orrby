@@ -52,19 +52,22 @@
 	let failed = $state(false);
 	let busy = $state<string | null>(null);
 
+	// The file can go while its versions load (the selection changed): `entry` is null by then.
+	const currentId = () => (entry as FileEntry | null)?.id;
+
 	async function load(id: string) {
 		try {
 			const answer = await api.historyVersions(id);
-			if (id === entry.id) versions = answer.versions;
+			if (id === currentId()) versions = answer.versions;
 		} catch {
-			if (id === entry.id) failed = true;
+			if (id === currentId()) failed = true;
 		}
 	}
 	$effect(() => {
-		const id = entry.id;
+		const id = currentId();
 		versions = null;
 		failed = false;
-		untrack(() => void load(id));
+		if (id !== undefined) untrack(() => void load(id));
 	});
 
 	const nowS = Math.floor(Date.now() / 1000);

@@ -3,6 +3,7 @@
 	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
 	import StarIcon from '@lucide/svelte/icons/star';
 	import { openEntry, pick } from '#lib/files/actions.ts';
+	import { clipboard } from '#lib/files/clipboard.svelte.ts';
 	import { DRAG_TYPE, drag, dropZone, rowTarget } from '#lib/files/drag.svelte.ts';
 	import { explorer, files } from '#lib/files/explorer.svelte.ts';
 	import {
@@ -14,6 +15,7 @@
 	} from '#lib/files/labels.ts';
 	import type { FileEntry } from '#lib/files/model.ts';
 	import {
+		clip_menu_cut_flag,
 		flag_linked,
 		flag_shared,
 		flag_starred,
@@ -50,6 +52,10 @@
 		files.checkedIds.size > 0 ? files.checkedIds.has(entry.id) : files.selectedId === entry.id
 	);
 	const leaving = $derived(files.isLeaving(entry.id));
+	// Cut, waiting for a Paste (Orrby's clipboard): half strength, and said to screen readers.
+	const cut = $derived(clipboard.isCut(entry.id));
+	// aria-description (ARIA 1.3) is not in the element types yet: spread, not written as an attribute.
+	const cutNote = $derived(cut ? { 'aria-description': clip_menu_cut_flag() } : {});
 	const arrived = $derived(files.arrivedId === entry.id);
 	const now = new Date();
 	const isFolder = $derived(entry.kind === 'folder');
@@ -158,6 +164,8 @@
 		// A long press opens the menu: the browser's own text-selection callout must stay out of it.
 		'pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]',
 		layout === 'rows' && 'mt-0.5',
+		// A cut row waits at half strength for its Paste.
+		cut && 'opacity-50',
 		leaving && 'pointer-events-none -translate-x-4 opacity-0 motion-reduce:translate-x-0',
 		box && 'absolute'
 	)}
@@ -174,6 +182,7 @@
 			data-file-row
 			tabindex={tabbable ? 0 : -1}
 			data-entry-id={entry.id}
+			{...cutNote}
 			data-drop={dropTarget}
 			onclick={(event) => pick(entry.id, event)}
 			ondblclick={open}
@@ -234,6 +243,7 @@
 			data-file-row
 			tabindex={tabbable ? 0 : -1}
 			data-entry-id={entry.id}
+			{...cutNote}
 			data-drop={dropTarget}
 			onclick={(event) => pick(entry.id, event)}
 			ondblclick={open}

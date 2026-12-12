@@ -36,6 +36,7 @@ export function dropReasonOf(failure: Failure): DropReason {
 		case 'too_large':
 			return 'too_large';
 		case 'quota':
+		case 'disk_full': // the server tells a visitor the quota; told the same if it ever says the disk
 			return 'quota';
 		case 'folder_gone':
 		case 'forbidden':

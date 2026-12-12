@@ -47,6 +47,11 @@ func queueBlobDeletes(ctx context.Context, q *store.Queries, keys []string, now 
 // hold the request. It stops at the first storage.ErrUnavailable; the
 // cleanup tries the rest later.
 func (s *Server) deleteQueuedBlobs(ctx context.Context, keys []string) {
+	s.deleteQueuedBlobsWithin(ctx, keys, blobDeleteWait)
+}
+
+// deleteQueuedBlobsWithin is deleteQueuedBlobs waiting at most wait.
+func (s *Server) deleteQueuedBlobsWithin(ctx context.Context, keys []string, wait time.Duration) {
 	keys = slices.Clone(keys)
 	slices.Sort(keys)
 	keys = slices.Compact(keys)
@@ -69,7 +74,7 @@ func (s *Server) deleteQueuedBlobs(ctx context.Context, keys []string) {
 			}
 		}
 	}()
-	t := time.NewTimer(blobDeleteWait)
+	t := time.NewTimer(wait)
 	defer t.Stop()
 	select {
 	case <-done:
@@ -108,6 +113,30 @@ func (s *Server) deleteQueuedBlob(ctx context.Context, key string) error {
 		return err
 	}
 	return s.q.DeletePendingBlobDelete(ctx, key)
+}
+
+// blobRetryAfter is how long after a storage failure the queue of deletes
+// is tried again (retryBlobDeletesLater). Tests lower it.
+var blobRetryAfter = 5 * time.Minute
+
+// retryBlobDeletesLater tries the pending deletes again blobRetryAfter from
+// now, once for however many failures ask for it meanwhile: a storage back
+// within minutes has its orphans deleted then, not at the next hourly
+// cleanup (12 objects of a copy stayed up to an hour, ESS98). Nothing runs
+// once the server is closed.
+func (s *Server) retryBlobDeletesLater() {
+	if !s.blobRetry.CompareAndSwap(false, true) {
+		return
+	}
+	time.AfterFunc(blobRetryAfter, func() {
+		s.blobRetry.Store(false)
+		ctx, leave, ok := s.life.enter()
+		if !ok {
+			return
+		}
+		defer leave()
+		s.drainBlobDeletes(ctx)
+	})
 }
 
 func (s *Server) logBlobDelete(ctx context.Context, key string, err error) {

@@ -43,6 +43,8 @@ import type {
 	StorageAge,
 	AdminStorage,
 	Api,
+	CopyRequest,
+	CopyResponse,
 	CreateFolderRequest,
 	CreateLinkRequest,
 	LinkKind,
@@ -1558,6 +1560,51 @@ export function createMockApi(options: MockOptions = {}): Api {
 			);
 			write(state);
 			return { node: tree.toFileNode(state.files, node) };
+		},
+
+		async copyNodes(request: CopyRequest): Promise<CopyResponse> {
+			await delay();
+			const { state, space } = ownSpace(request.spaceId, true);
+			const plan = tree.planCopy(state.files, { ...request, spaceId: space.id });
+			if (tree.copyIsSmall(plan)) {
+				const made = tree.applyCopy(state.files, plan, new Date(now()).toISOString());
+				write(state);
+				return { nodes: made.map((node) => tree.toFileNode(state.files, node)) };
+			}
+			// A large copy is a task of the queue: the nodes appear when it ends, whole (mock-tasks.ts).
+			const target = request.parentId
+				? state.files.nodes.find((node) => node.id === request.parentId)
+				: undefined;
+			const first = plan.sources[0];
+			const task = mockTasks.queueCopy(
+				{
+					id: first.id,
+					name: first.name,
+					parentId: first.parentId,
+					spaceId: first.spaceId
+				},
+				target
+					? {
+							id: target.id,
+							name: target.name,
+							parentId: target.parentId,
+							spaceId: target.spaceId
+						}
+					: null,
+				() => {
+					const current = read();
+					const made = tree.applyCopy(current.files, plan, new Date(now()).toISOString());
+					write(current);
+					return {
+						copied: plan.files,
+						bytes: plan.bytes,
+						items: made.map((node) => ({ id: node.id, name: node.name })),
+						skipped: [],
+						more: 0
+					};
+				}
+			);
+			return { task };
 		},
 
 		async trashNode(id: string) {

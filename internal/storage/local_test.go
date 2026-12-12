@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const key = "0b5c2e3a-9f1d-4c6b-8a7e-2d4f6a8c0e1b"
@@ -220,4 +221,43 @@ func TestLocalSyncsWhatItPlaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantSynced(t, *synced, filepath.Join(objects, "ff"), objects)
+}
+
+// A new Local deletes the put-* and copy-* files of its tmp folder older
+// than a day, left by a stop during a write, and nothing else: not a
+// recent one, not another name, not a folder.
+func TestNewLocalSweepsOldTempFiles(t *testing.T) {
+	root := t.TempDir()
+	if _, err := NewLocal(root); err != nil {
+		t.Fatal(err)
+	}
+	tmp := filepath.Join(root, "tmp")
+	old := time.Now().Add(-tempMaxAge - time.Hour)
+	for _, name := range []string{"copy-old", "put-old", "copy-new", "other-old"} {
+		p := filepath.Join(tmp, name)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasSuffix(name, "-old") {
+			if err := os.Chtimes(p, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	dir := filepath.Join(tmp, "copy-dir")
+	if err := os.Mkdir(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(dir, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewLocal(root); err != nil {
+		t.Fatal(err)
+	}
+	for name, kept := range map[string]bool{"copy-old": false, "put-old": false, "copy-new": true, "other-old": true, "copy-dir": true} {
+		_, err := os.Stat(filepath.Join(tmp, name))
+		if got := err == nil; got != kept {
+			t.Errorf("%s kept: %v, want %v (%v)", name, got, kept, err)
+		}
+	}
 }

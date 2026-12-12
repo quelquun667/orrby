@@ -3,18 +3,25 @@
 	import ArrowRightLeftIcon from '@lucide/svelte/icons/arrow-right-left';
 	import StarIcon from '@lucide/svelte/icons/star';
 	import StarOffIcon from '@lucide/svelte/icons/star-off';
+	import CopyIcon from '@lucide/svelte/icons/copy';
 	import MoveIcon from '@lucide/svelte/icons/folder-input';
+	import ScissorsIcon from '@lucide/svelte/icons/scissors';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { canOfferConvert, startConvert } from '#lib/addons/convert/menu.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
+	import PasteBar from './PasteBar.svelte';
+	import { clipboard } from '#lib/files/clipboard.svelte.ts';
+	import { canCopyEntries } from '#lib/files/clipboard.ts';
 	import { downloadZip, startMove, toggleFavorite, trashMany } from '#lib/files/actions.ts';
 	import { explorer, files } from '#lib/files/explorer.svelte.ts';
 	import {
 		action_download,
 		action_move_to,
 		action_trash,
+		clip_menu_copy,
+		clip_menu_cut,
 		convert_action,
 		favorites_add,
 		favorites_remove,
@@ -89,6 +96,25 @@
 				<span class="max-md:sr-only">{action_move_to()}</span>
 			</Button>
 		{/if}
+		<Button
+			variant="ghost"
+			class="max-md:h-11"
+			disabled={!canCopyEntries(files.targets, explorer.access)}
+			onclick={() => clipboard.copy(files.targets)}
+		>
+			<CopyIcon aria-hidden="true" />
+			<span class="max-md:sr-only">{clip_menu_copy()}</span>
+		</Button>
+		{#if explorer.mayChange && count > 0}
+			<Button
+				variant="ghost"
+				class="max-md:h-11"
+				onclick={() => clipboard.cut(files.targets)}
+			>
+				<ScissorsIcon aria-hidden="true" />
+				<span class="max-md:sr-only">{clip_menu_cut()}</span>
+			</Button>
+		{/if}
 		{#if explorer.mayChange}
 			<Button
 				variant="ghost"
@@ -109,4 +135,6 @@
 			<XIcon aria-hidden="true" />
 		</Button>
 	</div>
+{:else}
+	<PasteBar />
 {/if}

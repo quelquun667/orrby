@@ -14,6 +14,40 @@ published.
 
 - **A server backup without a passphrase.** A passphrase is still advised, but **Back up without a passphrase** (and `orrby backup --no-passphrase`) writes a file you can restore without remembering anything. It holds the database and `secret.key` in the clear, so anyone who gets it reads everything: the page, the list of backups and the Journal say so. The restore wizard skips the passphrase step for such a file. In the automatic backup, choosing it erases the saved passphrase; a client of an older version that saves the schedule without the new field goes back to a passphrase. An Orrby older than 1.8.0 cannot read such a file (it calls it damaged): restore it with 1.8.0 or later.
 - **Orrby's address in Administration.** Administration > Security now has **Orrby's address**: the address you open Orrby at, which single sign-on, secure cookies and share links need. It used to be set only with `ORRBY_BASE_URL`, which still wins when set. A change takes effect at once, after a confirmation that says who may have to sign in again. If the address is wrong, `orrby admin reset-address` on the server clears it. A restored backup keeps its address, unless the restore wizard is told to use the page's. Share links already sent keep the address they were sent with, and the return address of single sign-on has to be changed at the provider by hand.
+- **Copy on the server**: files and folders, with all they hold, are copied
+  into a folder you may write to, in any space (`POST /api/v1/nodes/copy`).
+  The copy counts in the used space and is refused beyond the quota; a name
+  already there asks the same question as a move (in a drop-only folder it
+  asks nothing: "name (2)"). Up to 100 files and 128 MiB it is made at once;
+  a larger one runs as a task in Activity and can be cancelled. A copy that
+  is cancelled or fails keeps what it already copied, and Activity says how
+  many out of how many, and where. A restart of Orrby stops a copy made of
+  several batches ("Retry" copies everything again); a copy not yet started
+  starts again by itself. The storage copies the bytes itself when it can
+  (an S3 service without Orrby downloading them); in a mounted space, each
+  copied folder appears on the disk whole. Links, favorites and rights stay
+  with the original. No database change.
+- **Copy, Cut and Paste in the explorer** ([Files: copy, cut and paste](docs/files.md)):
+  Ctrl+C, Ctrl+X and Ctrl+V, the Menu key and Shift+F10, and a right click
+  with a menu for an item and a menu for the empty space (New folder, Upload,
+  Paste, Select all, Refresh). On a phone, a long press and a **Paste here**
+  bar. Ctrl+V also sends files copied on the computer, and screenshots
+  ("Screenshot 2026-12-11 14-05-33.png"); folders do not paste, and the page
+  says so. Cut and Paste between two spaces is refused, with a **Copy here**
+  button.
+
+### Fixed
+
+- **Temporary files left by a crash are cleared.** The `put-*` and `copy-*`
+  files of `files/tmp` older than 24 hours are deleted when Orrby starts;
+  objects left on a storage that went away during a copy are deleted
+  5 minutes later instead of at the next hourly pass.
+
+### Changed
+
+- **A full disk now answers `413 disk_full`**, for an upload and for a copy,
+  instead of `quota_exceeded`; a visitor of a drop link still reads
+  `quota_exceeded`.
 
 ## [1.7.1] - 2026-12-11
 

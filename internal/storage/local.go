@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Local stores objects in a folder: <root>/objects/<first 2 characters of
@@ -33,7 +34,33 @@ func NewLocal(root string) (*Local, error) {
 			return nil, fmt.Errorf("storage: create %s: %w", dir, err)
 		}
 	}
+	sweepTemp(filepath.Join(root, "tmp"), time.Now().Add(-tempMaxAge))
 	return &Local{root: root}, nil
+}
+
+// tempMaxAge is the age past which a put-* or copy-* file of <root>/tmp is
+// one a stop of Orrby left in the middle of a Put or a Copy: a write in
+// progress keeps its file's time fresh, and nothing else is written there
+// (the unfinished uploads live in their own folder).
+const tempMaxAge = 24 * time.Hour
+
+// sweepTemp deletes the put-* and copy-* files of dir last written before
+// before: they are never renamed into place, and they fill the disk outside
+// any quota. A folder, a link or any other name is left as it is.
+func sweepTemp(dir string, before time.Time) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range ents {
+		name := e.Name()
+		if !e.Type().IsRegular() || !strings.HasPrefix(name, "put-") && !strings.HasPrefix(name, "copy-") {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.ModTime().Before(before) {
+			_ = os.Remove(filepath.Join(dir, name))
+		}
+	}
 }
 
 func (l *Local) path(key string) (string, error) {
@@ -122,6 +149,103 @@ func (l *Local) Adopt(ctx context.Context, key, path string) (int64, error) {
 		return 0, err
 	}
 	return info.Size(), nil
+}
+
+// localCopyChunk is how many bytes Copy hands the kernel at a time: between
+// two, it checks the context, so a cancelled copy stops within one chunk.
+// A variable for the tests.
+var localCopyChunk int64 = 32 << 20
+
+// Copy copies the object srcKey to dstKey, a key that must not exist. The
+// bytes go from file to file in the kernel (io.Copy between two *os.File
+// uses copy_file_range, which a file system such as Btrfs or XFS answers by
+// sharing the blocks), into a temporary file that is synced, then linked
+// into place: a link never replaces, so a dstKey that appeared meanwhile is
+// refused too (fs.ErrExist). A failed or cancelled copy leaves nothing.
+func (l *Local) Copy(ctx context.Context, srcKey, dstKey string) (int64, error) {
+	src, err := l.path(srcKey)
+	if err != nil {
+		return 0, err
+	}
+	dst, err := l.path(dstKey)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := os.Lstat(dst); err == nil {
+		return 0, fmt.Errorf("storage: copy %s: %w", dstKey, fs.ErrExist)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return 0, fmt.Errorf("storage: copy %s: %w", dstKey, err)
+	}
+	in, err := os.Open(src) //nolint:gosec // G304: src is built from a key checked against keyPattern
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, fmt.Errorf("storage: copy %s: %w", srcKey, err)
+	}
+	defer in.Close() //nolint:errcheck // read only
+	tmp, err := os.CreateTemp(filepath.Join(l.root, "tmp"), "copy-*")
+	if err != nil {
+		return 0, fmt.Errorf("storage: create temporary file: %w", err)
+	}
+	defer func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmp.Name())
+	}()
+	n, err := copyFileChunks(ctx, tmp, in)
+	if err != nil {
+		return 0, fmt.Errorf("storage: copy %s: %w", dstKey, err)
+	}
+	if err := tmp.Close(); err != nil {
+		return 0, fmt.Errorf("storage: close %s: %w", dstKey, err)
+	}
+	if err := syncPath(tmp.Name()); err != nil {
+		return 0, fmt.Errorf("storage: sync %s: %w", dstKey, err)
+	}
+	if err := l.placeNew(tmp.Name(), dst); err != nil {
+		return 0, fmt.Errorf("storage: copy %s: %w", dstKey, err)
+	}
+	return n, nil
+}
+
+// copyFileChunks copies in to out, localCopyChunk bytes at a time, checking
+// ctx before each. An *io.LimitedReader of an *os.File still takes the
+// kernel's path (os.File.ReadFrom unwraps it).
+func copyFileChunks(ctx context.Context, out, in *os.File) (int64, error) {
+	var n int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return n, err
+		}
+		m, err := io.Copy(out, io.LimitReader(in, localCopyChunk))
+		n += m
+		if err != nil || m < localCopyChunk {
+			return n, err
+		}
+	}
+}
+
+// placeNew puts the synced file tmp at dst, never replacing a file there:
+// a hard link fails on an existing dst (fs.ErrExist), then tmp is removed
+// by the caller. Where the disk has no hard links, a rename after a check,
+// with a short race left (keys are new UUIDs: nothing else writes them).
+func (l *Local) placeNew(tmp, dst string) error {
+	created, err := l.mkdirFor(dst)
+	if err != nil {
+		return err
+	}
+	if err := os.Link(tmp, dst); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return err
+		}
+		if _, serr := os.Lstat(dst); serr == nil {
+			return fs.ErrExist
+		}
+		if err := os.Rename(tmp, dst); err != nil {
+			return err
+		}
+	}
+	return syncDirs(dst, created)
 }
 
 // mkdirFor creates the folder of dst if needed and reports whether it did.

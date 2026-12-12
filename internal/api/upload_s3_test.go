@@ -113,7 +113,7 @@ func TestUploadDiskFull(t *testing.T) {
 	n, err := diskFullUpload{fullDiskUpload{}}.WriteChunk(t.Context(), 0, strings.NewReader("abcdef"))
 	var te tusd.Error
 	if n != 3 || !errors.As(err, &te) || te.HTTPResponse.StatusCode != http.StatusRequestEntityTooLarge ||
-		!strings.Contains(te.HTTPResponse.Body, `"quota_exceeded"`) || !strings.Contains(te.HTTPResponse.Body, "free space") {
+		!strings.Contains(te.HTTPResponse.Body, `"disk_full"`) || !strings.Contains(te.HTTPResponse.Body, "free space") {
 		t.Fatalf("WriteChunk on a full disk = %d, %#v", n, err)
 	}
 	if err := diskFullError(errors.New("other")); err.Error() != "other" {

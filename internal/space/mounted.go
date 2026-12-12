@@ -427,6 +427,9 @@ func (m *MountedSpace) readNames(r *os.Root, d *os.File, rel string, depth int, 
 					_ = unlinkAt(d, name, false)
 				}
 			}
+			if cleanTemp && strings.HasPrefix(name, CopyStagePrefix) {
+				m.sweepStage(d, name)
+			}
 			continue
 		}
 		e, mode, nlink, err := lstatAtN(d, name)
@@ -463,6 +466,22 @@ func (m *MountedSpace) readNames(r *os.Root, d *os.File, rel string, depth int, 
 		l.Entries = append(l.Entries, e)
 	}
 	return nil
+}
+
+// sweepStage removes the folder of a copy (CopyStage) that a stopped copy
+// left: one older than staleTemp that no copy of this process is writing.
+// The lock is held through the removal, so a copy that starts again under
+// the same name (CopyStage takes the lock to claim it) never has its new
+// folder removed in its place.
+func (m *MountedSpace) sweepStage(d *os.File, name string) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.writing[name] {
+		return
+	}
+	if e, mode, err := lstatAt(d, name); err == nil && mode.IsDir() && time.Since(e.ModTime) > staleTemp {
+		_ = removeAllAt(d, name)
+	}
 }
 
 // List reads a folder from the disk, leaving out what the scanner leaves out.

@@ -9,6 +9,9 @@
 import { validateName } from '#lib/files/names.ts';
 import { ApiError } from './client.ts';
 import type {
+	CopyChoice,
+	CopyConflict,
+	CopyRequest,
 	FieldErrors,
 	FileNode,
 	PathItem,
@@ -322,6 +325,155 @@ export function updateNode(
 	node.name = finalName;
 	node.parentId = parentId;
 	return node;
+}
+
+/** What a copy would do, as the server plans it before writing anything (#98). */
+export interface CopyPlan {
+	sources: MockNode[];
+	spaceId: number;
+	parentId: string | null;
+	files: number;
+	bytes: number;
+	/** The choice made for each source, by id (the one for a source copied in its own folder is `keep_both`). */
+	choices: Map<string, CopyChoice>;
+}
+
+/** The limits of a copy request (the server's: R1 and R6 of the contract). */
+export const COPY_MAX_IDS = 80;
+export const COPY_MAX_NODES = 20_000;
+export const COPY_SYNC_FILES = 100;
+export const COPY_SYNC_BYTES = 128 * 1024 * 1024;
+/** The mock has no quota: a copy above this size is refused as one would be. */
+export const COPY_MOCK_QUOTA = 50 * 1024 ** 3;
+
+function under(files: FilesState, root: MockNode): MockNode[] {
+	const found: MockNode[] = [];
+	const queue = [root];
+	while (queue.length > 0) {
+		const current = queue.shift()!;
+		found.push(current);
+		queue.push(...files.nodes.filter((n) => n.parentId === current.id && n.trashedAt === null));
+	}
+	return found;
+}
+
+/** The checks of POST /nodes/copy, in the server's order; nothing is written. */
+export function planCopy(files: FilesState, request: CopyRequest): CopyPlan {
+	const { ids, spaceId, parentId } = request;
+	if (ids.length === 0 || ids.length > COPY_MAX_IDS || new Set(ids).size !== ids.length) {
+		throw new ApiError(400, 'bad_request', 'Between 1 and 80 different ids are expected.');
+	}
+	const asked = request.onConflict ?? {};
+	for (const [key, value] of Object.entries(asked)) {
+		if (!ids.includes(key) || (value !== 'replace' && value !== 'keep_both')) {
+			throw validation({ onConflict: 'invalid' });
+		}
+	}
+	if (parentId !== null) {
+		const target = files.nodes.find((n) => n.id === parentId);
+		if (!target || target.spaceId !== spaceId || !target.isDir || target.trashedAt !== null) {
+			throw validation({ parentId: 'invalid' });
+		}
+	}
+	const sources = ids.map((id) => {
+		const node = files.nodes.find((n) => n.id === id);
+		if (!node || node.trashedAt !== null) throw notFound();
+		return node;
+	});
+	if (sources.some((source) => parentId !== null && isInside(files, parentId, source.id))) {
+		throw validation({ parentId: 'inside_source' });
+	}
+	const all = sources.flatMap((source) => under(files, source));
+	if (all.length > COPY_MAX_NODES) {
+		throw new ApiError(422, 'copy_too_large', 'Too many items to copy at once.', {
+			details: { limit: COPY_MAX_NODES }
+		});
+	}
+	const fileNodes = all.filter((n) => !n.isDir);
+	const bytes = fileNodes.reduce((sum, n) => sum + n.size, 0);
+	const choices = new Map<string, CopyChoice>();
+	const conflicts: CopyConflict[] = [];
+	for (const source of sources) {
+		const there = liveIn(files, spaceId, parentId).find((n) => n.name === source.name);
+		if (!there) continue;
+		// Copied in its own folder: the name is taken by the source itself, "name (2)" without a question.
+		if (there.id === source.id) choices.set(source.id, 'keep_both');
+		else if (asked[source.id]) choices.set(source.id, asked[source.id]);
+		else {
+			conflicts.push({
+				sourceId: source.id,
+				conflict: {
+					id: there.id,
+					name: there.name,
+					isDir: there.isDir,
+					size: there.isDir ? 0 : there.size
+				}
+			});
+		}
+	}
+	if (conflicts.length > 0) {
+		throw new ApiError(422, 'validation', 'Some names are already taken.', {
+			fields: { name: 'taken' },
+			conflicts
+		});
+	}
+	for (const [id, choice] of choices) {
+		const source = sources.find((n) => n.id === id)!;
+		const there = liveIn(files, spaceId, parentId).find((n) => n.name === source.name)!;
+		if (choice === 'replace' && parentId !== null && isInside(files, parentId, there.id)) {
+			throw new ApiError(403, 'forbidden', 'A folder cannot replace the folder it is in.');
+		}
+	}
+	if (bytes > COPY_MOCK_QUOTA) throw new ApiError(413, 'quota_exceeded', 'Not enough space.');
+	return { sources, spaceId, parentId, files: fileNodes.length, bytes, choices };
+}
+
+/** True when the plan is small enough to be done in the request (R6). */
+export function copyIsSmall(plan: Pick<CopyPlan, 'files' | 'bytes'>): boolean {
+	return plan.files <= COPY_SYNC_FILES && plan.bytes <= COPY_SYNC_BYTES;
+}
+
+/** Makes the copy: one node per source node, the top ones in the order of the request. */
+export function applyCopy(files: FilesState, plan: CopyPlan, now: string): MockNode[] {
+	const made: MockNode[] = [];
+	const copyUnder = (source: MockNode, parentId: string | null, name: string): MockNode => {
+		const copy = newNode(
+			files,
+			{
+				spaceId: plan.spaceId,
+				parentId,
+				name,
+				isDir: source.isDir,
+				size: source.size,
+				mime: source.mime
+			},
+			now
+		);
+		copy.modifiedAt = source.modifiedAt;
+		if (source.isDir) {
+			for (const child of files.nodes.filter(
+				(n) => n.parentId === source.id && n.trashedAt === null && n !== copy
+			)) {
+				copyUnder(child, copy.id, child.name);
+			}
+		}
+		return copy;
+	};
+	for (const source of plan.sources) {
+		const taken = namesIn(files, plan.spaceId, plan.parentId);
+		const choice = plan.choices.get(source.id);
+		let name = source.name;
+		if (taken.has(name)) {
+			if (choice === 'replace') {
+				const there = liveIn(files, plan.spaceId, plan.parentId).find(
+					(n) => n.name === name
+				)!;
+				trashNode(files, plan.spaceId, there.id, now);
+			} else name = freeName(name, taken);
+		}
+		made.push(copyUnder(source, plan.parentId, name));
+	}
+	return made;
 }
 
 /** Moves a node, and everything inside a folder, to the trash, stamped with one date. */

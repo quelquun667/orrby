@@ -380,3 +380,13 @@ func TestAddDerivedFileMountedOriginalTakenBack(t *testing.T) {
 		t.Errorf("a readable original: %v, on disk %v", err, m.onDisk("music/kept.mp3"))
 	}
 }
+
+// A full disk, now told by its own code (disk_full), still reads as the
+// quota for an addon's derived file, as when it shared quota_exceeded.
+func TestDerivedErrorTellsAFullDiskAsTheQuota(t *testing.T) {
+	for _, err := range []error{errDiskFull, errQuotaExceeded} {
+		if got := derivedError(err); !errors.Is(got, ErrDerivedQuota) {
+			t.Errorf("derivedError(%v) = %v; want ErrDerivedQuota", err, got)
+		}
+	}
+}

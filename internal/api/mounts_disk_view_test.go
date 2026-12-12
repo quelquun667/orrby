@@ -21,12 +21,12 @@ func TestMountedUploadDiskRoundedForNonAdmins(t *testing.T) {
 		return 1 << 50, nil
 	}
 	// Rounded, one GiB is left to alex: one byte more is refused, naming the disk.
-	d := wantError(t, m.tusCreate(m.alexC, id, "", "over.bin", gibBytes+1), http.StatusRequestEntityTooLarge, "quota_exceeded")
+	d := wantError(t, m.tusCreate(m.alexC, id, "", "over.bin", gibBytes+1), http.StatusRequestEntityTooLarge, "disk_full")
 	if d.Message != errDiskFull.message {
 		t.Errorf("message %q, want the disk's", d.Message)
 	}
 	wantStatus(t, m.tusCreate(m.alexC, id, "", "fits.bin", gibBytes), http.StatusCreated)
 	// The admin sees the exact room: 5 bytes are left once alex's GiB is owed.
-	wantError(t, m.tusCreate(m.adminC, id, "", "six.bin", 6), http.StatusRequestEntityTooLarge, "quota_exceeded")
+	wantError(t, m.tusCreate(m.adminC, id, "", "six.bin", 6), http.StatusRequestEntityTooLarge, "disk_full")
 	wantStatus(t, m.tusCreate(m.adminC, id, "", "five.bin", 5), http.StatusCreated)
 }

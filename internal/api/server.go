@@ -385,7 +385,9 @@ type Server struct {
 	homeMemo homeMemo
 	// storageMemo keeps the answers of the Storage page (storage_report.go);
 	// storageBudget bounds the reading of one of them (0: storageBudgetDefault).
-	storageMemo   storageMemo
+	storageMemo storageMemo
+	// blobRetry: a retry of the queue of deletes is set (blobs.go).
+	blobRetry     atomic.Bool
 	storageBudget time.Duration
 	// usedBytesWait is how long a request that lists spaces waits for their
 	// passes (0: usedBytesPatience); tests that need the figure wait longer.
@@ -515,6 +517,10 @@ func NewServer(o Options) (*Server, error) {
 	// The core's own kind: the import of a whole archive (account_import.go).
 	if err := srv.tasks.Register(importKind{s: srv}); err != nil {
 		srv.logger.Error("register the import of an archive", "error", err.Error())
+	}
+	// And the copy of files and folders too large for a request (files_copy_task.go).
+	if err := srv.tasks.Register(copyKind{s: srv}); err != nil {
+		srv.logger.Error("register the copy of files", "error", err.Error())
 	}
 	if err := srv.loadBaseURL(context.Background()); err != nil {
 		return nil, fmt.Errorf("api: read Orrby's saved address: %w", err)
@@ -654,6 +660,7 @@ func (s *Server) routes(r chi.Router) {
 		r.Get("/nodes/{id}/related", s.nodeRelated)
 		r.Get("/nodes/{id}/archive", s.nodeArchive)
 		r.Post("/zip", s.zipPrepare)
+		r.Post("/nodes/copy", s.copyNodes)
 	})
 	// The link of a zip planned by POST /zip: its token is bound to the
 	// session, and without one the answer is 404 like a wrong token's.

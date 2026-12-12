@@ -7,8 +7,8 @@ import { paletteCommands } from '#lib/palette/commands.ts';
 /*
  * In the past nothing writes: the explorer turns off mayChange and mayUpload,
  * and every way to write (the shortcuts, the phone's "+" button, the context
- * menu, the rows' drag and drop, the palette) reads them. There is no paste
- * handler in the app, so nothing pastes.
+ * menu, the rows' drag and drop, the palette) reads them. The one paste
+ * handler (the layout's) does nothing in the past.
  */
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -77,9 +77,11 @@ describe('every way to write reads the gate', () => {
 		expect(menu.match(/\{#if explorer\.mayChange\}/g)?.length).toBeGreaterThanOrEqual(2);
 	});
 
-	it('has no paste handler to write with', () => {
+	it('pastes nothing in the past: the one paste handler reads the time machine', () => {
+		expect(layout).toMatch(
+			/onpaste=\{\(event\) => \{[^}]*!timeMachine\.past && clipboardApplies/
+		);
 		for (const path of [
-			'../../routes/(app)/+layout.svelte',
 			'../components/app/ExplorerPage.svelte',
 			'../components/app/FileItem.svelte'
 		])

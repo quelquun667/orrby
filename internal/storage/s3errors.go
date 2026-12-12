@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"syscall"
 
@@ -67,6 +68,19 @@ func wrapS3(ctx context.Context, op string, err error) error {
 	}
 	reason, detail := classifyS3(err)
 	return &S3Error{Op: op, Reason: reason, Detail: detail, Err: err}
+}
+
+// isS3NotImplemented reports whether err says the service does not do what
+// was asked (a copy made by the service itself, on an S3-compatible service
+// that lacks CopyObject or UploadPartCopy): MinIO and AWS answer the code
+// NotImplemented, some services only the HTTP status 501.
+func isS3NotImplemented(err error) bool {
+	resp := minio.ToErrorResponse(err)
+	switch resp.Code {
+	case "NotImplemented", "XNotImplemented":
+		return true
+	}
+	return resp.StatusCode == http.StatusNotImplemented
 }
 
 // isS3NotFound reports whether err says the key (or, from a HEAD, maybe the

@@ -24,6 +24,8 @@
 	import LeaveGuard from '#lib/forms/LeaveGuard.svelte';
 	import * as Sheet from '#lib/components/ui/sheet/index.ts';
 	import { pickFiles, startCreateFolder, startRename, trashMany } from '#lib/files/actions.ts';
+	// Not the clipboard itself: it comes with the explorer's code (clip-host.ts).
+	import { clipHost } from '#lib/files/clip-host.ts';
 	import { explorer, files } from '#lib/files/explorer.svelte.ts';
 	import { explorerHost } from '#lib/files/explorer-host.svelte.ts';
 	import { EXPLORER_ROUTES, folderHref, spaceHref } from '#lib/files/nav.ts';
@@ -38,7 +40,13 @@
 		nav_storage,
 		nav_trash
 	} from '#lib/paraglide/messages.js';
-	import { arrowTarget, gridColumns, shortcutApplies, shortcutFor } from '#lib/shell/keys.ts';
+	import {
+		arrowTarget,
+		clipboardEventApplies,
+		gridColumns,
+		shortcutApplies,
+		shortcutFor
+	} from '#lib/shell/keys.ts';
 	import { connection } from '#lib/shell/online.svelte.ts';
 	import { staleVersion } from '#lib/shell/stale.svelte.ts';
 	import { shell } from '#lib/shell/shell.svelte.ts';
@@ -131,6 +139,9 @@
 	// A dropped folder with no file in it has no row in the panel to carry its failure.
 	$effect(() => uploadQueue.onFolderFailed(() => toast.error(err_drop_folder())));
 
+	// What Copy and Cut held goes with the session: the shell is left when it ends.
+	$effect(() => () => clipHost.events?.clear());
+
 	// The network going away and coming back is told in a band under the top bar.
 	$effect(() => connection.start(window));
 
@@ -172,6 +183,26 @@
 		void goto(above ? folderHref(above.id) : spaceHref(explorer.space));
 	}
 
+	/** Some text is selected on the page: the browser copies it, not the files. */
+	function textSelected(): boolean {
+		return (window.getSelection()?.toString() ?? '') !== '';
+	}
+
+	/** The browser's copy, cut and paste events (keys.ts, `clipboardEventApplies`). */
+	function clipboardApplies(event: ClipboardEvent, text: boolean): boolean {
+		return clipboardEventApplies({
+			onExplorer,
+			modalOpen: modalOpen(),
+			target: event.target as HTMLElement | null,
+			textSelected: text && textSelected()
+		});
+	}
+
+	/** Copy and cut by the browser (its menu, or the key): the names go to the computer's clipboard with the event. */
+	function onclipboardout(event: ClipboardEvent, cut: boolean): void {
+		if (clipboardApplies(event, true)) clipHost.events?.clipboardOut(event, cut);
+	}
+
 	function onkeydown(event: KeyboardEvent) {
 		const shortcut = shortcutFor({
 			key: event.key,
@@ -181,7 +212,8 @@
 			shiftKey: event.shiftKey,
 			defaultPrevented: event.defaultPrevented,
 			target: event.target,
-			modalOpen: modalOpen()
+			modalOpen: modalOpen(),
+			textSelected: textSelected()
 		});
 		if (!shortcut || !shortcutApplies(shortcut, onExplorer)) return;
 		if (shortcut === 'search') {
@@ -209,9 +241,19 @@
 			event.preventDefault();
 			files.selectAll();
 		} else if (shortcut === 'clear-selection') {
-			if (files.checkedIds.size === 0) return;
-			event.preventDefault();
-			files.clearChecked();
+			if (files.checkedIds.size > 0) {
+				event.preventDefault();
+				files.clearChecked();
+			} else if (files.selectedId === null && clipHost.events?.dropCut()) {
+				// Nothing picked: Escape gave up the cut.
+				event.preventDefault();
+			}
+		} else if (shortcut === 'copy') {
+			// No preventDefault: the browser's copy event follows and writes the names too.
+			clipHost.events?.copyKey();
+		} else if (shortcut === 'cut') {
+			if (!explorer.mayChange) return;
+			clipHost.events?.cutKey();
 		} else if (shortcut === 'parent') {
 			event.preventDefault();
 			goUp();
@@ -236,7 +278,15 @@
 	afterNavigate((navigation) => fadePage(pageArea, navigation));
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window
+	{onkeydown}
+	oncopy={(event) => onclipboardout(event, false)}
+	oncut={(event) => onclipboardout(event, true)}
+	onpaste={(event) => {
+		// In the past nothing is written: files pasted there would land in the present.
+		if (!timeMachine.past && clipboardApplies(event, false)) clipHost.events?.paste(event);
+	}}
+/>
 
 <div class="flex h-dvh w-full overflow-hidden bg-background">
 	{#if !shell.isPhone}

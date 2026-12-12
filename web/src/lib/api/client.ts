@@ -4,6 +4,7 @@ import type {
 	ApiErrorBody,
 	CheckFinding,
 	ConfirmHow,
+	CopyConflict,
 	ErrorCode,
 	FieldErrors,
 	MoveConflict,
@@ -33,6 +34,8 @@ export class ApiError extends Error {
 	readonly details: ErrorDetails | undefined;
 	/** 1.8, only with a move's `name: taken`: the item already there (types.ts, `MoveConflict`). */
 	readonly conflict: MoveConflict | undefined;
+	/** 1.8, only with a copy's `name: taken`: every source whose name is taken in the target (types.ts, `CopyConflict`). */
+	readonly conflicts: CopyConflict[] | undefined;
 
 	constructor(
 		status: number,
@@ -47,6 +50,7 @@ export class ApiError extends Error {
 			confirm?: ConfirmHow;
 			details?: ErrorDetails;
 			conflict?: MoveConflict;
+			conflicts?: CopyConflict[];
 		} = {}
 	) {
 		super(message);
@@ -61,6 +65,7 @@ export class ApiError extends Error {
 		this.confirm = options.confirm;
 		this.details = options.details;
 		this.conflict = options.conflict;
+		this.conflicts = options.conflicts;
 	}
 }
 
@@ -120,6 +125,7 @@ async function parseErrorBody(response: Response): Promise<ApiError> {
 			attemptsLeft: error.attemptsLeft,
 			confirm: error.confirm,
 			conflict: error.conflict,
+			conflicts: error.conflicts,
 			details: errorDetails(error as unknown as Record<string, unknown>)
 		});
 	}
@@ -393,6 +399,7 @@ export function createHttpApi(
 		listFolder: (id) => request('GET', `/nodes/${encodeURIComponent(id)}/children`),
 		createFolder: (body) => request('POST', '/nodes', body),
 		updateNode: (id, body) => request('PATCH', `/nodes/${encodeURIComponent(id)}`, body),
+		copyNodes: (body) => request('POST', '/nodes/copy', body),
 		trashNode: (id) => request('DELETE', `/nodes/${encodeURIComponent(id)}`),
 		listTrash: () => request('GET', '/trash'),
 		restoreNode: (id) => request('POST', `/nodes/${encodeURIComponent(id)}/restore`),

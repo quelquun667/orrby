@@ -2338,6 +2338,7 @@
 	"upload_error_name": "{name} was not uploaded: its name is not accepted.",
 	"upload_error_network": "{name} was not uploaded: the connection was lost. Use Retry to try again.",
 	"upload_error_quota": "{name} was not uploaded: the space is full.",
+	"upload_error_disk_full": "{name} was not uploaded: there is not enough room left on the server’s disk.",
 	"upload_error_session": "{name} was not uploaded: your session has ended. Sign in again, then use Retry.",
 	"upload_error_too_large": "{name} was not uploaded: the file is over 5 TB, the limit of S3 storage.",
 	"upload_error_unknown": "{name} was not uploaded: something went wrong. Use Retry to try again.",
@@ -4684,5 +4685,137 @@
 				"countPlural=other": "{countText} results"
 			}
 		}
-	]
+	],
+	"clip_key_menu": "Open the menu",
+	"clip_note_other_space": "An item cannot move to another space.",
+	"clip_note_copy_here": "Copy here",
+	"clip_note_open_folder": "Open a folder to paste into it.",
+	"clip_note_folders": "Folders cannot be pasted. Drag them into the window, or use Upload a folder.",
+	"clip_note_gone": "“{name}” is no longer there.",
+	"conflict_incoming_copy": "To copy",
+	"conflict_all_copy": "Apply to all the other conflicts of this copy ({count})",
+	"copy_done": "Copied to {folder}",
+	"copy_done_many": "{count} items copied to {folder}",
+	"copy_started": "Copying. Follow it in Activity.",
+	"copy_err_inside": "A folder cannot be copied into itself.",
+	"copy_err_too_large": "This copy is too large: {limit} items at most at a time. Copy it in several times.",
+	"copy_err_forbidden": "You are not allowed to copy this item here.",
+	"task_files_copy_title": "Copy to “{name}”",
+	"task_files_copy_title_root": "Copy to the root of the space",
+	"task_files_copy_title_one": "Copy of “{source}” to “{target}”",
+	"task_files_copy_title_many": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number",
+				"input target"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Copy of {countText} item to “{target}”",
+				"countPlural=other": "Copy of {countText} items to “{target}”"
+			}
+		}
+	],
+	"task_files_copy_done": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countExact = count: number",
+				"input size"
+			],
+			"selectors": ["countExact", "countPlural"],
+			"match": {
+				"countExact=0, countPlural=*": "No files copied",
+				"countExact=*, countPlural=one": "One file copied, {size}",
+				"countExact=*, countPlural=other": "{countExact} files copied, {size}"
+			}
+		}
+	],
+	"task_files_copy_skipped": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "One item left out",
+				"countPlural=other": "{countText} items left out"
+			}
+		}
+	],
+	"task_files_copy_err_source_gone": "One of the items to copy is no longer there.",
+	"task_files_copy_err_target_gone": "The destination folder is no longer there.",
+	"task_files_copy_err_no_space": "The server’s disk is out of space.",
+	"task_files_copy_err_storage": "The storage is unavailable. Tell the administrator.",
+	"task_files_copy_err_offline": "The mounted space is offline.",
+	"task_files_copy_err_too_large": "This copy holds too many items. Copy it in several times.",
+	"task_files_copy_err_interrupted": "Interrupted by a restart of Orrby. “Retry” makes a whole copy again.",
+	"task_files_copy_interrupted_kept": "Interrupted by a restart of Orrby: {kept}. “Retry” makes a whole copy again.",
+	"clip_menu_copy": "Copy",
+	"clip_menu_cut": "Cut",
+	"clip_menu_paste": "Paste",
+	"clip_menu_paste_here": "Paste into this folder",
+	"clip_menu_select_all": "Select all",
+	"clip_menu_refresh": "Refresh",
+	"clip_menu_cut_flag": "Cut",
+	"clip_bar_label": "Items to paste",
+	"clip_bar_one": "“{name}” to paste",
+	"clip_bar_paste": "Paste here",
+	"clip_bar_clear": "Clear",
+	"clip_bar_many": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} item to paste",
+				"countPlural=other": "{countText} items to paste"
+			}
+		}
+	],
+	"task_files_copy_kept": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"input total",
+				"input names",
+				"local countText = count: number",
+				"local totalText = total: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} file of {totalText} copied, kept in {names}",
+				"countPlural=other": "{countText} files of {totalText} copied, kept in {names}"
+			}
+		}
+	],
+	"task_files_copy_part": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"input total",
+				"local countText = count: number",
+				"local totalText = total: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} file of {totalText} copied",
+				"countPlural=other": "{countText} files of {totalText} copied"
+			}
+		}
+	],
+	"task_files_copy_quoted": "“{name}”",
+	"task_files_copy_cancelled_none": "Cancelled, nothing was copied",
+	"copy_err_quota": "This copy would go over the space’s quota. Free some room, then try again.",
+	"copy_err_disk_full": "There is not enough room left on the server’s disk."
 }

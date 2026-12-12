@@ -4,7 +4,11 @@
  * the cursor in the folder filter, Ctrl/Cmd+A selects every
  * file, I toggles the details, N makes a folder, U sends files, ? lists the
  * shortcuts; arrows move between files, F2 renames, Delete trashes and
- * Backspace goes up one folder (those four only from the file list).
+ * Backspace goes up one folder (those four only from the file list). Ctrl/Cmd+C
+ * and Ctrl/Cmd+X copy and cut the selection, never while text is selected on
+ * the page (the browser copies that text). The Menu key and Shift+F10 are not
+ * here: FileList opens the menu of the row, or of the empty list. Ctrl/Cmd+V is
+ * not here either: only the browser's paste event carries the files (copy.ts).
  * None of them fires while typing in a field or while a dialog is open.
  */
 
@@ -15,6 +19,8 @@ export type ShellShortcut =
 	| 'rename'
 	| 'trash'
 	| 'select-all'
+	| 'copy'
+	| 'cut'
 	| 'clear-selection'
 	| 'new-folder'
 	| 'upload'
@@ -35,6 +41,8 @@ export interface KeyLike {
 	target: EventTarget | { tagName?: string; isContentEditable?: boolean } | null;
 	/** A modal dialog (or the phone drawer) is open somewhere on the page. */
 	modalOpen?: boolean;
+	/** Some text is selected on the page: Ctrl+C and Ctrl+X belong to the browser then. */
+	textSelected?: boolean;
 }
 
 const TEXT_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
@@ -60,18 +68,24 @@ export function inOverlay(target: KeyLike['target']): boolean {
 
 /**
  * True when F2 and Delete may act on the selected file: focus is in the file
- * list (a row), or nowhere in particular (the page body, as after a click on
- * empty space or when a dialog gives focus back). On the sidebar, a sort
- * header or any other control the key is not about the selection.
+ * list (a row), on the list itself (the region that takes the focus after a
+ * click on its empty space, or when the row that had it is gone), or nowhere in
+ * particular (the page body, as after a click on empty space or when a dialog
+ * gives focus back). On the sidebar, a sort header or any other control the key
+ * is not about the selection.
  */
 export function inFileArea(target: KeyLike['target']): boolean {
 	if (!target) return true;
-	const { tagName, closest } = target as {
+	const { tagName, closest, hasAttribute } = target as {
 		tagName?: string;
 		closest?: (selector: string) => unknown;
+		hasAttribute?: (name: string) => boolean;
 	};
 	const tag = tagName?.toUpperCase();
 	if (tag === 'BODY' || tag === 'HTML') return true;
+	// The list region itself only: a button inside it (the toolbar) is a control.
+	if (typeof hasAttribute === 'function' && hasAttribute.call(target, 'data-file-list'))
+		return true;
 	return typeof closest === 'function' && closest.call(target, '[data-file-row]') !== null;
 }
 
@@ -82,7 +96,11 @@ export function shortcutFor(event: KeyLike): ShellShortcut | null {
 	if (command && key === 'k') return 'search';
 	if (event.altKey || isTyping(event.target) || inOverlay(event.target)) return null;
 	if (command) {
-		return key === 'a' && inFileArea(event.target) ? 'select-all' : null;
+		if (!inFileArea(event.target)) return null;
+		if (key === 'a') return 'select-all';
+		if (event.textSelected) return null;
+		if (key === 'c') return 'copy';
+		return key === 'x' ? 'cut' : null;
 	}
 	if (event.ctrlKey || event.metaKey) return null;
 	// "?" is typed with Shift on most layouts, so Shift is allowed for it alone.
@@ -113,6 +131,29 @@ export function shortcutFor(event: KeyLike): ShellShortcut | null {
 		default:
 			return null;
 	}
+}
+
+/**
+ * True when the browser's copy, cut or paste event is the explorer's to
+ * handle: on the explorer, in the file area (not the sidebar), never in a
+ * text field, a menu or a dialog (Ctrl+V pastes text there), and, for copy and
+ * cut, never while text is selected on the page.
+ */
+export function clipboardEventApplies(state: {
+	onExplorer: boolean;
+	modalOpen: boolean;
+	target: KeyLike['target'];
+	/** Only for copy and cut: some text is selected on the page. */
+	textSelected?: boolean;
+}): boolean {
+	return (
+		state.onExplorer &&
+		!state.modalOpen &&
+		!isTyping(state.target) &&
+		!inOverlay(state.target) &&
+		inFileArea(state.target) &&
+		!state.textSelected
+	);
 }
 
 /**

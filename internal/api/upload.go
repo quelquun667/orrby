@@ -143,6 +143,14 @@ type uploadState struct {
 	// whole free disk. They count in the quota of their owner and in the
 	// disk owed, as the unfinished uploads do. Under mu.
 	addonPuts map[string]addonPut
+	// copies holds the copies being made (files_copy_run.go), by copy id:
+	// the bytes they may still add, reserved before the first is written,
+	// in the quota of the target and, on a local storage, the disk owed.
+	// copySlots and copySlotsAll count the copies made in requests, by
+	// account and in all (takeCopySlot). Under mu.
+	copies       map[string]*copyHold
+	copySlots    map[int64]int
+	copySlotsAll int
 	// derivedRoomEvery replaces derivedRoomEvery when set (tests).
 	derivedRoomEvery int64
 
@@ -271,6 +279,42 @@ func (u *uploadState) addonChargedLocked(userID int64) int64 {
 	for _, p := range u.addonPuts {
 		if p.owner == userID {
 			total += p.size
+		}
+	}
+	return total
+}
+
+// copyHold is a copy's reservation: the quota it counts in
+// (quota.Subject.Key, 0: none) and the bytes it may still add; local when
+// they go to the disk of the data.
+type copyHold struct {
+	quotaUser int64
+	bytes     int64
+	local     bool
+	// mountID is the mounted space the copy writes to (0: none): its bytes
+	// count on that space's disk (mountOwedLocked).
+	mountID int64
+}
+
+// copyChargedLocked is what the copies being made may still add to the
+// quota quotaUser. Under mu.
+func (u *uploadState) copyChargedLocked(quotaUser int64) int64 {
+	var total int64
+	for _, c := range u.copies {
+		if quotaUser != 0 && c.quotaUser == quotaUser {
+			total += c.bytes
+		}
+	}
+	return total
+}
+
+// copyOwedLocked is what the copies being made may still write to the disk
+// of the data. Under mu.
+func (u *uploadState) copyOwedLocked() uint64 {
+	var total uint64
+	for _, c := range u.copies {
+		if c.local {
+			total += uint64(max(c.bytes, 0)) //nolint:gosec // positive
 		}
 	}
 	return total
@@ -430,7 +474,7 @@ func (s *Server) uploadStore() filestore.FileStore {
 
 // diskFullStore is the upload folder's store, which answers a full disk
 // (even with S3, every upload is written whole on the data disk first) like
-// the check at creation: 413 quota_exceeded, "the server does not have
+// the check at creation: 413 disk_full, "the server does not have
 // enough free space", instead of a bare 500. The bytes already written stay,
 // so the upload resumes once there is room.
 type diskFullStore struct{ filestore.FileStore }
@@ -875,8 +919,13 @@ var (
 	// again changes nothing.
 	errTooLarge = &apiError{status: http.StatusRequestEntityTooLarge, code: "too_large",
 		message: "This file is larger than the storage can hold."}
-	// The same code as a quota: for the person, the file does not fit.
-	errDiskFull = &apiError{status: http.StatusRequestEntityTooLarge, code: "quota_exceeded",
+	// A code of its own, so that the page can say the server's disk is full
+	// rather than the space's quota. The status stays 413, as for a quota:
+	// the tus clients and the page's upload engine take a 413 as final and
+	// never send the same request again in a loop (shouldRetry), and the
+	// file does not fit either way. A drop link's visitor is still told the
+	// quota (dropFolderError, diskCheck's hideDisk).
+	errDiskFull = &apiError{status: http.StatusRequestEntityTooLarge, code: "disk_full",
 		message: "The server does not have enough free space for this file."}
 )
 
@@ -1013,6 +1062,14 @@ func (s *Server) mountDiskLocked(pending map[string]*pendingUpload, root rootPat
 	if err != nil {
 		return err
 	}
+	return (&createSlot{roundFree: round}).diskCheck(lessOwed(free, s.mountOwedLocked(pending, id, spaceID)), size)
+}
+
+// mountOwedLocked is what the writes to the mounted space spaceID other
+// than id may still put on its disk: the whole size of each upload to it
+// that holds its reservation (the finish copies the file there whole), and
+// what each copy to it has reserved. s.uploads.mu must be held.
+func (s *Server) mountOwedLocked(pending map[string]*pendingUpload, id string, spaceID int64) uint64 {
 	var owed uint64
 	now := s.now()
 	for other, p := range pending {
@@ -1020,7 +1077,12 @@ func (s *Server) mountDiskLocked(pending map[string]*pendingUpload, root rootPat
 			owed += uint64(p.size)
 		}
 	}
-	return (&createSlot{roundFree: round}).diskCheck(lessOwed(free, owed), size)
+	for other, c := range s.uploads.copies {
+		if other != id && c.mountID == spaceID {
+			owed += uint64(max(c.bytes, 0)) //nolint:gosec // positive
+		}
+	}
+	return owed
 }
 
 // maxObjectSizer is a storage with a largest object (S3): an upload over it
@@ -1082,7 +1144,7 @@ func (s *Server) registerUpload(ctx context.Context, slot *createSlot, ownerID, 
 			return err
 		}
 	}
-	owed := owedBytes(pending, now) + s.uploads.derivedOwedLocked() + s.uploads.addonOwedLocked()
+	owed := owedBytes(pending, now) + s.uploads.derivedOwedLocked() + s.uploads.addonOwedLocked() + s.uploads.copyOwedLocked()
 	if err := slot.diskCheck(lessOwed(free, owed), size); err != nil {
 		return err
 	}
@@ -1118,7 +1180,7 @@ func (s *Server) quotaRoomLocked(ctx context.Context, pending map[string]*pendin
 		return nil
 	}
 	used := max(st.Used-credit, 0)
-	charged := chargedBytes(pending, quotaUserID, s.now())
+	charged := chargedBytes(pending, quotaUserID, s.now()) + s.uploads.copyChargedLocked(quotaUserID)
 	if quotaUserID > 0 {
 		charged += s.uploads.addonChargedLocked(quotaUserID)
 	}
@@ -1289,7 +1351,7 @@ func (s *Server) retake(ctx context.Context, info tusd.FileInfo, sess *session, 
 	if err := s.quotaRoomLocked(ctx, pending, p.quotaUser, slot.quotaCredit, p.size, linkID != 0); err != nil {
 		return err
 	}
-	owed := owedBytes(pending, now) + s.uploads.derivedOwedLocked() + s.uploads.addonOwedLocked()
+	owed := owedBytes(pending, now) + s.uploads.derivedOwedLocked() + s.uploads.addonOwedLocked() + s.uploads.copyOwedLocked()
 	if err := slot.diskCheck(lessOwed(free, owed), want); err != nil {
 		return err
 	}

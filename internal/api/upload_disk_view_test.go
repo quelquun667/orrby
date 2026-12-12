@@ -12,7 +12,7 @@ import (
 func TestUploadDiskRoundedForNonAdmins(t *testing.T) {
 	u := newUploadEnv(t)
 	u.srv.uploads.freeSpace = func(string) (uint64, error) { return uploadDiskMargin + gib + 5, nil }
-	d := wantError(t, u.create(u.alexC, gib+1, u.alexMeta("over.bin")), http.StatusRequestEntityTooLarge, "quota_exceeded")
+	d := wantError(t, u.create(u.alexC, gib+1, u.alexMeta("over.bin")), http.StatusRequestEntityTooLarge, "disk_full")
 	if d.Message != errDiskFull.message {
 		t.Errorf("no quota: message %q, want the disk's", d.Message)
 	}
@@ -21,7 +21,7 @@ func TestUploadDiskRoundedForNonAdmins(t *testing.T) {
 	admin := func(name string) string {
 		return tusMeta("spaceId", strconv.FormatInt(u.adminSpace, 10), "filename", name)
 	}
-	wantError(t, u.create(u.adminC, 6, admin("six.bin")), http.StatusRequestEntityTooLarge, "quota_exceeded")
+	wantError(t, u.create(u.adminC, 6, admin("six.bin")), http.StatusRequestEntityTooLarge, "disk_full")
 	u.mustCreate(u.adminC, 5, admin("five.bin"))
 }
 
@@ -37,7 +37,7 @@ func TestUploadDiskHiddenFromQuotaAccounts(t *testing.T) {
 		t.Errorf("setting off: message %q, want the quota's", d.Message)
 	}
 	u.exec(`INSERT INTO settings (key, value) VALUES (?, 'true')`, settingHomeDiskForQuotaUsers)
-	d = wantError(t, u.create(u.alexC, 123456789, u.alexMeta("a.bin")), http.StatusRequestEntityTooLarge, "quota_exceeded")
+	d = wantError(t, u.create(u.alexC, 123456789, u.alexMeta("a.bin")), http.StatusRequestEntityTooLarge, "disk_full")
 	if d.Message != errDiskFull.message {
 		t.Errorf("setting on: message %q, want the disk's", d.Message)
 	}
