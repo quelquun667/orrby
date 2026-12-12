@@ -219,11 +219,11 @@ func TestRestoreMountedFailsAfterTheCommit(t *testing.T) {
 // the trash moves the disk last, and the commit can still fail after it;
 // the file then goes back to the trash the index keeps it in. When the disk
 // refuses that too, the log says where it is, and not that it stays in the
-// trash.
+// trash. When the disk refuses the restore itself, nothing moved.
 func TestUnreplaceMountedCommitFails(t *testing.T) {
 	t.Parallel()
-	for _, refused := range []bool{false, true} {
-		t.Run(map[bool]string{false: "back", true: "refused"}[refused], func(t *testing.T) {
+	for _, c := range []string{"back", "refused", "disk"} {
+		t.Run(c, func(t *testing.T) {
 			t.Parallel()
 			mm := newMountedMove(t)
 			logs := mm.logTo()
@@ -233,14 +233,19 @@ func TestUnreplaceMountedCommitFails(t *testing.T) {
 			}
 			rel := mm.trashIt(mm.mine)
 			var ms space.Space = mm.sp
-			if refused {
+			switch c {
+			case "refused":
 				ms = &retrashFaultSpace{fakeSpace: mm.sp.fakeSpace}
+				failRestore(mm.testEnv, "commit", mm.mine)
+			case "disk":
+				mm.sp.failRestore = true
+			default:
+				failRestore(mm.testEnv, "commit", mm.mine)
 			}
-			failRestore(mm.testEnv, "commit", mm.mine)
 			mm.srv.unreplaceMounted(t.Context(), user, ms, space.Ref{Dir: true}, mm.mine)
 			stays := strings.Contains(logs.String(), "the replaced file stays in the trash")
 			onDisk := strings.Contains(logs.String(), "a restore the index did not record stays on the disk")
-			if refused {
+			if c == "refused" {
 				if !mm.onDisk("ent/x.txt") || !onDisk || stays {
 					t.Errorf("on the disk at x.txt %v, logged on the disk %v, logged in the trash %v; want true, true, false: %s",
 						mm.onDisk("ent/x.txt"), onDisk, stays, logs.String())
