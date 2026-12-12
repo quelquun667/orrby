@@ -12,6 +12,7 @@ import (
 
 	"github.com/quelquun667/orrby/internal/addon"
 	"github.com/quelquun667/orrby/internal/addonshare"
+	"github.com/quelquun667/orrby/internal/db/store"
 )
 
 // sharesEnv is a server with alex (the owner), sam, kim, lou (turned off)
@@ -223,15 +224,35 @@ func TestShares(t *testing.T) {
 
 	// Reach: Compta (sam, kim), sam, lou (off): 2. With Club, alex (the
 	// owner, in Club) is left out: max only adds 1.
-	if n, err := e.srv.ShareReach(ctx, e.alex, []addonshare.Entry{shareGroup(7, read), shareUser(e.sam, read), shareUser(e.lou, edit)}); err != nil || n != 2 {
+	if n, err := e.srv.ShareReach(ctx, e.adminID, e.alex, []addonshare.Entry{shareGroup(7, read), shareUser(e.sam, read), shareUser(e.lou, edit)}); err != nil || n != 2 {
 		t.Errorf("Reach = %d, %v; want 2", n, err)
 	}
-	if n, err := e.srv.ShareReach(ctx, e.alex, []addonshare.Entry{shareGroup(7, read), shareGroup(8, read)}); err != nil || n != 3 {
+	if n, err := e.srv.ShareReach(ctx, e.adminID, e.alex, []addonshare.Entry{shareGroup(7, read), shareGroup(8, read)}); err != nil || n != 3 {
 		t.Errorf("Reach with the owner's group = %d, %v; want 3", n, err)
 	}
-	if n, err := e.srv.ShareReach(ctx, e.alex, nil); err != nil || n != 0 {
+	if n, err := e.srv.ShareReach(ctx, e.adminID, e.alex, nil); err != nil || n != 0 {
 		t.Errorf("Reach of nothing = %d, %v", n, err)
 	}
+
+	// S9, kept by the core: anyone but an active administrator is refused,
+	// a disabled administrator and a request made with the administrator's
+	// own token too.
+	e.exec(`UPDATE users SET is_admin = 1 WHERE id = ?`, e.maxID)
+	reachEntries := []addonshare.Entry{shareGroup(7, read)}
+	tokenCtx := context.WithValue(ctx, sessionKey{}, &session{user: store.User{ID: e.adminID}, apiToken: true})
+	for name, by := range map[string]int64{"a plain account": e.alex, "an unknown account": 99999} {
+		if n, err := e.srv.ShareReach(ctx, by, e.alex, reachEntries); !errors.Is(err, addon.ErrShareNotAdmin) || n != 0 {
+			t.Errorf("Reach by %s = %d, %v; want ErrShareNotAdmin", name, n, err)
+		}
+	}
+	if n, err := e.srv.ShareReach(tokenCtx, e.adminID, e.alex, reachEntries); !errors.Is(err, addon.ErrShareNotAdmin) || n != 0 {
+		t.Errorf("Reach by the administrator's token = %d, %v; want ErrShareNotAdmin", n, err)
+	}
+	e.exec(`UPDATE users SET disabled = 1 WHERE id = ?`, e.maxID)
+	if _, err := e.srv.ShareReach(ctx, e.maxID, e.alex, reachEntries); !errors.Is(err, addon.ErrShareNotAdmin) {
+		t.Errorf("Reach by a disabled administrator: %v; want ErrShareNotAdmin", err)
+	}
+	e.exec(`UPDATE users SET is_admin = 0, disabled = 0 WHERE id = ?`, e.maxID)
 
 	// LevelOf and SharedWith: kim through Compta (read), sam read, alex
 	// owner, max nothing.
@@ -256,6 +277,27 @@ func TestShares(t *testing.T) {
 	if s, err := e.srv.SharedWith(ctx, "calendar", e.alex); err != nil || len(s) != 0 {
 		t.Errorf("SharedWith(the owner) = %+v, %v; its own object is never listed", s, err)
 	}
+
+	// The highest level wins in SharedWith: max has edit through Club and
+	// read in direct, on an object of alex's own.
+	if _, err := e.set(ctx, "calendar", e.alex, e.alex, "102", false, shareGroup(8, edit), shareUser(e.maxID, read)); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := e.srv.SharedWith(ctx, "calendar", e.maxID); err != nil || len(s) != 1 || s[0] != (addon.SharedObject{ObjectID: "102", Owner: addon.UserID(e.alex), Level: edit}) {
+		t.Errorf("SharedWith(max) = %+v, %v; want edit (group) over read (direct)", s, err)
+	}
+	want = append(want,
+		`share.update alex 192.0.2.4 calendar {"group":"Club","kind":"group","new":"edit","old":null,"target":"102"}`,
+		`share.update alex 192.0.2.4 calendar {"kind":"user","member":"max","new":"read","old":null,"target":"102"}`,
+	)
+	if tx, err := e.db.BeginTx(ctx, nil); err != nil {
+		t.Fatal(err)
+	} else if err := e.srv.ShareForgetIn(ctx, tx, "calendar", e.alex, "102"); err != nil {
+		t.Fatal(err)
+	} else if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	want = append(want, `share.forget alex 192.0.2.4 calendar {"count":2,"target":"102"}`)
 
 	// The component closed to kim: nothing, neither level nor list. Closed
 	// to alex only (S8): kim keeps her level, alex has none.
