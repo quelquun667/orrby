@@ -6,7 +6,7 @@ Last checked: 2026-12-12, with Docker Compose and the `deploy/docker-compose.yml
 
 Not yet tried on a running server: written on 2026-12-12 from the source, to be checked and dated before the release.
 
-Several calendars and lists of reminders, shared between people ([Sharing a calendar or a list](teams.md#sharing-a-calendar-or-a-list)). **This update migrates**: the schema goes from 40 to 41 (the table of shares), and the Calendar and Reminders components migrate too (version 0.1.0 stays, new tables for calendars and lists). Orrby takes a copy of the database first, as for any migration (`database copied before migrating` in the log, in `/data/backups`).
+Several calendars and lists of reminders, shared between people ([Sharing a calendar or a list](teams.md#sharing-a-calendar-or-a-list)). **This update migrates**: the schema goes from 40 to 41 (the table of shares), and the Calendar and Reminders components migrate too: they go from 0.2.0 to 0.3.0, with new tables for calendars and lists. Orrby takes a copy of the database first, as for any migration (`database copied before migrating` in the log, in `/data/backups`).
 
 1. Back up first ([Back up and restore](backup-restore.md)) and note that you run 1.8.0.
 2. The Compose file does not change: set `ORRBY_IMAGE_TAG=1.9.0`, then `docker compose pull` and `docker compose up -d`.
