@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"github.com/quelquun667/orrby/internal/addonshare"
 )
 
 // CapCalendarSync is the capability of Host.CalendarSync (#68).
@@ -41,13 +43,25 @@ type SyncItem struct {
 	Data     []byte // the VCALENDAR, kept or generated; nil unless asked
 }
 
-// SyncCollection is what a collection says of itself.
+// SyncCollectionRef is one collection a person sees (PROPFIND of the home).
+type SyncCollectionRef struct {
+	Key       string           // "events", "reminders", "e-<id>", "t-<id>"
+	Level     addonshare.Level // Owner, Edit or Read
+	Owner     UserID
+	OwnerName string // the owner's username; "" for one's own
+}
+
+// SyncCollection is what a collection says of itself. Name, Colour and
+// Order are those the person asking sees: for a shared collection, the
+// owner's name and the person's own colour and order.
 type SyncCollection struct {
-	Token    string // the sync token, also CS:getctag
-	Name     string // set by a device; "" for the default
-	Colour   string // "#RRGGBBAA" set by a device; ""
-	Order    int
-	HomeZone string // IANA zone of floating times and whole days
+	Token     string // the sync token, also CS:getctag
+	Name      string // set by a device; "" for the default
+	Colour    string // "#RRGGBBAA" set by a device; ""
+	Order     int
+	HomeZone  string           // IANA zone of floating times and whole days
+	Level     addonshare.Level // what the person asking may do
+	OwnerName string           // "" for one's own
 }
 
 // SyncRange is a time-range; a zero end is open.
@@ -88,36 +102,53 @@ type SyncProps struct {
 	Order  *int
 }
 
-// SyncSource is a collection served over CalDAV: implemented by the
-// Calendar and Reminders addons, reached through Host.CalendarSync.
+// SyncSource is the collections of one kind served over CalDAV (1.9.0: one
+// per calendar or list, shared ones included): implemented by the Calendar
+// and Reminders addons, reached through Host.CalendarSync. A collection is
+// named by its key: "events" or "reminders" for the person's own collection
+// of before 1.9.0, "e-<id>" or "t-<id>" for any other.
 type SyncSource interface {
-	// SyncKind says which collection the source serves: events or
-	// reminders.
+	// SyncKind says which kind of collections the source serves: events
+	// or reminders.
 	SyncKind() SyncKind
-	// Collection returns the owner's collection: its name, colour, order,
-	// sync token and ctag.
-	Collection(ctx context.Context, owner UserID) (SyncCollection, error)
-	// Items calls fn for every item of the owner's collection, with its
-	// text when withData is set (PROPFIND at depth 1).
-	Items(ctx context.Context, owner UserID, withData bool, fn func(SyncItem) error) error
-	// Get calls fn for each of hrefs that names an item of the owner
+	// Collections lists the collections person sees: their own first
+	// (legacy first, then by ordering, id), then those shared with them and
+	// not hidden (by owner's name, then name, then id). At most 100 in all:
+	// their own (50 at most, hidden ones included, which stay served), then
+	// the shared ones, cut in that order beyond 100.
+	Collections(ctx context.Context, person UserID) ([]SyncCollectionRef, error)
+	// Every method below answers ErrSyncNotFound for a key person may not
+	// see (None, hidden when shared, another kind, unknown).
+	//
+	// Collection returns the collection: its name, colour, order, sync
+	// token and ctag, and person's level.
+	Collection(ctx context.Context, person UserID, key string) (SyncCollection, error)
+	// Items calls fn for every item of the collection, with its text when
+	// withData is set (PROPFIND at depth 1).
+	Items(ctx context.Context, person UserID, key string, withData bool, fn func(SyncItem) error) error
+	// Get calls fn for each of hrefs that names an item of the collection
 	// (calendar-multiget); a name that names none is left out.
-	Get(ctx context.Context, owner UserID, hrefs []string, withData bool, fn func(SyncItem) error) error
-	// Query calls fn for the owner's items that meet q (calendar-query).
-	Query(ctx context.Context, owner UserID, q SyncQuery, withData bool, fn func(SyncItem) error) error
+	Get(ctx context.Context, person UserID, key string, hrefs []string, withData bool, fn func(SyncItem) error) error
+	// Query calls fn for the collection's items that meet q
+	// (calendar-query).
+	Query(ctx context.Context, person UserID, key string, q SyncQuery, withData bool, fn func(SyncItem) error) error
 	// Changes calls fn for every item changed or deleted since token
 	// ("" lists them all), and returns the new token (sync-collection). A
 	// token it cannot honour is a *SyncError with valid-sync-token.
-	Changes(ctx context.Context, owner UserID, token string, withData bool, fn func(SyncChange) error) (string, error)
-	// Put creates or replaces one resource of the owner, under its
-	// conditions; a refusal is a *SyncError.
-	Put(ctx context.Context, owner UserID, p SyncPut) (SyncPutResult, error)
-	// Delete removes one resource of the owner, as a deletion in the web
-	// app does, under the ETags of If-Match when there are some.
-	Delete(ctx context.Context, owner UserID, href string, ifMatch []string) error
-	// SetProps keeps the collection's properties a device sets
-	// (PROPPATCH).
-	SetProps(ctx context.Context, owner UserID, p SyncProps) error
+	Changes(ctx context.Context, person UserID, key, token string, withData bool, fn func(SyncChange) error) (string, error)
+	// Put creates or replaces one resource, under its conditions; a
+	// refusal is a *SyncError. Put and Delete refuse a person below Edit
+	// with a *SyncError: 403, Code "caldav_read_only", Element
+	// "{DAV:}need-privileges", Privilege "bind" (new item),
+	// "write-content" (existing) or "unbind" (Delete).
+	Put(ctx context.Context, person UserID, key string, p SyncPut) (SyncPutResult, error)
+	// Delete removes one resource, as a deletion in the web app does,
+	// under the ETags of If-Match when there are some.
+	Delete(ctx context.Context, person UserID, key, href string, ifMatch []string) error
+	// SetProps keeps what a device sets: for the owner, on the collection;
+	// for anyone else, the colour and order in their views, and a name is
+	// refused (ErrSyncNameRefused).
+	SetProps(ctx context.Context, person UserID, key string, p SyncProps) error
 }
 
 // SyncError is a refusal with its precondition: the same fields as
@@ -127,6 +158,9 @@ type SyncError struct {
 	Code    string // "caldav_uid_conflict", "calendar_too_many"...
 	Element string // the precondition, Clark notation: "{urn:ietf:params:xml:ns:caldav}no-uid-conflict"
 	Href    string // no-uid-conflict: the other resource's name
+	// Privilege is the privilege a need-privileges refusal names: "bind",
+	// "write-content" or "unbind" (1.9.0).
+	Privilege string
 }
 
 // Error is the refusal's code and status, never the resource's content.
@@ -138,4 +172,6 @@ func (e *SyncError) Error() string {
 var (
 	ErrSyncNotFound     = errors.New("addon: no such calendar object")
 	ErrSyncTokenInvalid = errors.New("addon: sync token no longer valid")
+	// ErrSyncNameRefused: only the owner renames a collection (1.9.0).
+	ErrSyncNameRefused = errors.New("addon: only the owner renames a collection")
 )

@@ -45,6 +45,9 @@ type Refusal struct {
 	Code    string // "caldav_invalid_object"...
 	Element string // the precondition, Clark notation
 	Href    string // no-uid-conflict: the other resource's name
+	// Privilege: a need-privileges refusal's privilege (as addon.SyncError,
+	// which converts to and from Refusal).
+	Privilege string
 }
 
 func (r *Refusal) Error() string { return "calobj: " + r.Code }

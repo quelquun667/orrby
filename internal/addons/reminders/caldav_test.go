@@ -300,7 +300,7 @@ func envOn(t *testing.T, db *sql.DB) *env {
 
 func (e *env) put(who addon.UserID, href string, body []byte, ifMatch []string, ifNoneMatch bool) (addon.SyncPutResult, error) {
 	e.t.Helper()
-	return e.a.Put(e.t.Context(), who, addon.SyncPut{Href: href, Body: body, IfMatch: ifMatch, IfNoneMatch: ifNoneMatch})
+	return e.a.Put(e.t.Context(), who, "reminders", addon.SyncPut{Href: href, Body: body, IfMatch: ifMatch, IfNoneMatch: ifNoneMatch})
 }
 
 func (e *env) mustPut(who addon.UserID, href string, body []byte) addon.SyncPutResult {
@@ -316,7 +316,7 @@ func (e *env) get(who addon.UserID, href string) (addon.SyncItem, bool) {
 	e.t.Helper()
 	var out addon.SyncItem
 	found := false
-	if err := e.a.Get(e.t.Context(), who, []string{href}, true, func(it addon.SyncItem) error {
+	if err := e.a.Get(e.t.Context(), who, "reminders", []string{href}, true, func(it addon.SyncItem) error {
 		out, found = it, true
 		return nil
 	}); err != nil {
@@ -327,7 +327,7 @@ func (e *env) get(who addon.UserID, href string) (addon.SyncItem, bool) {
 
 func (e *env) changes(who addon.UserID, token string) (items, gone []string, next string, err error) {
 	e.t.Helper()
-	next, err = e.a.Changes(e.t.Context(), who, token, false, func(c addon.SyncChange) error {
+	next, err = e.a.Changes(e.t.Context(), who, "reminders", token, false, func(c addon.SyncChange) error {
 		if c.Gone {
 			gone = append(gone, c.Href)
 		} else {
@@ -430,16 +430,16 @@ func TestChangesAndTraces(t *testing.T) {
 		t.Fatalf("changes = %v %v %q %v", items, gone, tok1, err)
 	}
 	name := "Courses"
-	if err := e.a.SetProps(t.Context(), alex, addon.SyncProps{Name: &name}); err != nil {
+	if err := e.a.SetProps(t.Context(), alex, "reminders", addon.SyncProps{Name: &name}); err != nil {
 		t.Fatal(err)
 	}
-	col, _ := e.a.Collection(t.Context(), alex)
+	col, _ := e.a.Collection(t.Context(), alex, "reminders")
 	if col.Token != tok1 || col.Name != "Courses" {
 		t.Errorf("collection after SetProps = %+v, token %q", col, tok1)
 	}
 	e.tick()
 	e.must(alex, http.MethodPatch, "/reminders/"+web.ID, `{"title":"Pain complet"}`, http.StatusOK, nil)
-	if err := e.a.Delete(t.Context(), alex, "valise.ics", nil); err != nil {
+	if err := e.a.Delete(t.Context(), alex, "reminders", "valise.ics", nil); err != nil {
 		t.Fatal(err)
 	}
 	items, gone, _, err = e.changes(alex, tok1)
@@ -448,7 +448,7 @@ func TestChangesAndTraces(t *testing.T) {
 	}
 	e.must(alex, http.MethodPatch, "/reminders/"+web.ID, `{"note":"au levain"}`, http.StatusOK, nil)
 	_, _, tok2, _ := e.changes(alex, tok1)
-	if err := e.a.Delete(t.Context(), alex, "valise.ics", nil); !errors.Is(err, addon.ErrSyncNotFound) {
+	if err := e.a.Delete(t.Context(), alex, "reminders", "valise.ics", nil); !errors.Is(err, addon.ErrSyncNotFound) {
 		t.Errorf("deleting it again = %v", err)
 	}
 	e.h.Clock = e.h.Clock.Add(91 * 24 * time.Hour)
@@ -489,7 +489,7 @@ func TestLinksAcrossPutAndDelete(t *testing.T) {
 		t.Errorf("%d links after a PUT", len(links.Links))
 	}
 	assertConsistent(t, e.db, alex)
-	if err := e.a.Delete(t.Context(), alex, r.href, nil); err != nil {
+	if err := e.a.Delete(t.Context(), alex, "reminders", r.href, nil); err != nil {
 		t.Fatal(err)
 	}
 	if ids, _ := e.h.Links().OfNode(t.Context(), alex, "doc"); len(ids) != 0 {
@@ -639,7 +639,7 @@ func TestQueryByUIDAndRange(t *testing.T) {
 	e.must(alex, http.MethodPost, "/reminders", `{"title":"Pain","due":{"date":"2027-06-01","time":"09:00","tz":"UTC"}}`, http.StatusCreated, nil)
 	query := func(q addon.SyncQuery) []string {
 		var out []string
-		if err := e.a.Query(t.Context(), alex, q, false, func(it addon.SyncItem) error {
+		if err := e.a.Query(t.Context(), alex, "reminders", q, false, func(it addon.SyncItem) error {
 			out = append(out, it.Href)
 			return nil
 		}); err != nil {

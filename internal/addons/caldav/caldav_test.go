@@ -537,8 +537,8 @@ func TestCutAnswer(t *testing.T) {
 
 type failing struct{ *addontest.SyncSource }
 
-func (f failing) Items(ctx context.Context, owner addon.UserID, withData bool, fn func(addon.SyncItem) error) error {
-	if err := f.SyncSource.Items(ctx, owner, withData, fn); err != nil {
+func (f failing) Items(ctx context.Context, owner addon.UserID, key string, withData bool, fn func(addon.SyncItem) error) error {
+	if err := f.SyncSource.Items(ctx, owner, key, withData, fn); err != nil {
 		return err
 	}
 	return fmt.Errorf("the disk went away")

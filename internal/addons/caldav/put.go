@@ -44,7 +44,7 @@ func calendarType(v string) bool {
 func (c *call) get() {
 	withData := c.r.Method == http.MethodGet
 	var item *addon.SyncItem
-	err := c.src.Get(c.r.Context(), c.who.ID, []string{c.t.name}, withData, func(it addon.SyncItem) error {
+	err := c.src.Get(c.r.Context(), c.who.ID, c.key(), []string{c.t.name}, withData, func(it addon.SyncItem) error {
 		if it.Href == c.t.name {
 			item = &it
 		}
@@ -107,7 +107,7 @@ func (c *call) put() {
 	}
 	p := addon.SyncPut{Href: c.t.name, Body: body, IfMatch: etagList(c.r.Header.Values("If-Match"))}
 	p.IfNoneMatch = slices.Contains(etagList(c.r.Header.Values("If-None-Match")), "*")
-	res, err := c.src.Put(ctx, c.who.ID, p)
+	res, err := c.src.Put(ctx, c.who.ID, c.key(), p)
 	if err != nil {
 		refuse(err)
 		return
@@ -121,7 +121,7 @@ func (c *call) put() {
 }
 
 func (c *call) delete() {
-	err := c.src.Delete(c.r.Context(), c.who.ID, c.t.name, etagList(c.r.Header.Values("If-Match")))
+	err := c.src.Delete(c.r.Context(), c.who.ID, c.key(), c.t.name, etagList(c.r.Header.Values("If-Match")))
 	if err != nil {
 		c.fail(err, false)
 		return

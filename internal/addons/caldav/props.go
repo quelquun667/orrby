@@ -331,24 +331,31 @@ func (c *call) propfind() {
 		ms.response(c.t.href(), propstats(base, sel))
 		if depth == 1 {
 			for _, src := range list {
-				col, err := src.Collection(ctx, c.who.ID)
+				refs, err := src.Collections(ctx, c.who.ID)
 				if err != nil {
 					c.fail(err, ms.started)
 					return
 				}
-				t := target{kind: targetCollection, owner: c.who.ID, coll: src.SyncKind()}
-				ms.response(t.href(), propstats(resource{t: t, who: c.who, coll: col}, sel))
+				for _, ref := range refs {
+					col, err := src.Collection(ctx, c.who.ID, ref.Key)
+					if err != nil {
+						c.fail(err, ms.started)
+						return
+					}
+					t := target{kind: targetCollection, owner: c.who.ID, coll: addon.SyncKind(ref.Key)}
+					ms.response(t.href(), propstats(resource{t: t, who: c.who, coll: col}, sel))
+				}
 			}
 		}
 	case targetCollection:
-		col, err := c.src.Collection(ctx, c.who.ID)
+		col, err := c.src.Collection(ctx, c.who.ID, c.key())
 		if err != nil {
 			c.fail(err, false)
 			return
 		}
 		ms.response(c.t.href(), propstats(resource{t: c.t, who: c.who, coll: col}, sel))
 		if depth == 1 {
-			err = c.src.Items(ctx, c.who.ID, sel.wantsData(), func(it addon.SyncItem) error {
+			err = c.src.Items(ctx, c.who.ID, c.key(), sel.wantsData(), func(it addon.SyncItem) error {
 				c.itemResponse(ms, it, sel)
 				return nil
 			})
@@ -359,7 +366,7 @@ func (c *call) propfind() {
 		}
 	case targetItem:
 		found := false
-		err := c.src.Get(ctx, c.who.ID, []string{c.t.name}, sel.wantsData(), func(it addon.SyncItem) error {
+		err := c.src.Get(ctx, c.who.ID, c.key(), []string{c.t.name}, sel.wantsData(), func(it addon.SyncItem) error {
 			found = true
 			c.itemResponse(ms, it, sel)
 			return nil
@@ -519,7 +526,7 @@ func (c *call) proppatch() {
 	}
 	props, statuses, ok := proppatchPlan(c.t.kind, c.who.ReadOnly, ops)
 	if ok {
-		if err := c.src.SetProps(c.r.Context(), c.who.ID, props); err != nil {
+		if err := c.src.SetProps(c.r.Context(), c.who.ID, c.key(), props); err != nil {
 			c.fail(err, false)
 			return
 		}

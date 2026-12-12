@@ -28,7 +28,7 @@ func (e *env) homeTZ() string {
 func (e *env) textAt(href string) string {
 	e.t.Helper()
 	var text []byte
-	if err := e.a.Get(e.t.Context(), alex, []string{href}, true, func(it addon.SyncItem) error {
+	if err := e.a.Get(e.t.Context(), alex, "events", []string{href}, true, func(it addon.SyncItem) error {
 		text = it.Data
 		return nil
 	}); err != nil {

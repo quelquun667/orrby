@@ -289,7 +289,7 @@ func assertConsistent(t *testing.T, db *sql.DB, owner addon.UserID) {
 // putText puts a resource of the corpus (or any text) as a device does.
 func (e *env) put(href string, body []byte, p addon.SyncPut) (addon.SyncPutResult, error) {
 	p.Href, p.Body = href, body
-	return e.a.Put(e.t.Context(), alex, p)
+	return e.a.Put(e.t.Context(), alex, "events", p)
 }
 
 func corpusFile(t *testing.T, name string) []byte {
@@ -352,7 +352,7 @@ func TestSyncPutConditionsAndUID(t *testing.T) {
 		t.Errorf("1899 = %s", syncCode(err))
 	}
 	var got []addon.SyncItem
-	if err := e.a.Get(t.Context(), alex, []string{"a.ics", "none.ics"}, true, func(it addon.SyncItem) error {
+	if err := e.a.Get(t.Context(), alex, "events", []string{"a.ics", "none.ics"}, true, func(it addon.SyncItem) error {
 		got = append(got, it)
 		return nil
 	}); err != nil || len(got) != 1 || !bytes.Equal(got[0].Data, changed) || got[0].ETag != next.ETag {
@@ -364,7 +364,7 @@ func TestSyncPutConditionsAndUID(t *testing.T) {
 // changes lists what Changes sends since tok.
 func (e *env) changes(tok string) (map[string]bool, string, error) {
 	out := map[string]bool{}
-	next, err := e.a.Changes(e.t.Context(), alex, tok, false, func(c addon.SyncChange) error {
+	next, err := e.a.Changes(e.t.Context(), alex, "events", tok, false, func(c addon.SyncChange) error {
 		out[c.Href] = c.Gone
 		return nil
 	})
@@ -384,13 +384,13 @@ func TestSyncTracesAndTokens(t *testing.T) {
 	if err != nil || len(all) != 2 {
 		t.Fatalf("first round = %v %v", all, err)
 	}
-	if err := e.a.Delete(t.Context(), alex, "floating.ics", []string{`"nope"`}); syncCode(err) != "412 caldav_precondition_failed " {
+	if err := e.a.Delete(t.Context(), alex, "events", "floating.ics", []string{`"nope"`}); syncCode(err) != "412 caldav_precondition_failed " {
 		t.Errorf("DELETE with a wrong If-Match = %s", syncCode(err))
 	}
-	if err := e.a.Delete(t.Context(), alex, "floating.ics", nil); err != nil {
+	if err := e.a.Delete(t.Context(), alex, "events", "floating.ics", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.a.Delete(t.Context(), alex, "floating.ics", nil); !errors.Is(err, addon.ErrSyncNotFound) {
+	if err := e.a.Delete(t.Context(), alex, "events", "floating.ics", nil); !errors.Is(err, addon.ErrSyncNotFound) {
 		t.Errorf("DELETE again = %v", err)
 	}
 	got, t1, err := e.changes(t0)
@@ -409,7 +409,7 @@ func TestSyncTracesAndTokens(t *testing.T) {
 	if got, _, _ := e.changes(t1); len(got) != 1 || got["floating.ics"] {
 		t.Errorf("a new event at the name = %v", got)
 	}
-	coll, err := e.a.Collection(t.Context(), alex)
+	coll, err := e.a.Collection(t.Context(), alex, "events")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +429,7 @@ func TestSyncTracesAndTokens(t *testing.T) {
 	e.h.SetGeneration("")
 	// Traces older than 90 days go at the next write, and the floor rises
 	// past them: a token from before no longer lists every deletion.
-	if err := e.a.Delete(t.Context(), alex, "apple-birthday.ics", nil); err != nil {
+	if err := e.a.Delete(t.Context(), alex, "events", "apple-birthday.ics", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := e.changes(t1); err != nil {
@@ -449,17 +449,17 @@ func TestSyncTracesAndTokens(t *testing.T) {
 	if _, _, err := e.changes(t1); !errors.Is(err, addon.ErrSyncTokenInvalid) {
 		t.Errorf("a token from before the floor = %v", err)
 	}
-	now, _ := e.a.Collection(t.Context(), alex)
+	now, _ := e.a.Collection(t.Context(), alex, "events")
 	if _, _, err := e.changes(now.Token); err != nil {
 		t.Errorf("a token past the floor = %v", err)
 	}
 	// SetProps keeps a device's name and colour, without moving the token.
-	before, _ := e.a.Collection(t.Context(), alex)
+	before, _ := e.a.Collection(t.Context(), alex, "events")
 	name, colour, order := "Perso", "#FF0000FF", 3
-	if err := e.a.SetProps(t.Context(), alex, addon.SyncProps{Name: &name, Colour: &colour, Order: &order}); err != nil {
+	if err := e.a.SetProps(t.Context(), alex, "events", addon.SyncProps{Name: &name, Colour: &colour, Order: &order}); err != nil {
 		t.Fatal(err)
 	}
-	after, _ := e.a.Collection(t.Context(), alex)
+	after, _ := e.a.Collection(t.Context(), alex, "events")
 	if after.Token != before.Token || after.Name != name || after.Colour != colour || after.Order != order {
 		t.Errorf("SetProps = %+v (token was %s)", after, before.Token)
 	}
@@ -482,7 +482,7 @@ func TestSyncLinksAndWebChange(t *testing.T) {
 	e.tick()
 	e.must(alex, "PATCH", path, `{"title":"Point d'équipe"}`, http.StatusOK, nil)
 	var got []byte
-	_ = e.a.Get(t.Context(), alex, []string{"a.ics"}, true, func(it addon.SyncItem) error { got = it.Data; return nil })
+	_ = e.a.Get(t.Context(), alex, "events", []string{"a.ics"}, true, func(it addon.SyncItem) error { got = it.Data; return nil })
 	for _, want := range []string{"SUMMARY:Point d'équipe", "BEGIN:VALARM", "ATTENDEE", "X-APPLE-TRAVEL-ADVISORY-BEHAVIOR"} {
 		if !bytes.Contains(got, []byte(want)) {
 			t.Errorf("the web change lost %q:\n%s", want, got)
@@ -501,7 +501,7 @@ func TestSyncLinksAndWebChange(t *testing.T) {
 		t.Errorf("a PUT lost the links")
 	}
 	assertConsistent(t, e.db, alex)
-	if err := e.a.Delete(t.Context(), alex, "a.ics", nil); err != nil {
+	if err := e.a.Delete(t.Context(), alex, "events", "a.ics", nil); err != nil {
 		t.Fatal(err)
 	}
 	if list, err := e.h.Links().OfObject(t.Context(), alex, strconv.FormatInt(id, 10)); err != nil || len(list) != 0 {
@@ -643,7 +643,7 @@ func TestQueryTenThousandSeries(t *testing.T) {
 	began := time.Now()
 	n := 0
 	r := addon.SyncRange{Start: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), End: time.Date(2028, 1, 1, 0, 0, 0, 0, time.UTC)}
-	if err := e.a.Query(ctx, alex, addon.SyncQuery{Range: &r}, false, func(addon.SyncItem) error { n++; return nil }); err != nil {
+	if err := e.a.Query(ctx, alex, "events", addon.SyncQuery{Range: &r}, false, func(addon.SyncItem) error { n++; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	took := time.Since(began)

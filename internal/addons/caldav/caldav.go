@@ -171,6 +171,10 @@ type call struct {
 	r   *http.Request
 }
 
+// key names the target's collection to its source: until the collections
+// of 1.9.0, the path's segment, "events" or "reminders".
+func (c *call) key() string { return string(c.t.coll) }
+
 func (a *Addon) serve(w http.ResponseWriter, r *http.Request) {
 	h := a.running()
 	if h == nil {

@@ -72,7 +72,7 @@ func (c *call) multiget(n *node) {
 	}
 	ms := newMultistatus(c.w)
 	found := map[string]bool{}
-	err := c.src.Get(c.r.Context(), c.who.ID, names, sel.wantsData(), func(it addon.SyncItem) error {
+	err := c.src.Get(c.r.Context(), c.who.ID, c.key(), names, sel.wantsData(), func(it addon.SyncItem) error {
 		if asked[it.Href] && !found[it.Href] {
 			found[it.Href] = true
 			c.itemResponse(ms, it, sel)
@@ -116,7 +116,7 @@ func (c *call) query(n *node) {
 	}
 	ctx := c.r.Context()
 	seen := 0
-	err := c.src.Query(ctx, c.who.ID, plan.q, sel.wantsData() || len(plan.props) > 0, func(it addon.SyncItem) error {
+	err := c.src.Query(ctx, c.who.ID, c.key(), plan.q, sel.wantsData() || len(plan.props) > 0, func(it addon.SyncItem) error {
 		// With prop-filters, each candidate costs its text: ctx at each.
 		if seen++; len(plan.props) > 0 || seen%queryEvery == 0 {
 			if err := ctx.Err(); err != nil {
@@ -172,7 +172,7 @@ func (c *call) syncCollection(n *node) {
 		return
 	}
 	ms := newMultistatus(c.w)
-	next, err := c.src.Changes(c.r.Context(), c.who.ID, token, sel.wantsData(), func(ch addon.SyncChange) error {
+	next, err := c.src.Changes(c.r.Context(), c.who.ID, c.key(), token, sel.wantsData(), func(ch addon.SyncChange) error {
 		if ch.Gone {
 			ms.status(itemHref(c.who.ID, c.t.coll, ch.Href), http.StatusNotFound)
 			return nil

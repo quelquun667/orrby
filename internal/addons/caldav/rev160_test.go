@@ -48,8 +48,8 @@ type cancelling struct {
 	cancel context.CancelFunc
 }
 
-func (c cancelling) Query(ctx context.Context, owner addon.UserID, q addon.SyncQuery, withData bool, fn func(addon.SyncItem) error) error {
-	return c.SyncSource.Query(ctx, owner, q, withData, func(it addon.SyncItem) error {
+func (c cancelling) Query(ctx context.Context, owner addon.UserID, key string, q addon.SyncQuery, withData bool, fn func(addon.SyncItem) error) error {
+	return c.SyncSource.Query(ctx, owner, key, q, withData, func(it addon.SyncItem) error {
 		c.cancel()
 		return fn(it)
 	})
@@ -86,10 +86,10 @@ type blocking struct {
 	release chan struct{}
 }
 
-func (b blocking) Items(ctx context.Context, owner addon.UserID, withData bool, fn func(addon.SyncItem) error) error {
+func (b blocking) Items(ctx context.Context, owner addon.UserID, key string, withData bool, fn func(addon.SyncItem) error) error {
 	b.in <- struct{}{}
 	<-b.release
-	return b.SyncSource.Items(ctx, owner, withData, fn)
+	return b.SyncSource.Items(ctx, owner, key, withData, fn)
 }
 
 // An account runs two heavy requests at once; the third waits for a slot,
@@ -171,8 +171,8 @@ type counting struct {
 	n *atomic.Int64
 }
 
-func (c counting) Items(ctx context.Context, owner addon.UserID, withData bool, fn func(addon.SyncItem) error) error {
-	return c.SyncSource.Items(ctx, owner, withData, func(it addon.SyncItem) error {
+func (c counting) Items(ctx context.Context, owner addon.UserID, key string, withData bool, fn func(addon.SyncItem) error) error {
+	return c.SyncSource.Items(ctx, owner, key, withData, func(it addon.SyncItem) error {
 		c.n.Add(1)
 		return fn(it)
 	})
@@ -205,8 +205,8 @@ func TestAnswerStopsAtTheFirstWriteError(t *testing.T) {
 // slow sends its items with a pause before each, as a slow link does.
 type slow struct{ *addontest.SyncSource }
 
-func (s slow) Items(ctx context.Context, owner addon.UserID, withData bool, fn func(addon.SyncItem) error) error {
-	return s.SyncSource.Items(ctx, owner, withData, func(it addon.SyncItem) error {
+func (s slow) Items(ctx context.Context, owner addon.UserID, key string, withData bool, fn func(addon.SyncItem) error) error {
+	return s.SyncSource.Items(ctx, owner, key, withData, func(it addon.SyncItem) error {
 		time.Sleep(60 * time.Millisecond)
 		return fn(it)
 	})
@@ -255,11 +255,11 @@ type failingGet struct {
 	err error
 }
 
-func (f failingGet) Get(context.Context, addon.UserID, []string, bool, func(addon.SyncItem) error) error {
+func (f failingGet) Get(context.Context, addon.UserID, string, []string, bool, func(addon.SyncItem) error) error {
 	return f.err
 }
 
-func (f failingGet) Items(context.Context, addon.UserID, bool, func(addon.SyncItem) error) error {
+func (f failingGet) Items(context.Context, addon.UserID, string, bool, func(addon.SyncItem) error) error {
 	return fmt.Errorf("list: %w", f.err)
 }
 

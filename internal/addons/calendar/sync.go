@@ -16,6 +16,7 @@ import (
 	"github.com/quelquun667/orrby/internal/addon"
 	"github.com/quelquun667/orrby/internal/addon/calobj"
 	"github.com/quelquun667/orrby/internal/addon/recur"
+	"github.com/quelquun667/orrby/internal/addonshare"
 )
 
 // The Calendar as a sync source (#68): the caldav addon serves each
@@ -477,8 +478,8 @@ func (a *Addon) head(ctx context.Context, owner addon.UserID) (addon.Host, strin
 	return h, gen, s, err
 }
 
-// Collection is owner's collection: its token and what a device set.
-func (a *Addon) Collection(ctx context.Context, owner addon.UserID) (addon.SyncCollection, error) {
+// syncCollection is owner's collection: its token and what a device set.
+func (a *Addon) syncCollection(ctx context.Context, owner addon.UserID) (addon.SyncCollection, error) {
 	_, gen, s, err := a.head(ctx, owner)
 	if err != nil {
 		return addon.SyncCollection{}, err
@@ -571,8 +572,8 @@ func list(ctx context.Context, q querier, where string, args ...any) ([]ref, err
 	return scanRefs(rows)
 }
 
-// Items lists every event of owner.
-func (a *Addon) Items(ctx context.Context, owner addon.UserID, withData bool, fn func(addon.SyncItem) error) error {
+// syncItems lists every event of owner.
+func (a *Addon) syncItems(ctx context.Context, owner addon.UserID, withData bool, fn func(addon.SyncItem) error) error {
 	h, gen, s, err := a.head(ctx, owner)
 	if err != nil {
 		return err
@@ -584,9 +585,9 @@ func (a *Addon) Items(ctx context.Context, owner addon.UserID, withData bool, fn
 	return emit(ctx, h, gen, s.epoch, refs, withData, fn)
 }
 
-// Get sends the events of hrefs that exist, in the order asked; the others
+// syncGet sends the events of hrefs that exist, in the order asked; the others
 // are left out.
-func (a *Addon) Get(ctx context.Context, owner addon.UserID, hrefs []string, withData bool,
+func (a *Addon) syncGet(ctx context.Context, owner addon.UserID, hrefs []string, withData bool,
 	fn func(addon.SyncItem) error) error {
 	h, gen, s, err := a.head(ctx, owner)
 	if err != nil {
@@ -608,10 +609,10 @@ func (a *Addon) Get(ctx context.Context, owner addon.UserID, hrefs []string, wit
 // it loses one that is missing).
 const rangeSteps = 64
 
-// Query sends the events that may meet q: by the index of the UID, and by
+// syncQuery sends the events that may meet q: by the index of the UID, and by
 // a time-range, on the occurrences of each series (calobj.EventMeets),
 // cancelled ones left out, a device's rule answered by excess.
-func (a *Addon) Query(ctx context.Context, owner addon.UserID, q addon.SyncQuery, withData bool,
+func (a *Addon) syncQuery(ctx context.Context, owner addon.UserID, q addon.SyncQuery, withData bool,
 	fn func(addon.SyncItem) error) error {
 	h, gen, s, err := a.head(ctx, owner)
 	if err != nil {
@@ -763,11 +764,11 @@ func seriesMeets(e event, r calobj.SyncRange, skip []int64) bool {
 	return true
 }
 
-// Changes sends what changed since token: the events of a revision above
+// syncChanges sends what changed since token: the events of a revision above
 // its seq, and the names deleted since (Gone). The empty token lists every
 // event. A token of another collection, epoch or generation, from before
 // the floor or from the future is addon.ErrSyncTokenInvalid.
-func (a *Addon) Changes(ctx context.Context, owner addon.UserID, token string, withData bool,
+func (a *Addon) syncChanges(ctx context.Context, owner addon.UserID, token string, withData bool,
 	fn func(addon.SyncChange) error) (string, error) {
 	h, err := a.h()
 	if err != nil {
@@ -832,9 +833,9 @@ func (a *Addon) Changes(ctx context.Context, owner addon.UserID, token string, w
 	return calobj.Token(string(addon.SyncEvents), gen, s.epoch, s.seq), err
 }
 
-// Put writes the text of p, kept byte for byte, its columns drawn from it:
+// syncPut writes the text of p, kept byte for byte, its columns drawn from it:
 // its conditions and its UID are read in the transaction of the write.
-func (a *Addon) Put(ctx context.Context, owner addon.UserID, p addon.SyncPut) (addon.SyncPutResult, error) {
+func (a *Addon) syncPut(ctx context.Context, owner addon.UserID, p addon.SyncPut) (addon.SyncPutResult, error) {
 	h, err := a.h()
 	if err != nil {
 		return addon.SyncPutResult{}, err
@@ -907,8 +908,8 @@ func uidFree(ctx context.Context, q querier, owner addon.UserID, uid, href strin
 		Element: nsCalDAV + "no-uid-conflict", Href: other}
 }
 
-// Delete deletes the event href as the web does, its links with it.
-func (a *Addon) Delete(ctx context.Context, owner addon.UserID, href string, ifMatch []string) error {
+// syncDelete deletes the event href as the web does, its links with it.
+func (a *Addon) syncDelete(ctx context.Context, owner addon.UserID, href string, ifMatch []string) error {
 	h, err := a.h()
 	if err != nil {
 		return err
@@ -936,9 +937,9 @@ func (a *Addon) Delete(ctx context.Context, owner addon.UserID, href string, ifM
 	})
 }
 
-// SetProps keeps the name, colour and order a device set: they do not
+// syncSetProps keeps the name, colour and order a device set: they do not
 // move the token.
-func (a *Addon) SetProps(ctx context.Context, owner addon.UserID, p addon.SyncProps) error {
+func (a *Addon) syncSetProps(ctx context.Context, owner addon.UserID, p addon.SyncProps) error {
 	h, err := a.h()
 	if err != nil {
 		return err
@@ -971,4 +972,99 @@ func (a *Addon) SetProps(ctx context.Context, owner addon.UserID, p addon.SyncPr
 		}
 		return nil
 	})
+}
+
+// The source by collection (1.9.0). A person has one collection here, of
+// before 1.9.0, under the key of its kind, at the level Owner: any other
+// key is not found. The collections of 1.9.0 come with their own tables.
+
+// legacyOwner is the owner of the collection key for person: person, for
+// the key of the kind.
+func legacyOwner(person addon.UserID, key string) (addon.UserID, error) {
+	if key != string(addon.SyncEvents) {
+		return 0, addon.ErrSyncNotFound
+	}
+	return person, nil
+}
+
+// Collections lists the collections person sees: their own.
+func (a *Addon) Collections(_ context.Context, person addon.UserID) ([]addon.SyncCollectionRef, error) {
+	return []addon.SyncCollectionRef{{Key: string(addon.SyncEvents), Level: addonshare.Owner, Owner: person}}, nil
+}
+
+// Collection is person's collection key: its token and what a device set.
+func (a *Addon) Collection(ctx context.Context, person addon.UserID, key string) (addon.SyncCollection, error) {
+	owner, err := legacyOwner(person, key)
+	if err != nil {
+		return addon.SyncCollection{}, err
+	}
+	c, err := a.syncCollection(ctx, owner)
+	c.Level = addonshare.Owner
+	return c, err
+}
+
+// Items lists the items of the collection key.
+func (a *Addon) Items(ctx context.Context, person addon.UserID, key string, withData bool, fn func(addon.SyncItem) error) error {
+	owner, err := legacyOwner(person, key)
+	if err != nil {
+		return err
+	}
+	return a.syncItems(ctx, owner, withData, fn)
+}
+
+// Get reads the items of the collection key named by hrefs.
+func (a *Addon) Get(ctx context.Context, person addon.UserID, key string, hrefs []string, withData bool,
+	fn func(addon.SyncItem) error) error {
+	owner, err := legacyOwner(person, key)
+	if err != nil {
+		return err
+	}
+	return a.syncGet(ctx, owner, hrefs, withData, fn)
+}
+
+// Query lists the items of the collection key that meet q.
+func (a *Addon) Query(ctx context.Context, person addon.UserID, key string, q addon.SyncQuery, withData bool,
+	fn func(addon.SyncItem) error) error {
+	owner, err := legacyOwner(person, key)
+	if err != nil {
+		return err
+	}
+	return a.syncQuery(ctx, owner, q, withData, fn)
+}
+
+// Changes lists what changed in the collection key since token.
+func (a *Addon) Changes(ctx context.Context, person addon.UserID, key, token string, withData bool,
+	fn func(addon.SyncChange) error) (string, error) {
+	owner, err := legacyOwner(person, key)
+	if err != nil {
+		return "", err
+	}
+	return a.syncChanges(ctx, owner, token, withData, fn)
+}
+
+// Put writes one resource of the collection key.
+func (a *Addon) Put(ctx context.Context, person addon.UserID, key string, p addon.SyncPut) (addon.SyncPutResult, error) {
+	owner, err := legacyOwner(person, key)
+	if err != nil {
+		return addon.SyncPutResult{}, err
+	}
+	return a.syncPut(ctx, owner, p)
+}
+
+// Delete removes one resource of the collection key.
+func (a *Addon) Delete(ctx context.Context, person addon.UserID, key, href string, ifMatch []string) error {
+	owner, err := legacyOwner(person, key)
+	if err != nil {
+		return err
+	}
+	return a.syncDelete(ctx, owner, href, ifMatch)
+}
+
+// SetProps keeps what a device sets on the collection key.
+func (a *Addon) SetProps(ctx context.Context, person addon.UserID, key string, p addon.SyncProps) error {
+	owner, err := legacyOwner(person, key)
+	if err != nil {
+		return err
+	}
+	return a.syncSetProps(ctx, owner, p)
 }
