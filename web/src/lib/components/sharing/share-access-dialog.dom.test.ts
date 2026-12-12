@@ -258,10 +258,9 @@ describe('the count of people', () => {
 		expect(dialog.querySelector('[data-slot="share-people"]')?.textContent).toContain('5');
 	});
 
-	it('is neither asked for nor shown to anyone else, and a missing figure is not read as 0 (people admin only)', async () => {
-		const ops = fakeOps({
-			load: vi.fn(async () => ({ entries: saved.entries }))
-		});
+	it('is neither asked for nor shown to anyone else, even when a figure came (people admin only)', async () => {
+		// The server leaves `people` out for anyone else; even a figure that came is not shown.
+		const ops = fakeOps();
 		const { dialog } = await open(ops, false);
 		await addLea();
 		await new Promise((resolve) => setTimeout(resolve, 600));

@@ -12,7 +12,6 @@ import { checkRule, ruleFromRepeat } from '../shared/repeat.ts';
 import { fold } from './view.ts';
 import type {
 	Due,
-	ListColour,
 	Reminder,
 	ReminderInput,
 	ReminderListInfo,

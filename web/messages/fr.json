@@ -4911,7 +4911,7 @@
 	"calendars_menu_hide": "Masquer",
 	"calendars_show": "Afficher {name}",
 	"calendars_field": "Calendrier",
-	"calendars_read_only": "Lecture seule : partagé par {owner}",
+	"calendars_read_only": "Lecture seule : partagé par {owner}",
 	"calendars_delete_shared": [
 		{
 			"declarations": [
@@ -4919,26 +4919,24 @@
 				"local countPlural = count: plural",
 				"local countText = count: number"
 			],
-			"selectors": [
-				"countPlural"
-			],
+			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "« {name} » est partagé avec {countText} personne. Il sera effacé pour elle aussi.",
-				"countPlural=many": "« {name} » est partagé avec {countText} de personnes. Il sera effacé pour elles aussi.",
-				"countPlural=other": "« {name} » est partagé avec {countText} personnes. Il sera effacé pour elles aussi."
+				"countPlural=one": "« {name} » est partagé avec {countText} personne. Il sera effacé pour elle aussi.",
+				"countPlural=many": "« {name} » est partagé avec {countText} de personnes. Il sera effacé pour elles aussi.",
+				"countPlural=other": "« {name} » est partagé avec {countText} personnes. Il sera effacé pour elles aussi."
 			}
 		}
 	],
-	"calendars_last": "C'est votre seul calendrier : il ne peut pas être effacé.",
+	"calendars_last": "C’est votre seul calendrier : il ne peut pas être effacé.",
 	"calendars_full_owner": "Le calendrier de {owner} est plein.",
 	"calendars_drawer": "Calendriers",
 	"calendars_colour_calendar": "La couleur du calendrier",
 	"calendars_colour_for_me": "Couleur (pour moi)",
 	"calendars_name_label": "Nom",
-	"calendars_rename_title": "Renommer « {name} »",
-	"calendars_load_failed": "Les calendriers n'ont pas pu être chargés.",
-	"calendars_action_failed": "Le changement n'a pas pu être fait.",
-	"calendars_export_failed": "L'export a échoué.",
+	"calendars_rename_title": "Renommer « {name} »",
+	"calendars_load_failed": "Les calendriers n’ont pas pu être chargés.",
+	"calendars_action_failed": "Le changement n’a pas pu être fait.",
+	"calendars_export_failed": "L’export a échoué.",
 	"calendars_deleted": "Calendrier effacé",
 	"calendars_owner_line": "{owner}",
 	"lists_mine": "Mes listes",
@@ -4948,7 +4946,7 @@
 	"lists_max": "50 listes au plus",
 	"lists_shown_max": "50 listes affichées au plus",
 	"lists_field": "Liste",
-	"lists_read_only": "Lecture seule : partagée par {owner}",
+	"lists_read_only": "Lecture seule : partagée par {owner}",
 	"lists_delete_shared": [
 		{
 			"declarations": [
@@ -4956,20 +4954,18 @@
 				"local countPlural = count: plural",
 				"local countText = count: number"
 			],
-			"selectors": [
-				"countPlural"
-			],
+			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "« {name} » est partagée avec {countText} personne. Elle sera effacée pour elle aussi.",
-				"countPlural=many": "« {name} » est partagée avec {countText} de personnes. Elle sera effacée pour elles aussi.",
-				"countPlural=other": "« {name} » est partagée avec {countText} personnes. Elle sera effacée pour elles aussi."
+				"countPlural=one": "« {name} » est partagée avec {countText} personne. Elle sera effacée pour elle aussi.",
+				"countPlural=many": "« {name} » est partagée avec {countText} de personnes. Elle sera effacée pour elles aussi.",
+				"countPlural=other": "« {name} » est partagée avec {countText} personnes. Elle sera effacée pour elles aussi."
 			}
 		}
 	],
-	"lists_last": "C'est votre seule liste : elle ne peut pas être effacée.",
+	"lists_last": "C’est votre seule liste : elle ne peut pas être effacée.",
 	"lists_drawer": "Listes",
 	"lists_all": "Toutes les listes",
-	"lists_load_failed": "Les listes n'ont pas pu être chargées.",
+	"lists_load_failed": "Les listes n’ont pas pu être chargées.",
 	"lists_deleted": "Liste effacée",
 	"share_add": "Ajouter une personne ou un groupe",
 	"share_level_read": "Lecture",
@@ -4977,7 +4973,7 @@
 	"share_level_label": "Accès de {name}",
 	"share_remove": "Retirer {name}",
 	"share_disabled": "Désactivé",
-	"share_directory_missing": "Absent de l'annuaire",
+	"share_directory_missing": "Absent de l’annuaire",
 	"share_people": [
 		{
 			"declarations": [
@@ -4985,9 +4981,7 @@
 				"local countPlural = count: plural",
 				"local countText = count: number"
 			],
-			"selectors": [
-				"countPlural"
-			],
+			"selectors": ["countPlural"],
 			"match": {
 				"countPlural=one": "{countText} personne y a accès",
 				"countPlural=many": "{countText} de personnes y ont accès",
@@ -4995,16 +4989,16 @@
 			}
 		}
 	],
-	"share_nobody": "Personne d'autre que vous n'y a accès",
+	"share_nobody": "Personne d’autre que vous n’y a accès",
 	"share_max": "200 personnes et groupes au plus. Utilisez un groupe.",
-	"share_unknown": "Cette personne ou ce groupe n'existe plus.",
+	"share_unknown": "Cette personne ou ce groupe n’existe plus.",
 	"share_not_owner": "Seul le propriétaire peut partager.",
 	"share_help": "Les personnes ajoutées le voient dans Orrby et sur leurs appareils. Avec Modification, elles peuvent aussi ajouter, changer et effacer.",
 	"share_entries_none": "Pas encore partagé.",
 	"share_loading": "Chargement du partage…",
-	"share_load_failed": "Le partage n'a pas pu être chargé.",
-	"share_save_failed": "Le partage n'a pas pu être enregistré.",
-	"share_invalid": "Le partage n'est pas valide.",
+	"share_load_failed": "Le partage n’a pas pu être chargé.",
+	"share_save_failed": "Le partage n’a pas pu être enregistré.",
+	"share_invalid": "Le partage n’est pas valide.",
 	"share_list_label": "Qui a accès",
 	"users_delete_shares": [
 		{
@@ -5014,18 +5008,16 @@
 				"local objectsPlural = objects: plural",
 				"local objectsText = objects: number"
 			],
-			"selectors": [
-				"objectsPlural"
-			],
+			"selectors": ["objectsPlural"],
 			"match": {
-				"objectsPlural=one": "{name} partage un calendrier ou une liste avec {people} personnes : il sera effacé pour elles aussi.",
-				"objectsPlural=many": "{name} partage {objectsText} de calendriers ou de listes avec {people} personnes : ils seront effacés pour elles aussi.",
-				"objectsPlural=other": "{name} partage {objectsText} calendriers ou listes avec {people} personnes : ils seront effacés pour elles aussi."
+				"objectsPlural=one": "{name} partage un calendrier ou une liste avec {people} personnes : il sera effacé pour elles aussi.",
+				"objectsPlural=many": "{name} partage {objectsText} de calendriers ou de listes avec {people} personnes : ils seront effacés pour elles aussi.",
+				"objectsPlural=other": "{name} partage {objectsText} calendriers ou listes avec {people} personnes : ils seront effacés pour elles aussi."
 			}
 		}
 	],
 	"collection_menu": "Options de {name}",
-	"collection_delete_title": "Effacer « {name} » ?",
+	"collection_delete_title": "Effacer « {name} » ?",
 	"calendars_delete_plain": "Le calendrier et ses événements seront effacés.",
 	"lists_delete_plain": "La liste et ses rappels seront effacés.",
 	"calendars_colour_label": "Couleur de {name}"

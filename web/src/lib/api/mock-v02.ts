@@ -1101,14 +1101,14 @@ export function previewAddonAccess(
 }
 
 /**
- * GET /admin/users/{id}/shares (1.9.0): Sam shares two calendars with four
+ * GET /admin/users/{id}/shares (1.9.0): Sami shares two calendars with four
  * people (the figures of the Calendar and Reminders stand-ins); everyone else
  * shares nothing.
  */
 export function userShares(userId: number, dir: AccessDirectory): UserSharesSummary {
 	const user = dir.users.find((u) => u.id === userId);
 	if (!user) throw new ApiError(404, 'not_found', 'No such user.');
-	return user.name === 'sam' ? { objects: 2, people: 4 } : { objects: 0, people: 0 };
+	return user.name === 'sami' ? { objects: 2, people: 4 } : { objects: 0, people: 0 };
 }
 
 /** GET /admin/users/{id}/addons: the added components that serve people, by id. */

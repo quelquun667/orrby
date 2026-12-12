@@ -4849,9 +4849,7 @@
 				"local countPlural = count: plural",
 				"local countText = count: number"
 			],
-			"selectors": [
-				"countPlural"
-			],
+			"selectors": ["countPlural"],
 			"match": {
 				"countPlural=one": "“{name}” is shared with {countText} person. It will be deleted for them too.",
 				"countPlural=other": "“{name}” is shared with {countText} people. It will be deleted for them too."
@@ -4885,9 +4883,7 @@
 				"local countPlural = count: plural",
 				"local countText = count: number"
 			],
-			"selectors": [
-				"countPlural"
-			],
+			"selectors": ["countPlural"],
 			"match": {
 				"countPlural=one": "“{name}” is shared with {countText} person. It will be deleted for them too.",
 				"countPlural=other": "“{name}” is shared with {countText} people. It will be deleted for them too."
@@ -4913,9 +4909,7 @@
 				"local countPlural = count: plural",
 				"local countText = count: number"
 			],
-			"selectors": [
-				"countPlural"
-			],
+			"selectors": ["countPlural"],
 			"match": {
 				"countPlural=one": "{countText} person has access",
 				"countPlural=other": "{countText} people have access"
@@ -4941,9 +4935,7 @@
 				"local objectsPlural = objects: plural",
 				"local objectsText = objects: number"
 			],
-			"selectors": [
-				"objectsPlural"
-			],
+			"selectors": ["objectsPlural"],
 			"match": {
 				"objectsPlural=one": "{name} shares one calendar or list with {people} people: it will be deleted for them too.",
 				"objectsPlural=other": "{name} shares {objectsText} calendars or lists with {people} people: they will be deleted for them too."
