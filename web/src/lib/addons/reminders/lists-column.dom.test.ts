@@ -6,7 +6,7 @@ import type { RemindersFiles } from './files-port.ts';
 import { openLinkReminderDialog } from './link-reminder.ts';
 import { createMockRemindersApi } from './mock.ts';
 import Host from './RemindersHost.test-host.svelte';
-import type { RemindersApi } from './types';
+import type { ReminderListInfo, RemindersApi } from './types';
 
 vi.mock('svelte-sonner', () => ({
 	toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() })
@@ -176,9 +176,9 @@ describe('the done circle of a reminder', () => {
 
 	const circle = (title: string) =>
 		[...document.querySelectorAll<HTMLButtonElement>('button[role="checkbox"]')].find((b) =>
-			[m.reminders_mark_done({ title }), m.reminders_mark_todo({ title })].includes(
-				b.getAttribute('aria-label') ?? ''
-			)
+			(
+				[m.reminders_mark_done({ title }), m.reminders_mark_todo({ title })] as string[]
+			).includes(b.getAttribute('aria-label') ?? '')
 		)!;
 
 	it('is off for a reminder of a list shared to read: the server would refuse it', async () => {
@@ -202,7 +202,7 @@ describe('the list of a reminder that may be moved', () => {
 		const base = createMockRemindersApi({ now: () => NOW });
 		const edit = (r: { listId: string }) =>
 			r.listId === 'l3' ? { level: 'edit' as const } : {};
-		const listOf = (id: string, owner: { id: number; name: string }) => ({
+		const listOf = (id: string, owner: { id: number; name: string }): ReminderListInfo => ({
 			id,
 			name: id,
 			legacy: false,

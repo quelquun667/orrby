@@ -109,3 +109,29 @@ describe('the only calendar', () => {
 		expect(document.body.textContent).not.toContain(m.calendars_last());
 	});
 });
+
+describe('the window opened from a menu item', () => {
+	it('gives the focus back to the button of the menu when it closes', async () => {
+		await column([cal('c1'), cal('c2', { ordering: 1 })]);
+		const trigger = document.querySelector<HTMLElement>(
+			'[data-collection="c2"] button[aria-haspopup="menu"]'
+		)!;
+		trigger.focus();
+		trigger.dispatchEvent(
+			new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 })
+		);
+		await settle();
+		const rename = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+			(i) => i.textContent?.trim() === m.action_rename()
+		)!;
+		rename.click();
+		await settle();
+		expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+		document.activeElement!.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+		);
+		await settle();
+		expect(document.querySelector('[role="dialog"]')).toBeNull();
+		expect(document.activeElement).toBe(trigger);
+	});
+});

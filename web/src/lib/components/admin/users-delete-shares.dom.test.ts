@@ -65,3 +65,17 @@ describe('deleting an account that shares calendars or lists', () => {
 		expect(dialog.textContent).toContain(m.admin_delete_text());
 	});
 });
+
+describe('the sentence counts the people in the singular and the plural', () => {
+	it('says "1 person", then "4 people"', () => {
+		expect(m.users_delete_shares({ name: 'sam', objects: 1, people: 1 })).toContain(
+			'with 1 person:'
+		);
+		expect(m.users_delete_shares({ name: 'sam', objects: 2, people: 4 })).toContain(
+			'with 4 people:'
+		);
+		expect(m.users_delete_shares({ name: 'sam', objects: 1, people: 1 })).not.toContain(
+			'1 people'
+		);
+	});
+});

@@ -5003,15 +5003,15 @@
 			],
 			"selectors": ["objectsPlural", "peoplePlural"],
 			"match": {
-				"objectsPlural=one, peoplePlural=one": "{name} partage un calendrier ou une liste avec {peopleText} personne : il sera effacé pour elle aussi.",
-				"objectsPlural=one, peoplePlural=many": "{name} partage un calendrier ou une liste avec {peopleText} de personnes : il sera effacé pour elles aussi.",
-				"objectsPlural=one, peoplePlural=other": "{name} partage un calendrier ou une liste avec {peopleText} personnes : il sera effacé pour elles aussi.",
-				"objectsPlural=many, peoplePlural=one": "{name} partage {objectsText} de calendriers ou de listes avec {peopleText} personne : ils seront effacés pour elle aussi.",
-				"objectsPlural=many, peoplePlural=many": "{name} partage {objectsText} de calendriers ou de listes avec {peopleText} de personnes : ils seront effacés pour elles aussi.",
-				"objectsPlural=many, peoplePlural=other": "{name} partage {objectsText} de calendriers ou de listes avec {peopleText} personnes : ils seront effacés pour elles aussi.",
-				"objectsPlural=other, peoplePlural=one": "{name} partage {objectsText} calendriers ou listes avec {peopleText} personne : ils seront effacés pour elle aussi.",
-				"objectsPlural=other, peoplePlural=many": "{name} partage {objectsText} calendriers ou listes avec {peopleText} de personnes : ils seront effacés pour elles aussi.",
-				"objectsPlural=other, peoplePlural=other": "{name} partage {objectsText} calendriers ou listes avec {peopleText} personnes : ils seront effacés pour elles aussi."
+				"objectsPlural=one, peoplePlural=one": "{name} partage un calendrier ou une liste avec {peopleText} personne : il sera effacé pour elle aussi.",
+				"objectsPlural=one, peoplePlural=many": "{name} partage un calendrier ou une liste avec {peopleText} de personnes : il sera effacé pour elles aussi.",
+				"objectsPlural=one, peoplePlural=other": "{name} partage un calendrier ou une liste avec {peopleText} personnes : il sera effacé pour elles aussi.",
+				"objectsPlural=many, peoplePlural=one": "{name} partage {objectsText} de calendriers ou de listes avec {peopleText} personne : ils seront effacés pour elle aussi.",
+				"objectsPlural=many, peoplePlural=many": "{name} partage {objectsText} de calendriers ou de listes avec {peopleText} de personnes : ils seront effacés pour elles aussi.",
+				"objectsPlural=many, peoplePlural=other": "{name} partage {objectsText} de calendriers ou de listes avec {peopleText} personnes : ils seront effacés pour elles aussi.",
+				"objectsPlural=other, peoplePlural=one": "{name} partage {objectsText} calendriers ou listes avec {peopleText} personne : ils seront effacés pour elle aussi.",
+				"objectsPlural=other, peoplePlural=many": "{name} partage {objectsText} calendriers ou listes avec {peopleText} de personnes : ils seront effacés pour elles aussi.",
+				"objectsPlural=other, peoplePlural=other": "{name} partage {objectsText} calendriers ou listes avec {peopleText} personnes : ils seront effacés pour elles aussi."
 			}
 		}
 	],
