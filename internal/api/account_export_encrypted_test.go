@@ -151,8 +151,8 @@ func TestAccountExportEncryptedRefused(t *testing.T) {
 
 	rec := f.do(http.MethodPost, "/api/v1/account/export?passphrase=a+long+walk+by+the+sea", "", withCookie(f.alexC))
 	wantError(t, rec, http.StatusBadRequest, "bad_request")
-	if len(addons.callers) != 4 {
-		t.Errorf("addon calls = %v: only the 2 exports made should call them", addons.callers)
+	if len(addons.callers) != 6 { // per export: notes, the calendars listing, the one calendar
+		t.Errorf("addon calls = %v: only the 2 exports made (3 calls each) should call them", addons.callers)
 	}
 
 	rec = f.do(http.MethodPatch, "/api/v1/admin/settings", map[string]any{"personalExport": false}, withCookie(f.adminC))

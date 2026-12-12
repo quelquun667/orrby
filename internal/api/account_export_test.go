@@ -139,6 +139,10 @@ func newExportAddons(t *testing.T, calendarStatus int) *exportAddons {
 			http.Error(w, "boom", calendarStatus)
 			return
 		}
+		if r.URL.Path == "/calendars" {
+			oneCalendar(w)
+			return
+		}
 		w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
 		_, _ = w.Write([]byte("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:1@orrby\r\nEND:VEVENT\r\n" +
 			"BEGIN:VEVENT\r\nUID:2@orrby\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"))
@@ -148,6 +152,24 @@ func newExportAddons(t *testing.T, calendarStatus int) *exportAddons {
 		handlers: map[string]http.Handler{"notes": notes, "calendar": calendar},
 	}
 	return a
+}
+
+// oneCalendar answers GET /calendars with the person's default calendar.
+func oneCalendar(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(`{"calendars":[{"id":"1","name":"","legacy":true,"colour":"teal","level":"owner"}]}`))
+}
+
+// calendarExportOnly serves the listing of oneCalendar, and h for the
+// export of that calendar.
+func calendarExportOnly(h http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/calendars" {
+			oneCalendar(w)
+			return
+		}
+		h(w, r)
+	})
 }
 
 // exportOf reads GET /account/export as c: its entries and the manifest.
@@ -292,12 +314,12 @@ func TestAccountExportContent(t *testing.T) {
 		t.Errorf("Content-Disposition = %q", cd)
 	}
 	got, m := exportOf(t, f, f.alexC)
-	want := "README.txt,calendar.ics,files/,files/Docs/,files/Docs/Empty/,files/Docs/Sub/,files/Docs/Sub/b.txt,files/Docs/a.txt," +
+	want := "README.txt,calendar/,calendar/Calendar.ics,files/,files/Docs/,files/Docs/Empty/,files/Docs/Sub/,files/Docs/Sub/b.txt,files/Docs/a.txt," +
 		"files/top.txt,notes/,notes/Inbox.md,notes/Work/,notes/Work/Plan.md,orrby-export.json"
 	if zipNames(got) != want {
 		t.Errorf("alex's archive = %s\nwant %s", zipNames(got), want)
 	}
-	if got["files/Docs/a.txt"] != "alpha" || got["notes/Work/Plan.md"] != "# Plan" || !strings.Contains(got["calendar.ics"], "UID:2@orrby") {
+	if got["files/Docs/a.txt"] != "alpha" || got["notes/Work/Plan.md"] != "# Plan" || !strings.Contains(got["calendar/Calendar.ics"], "UID:2@orrby") {
 		t.Errorf("contents = %v", got)
 	}
 	for _, never := range []string{"trashed", "old.txt", "team-plan", "admin-only", "evil"} {
@@ -305,13 +327,13 @@ func TestAccountExportContent(t *testing.T) {
 			t.Errorf("%q is in alex's archive", never)
 		}
 	}
-	if m.Format != 1 || m.Username != "alex" || m.CreatedAt == "" ||
+	if m.Format != 2 || m.Username != "alex" || m.CreatedAt == "" ||
 		m.Files != (exportFilesJSON{Path: "files/", PersonalSpace: true, Files: 3, Folders: 3, Bytes: 12}) {
 		t.Errorf("manifest = %+v", m)
 	}
 	wantAddons := []exportAddonJSON{
 		{ID: "notes", State: "exported", Path: "notes/", Items: 2},
-		{ID: "calendar", State: "exported", Path: "calendar.ics", Items: 2},
+		{ID: "calendar", State: "exported", Path: "calendar/", Items: 2},
 		{ID: "reminders", State: "error", Error: "addon_in_error"},
 	}
 	if len(m.Addons) != len(wantAddons) {
@@ -324,7 +346,7 @@ func TestAccountExportContent(t *testing.T) {
 	}
 	// Each addon was asked as alex, for its export only.
 	for _, c := range addons.callers {
-		if !strings.HasPrefix(c, "alex GET /export") {
+		if !strings.HasPrefix(c, "alex GET /export") && !strings.HasPrefix(c, "alex GET /calendars") {
 			t.Errorf("addon call %q", c)
 		}
 	}
@@ -332,14 +354,14 @@ func TestAccountExportContent(t *testing.T) {
 	// Another account sees only its own: none of alex's files nor notes.
 	addons.callers = nil
 	got, m = exportOf(t, f, f.adminC)
-	if names := zipNames(got); names != "README.txt,calendar.ics,files/,files/admin-only.txt,notes/,orrby-export.json" {
+	if names := zipNames(got); names != "README.txt,calendar/,calendar/Calendar.ics,files/,files/admin-only.txt,notes/,orrby-export.json" {
 		t.Errorf("admin's archive = %s", names)
 	}
 	if m.Username != "admin" || m.Files.Files != 1 || m.Addons[0].Items != 0 {
 		t.Errorf("admin's manifest = %+v", m)
 	}
 	for _, c := range addons.callers {
-		if !strings.HasPrefix(c, "admin GET /export") {
+		if !strings.HasPrefix(c, "admin GET /export") && !strings.HasPrefix(c, "admin GET /calendars") {
 			t.Errorf("addon call %q", c)
 		}
 	}
@@ -380,12 +402,13 @@ func TestAccountExportAddonFails(t *testing.T) {
 	old := maxAddonExport
 	maxAddonExport = 10
 	t.Cleanup(func() { maxAddonExport = old })
-	addons.handlers["calendar"] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	addons.handlers["calendar"] = calendarExportOnly(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(strings.Repeat("x", 11)))
 	})
 	_, m = exportOf(t, f, f.alexC)
-	if m.Addons[1] != (exportAddonJSON{ID: "calendar", State: "error", Error: "too_large"}) {
-		t.Errorf("calendar over the bound = %+v", m.Addons[1])
+	// One calendar over the bound is told on its own row; the part stays.
+	if len(m.Calendars) != 1 || m.Calendars[0].State != "error" || m.Calendars[0].Error != "too_large" {
+		t.Errorf("calendar over the bound = %+v", m.Calendars)
 	}
 }
 
@@ -543,13 +566,16 @@ func TestAccountExportNoRoom(t *testing.T) {
 	f.addFile("top", f.alexSpace, "", "top.txt", "top")
 	f.srv.uploads.freeSpace = func(string) (uint64, error) { return uploadDiskMargin - 1, nil }
 	got, m := exportOf(t, f, f.alexC)
-	if names := zipNames(got); names != "README.txt,files/,files/top.txt,orrby-export.json" {
+	if names := zipNames(got); names != "README.txt,calendar/,files/,files/top.txt,orrby-export.json" {
 		t.Errorf("archive = %s", names)
 	}
 	want := []exportAddonJSON{
 		{ID: "notes", State: "error", Error: "no_room"},
-		{ID: "calendar", State: "error", Error: "no_room"},
+		{ID: "calendar", State: "exported", Path: "calendar/"},
 		{ID: "reminders", State: "error", Error: "addon_in_error"},
+	}
+	if len(m.Calendars) != 1 || m.Calendars[0].Error != "no_room" {
+		t.Errorf("calendars = %+v", m.Calendars)
 	}
 	for i := range want {
 		if i >= len(m.Addons) || m.Addons[i] != want[i] {
@@ -574,7 +600,7 @@ func TestAccountExportNoRoomWhileCopying(t *testing.T) {
 	old := spoolChunk
 	spoolChunk = 4 << 10
 	t.Cleanup(func() { spoolChunk = old })
-	addons.handlers["calendar"] = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	addons.handlers["calendar"] = calendarExportOnly(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("BEGIN:VEVENT\r\n" + strings.Repeat("x", 10<<10)))
 	})
 	var calls int
@@ -591,8 +617,8 @@ func TestAccountExportNoRoomWhileCopying(t *testing.T) {
 	if got["files/top.txt"] != "top" || got["orrby-export.json"] == "" {
 		t.Errorf("archive = %s", zipNames(got))
 	}
-	if m.Addons[1] != (exportAddonJSON{ID: "calendar", State: "error", Error: "no_room"}) {
-		t.Errorf("calendar on a disk that fills = %+v", m.Addons[1])
+	if len(m.Calendars) != 1 || m.Calendars[0].State != "error" || m.Calendars[0].Error != "no_room" {
+		t.Errorf("calendar on a disk that fills = %+v", m.Calendars)
 	}
 	if m.Addons[0].State != "exported" {
 		t.Errorf("notes = %+v", m.Addons[0])
@@ -621,7 +647,7 @@ func TestAccountExportNotesNames(t *testing.T) {
 		_, _ = w.Write(z.Bytes())
 	})
 	got, _ := exportOf(t, f, f.alexC)
-	want := "README.txt,calendar.ics,files/,notes/,notes/A.md,notes/Work_/,notes/Work_/a.md,notes/_CON.md,notes/_aux/Plan.md," +
+	want := "README.txt,calendar/,calendar/Calendar.ics,files/,notes/,notes/A.md,notes/Work_/,notes/Work_/a.md,notes/_CON.md,notes/_aux/Plan.md," +
 		"notes/a (2).md,notes/end_,notes/x_y.md,orrby-export.json"
 	if names := zipNames(got); names != want {
 		t.Errorf("archive = %s\nwant      %s", names, want)

@@ -622,6 +622,13 @@ func (s *Server) postCollectionBody(ctx context.Context, h http.Handler, p expor
 		if json.Unmarshal(answer, &e) == nil && strings.HasPrefix(e.Error.Code, "import_") {
 			reason = e.Error.Code
 		}
+		// The component's own error, as it answered (the first one).
+		var whole struct {
+			Error json.RawMessage `json:"error"`
+		}
+		if a.Error == nil && json.Unmarshal(answer, &whole) == nil && len(whole.Error) > 0 {
+			a.Error = whole.Error
+		}
 		return reason
 	}
 	if !a.absorb(answer) {
