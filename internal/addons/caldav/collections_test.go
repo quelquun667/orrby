@@ -149,9 +149,9 @@ func TestHomeListingCap(t *testing.T) {
 	own, others, rem := 0, []string{}, 0
 	for _, h := range hrefs {
 		key := strings.TrimSuffix(h[1], "/")
-		switch {
-		case key == "" || key == "events":
-		case key == "reminders":
+		switch key {
+		case "", "events":
+		case "reminders":
 			rem++
 		default:
 			n := 0
@@ -217,9 +217,11 @@ func TestLegacyOneAddress(t *testing.T) {
 	}
 	// Someone else's calendar of before 1.9.0, shared: served under its id.
 	wantIn(t, e.do("PROPFIND", samOld, "", "Depth", "0"), http.StatusMultiStatus, "urn:orrby:sync:e-789:")
-	if !oneAddress("events", addon.SyncCollection{Level: addonshare.Owner, Token: "urn:orrby:sync:events:a.1:2"}) ||
-		oneAddress("e-1", addon.SyncCollection{Level: addonshare.Owner, Token: "urn:orrby:sync:reminders:a.1:2"}) ||
-		!oneAddress("e-1", addon.SyncCollection{Level: addonshare.Read, Token: "urn:orrby:sync:events:a.1:2"}) {
+	tok := func(key string) string { return tokenPrefix + key + ":a.1:2" }
+	if !oneAddress("events", addon.SyncCollection{Level: addonshare.Owner, Token: tok("events")}) ||
+		oneAddress("e-1", addon.SyncCollection{Level: addonshare.Owner, Token: tok("reminders")}) ||
+		!oneAddress("e-1", addon.SyncCollection{Level: addonshare.Read, Token: tok("events")}) ||
+		!oneAddress("e-1", addon.SyncCollection{Level: addonshare.Owner, Token: tok("e-1")}) {
 		t.Error("oneAddress")
 	}
 }
@@ -295,6 +297,7 @@ func wantNeed(t *testing.T, w interface {
 }, body, want string) {
 	t.Helper()
 	res := w.Result()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusForbidden || body != want || res.Header.Get("Content-Type") != "application/xml; charset=utf-8" {
 		t.Fatalf("got %d %q %s\nwant 403 %s", res.StatusCode, res.Header.Get("Content-Type"), body, want)
 	}
