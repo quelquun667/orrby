@@ -1,13 +1,18 @@
 import type { DeviceFields, RuleInput } from '../shared/repeat';
+import type { AccessLevel, OwnerRef } from '../shared/sharing';
 
 /*
  * The API contract of the Calendar addon (internal/addons/calendar), served
  * under /api/v1/addons/calendar/ once an admin has added it, behind a session.
  *
- * Each account has its own calendar: every route that names an event of
- * another account answers 404 `not_found`, exactly as for one that does not
- * exist, administrators included. The details panel of a file lists only the
- * viewer's own events linked to it.
+ * Each account has its calendars (1.9.0: several, 50 at most), each shared
+ * with accounts and groups to read (`read`) or to edit (`edit`); its owner
+ * alone renames, shares, links, exports and deletes it (`owner`). A calendar
+ * or an event the caller may not see answers 404 `not_found`, exactly as one
+ * that does not exist, administrators included; one the caller sees but may
+ * not change answers 403 `calendar_read_only` (a write below `edit`) or
+ * `calendar_not_owner` (an owner's action). The details panel of a file lists
+ * the events of every calendar the caller sees linked to it.
  *
  * Time: a start and an end are kept as the person wrote them on their wall
  * clock (`date`, `time`) with the IANA time zone of their browser (`tz`), and
@@ -52,6 +57,21 @@ import type { DeviceFields, RuleInput } from '../shared/repeat';
  *  PUT    /events/{id}/links/{node}       linkEvent     204
  *  DELETE /events/{id}/links/{link}       unlinkEvent   204
  *  GET    /search?q=&limit=               searchEvents  EventList
+ *
+ * From 1.9.0 (the calendars; `cid` a calendar's id):
+ *  GET    /calendars                      calendars             CalendarsResponse (mine first, then shared with me)
+ *  POST   /calendars                      createCalendar        201 CalendarInfo
+ *  PATCH  /calendars/{cid}                updateCalendar        CalendarInfo (owner)
+ *  DELETE /calendars/{cid}                deleteCalendar        204 (owner; 409 calendar_last)
+ *  PUT    /calendars/{cid}/view           setCalendarView       CalendarInfo (read)
+ *  GET    /calendars/{cid}/shares         calendarShares        SharesResponse (owner)
+ *  PUT    /calendars/{cid}/shares         setCalendarShares     SharesResponse (owner)
+ *  GET    /calendars/{cid}/shares/preview previewCalendarShares SharesPreview (owner, administrators only)
+ *  GET    /calendars/{cid}/export         exportCalendar        text/calendar (owner)
+ *  POST   /calendars/{cid}/import/{merge,replace}               ImportResult (owner)
+ * `GET /occurrences` takes `&calendars=<id>,<id>` (50 at most); `POST /events`
+ * and `PATCH /events/{id}` take `calendarId`. The export, the shares and the
+ * preview refuse every API token (403).
  */
 
 /**
@@ -66,6 +86,61 @@ export type CalendarSyncErrorCode = 'calendar_foreign_rule' | 'calendar_truncate
 export type Repeat = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
 
 export type Colour = 'teal' | 'blue' | 'green' | 'amber' | 'red' | 'violet' | 'grey';
+
+/** The error codes of 1.9.0 (the calendars and their shares). */
+export type CalendarsErrorCode =
+	| 'calendar_not_owner'
+	| 'calendar_read_only'
+	| 'calendar_too_many_calendars'
+	| 'calendar_last'
+	| 'calendar_too_many_shown'
+	| 'calendar_uid_conflict';
+
+/** A calendar the caller sees (1.9.0). */
+export interface CalendarInfo {
+	/** A random integer below 2^53, as a string. */
+	id: string;
+	/** "" for the calendar of before 1.9.0 that was never named: the app shows "Calendar". */
+	name: string;
+	legacy: boolean;
+	/** The calendar's colour (set by its owner). */
+	colour: Colour;
+	level: AccessLevel;
+	/** null for one's own. */
+	owner: OwnerRef | null;
+	/** The caller's own choices (views). */
+	hidden: boolean;
+	/** The caller's own colour; null: the calendar's. */
+	myColour: Colour | null;
+	ordering: number;
+	/** Entries of its share; only for the owner (0 otherwise). */
+	shared: number;
+}
+export interface CalendarsResponse {
+	calendars: CalendarInfo[];
+}
+export interface CalendarInput {
+	name?: string;
+	colour?: Colour;
+	ordering?: number;
+}
+export interface CalendarViewInput {
+	hidden?: boolean;
+	colour?: Colour | null;
+	ordering?: number;
+}
+// 1.9.0, written by the agent of the web screens with the client, so that
+// both change together:
+// CalendarEvent gains:
+//   calendarId: string;
+//   level: AccessLevel;
+//   colour: Colour | null;   // null: the calendar's colour (was Colour)
+// EventInput gains: calendarId?: string; colour?: Colour | null
+// CalendarApi gains: calendars, createCalendar, updateCalendar, deleteCalendar,
+//   setCalendarView, calendarShares, setCalendarShares, previewCalendarShares,
+//   exportCalendar; occurrences(from, to, calendars?: string[])
+// Validation fields gain calendarId (other_owner), entries (too_many,
+//   invalid, self), users (unknown), groups (unknown).
 
 export interface WallClock {
 	/** "2026-11-20". */

@@ -4839,6 +4839,8 @@ export type AuditAction =
 	| 'addon.remove'
 	| 'addon.update'
 	| 'addon.access'
+	| 'share.update'
+	| 'share.forget'
 	| 'directory.admin_granted'
 	| 'directory.admin_revoked'
 	| 'directory.conflict_ignored'
@@ -4864,6 +4866,12 @@ export type AuditAction =
 	| 'backup.offsite_copy';
 
 /** The "Kind of action" filter: the part of the action before the dot. */
+/** GET /admin/users/{id}/shares (1.9.0, administrators): what the account shares before it is deleted, the calendars and lists, and the distinct enabled accounts they reach, the account left out. */
+export interface UserSharesSummary {
+	objects: number;
+	people: number;
+}
+
 export type AuditArea =
 	| 'auth'
 	| 'user'
@@ -4877,6 +4885,7 @@ export type AuditArea =
 	| 'storage'
 	| 'mount'
 	| 'addon'
+	| 'share'
 	| 'directory'
 	| 'upload'
 	| 'backup';

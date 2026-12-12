@@ -1,4 +1,5 @@
 import type { DeviceFields, RuleInput } from '../shared/repeat';
+import type { AccessLevel, OwnerRef } from '../shared/sharing';
 
 /*
  * The API contract of the Reminders addon (internal/addons/reminders), served
@@ -43,6 +44,23 @@ import type { DeviceFields, RuleInput } from '../shared/repeat';
  *  DELETE /reminders/{id}/links/{link} unlinkReminder   204
  *  GET    /search?q=&limit=            searchReminders  ReminderList (each with an excerpt around the match)
  *  GET    /summary?until=              summary          ReminderSummary
+ *
+ * From 1.9.0 (the lists of reminders, shared as the Calendar's calendars;
+ * `lid` a list's id; the views `todo`, `today`, `scheduled`, `done` keep the
+ * word "list"):
+ *  GET    /lists                       lists             ListsResponse (mine first, then shared with me)
+ *  POST   /lists                       createList        201 ReminderListInfo
+ *  PATCH  /lists/{lid}                 updateList        ReminderListInfo (owner)
+ *  DELETE /lists/{lid}                 deleteList        204 (owner; 409 reminders_list_last)
+ *  PUT    /lists/{lid}/view            setListView       ReminderListInfo (read)
+ *  GET    /lists/{lid}/shares          listShares        SharesResponse (owner)
+ *  PUT    /lists/{lid}/shares          setListShares     SharesResponse (owner)
+ *  GET    /lists/{lid}/shares/preview  previewListShares SharesPreview (owner, administrators only)
+ *  GET    /lists/{lid}/export          exportList        text/calendar (owner)
+ *  POST   /lists/{lid}/import/{merge,replace}            ImportResult (owner)
+ * `GET /reminders` takes `listId=`; `POST /reminders` and `PATCH
+ * /reminders/{id}` take `listId`. The export, the shares and the preview
+ * refuse every API token (403).
  */
 
 /** A random integer below 2^53, as a string. */
@@ -112,7 +130,58 @@ export type ReminderListName = 'todo' | 'today' | 'scheduled' | 'done';
  * linked to that file or folder (404 when the caller may not read it).
  * `limit` 200 by default, 1 to 500; `more` says there are others.
  */
+/** The error codes of 1.9.0 (the lists and their shares). */
+export type ListsErrorCode =
+	| 'reminders_not_owner'
+	| 'reminders_read_only'
+	| 'reminders_too_many_lists'
+	| 'reminders_list_last'
+	| 'reminders_too_many_shown'
+	| 'reminders_uid_conflict';
+
+/** The palette of a list (the Calendar's colours, 1.9.0). */
+export type ListColour = 'teal' | 'blue' | 'green' | 'amber' | 'red' | 'violet' | 'grey';
+
+/** A list of reminders the caller sees (1.9.0): as CalendarInfo. */
+export interface ReminderListInfo {
+	/** A random integer below 2^53, as a string. */
+	id: string;
+	/** "" for the list of before 1.9.0 that was never named: the app shows "Reminders". */
+	name: string;
+	legacy: boolean;
+	colour: ListColour;
+	level: AccessLevel;
+	/** null for one's own. */
+	owner: OwnerRef | null;
+	hidden: boolean;
+	/** The caller's own colour; null: the list's. */
+	myColour: ListColour | null;
+	ordering: number;
+	/** Entries of its share; only for the owner (0 otherwise). */
+	shared: number;
+}
+export interface ListsResponse {
+	lists: ReminderListInfo[];
+}
+export interface ListInput {
+	name?: string;
+	colour?: ListColour;
+	ordering?: number;
+}
+export interface ListViewInput {
+	hidden?: boolean;
+	colour?: ListColour | null;
+	ordering?: number;
+}
+// 1.9.0, written by the agent of the web screens with the client: Reminder
+// gains listId: string and level: AccessLevel; ReminderInput gains
+// listId?: string; RemindersApi gains lists, createList, updateList,
+// deleteList, setListView, listShares, setListShares, previewListShares,
+// exportList; ReminderListQuery's listId below is read by the server.
+
 export interface ReminderListQuery {
+	/** 1.9.0: one list the caller sees; absent, every list shown. */
+	listId?: string;
 	list?: ReminderListName;
 	until?: string;
 	sort?: 'due' | 'created' | 'title' | 'done';

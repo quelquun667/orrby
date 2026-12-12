@@ -15,6 +15,7 @@ import type {
 	AddonAccessResponse,
 	GroupSource,
 	UserAddonsResponse,
+	UserSharesSummary,
 	AddedAddon,
 	AddonChange,
 	AddonId,
@@ -1097,6 +1098,14 @@ export function previewAddonAccess(
 	accessTarget(id);
 	const rule = accessRule(body);
 	return { people: accessPeople(rule, dir), includesYou: letIn(rule, dir, userId) };
+}
+
+/** GET /admin/users/{id}/shares (1.9.0): the stand-in has no calendar shared, so 0 and 0 for a known account. */
+export function userShares(userId: number, dir: AccessDirectory): UserSharesSummary {
+	if (!dir.users.some((u) => u.id === userId)) {
+		throw new ApiError(404, 'not_found', 'No such user.');
+	}
+	return { objects: 0, people: 0 };
 }
 
 /** GET /admin/users/{id}/addons: the added components that serve people, by id. */

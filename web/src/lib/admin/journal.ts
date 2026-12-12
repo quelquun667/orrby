@@ -31,6 +31,7 @@ export const AUDIT_AREAS: readonly AuditArea[] = [
 	'storage',
 	'mount',
 	'addon',
+	'share',
 	'directory',
 	'upload',
 	'backup'
@@ -62,6 +63,8 @@ export function areaLabel(area: AuditArea, locale: Locale = getLocale()): string
 			return m.journal_area_mount({}, o);
 		case 'addon':
 			return m.journal_area_addon({}, o);
+		case 'share':
+			return m.journal_area_share({}, o);
 		case 'directory':
 			return m.journal_area_directory({}, o);
 		case 'account':
@@ -605,6 +608,46 @@ export function describeEvent(event: AuditEvent, locale: Locale = getLocale()): 
 					: m.journal_addon_access_user_removed({ actor, target: component, who }, o);
 			}
 			return m.journal_addon_access({ actor, target: component }, o);
+		}
+		case 'share.update':
+		case 'share.forget': {
+			// A calendar or a list shared (1.9.0): the object is named by its
+			// id only in the details (its name is personal data), so the line
+			// names the component and the entry that changed.
+			const addon = textOf(
+				`addon_${event.target?.kind === 'addon' ? event.target.id : target}_name`,
+				target,
+				undefined,
+				o
+			);
+			if (event.action === 'share.forget') {
+				const count = typeof d.count === 'number' ? d.count : 0;
+				return m.journal_share_forget({ actor, addon, count }, o);
+			}
+			const level = (v: unknown) =>
+				v === 'read'
+					? m.journal_share_level_read({}, o)
+					: v === 'edit'
+						? m.journal_share_level_edit({}, o)
+						: '';
+			const who =
+				d.kind === 'group' && text(d.group)
+					? m.journal_share_group({ name: text(d.group) }, o)
+					: d.kind === 'user'
+						? text(d.member)
+						: '';
+			let detail = '';
+			if (who && !level(d.old) && level(d.new)) {
+				detail = m.journal_share_added({ who, level: level(d.new) }, o);
+			} else if (who && level(d.old) && !level(d.new)) {
+				detail = m.journal_share_removed({ who }, o);
+			} else if (who && level(d.old) && level(d.new)) {
+				detail = m.journal_share_changed({ who, old: level(d.old), new: level(d.new) }, o);
+			}
+			return (
+				m.journal_share_update({ actor, addon }, o) +
+				(detail ? m.journal_parens({ text: detail }, o) : '')
+			);
 		}
 
 		case 'account.import':
