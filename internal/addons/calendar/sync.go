@@ -769,6 +769,20 @@ func (a *Addon) syncPut(ctx context.Context, h addon.Host, gen string, calID int
 	if !calobj.ValidHref(p.Href) {
 		return addon.SyncPutResult{}, syncError(invalidObject())
 	}
+	if !addonshare.Allows(level, addonshare.Write) {
+		// Refused before the text is read: a person who cannot write has
+		// none of their text parsed (the check in the transaction below
+		// stays for a share changed since).
+		privilege := "bind"
+		prev, _, err := itemByHref(ctx, h.DB(), calID, p.Href)
+		if err != nil {
+			return addon.SyncPutResult{}, syncError(err)
+		}
+		if prev != nil {
+			privilege = "write-content"
+		}
+		return addon.SyncPutResult{}, syncError(readOnly(privilege))
+	}
 	res, err := calobj.Parse(ctx, p.Body, string(addon.SyncEvents))
 	if err != nil {
 		return addon.SyncPutResult{}, syncError(err)

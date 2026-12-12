@@ -810,6 +810,12 @@ func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		if in.ListID != nil && *in.ListID != l.objectID() {
 			// A move, between lists of the same owner where the caller writes.
 			to, tlv, err := listFor(r.Context(), tx, h, caller.ID, *in.ListID, addonshare.Write)
+			if errors.Is(err, errReadOnly) {
+				// A list the caller sees but may not write answers as the
+				// Calendar does (422 other_owner); one they do not see stays a
+				// 404, as an unknown id (S2).
+				return errOtherOwner
+			}
 			if err != nil {
 				return err
 			}

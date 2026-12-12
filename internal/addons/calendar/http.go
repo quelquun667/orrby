@@ -352,9 +352,11 @@ type input struct {
 	HomeTZ *string `json:"homeTz"`
 }
 
-// homeTZ is the zone in.HomeTZ names, "" when none (apply checked it).
-func (in *input) homeTZ() string {
-	if in.HomeTZ == nil {
+// homeTZ is the zone in.HomeTZ names, "" when none (apply checked it) or
+// when who does not own the calendar c: the zone is a setting of the
+// calendar, and a person who may only change events leaves it as it is.
+func (in *input) homeTZ(c cal, who addon.UserID) string {
+	if in.HomeTZ == nil || c.owner != who {
 		return ""
 	}
 	if loc, ok := recur.LoadZone(*in.HomeTZ); ok {
@@ -746,7 +748,7 @@ func (a *Addon) createRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		if err != nil {
 			return err
 		}
-		e, err = writeItem(ctx, tx, h, c, nil, d, writeOpts{ceilings: true, homeTZ: in.homeTZ()})
+		e, err = writeItem(ctx, tx, h, c, nil, d, writeOpts{ceilings: true, homeTZ: in.homeTZ(c, caller.ID)})
 		return withOwner(ctx, h, caller, c, err)
 	})
 	if err != nil {
@@ -873,7 +875,7 @@ func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 			}
 			x := exception{occurrence: key, fields: f, updated: msOf(h.Now())}
 			after.xs, after.up = withException(cur.d.xs, x), []exception{x}
-			saved, err := save(ctx, tx, h, &e, ec, cur, after, in.homeTZ())
+			saved, err := save(ctx, tx, h, &e, ec, cur, after, in.homeTZ(ec, caller.ID))
 			if err != nil {
 				return withOwner(ctx, h, caller, ec, err)
 			}
@@ -892,7 +894,7 @@ func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		if !keepsExceptions(cur.d.series(), after.series()) {
 			after.xs, after.sameXs = nil, false
 		}
-		saved, err := save(ctx, tx, h, &e, ec, cur, after, in.homeTZ())
+		saved, err := save(ctx, tx, h, &e, ec, cur, after, in.homeTZ(ec, caller.ID))
 		if err != nil {
 			return withOwner(ctx, h, caller, ec, err)
 		}
