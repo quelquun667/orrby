@@ -15,7 +15,7 @@ import (
 type ShareCore interface {
 	ShareSet(ctx context.Context, tx *sql.Tx, addonID string, by, owner int64, objectID string, entries []addonshare.Entry) ([]addon.ShareView, error)
 	ShareOf(ctx context.Context, addonID, objectID string) ([]addon.ShareView, error)
-	ShareReach(ctx context.Context, owner int64, entries []addonshare.Entry) (int, error)
+	ShareReach(ctx context.Context, by, owner int64, entries []addonshare.Entry) (int, error)
 	SharedWith(ctx context.Context, addonID string, person int64) ([]addon.SharedObject, error)
 	ShareLevelOf(ctx context.Context, addonID string, person, owner int64, objectID string) (addonshare.Level, error)
 	ShareLevelsOf(ctx context.Context, addonID string, person int64, objects map[string]int64) (map[string]addonshare.Level, error)
@@ -69,12 +69,12 @@ func (s shares) Of(ctx context.Context, objectID string) ([]addon.ShareView, err
 	return c.ShareOf(ctx, s.h.id, objectID)
 }
 
-func (s shares) Reach(ctx context.Context, owner addon.UserID, entries []addonshare.Entry) (int, error) {
+func (s shares) Reach(ctx context.Context, by, owner addon.UserID, entries []addonshare.Entry) (int, error) {
 	c, err := s.core()
 	if err != nil {
 		return 0, err
 	}
-	return c.ShareReach(ctx, int64(owner), entries)
+	return c.ShareReach(ctx, int64(by), int64(owner), entries)
 }
 
 func (s shares) SharedWith(ctx context.Context, person addon.UserID) ([]addon.SharedObject, error) {

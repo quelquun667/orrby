@@ -234,9 +234,16 @@ func (s *Server) ShareOf(ctx context.Context, addonID, objectID string) ([]addon
 }
 
 // ShareReach counts the distinct enabled accounts entries let in, owner
-// left out (addon.Shares.Reach). The component calls it for an
-// administrator only (S9).
-func (s *Server) ShareReach(ctx context.Context, owner int64, entries []addonshare.Entry) (int, error) {
+// left out (addon.Shares.Reach). S9: only for an active administrator, and
+// a request made with a token never is one (RequestPerson drops the flag).
+func (s *Server) ShareReach(ctx context.Context, by, owner int64, entries []addonshare.Entry) (int, error) {
+	who, err := s.q.GetUserByID(ctx, by)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("account %d: %w", by, err)
+	}
+	if err != nil || who.Disabled || !RequestPerson(ctx, who).IsAdmin {
+		return 0, addon.ErrShareNotAdmin
+	}
 	var users, groups []int64
 	for _, e := range addonshare.Normalize(entries) {
 		if e.ID <= 0 || (e.Level != addonshare.Read && e.Level != addonshare.Edit) {

@@ -122,8 +122,13 @@ type Host struct {
 	GroupNames       map[int64]string
 	DisabledAccounts map[addon.UserID]bool
 	SharesRows       map[string]ShareRow
-	ShareJournal     []ShareLine
-	NoShares         bool
+	// Admins are the accounts Reach serves (S9): any other caller gets
+	// addon.ErrShareNotAdmin, as the core's rule does. MissingGroups are the
+	// directory groups absent at the last sync (ShareView.DirectoryMissing).
+	Admins        map[addon.UserID]bool
+	MissingGroups map[int64]bool
+	ShareJournal  []ShareLine
+	NoShares      bool
 
 	clockMu  sync.Mutex
 	mu       sync.Mutex

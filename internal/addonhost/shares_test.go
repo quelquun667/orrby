@@ -27,7 +27,7 @@ func (c *shareCore) ShareOf(_ context.Context, addonID, _ string) ([]addon.Share
 	c.note(addonID)
 	return []addon.ShareView{{Name: "sam"}}, nil
 }
-func (c *shareCore) ShareReach(context.Context, int64, []addonshare.Entry) (int, error) {
+func (c *shareCore) ShareReach(context.Context, int64, int64, []addonshare.Entry) (int, error) {
 	return 3, nil
 }
 func (c *shareCore) SharedWith(_ context.Context, addonID string, _ int64) ([]addon.SharedObject, error) {

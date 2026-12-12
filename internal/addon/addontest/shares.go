@@ -37,8 +37,11 @@ var sharesAddons = map[string]bool{"calendar": true, "reminders": true}
 // Shares returns the fake core's table of shares (1.9.0): addon.ErrNoShares
 // for an addon outside the closed list (calendar, reminders), or when
 // NoShares is set. It reads and writes SharesRows, Groups, GroupNames,
-// DisabledAccounts and Closed, and appends to ShareJournal; Set and ForgetIn
-// ignore their transaction.
+// DisabledAccounts, Admins, MissingGroups and Closed, and appends to
+// ShareJournal. Set and ForgetIn ignore their transaction, on purpose: a
+// rollback writes nothing in the real core, not here, so a test that wants
+// to show that a cancelled change writes nothing runs against the real core
+// (internal/api), not this fake.
 func (h *Host) Shares() (addon.Shares, error) {
 	if !sharesAddons[h.AddonID] || h.NoShares {
 		return nil, addon.ErrNoShares
@@ -71,7 +74,8 @@ func (s fakeShares) views(entries []addonshare.Entry) []addon.ShareView {
 			continue
 		}
 		out = append(out, addon.ShareView{Entry: e, Name: n,
-			Disabled: e.Kind == addonshare.KindUser && s.h.DisabledAccounts[addon.UserID(e.ID)]})
+			Disabled:         e.Kind == addonshare.KindUser && s.h.DisabledAccounts[addon.UserID(e.ID)],
+			DirectoryMissing: e.Kind == addonshare.KindGroup && s.h.MissingGroups[e.ID]})
 	}
 	return out
 }
@@ -90,14 +94,18 @@ func (s fakeShares) Set(_ context.Context, _ *sql.Tx, by, owner addon.UserID, ob
 	if had && row.Owner != owner && len(row.Entries) > 0 {
 		return nil, addon.ErrShareOwner
 	}
+	// Accounts first, then groups, as the core: an unknown account and an
+	// unknown group in one Set give "users".
 	for _, e := range n {
 		_, ok := s.name(e)
-		if e.Kind == addonshare.KindGroup && !ok {
-			return nil, &addon.ShareUnknown{Field: "groups"}
-		}
 		kept := slices.ContainsFunc(row.Entries, func(b addonshare.Entry) bool { return b.Kind == e.Kind && b.ID == e.ID })
 		if e.Kind == addonshare.KindUser && (!ok || (s.h.DisabledAccounts[addon.UserID(e.ID)] && !kept)) {
 			return nil, &addon.ShareUnknown{Field: "users"}
+		}
+	}
+	for _, e := range n {
+		if _, ok := s.name(e); e.Kind == addonshare.KindGroup && !ok {
+			return nil, &addon.ShareUnknown{Field: "groups"}
 		}
 	}
 	changes := addonshare.Changes(row.Entries, n)
@@ -124,9 +132,12 @@ func (s fakeShares) Of(_ context.Context, objectID string) ([]addon.ShareView, e
 	return s.views(s.h.SharesRows[objectID].Entries), nil
 }
 
-func (s fakeShares) Reach(_ context.Context, owner addon.UserID, entries []addonshare.Entry) (int, error) {
+func (s fakeShares) Reach(_ context.Context, by, owner addon.UserID, entries []addonshare.Entry) (int, error) {
 	s.h.mu.Lock()
 	defer s.h.mu.Unlock()
+	if !s.h.Admins[by] || s.h.DisabledAccounts[by] {
+		return 0, addon.ErrShareNotAdmin
+	}
 	n := 0
 	for id := range s.h.Accounts {
 		if id == owner || s.h.DisabledAccounts[id] {
