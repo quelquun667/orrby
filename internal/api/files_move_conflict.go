@@ -203,32 +203,3 @@ func (s *Server) untrashMounted(ctx context.Context, q *store.Queries, there nod
 	}
 	return true
 }
-
-// untrashLaterMounted returns what puts back in its place on the disk an
-// item of a mounted space that a "replace" just put in the space's .trash,
-// in case the move does not commit after the move on the disk succeeded
-// (#105): the index then rolls back to the item in its place, and the disk
-// must follow. Read in the transaction, right after the trash, while the
-// index still says where the item sits in .trash. When it fails, the log
-// says so; the item stays in .trash on the disk, where a scan does not look.
-func (s *Server) untrashLaterMounted(ctx context.Context, q *store.Queries, there nodeAccess) (func(context.Context), error) {
-	n, err := q.GetNode(ctx, there.Node.ID)
-	if err != nil {
-		return nil, fmt.Errorf("get node %s: %w", there.Node.ID, err)
-	}
-	if !n.TrashRelPath.Valid {
-		return nil, fmt.Errorf("node %s: no place in the trash recorded", there.Node.ID)
-	}
-	ms, err := s.mountFor(there.Parent.Space, there.Level, access.Modify)
-	if err != nil {
-		return nil, err
-	}
-	trashed := space.Ref{Path: n.TrashRelPath.String, Dir: n.IsDir}
-	return func(ctx context.Context) {
-		if _, err := ms.Restore(ctx, trashed, dirRef(there.Parent.Folder), there.Node.Name); err != nil {
-			s.logger.ErrorContext(ctx, "mounted space: the item a move replaced stays in the trash on the disk",
-				slog.String("node", there.Node.ID), slog.String("on_disk", trashed.Path),
-				slog.String("in_index", there.Node.RelPath.String), slog.String("error", err.Error()))
-		}
-	}, nil
-}
