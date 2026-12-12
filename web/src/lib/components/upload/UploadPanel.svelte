@@ -18,6 +18,7 @@
 	import { ApiError } from '#lib/api/client.ts';
 	import type { Task } from '#lib/api/types.ts';
 	import { explorer } from '#lib/files/explorer.svelte.ts';
+	import { clearOfSaveBar, pending } from '#lib/forms/pending.svelte.ts';
 	import { watchCopyTasks } from '#lib/files/copy-follow.ts';
 	import { spaces } from '#lib/files/spaces.svelte.ts';
 	import { activity } from '#lib/tasks/activity.svelte.ts';
@@ -123,6 +124,10 @@
 
 	const PHONE_BOTTOM = 96;
 	const DESKTOP_BOTTOM = 16;
+	// Above the save bar of a screen with pending changes: Save stays in reach.
+	const bottom = $derived(
+		clearOfSaveBar(shell.isPhone ? PHONE_BOTTOM : DESKTOP_BOTTOM, pending.barRoom)
+	);
 
 	const locale = $derived(getLocale());
 	const summary = $derived(uploads.summary);
@@ -375,7 +380,6 @@
 			root.style.removeProperty('--upload-clearance');
 			return;
 		}
-		const bottom = shell.isPhone ? PHONE_BOTTOM : DESKTOP_BOTTOM;
 		root.style.setProperty('--upload-clearance', `${bottom + height + 12}px`);
 		return () => root.style.removeProperty('--upload-clearance');
 	});
@@ -618,7 +622,7 @@
 		<div
 			bind:offsetHeight={height}
 			class="fixed inset-x-3 z-30 overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-overlay"
-			style:bottom={`${PHONE_BOTTOM}px`}
+			style:bottom={`${bottom}px`}
 		>
 			<button
 				type="button"
@@ -679,7 +683,7 @@
 			bind:offsetHeight={height}
 			aria-label={activity_title()}
 			class="fixed z-40 w-[26rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-overlay"
-			style:bottom={`${DESKTOP_BOTTOM}px`}
+			style:bottom={`${bottom}px`}
 			style:right="16px"
 		>
 			<div class="flex items-center gap-1 ps-4 pe-2">

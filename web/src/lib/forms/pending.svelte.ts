@@ -120,3 +120,13 @@ export function toastOffsets(barRoom: number): {
 	const bottom = Math.round(barRoom) + 12;
 	return { offset: { bottom }, mobileOffset: { bottom } };
 }
+
+/**
+ * The bottom, in px, of a panel fixed at the bottom of the window (base when
+ * nothing is in the way): above the save bar when it shows, so that the
+ * panel never hides Save.
+ */
+export function clearOfSaveBar(base: number, barRoom: number): number {
+	if (!(barRoom > 0)) return base;
+	return Math.max(base, Math.round(barRoom) + 12);
+}

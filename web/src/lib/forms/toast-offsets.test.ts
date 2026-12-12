@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toastOffsets } from './pending.svelte.ts';
+import { clearOfSaveBar, toastOffsets } from './pending.svelte.ts';
 
 /*
  * "Press Save" toasts must not cover Save: while the save bar shows, the
@@ -21,5 +21,26 @@ describe('toastOffsets', () => {
 			offset: { bottom: 120 },
 			mobileOffset: { bottom: 120 }
 		});
+	});
+});
+
+/*
+ * A panel fixed at the bottom of the window (Activity) must not cover Save
+ * either: while the save bar shows, it sits 12 px above the bar, or where it
+ * was when that is higher already (above the menu bar of a phone).
+ */
+describe('clearOfSaveBar', () => {
+	it('keeps the panel where it is without a save bar', () => {
+		expect(clearOfSaveBar(16, 0)).toBe(16);
+		expect(clearOfSaveBar(96, Number.NaN)).toBe(96);
+	});
+
+	it('lifts the panel 12 px above the bar', () => {
+		expect(clearOfSaveBar(16, 64.4)).toBe(76);
+		expect(clearOfSaveBar(96, 150)).toBe(162);
+	});
+
+	it('never lowers the panel under where it was', () => {
+		expect(clearOfSaveBar(96, 40)).toBe(96);
 	});
 });
