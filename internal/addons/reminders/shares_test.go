@@ -439,6 +439,10 @@ func TestSyncLevels(t *testing.T) {
 		theirs.Colour != paletteHex["teal"] || theirs.Level != addonshare.Owner {
 		t.Errorf("collection: mine %+v, theirs %+v", mine, theirs)
 	}
+	empty := ""
+	if err := e.a.SetProps(t.Context(), camille, key, addon.SyncProps{Name: &empty}); err != nil {
+		t.Errorf("no name on a list that is not legacy = %v", err)
+	}
 	e.share(club.ID, camille, user(alex, addonshare.Edit))
 	if res, err := e.a.Put(t.Context(), alex, key, addon.SyncPut{Href: "neuf.ics", Body: devTodo("neuf", "Neuf")}); err != nil || !res.Created {
 		t.Errorf("Put at Edit = %+v, %v", res, err)

@@ -1001,6 +1001,11 @@ func (a *Addon) SetProps(ctx context.Context, person addon.UserID, key string, p
 			return putView(ctx, tx, person, l.id, v)
 		})
 	}
+	if p.Name != nil && *p.Name == "" && !l.legacy {
+		// "" puts back the default name, which only the legacy list has:
+		// another list keeps its name.
+		p.Name = nil
+	}
 	return inTx(ctx, h, func(tx *sql.Tx) error {
 		for _, set := range []struct {
 			col string
