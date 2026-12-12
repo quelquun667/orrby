@@ -2,8 +2,11 @@ package caldav
 
 import (
 	"database/sql"
+	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -102,4 +105,178 @@ func TestEndToEndWithRealAddons(t *testing.T) {
 	e.h.Sources = []addon.SyncSource{remSrc}
 	wantErr(t, e.do("PROPFIND", ev, ""), http.StatusNotFound, "caldav_not_found", "")
 	wantIn(t, e.do("PROPFIND", "/calendars/7/reminders/", "", "Depth", "1"), http.StatusMultiStatus, "t.ics")
+}
+
+// e2eCollections turns on the tests of the collections of 1.9.0 with the
+// real Calendar and Reminders: their routes of calendars, lists and shares
+// come with their own changes, which this package is built apart from. Set
+// to true once all of 1.9.0 is in the same tree.
+const e2eCollections = false
+
+// realShareEnv is the real Calendar and Reminders, on one database, with
+// alex (7) and sam (9); calHost and remHost are their hosts, whose caller
+// as() changes along with the protocol's.
+type realShareEnv struct {
+	*env
+	cal, rem         http.Handler
+	calHost, remHost *addontest.Host
+}
+
+func newRealShareEnv(t *testing.T) *realShareEnv {
+	t.Helper()
+	if !e2eCollections {
+		t.Skip("waiting for the Calendar's and the Reminders' collections of 1.9.0 (e2eCollections)")
+	}
+	cal, rem := calendar.New(), reminders.New()
+	db, err := sql.Open("sqlite", "file:"+t.Name()+"?mode=memory&cache=shared&_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := db.ExecContext(t.Context(), `CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL);
+		INSERT INTO users (id, username) VALUES (7, 'alex'), (9, 'sam')`); err != nil {
+		t.Fatal(err)
+	}
+	accounts := map[addon.UserID]addon.Account{
+		alex: {ID: alex, Username: "alex", Language: "en", ByToken: true},
+		sam:  {ID: sam, Username: "sam", Language: "en", ByToken: true},
+	}
+	hosts := map[string]*addontest.Host{}
+	for _, a := range []addon.Addon{cal, rem} {
+		id := a.Manifest().ID
+		migrate(t, db, id, a.Migrations())
+		hosts[id] = &addontest.Host{AddonID: id, Database: db, CallerID: alex, Accounts: accounts}
+		if err := a.Start(t.Context(), hosts[id]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := newEnv(t)
+	e.h.Accounts = accounts
+	e.h.Sources = []addon.SyncSource{cal, rem}
+	return &realShareEnv{env: e, cal: cal.Handler(), rem: rem.Handler(), calHost: hosts["calendar"], remHost: hosts["reminders"]}
+}
+
+func (e *realShareEnv) as(who addon.UserID) {
+	e.h.CallerID, e.calHost.CallerID, e.remHost.CallerID = who, who, who
+}
+
+// api calls a route of the Calendar or the Reminders and decodes its JSON
+// answer into out (nil: none), checking its status.
+func (e *realShareEnv) api(h http.Handler, method, p, body string, status int, out any) {
+	e.t.Helper()
+	r := httptest.NewRequestWithContext(e.t.Context(), method, p, strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != status {
+		e.t.Fatalf("%s %s: %d %s, want %d", method, p, w.Code, w.Body.String(), status)
+	}
+	if out != nil {
+		if err := json.Unmarshal(w.Body.Bytes(), out); err != nil {
+			e.t.Fatalf("%s %s: %v in %s", method, p, err, w.Body.String())
+		}
+	}
+}
+
+func shareTo(who addon.UserID, level string) string {
+	return fmt.Sprintf(`{"entries":[{"kind":"user","id":%d,"level":%q}]}`, who, level)
+}
+
+// From end to end (1.9.0, e2eCollections): sam shares a calendar and a list
+// with alex, who sees them on his phone beside his own, at the level given.
+func TestEndToEndSharedCollections(t *testing.T) {
+	e := newRealShareEnv(t)
+
+	// alex's phone synced before: its token of "events" stays good.
+	wantIn(t, e.do(http.MethodPut, ev+"old.ics", event("old@x", "Old")), http.StatusCreated)
+	oldTok := tokenIn(e.do("REPORT", ev, syncReport("")).Body.String())
+	if !strings.HasPrefix(oldTok, "urn:orrby:sync:events:") {
+		t.Fatalf("token %q", oldTok)
+	}
+	var mine struct {
+		Calendars []struct {
+			ID     string `json:"id"`
+			Legacy bool   `json:"legacy"`
+		} `json:"calendars"`
+	}
+	e.api(e.cal, http.MethodGet, "/calendars", "", http.StatusOK, &mine)
+	if len(mine.Calendars) == 0 || !mine.Calendars[0].Legacy {
+		t.Fatalf("alex's calendars: %+v", mine)
+	}
+	legacyID := mine.Calendars[0].ID
+
+	// sam makes "Famille" and a list, and shares both with alex to read.
+	e.as(sam)
+	var c, l struct {
+		ID string `json:"id"`
+	}
+	e.api(e.cal, http.MethodPost, "/calendars", `{"name":"Famille"}`, http.StatusCreated, &c)
+	e.api(e.cal, http.MethodPut, "/calendars/"+c.ID+"/shares", shareTo(alex, "read"), http.StatusOK, nil)
+	e.api(e.rem, http.MethodPost, "/lists", `{"name":"Courses"}`, http.StatusCreated, &l)
+	e.api(e.rem, http.MethodPut, "/lists/"+l.ID+"/shares", shareTo(alex, "read"), http.StatusOK, nil)
+	wantIn(t, e.do(http.MethodPut, "/calendars/9/e-"+c.ID+"/s.ics", event("s@x", "Dinner")), http.StatusCreated)
+
+	e.as(alex)
+	famP, listP := "/calendars/7/e-"+c.ID+"/", "/calendars/7/t-"+l.ID+"/"
+	home := e.do("PROPFIND", "/calendars/7/", propfindOf(`<D:displayname/><D:owner/><D:current-user-privilege-set/>`), "Depth", "1")
+	body := home.Body.String()
+	iEv, iFam, iRem, iList := strings.Index(body, ev+"</D:href>"), strings.Index(body, famP+"</D:href>"),
+		strings.Index(body, "/calendars/7/reminders/</D:href>"), strings.Index(body, listP+"</D:href>")
+	if iEv < 0 || iFam < iEv || iRem < iFam || iList < iRem || !strings.Contains(body, "<D:displayname>Famille (sam)</D:displayname>") ||
+		!strings.Contains(body, "<D:displayname>Courses (sam)</D:displayname>") || strings.Contains(body, "/e-"+legacyID+"/") {
+		t.Fatalf("alex's home: %s", body)
+	}
+	wantErr(t, e.do("PROPFIND", "/calendars/7/e-"+legacyID+"/", "", "Depth", "0"), http.StatusNotFound, "caldav_not_found", "")
+	wantIn(t, e.do("REPORT", famP, syncReport("")), http.StatusMultiStatus, famP+"s.ics", "SUMMARY:Dinner")
+
+	// Read: every write refused with need-privileges, nothing kept.
+	w := e.do(http.MethodPut, famP+"a.ics", event("a@x", "A"))
+	if w.Code != http.StatusForbidden || w.Body.String() != needBody(prefix+famP, "bind") {
+		t.Fatalf("PUT to read: %d %s", w.Code, w.Body.String())
+	}
+	w = e.do(http.MethodPut, famP+"s.ics", event("s@x", "Changed"))
+	if w.Code != http.StatusForbidden || w.Body.String() != needBody(prefix+famP+"s.ics", "write-content") {
+		t.Fatalf("PUT over to read: %d %s", w.Code, w.Body.String())
+	}
+	w = e.do(http.MethodDelete, famP+"s.ics", "")
+	if w.Code != http.StatusForbidden || w.Body.String() != needBody(prefix+famP, "unbind") {
+		t.Fatalf("DELETE to read: %d %s", w.Code, w.Body.String())
+	}
+	wantIn(t, e.do(http.MethodPut, listP+"t.ics", todo("t@x")), http.StatusForbidden, "caldav_read_only")
+
+	// Edit: alex writes into sam's calendar; sam's phone sees it.
+	e.as(sam)
+	e.api(e.cal, http.MethodPut, "/calendars/"+c.ID+"/shares", shareTo(alex, "edit"), http.StatusOK, nil)
+	e.as(alex)
+	put := e.do(http.MethodPut, famP+"a.ics", event("a@x", "From alex"))
+	wantIn(t, put, http.StatusCreated)
+	e.as(sam)
+	wantIn(t, e.do("REPORT", "/calendars/9/e-"+c.ID+"/", syncReport("")), http.StatusMultiStatus, "SUMMARY:From alex")
+	e.api(e.cal, http.MethodPut, "/calendars/"+c.ID+"/shares", shareTo(alex, "read"), http.StatusOK, nil)
+	e.as(alex)
+	w = e.do(http.MethodPut, famP+"a.ics", event("a@x", "Again"), "If-Match", put.Header().Get("ETag"))
+	if w.Code != http.StatusForbidden || w.Body.String() != needBody(prefix+famP+"a.ics", "write-content") {
+		t.Fatalf("PUT after Edit became Read: %d %s", w.Code, w.Body.String())
+	}
+
+	// A colour of alex's own; a name refused.
+	wantIn(t, e.do("PROPPATCH", famP, proppatch(`<A:calendar-color>#123456</A:calendar-color>`, "")), http.StatusMultiStatus, "200 OK")
+	wantIn(t, e.do("PROPPATCH", famP, proppatch(`<D:displayname>Mine</D:displayname>`, "")), http.StatusMultiStatus, "403 Forbidden")
+	wantIn(t, e.do("PROPFIND", famP, propfindOf(`<A:calendar-color/><D:displayname/>`), "Depth", "0"), http.StatusMultiStatus,
+		"#123456FF", "<D:displayname>Famille (sam)</D:displayname>")
+
+	// The old token gives only what changed in alex's own calendar.
+	wantIn(t, e.do(http.MethodPut, ev+"new.ics", event("new@x", "New")), http.StatusCreated)
+	since := e.do("REPORT", ev, syncReport(oldTok)).Body.String()
+	if strings.Count(since, "<D:response>") != 1 || !strings.Contains(since, ev+"new.ics") {
+		t.Fatalf("the old token: %s", since)
+	}
+
+	// Hidden by alex: 404, and gone from his home.
+	e.api(e.cal, http.MethodPut, "/calendars/"+c.ID+"/view", `{"hidden":true}`, http.StatusOK, nil)
+	wantErr(t, e.do("PROPFIND", famP, "", "Depth", "0"), http.StatusNotFound, "caldav_not_found", "")
+	if body := e.do("PROPFIND", "/calendars/7/", "", "Depth", "1").Body.String(); strings.Contains(body, famP) {
+		t.Fatalf("a hidden calendar is listed: %s", body)
+	}
 }

@@ -488,3 +488,77 @@ type countingWriter struct {
 func (w *countingWriter) Header() http.Header         { return w.h }
 func (w *countingWriter) WriteHeader(code int)        { w.code = code }
 func (w *countingWriter) Write(p []byte) (int, error) { w.n += len(p); return len(p), nil }
+
+// Each request of 1.6.0 after 1.9.0 (the contract's table), on the
+// calendar of before 1.9.0, one of one's own and one shared to read.
+func TestEachRequestAfter190(t *testing.T) {
+	e := newShareEnv(t)
+	for _, p := range []string{ev, work, fam} {
+		key := strings.TrimSuffix(strings.TrimPrefix(p, home), "/")
+		uid := key + "@x"
+		var etag string
+		if p == ev {
+			etag = e.ev.Seed(alex, "a.ics", uid, []byte(event(uid, "A")), time.Time{}, time.Time{})
+		} else {
+			etag = e.ev.SeedIn(key, "a.ics", uid, []byte(event(uid, "A")), time.Time{}, time.Time{})
+		}
+		w := e.do(http.MethodOptions, p, "")
+		if w.Code != http.StatusOK || w.Header().Get("DAV") != "1, 3, calendar-access" {
+			t.Errorf("%s OPTIONS: %d %v", p, w.Code, w.Header())
+		}
+		wantIn(t, e.do("PROPFIND", p, propfindOf(`<CS:getctag/><D:sync-token/>`), "Depth", "0"), http.StatusMultiStatus,
+			"<CS:getctag>urn:orrby:sync:"+key+":", "<D:sync-token>urn:orrby:sync:"+key+":")
+		wantIn(t, e.do("PROPFIND", p, propfindOf(`<D:getetag/>`), "Depth", "1"), http.StatusMultiStatus, "<D:getetag>"+esc(etag)+"</D:getetag>")
+		// A multiget keeps to the collection: an href of another is 404.
+		hrefs := []string{prefix + p + "a.ics"}
+		for _, q := range []string{ev, work, fam} {
+			if q != p {
+				hrefs = append(hrefs, prefix+q+"a.ics")
+			}
+		}
+		mg := e.do("REPORT", p, multiget(hrefs...))
+		wantIn(t, mg, http.StatusMultiStatus, prefix+p+"a.ics</D:href><D:propstat>")
+		if n := strings.Count(mg.Body.String(), "HTTP/1.1 404 Not Found</D:status></D:response>"); n != 2 {
+			t.Errorf("%s multiget: %d answered 404, want 2: %s", p, n, mg.Body.String())
+		}
+		wantIn(t, e.do("REPORT", p, query(`<C:comp-filter name="VEVENT"><C:prop-filter name="UID"><C:text-match collation="i;octet">`+uid+`</C:text-match></C:prop-filter></C:comp-filter>`)),
+			http.StatusMultiStatus, p+"a.ics")
+		all := e.do("REPORT", p, syncReport(""))
+		wantIn(t, all, http.StatusMultiStatus, p+"a.ics", "<D:sync-token>urn:orrby:sync:"+key+":")
+		get := e.do(http.MethodGet, p+"a.ics", "")
+		if get.Code != http.StatusOK || get.Header().Get("ETag") != etag || get.Body.String() != event(uid, "A") {
+			t.Errorf("%s GET: %d %q", p, get.Code, get.Header().Get("ETag"))
+		}
+		if head := e.do(http.MethodHead, p+"a.ics", ""); head.Code != http.StatusOK || head.Body.Len() != 0 {
+			t.Errorf("%s HEAD: %d", p, head.Code)
+		}
+		wantErr(t, e.do("MKCALENDAR", p, ""), http.StatusMethodNotAllowed, "caldav_method_not_allowed", "")
+		if p == fam {
+			continue // the writes below Edit: TestNeedPrivileges
+		}
+		wantIn(t, e.do(http.MethodPut, p+"n.ics", event("n-"+uid, "N"), "If-None-Match", "*"), http.StatusCreated)
+		put := e.do(http.MethodPut, p+"a.ics", event(uid, "A2"), "If-Match", etag)
+		if put.Code != http.StatusNoContent {
+			t.Fatalf("%s PUT If-Match: %d %s", p, put.Code, put.Body.String())
+		}
+		wantErr(t, e.do(http.MethodPut, p+"a.ics", event(uid, "A3"), "If-Match", etag), http.StatusPreconditionFailed, "caldav_precondition_failed", "")
+		wantErr(t, e.do(http.MethodPut, p+"c.ics", event(uid, "C")), http.StatusForbidden, "caldav_uid_conflict", "no-uid-conflict")
+		// The UID of another calendar: a new item here (Apple moving one).
+		wantIn(t, e.do(http.MethodPut, p+"m.ics", event("moved@x", "M")), http.StatusCreated)
+		next := e.do("REPORT", p, syncReport(tokenIn(all.Body.String())))
+		wantIn(t, next, http.StatusMultiStatus, p+"n.ics", p+"a.ics", p+"m.ics")
+		if w := e.do(http.MethodDelete, p+"n.ics", ""); w.Code != http.StatusNoContent {
+			t.Errorf("%s DELETE: %d", p, w.Code)
+		}
+		gone := e.do("REPORT", p, syncReport(tokenIn(next.Body.String())))
+		wantIn(t, gone, http.StatusMultiStatus, p+"n.ics</D:href><D:status>HTTP/1.1 404 Not Found")
+	}
+	// The shared one becomes invisible: 404 at the next request, gone from
+	// the home.
+	e.ev.Share("e-456", alex, addonshare.None)
+	wantErr(t, e.do("REPORT", fam, syncReport("")), http.StatusNotFound, "caldav_not_found", "")
+	wantErr(t, e.do(http.MethodGet, fam+"a.ics", ""), http.StatusNotFound, "caldav_not_found", "")
+	if body := e.do("PROPFIND", home, "", "Depth", "1").Body.String(); strings.Contains(body, "e-456") {
+		t.Errorf("an unshared collection is listed: %s", body)
+	}
+}
