@@ -73,10 +73,15 @@ func TestApplyOfADemotedAdministratorErasesNothing(t *testing.T) {
 				t.Fatal(err)
 			}
 			mustApply(t, reg, Change{ID: calendar.ID})
-			if _, err := database.ExecContext(ctx, `INSERT INTO a_calendar_events (id, owner_id, title, title_key, start_local,
-				end_local, tz, start_at, end_at, repeat, created_at, updated_at)
-				VALUES (7, ?, 'Dentiste', 'dentiste', '2026-11-24T14:30', '2026-11-24T15:00', 'UTC', 0, 0, 'none', 0, 0)`,
-				admin.ID); err != nil {
+			// An event sits in a calendar since 1.9.0: the default one first.
+			if _, err := database.ExecContext(ctx, `INSERT INTO a_calendar_calendars (owner_id, legacy, epoch, created_at)
+				VALUES (?, 1, '00000000', 0)`, admin.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := database.ExecContext(ctx, `INSERT INTO a_calendar_events (id, owner_id, calendar_id, title, title_key,
+				start_local, end_local, tz, start_at, end_at, repeat, created_at, updated_at)
+				VALUES (7, ?, (SELECT id FROM a_calendar_calendars WHERE owner_id = ? AND legacy = 1), 'Dentiste', 'dentiste',
+				'2026-11-24T14:30', '2026-11-24T15:00', 'UTC', 0, 0, 'none', 0, 0)`, admin.ID, admin.ID); err != nil {
 				t.Fatal(err)
 			}
 			// #329, integration review of #363: the copies earlier plans
