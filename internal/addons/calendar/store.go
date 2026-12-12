@@ -552,7 +552,16 @@ func (s *source) peek() shown {
 	if s.cursor == nil {
 		return s.moved[0]
 	}
-	return shown{e: *s.e, o: s.cursor.cur, key: s.key}
+	return shown{e: *s.e, o: s.cursor.current(), key: s.key}
+}
+
+// rank is what the order of a window reads of the occurrence the source
+// stands on: the merge compares sources without copying their event.
+func (s *source) rank() rank {
+	if s.cursor == nil {
+		return rankOf(&s.moved[0])
+	}
+	return rank{start: s.cursor.cur.start, allDay: s.cursor.cur.t.allDay, key: s.key, id: s.e.id}
 }
 
 // advance moves the source on, and reports whether it has more.
@@ -569,7 +578,7 @@ func (s *source) advance() bool {
 type mergeHeap []*source
 
 func (h mergeHeap) Len() int           { return len(h) }
-func (h mergeHeap) Less(i, j int) bool { return compareShown(h[i].peek(), h[j].peek()) < 0 }
+func (h mergeHeap) Less(i, j int) bool { return compareRank(h[i].rank(), h[j].rank()) < 0 }
 func (h mergeHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
 func (h *mergeHeap) Push(x any)        { *h = append(*h, x.(*source)) }
 func (h *mergeHeap) Pop() any {
@@ -582,12 +591,29 @@ func (h *mergeHeap) Pop() any {
 // compareShown is the order of a window: by start, those over whole days
 // first on a day, then by title and event, an occurrence changed on its own
 // after one of its series that starts with it.
-func compareShown(a, b shown) int {
-	if c := a.o.start.Compare(b.o.start); c != 0 {
+func compareShown(a, b shown) int { return compareRank(rankOf(&a), rankOf(&b)) }
+
+// rank is what compareShown reads of an occurrence shown.
+type rank struct {
+	start  time.Time
+	allDay bool
+	key    string
+	id     int64
+	moved  bool
+}
+
+// rankOf is the rank of s.
+func rankOf(s *shown) rank {
+	return rank{start: s.o.start, allDay: s.o.t.allDay, key: s.key, id: s.e.id, moved: s.moved}
+}
+
+// compareRank is compareShown on ranks.
+func compareRank(a, b rank) int {
+	if c := a.start.Compare(b.start); c != 0 {
 		return c
 	}
-	if a.o.t.allDay != b.o.t.allDay {
-		if a.o.t.allDay {
+	if a.allDay != b.allDay {
+		if a.allDay {
 			return -1
 		}
 		return 1
@@ -595,7 +621,7 @@ func compareShown(a, b shown) int {
 	if c := strings.Compare(a.key, b.key); c != 0 {
 		return c
 	}
-	if c := cmp.Compare(a.e.id, b.e.id); c != 0 {
+	if c := cmp.Compare(a.id, b.id); c != 0 {
 		return c
 	}
 	switch {

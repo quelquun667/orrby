@@ -220,8 +220,18 @@ type cursor struct {
 	c     recur.Civil
 	steps int
 	done  bool
-	// cur is the occurrence the cursor stands on, when not done.
+	// cur is the occurrence the cursor stands on, when not done, without
+	// its key: at is its start, written out by current only for the
+	// occurrences a view takes (a window walks thousands it never shows).
 	cur occurrence
+	at  recur.Civil
+}
+
+// current is the occurrence the cursor stands on, with its key.
+func (k *cursor) current() occurrence {
+	o := k.cur
+	o.key = k.at.String()
+	return o
 }
 
 // walk returns a cursor on the first occurrence of s that shows in
@@ -232,7 +242,7 @@ func (s series) walk(from, to time.Time, skip []int64) *cursor {
 		start, end := s.momentsIn(k.loc)
 		k.done = true
 		if meets(start, end, from, to) && !k.skipped(s.start) {
-			k.cur, k.done = occurrence{key: s.start.String(), t: s.times, start: start, end: end}, false
+			k.cur, k.at, k.done = occurrence{t: s.times, start: start, end: end}, s.start, false
 		}
 		k.steps = maxSteps // a single event has one occurrence
 		return k
@@ -266,7 +276,7 @@ func (k *cursor) next() {
 		k.c = stepOf(k.walk, c)
 		if meets(start, end, k.from, k.to) && !k.skipped(c) {
 			k.steps++
-			k.cur = occurrence{key: c.String(), t: t, start: start, end: end}
+			k.cur, k.at = occurrence{t: t, start: start, end: end}, c
 			return
 		}
 	}
@@ -292,7 +302,7 @@ func sortedKeys(keys map[string]bool) []int64 {
 func (s series) expand(from, to time.Time, skip map[string]bool, limit int) []occurrence {
 	out := []occurrence{}
 	for k := s.walk(from, to, sortedKeys(skip)); !k.done && len(out) < limit; k.next() {
-		out = append(out, k.cur)
+		out = append(out, k.current())
 	}
 	return out
 }
