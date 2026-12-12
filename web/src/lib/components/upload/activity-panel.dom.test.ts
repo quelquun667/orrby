@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import type { Task } from '#lib/api/types.ts';
 import { explorer } from '#lib/files/explorer.svelte.ts';
+import { pending } from '#lib/forms/pending.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
 import { activity } from '#lib/tasks/activity.svelte.ts';
 import UploadPanel from './UploadPanel.svelte';
@@ -69,6 +70,7 @@ afterEach(() => {
 	if (panel) void unmount(panel);
 	panel = null;
 	activity.stop();
+	pending.barRoom = 0;
 	vi.restoreAllMocks();
 	document.body.innerHTML = '';
 	localStorage.clear();
@@ -128,5 +130,22 @@ describe('a conversion in the Activity panel', () => {
 		activity.announce();
 		await settle();
 		expect(toggle.getAttribute('aria-expanded')).toBe('true');
+	});
+});
+
+describe('the Activity panel and the save bar', () => {
+	it('moves above the save bar while it shows, so that Save stays in reach', async () => {
+		await show([task(5, 'done', { progress: 1 })]);
+		const section = document.querySelector<HTMLElement>(
+			`section[aria-label="${m.activity_title()}"]`
+		)!;
+		expect(section).not.toBeNull();
+		expect(section.style.bottom).toBe('16px');
+		pending.barRoom = 70;
+		flushSync();
+		expect(section.style.bottom).toBe('82px');
+		pending.barRoom = 0;
+		flushSync();
+		expect(section.style.bottom).toBe('16px');
 	});
 });
