@@ -270,7 +270,7 @@ describe('the events of the calendars shown', () => {
 	it('asks for the calendars shown only, and for none when all are hidden', async () => {
 		const some = fakeApi([cal({}), cal({ id: 'c2', name: 'Travail', hidden: true })]);
 		await screen(some);
-		expect(some.occurrences.mock.calls.at(-1)![2]).toEqual(['c1']);
+		expect((some.occurrences.mock.calls.at(-1) as unknown[])[2]).toEqual(['c1']);
 		document.body.innerHTML = '';
 		const none = fakeApi([cal({ hidden: true })]);
 		await screen(none);
