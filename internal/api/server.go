@@ -70,8 +70,10 @@ type Options struct {
 	BackupDir string
 	Logger    *slog.Logger
 	DB        *sql.DB // migrated database
-	// BaseURL is the instance's public URL ("" if unknown): an accepted Origin,
-	// and https makes cookies Secure.
+	// BaseURL is ORRBY_BASE_URL, the instance's public URL ("" if unset): it
+	// wins over the address saved in Administration > Security (#95,
+	// base_url.go). The address in effect is the accepted Origin, and https
+	// makes cookies Secure.
 	BaseURL   string
 	MountsDir string
 	// Mounts runs the mounted spaces (nil: a stub manager that knows none).
@@ -155,9 +157,15 @@ type Server struct {
 	toolsRefusals refusalLog
 	// chunkOverride, when above 0, replaces purgeChunk for this server (tests).
 	chunkOverride int
-	baseURL       string
-	mountsDir     string
-	mounts        space.Mounts
+	// envBaseURL is ORRBY_BASE_URL (Options.BaseURL); savedBase the address
+	// saved in Administration > Security, nil when none. baseURL() is the
+	// one in effect, read on each request (#95, base_url.go); baseMu orders
+	// its writers, so savedBase follows the order of their transactions.
+	envBaseURL string
+	savedBase  atomic.Pointer[string]
+	baseMu     sync.Mutex
+	mountsDir  string
+	mounts     space.Mounts
 	// listScans gates the folder scans listings ask for.
 	listScans listScans
 	// openMount returns an open mounted space (tests hand their own).
@@ -288,6 +296,9 @@ type Server struct {
 	// testHookDeleteBetween, set by tests only, runs between the two
 	// transactions of deleteUser.
 	testHookDeleteBetween func()
+	// testHookBackupModeRead, set by tests only, runs in backupModeOf
+	// between the reads of the schedule and of the passphrase.
+	testHookBackupModeRead func()
 	// testHookVaultResetJudged, set by tests only, runs once a vault reset
 	// is judged on the vault's state, before the request is asked whether
 	// it ended.
@@ -434,7 +445,7 @@ func NewServer(o Options) (*Server, error) {
 		db:                o.DB,
 		gate:              inflight.New(),
 		q:                 q,
-		baseURL:           o.BaseURL,
+		envBaseURL:        o.BaseURL,
 		mountsDir:         o.MountsDir,
 		mounts:            mounts,
 		openMount:         openMountOf(mounts),
@@ -504,6 +515,9 @@ func NewServer(o Options) (*Server, error) {
 	// The core's own kind: the import of a whole archive (account_import.go).
 	if err := srv.tasks.Register(importKind{s: srv}); err != nil {
 		srv.logger.Error("register the import of an archive", "error", err.Error())
+	}
+	if err := srv.loadBaseURL(context.Background()); err != nil {
+		return nil, fmt.Errorf("api: read Orrby's saved address: %w", err)
 	}
 	srv.life = newLifetime()
 	srv.initRestore(o.Restore, done)
@@ -656,6 +670,8 @@ func (s *Server) routes(r chi.Router) {
 		r.Get("/about", s.adminAbout)
 		r.Get("/settings", s.getAdminSettings)
 		r.Patch("/settings", s.patchAdminSettings)
+		// #95: Orrby's address (base_url.go).
+		r.Put("/base-url", s.putBaseURL)
 		r.Get("/storage", s.adminStorage)
 		r.Put("/storage/s3/keys", s.adminS3Keys)
 		r.Post("/storage/vault/reset", s.adminVaultReset)
@@ -900,6 +916,13 @@ type apiError struct {
 func (e *apiError) Error() string { return e.code }
 
 func (s *Server) writeTxError(w http.ResponseWriter, r *http.Request, err error) {
+	var taken *nameTakenError
+	if errors.As(err, &taken) { // a move's refusal names the item there (#96)
+		ae := taken.apiError()
+		writeErrorBody(w, ae.status, errorDetail{Code: ae.code,
+			Message: ae.message, Fields: ae.fields, Conflict: &taken.conflict})
+		return
+	}
 	var ae *apiError
 	if errors.As(err, &ae) {
 		if ae.fields != nil {

@@ -296,8 +296,9 @@ func Run(ctx context.Context, o Options) (err error) {
 		Tools:          toolsClient,
 		Tasks:          taskQueue,
 		Updates:        updates,
-		// The published image sets ORRBY_INSTALL=docker (Dockerfile).
-		Install: os.Getenv("ORRBY_INSTALL"),
+		// The published image sets ORRBY_INSTALL=docker (Dockerfile); Podman
+		// runs it too, and says so by `container=podman` and /run/.containerenv.
+		Install: update.DetectInstallFrom(os.Getenv, fileExists),
 		Restore: api.RestoreOptions{BackupDir: cfg.BackupDir, Done: askRestart},
 	})
 	if err != nil {
@@ -344,7 +345,7 @@ func Run(ctx context.Context, o Options) (err error) {
 	// Then the lock is kept shared until Run returns, with or without the
 	// socket: a command that finds no socket then knows Orrby runs, and
 	// saves nothing for a start that may come much later.
-	ctlAdmin := controlAdmin{reg: addons, srv: apiServer}
+	ctlAdmin := controlAdmin{reg: addons, srv: apiServer, envBaseURL: cfg.BaseURL}
 	bootLock, locked := control.LockPending(cfg.DataDir, logger)
 	if locked {
 		control.ApplyPending(ctx, control.PendingOptions{DataDir: cfg.DataDir, Admin: ctlAdmin, Logger: logger})
@@ -500,4 +501,11 @@ func memoryLimit(logger *slog.Logger, heavyJobs int) int64 {
 		"preview_memory", sysmem.PreviewMemory(total), "preview_max_pixels", sysmem.MaxPixels(total),
 		"heavy_jobs", heavyJobs)
 	return total
+}
+
+// fileExists tells whether a file or folder is there (a Podman container has
+// /run/.containerenv; see update.DetectInstall).
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }

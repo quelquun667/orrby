@@ -295,6 +295,60 @@ export function sourceOf(
 	return pick.kind === 'folder' ? { folder: pick.name } : { upload: pick.id };
 }
 
+/** The two addresses of the question the restore asks (1.8, Q3): the backup's, and the one of this page. */
+export interface AddressChoice {
+	/** Orrby's address on the server that made the backup, as its manifest says it. */
+	backup: string;
+	/** The address this page is open at. */
+	page: string;
+}
+
+/** The scheme, host and port of an address, as a browser writes them; null when it is not an address. */
+function originOf(address: string): string | null {
+	try {
+		const url = new URL(address);
+		return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Whether the restore must ask which address to keep: the backup has one
+ * (`manifest.base_url`) and the page is open at another. No question with no
+ * address in the backup, or when it is the page's own (the same origin,
+ * written the way a browser does). Pure.
+ */
+export function addressChoice(
+	baseUrl: string | undefined,
+	pageOrigin: string
+): AddressChoice | null {
+	if (!baseUrl) return null;
+	const backup = originOf(baseUrl);
+	const page = originOf(pageOrigin);
+	if (backup === null || page === null || backup === page) return null;
+	return { backup: baseUrl, page };
+}
+
+/**
+ * The address the restore request carries: the page's, only when the person
+ * chose it; nothing otherwise (the server keeps the backup's address).
+ */
+export function restoreBaseUrl(
+	choice: AddressChoice | null,
+	chosen: 'keep' | 'page'
+): { baseUrl: string } | Record<string, never> {
+	return choice !== null && chosen === 'page' ? { baseUrl: choice.page } : {};
+}
+
+/**
+ * Whether the passphrase step is skipped: the archive was made without one
+ * (the server opened it with an empty passphrase and says `none`).
+ */
+export function skipsPassphrase(summary: { protection: 'passphrase' | 'none' }): boolean {
+	return summary.protection === 'none';
+}
+
 /** An upload the server still holds that a file chosen again would continue (never one filled from a bucket). */
 export function resumable(state: Pick<RestoreState, 'upload'>): RestoreUpload | null {
 	const upload = state.upload;

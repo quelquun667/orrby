@@ -6,7 +6,9 @@ Second check, 2026-12-05, on a binary built from `main` at 73972fcb (schema 38),
 
 Third check, 2026-12-06: the off-site copy and the restore from a bucket, with their own "Last checked" line in [Off-site copy](#off-site-copy). The other sections were not run again.
 
-Orrby can write one encrypted file that holds the whole server, and read it back at setup on a new machine. This is the backup to use. Copying the data volume yourself ([Back up the volume yourself](#back-up-the-volume-yourself)) still works and is kept for when you prefer it.
+Fourth check, 2026-12-11, for [Without a passphrase](#without-a-passphrase): the image built from the pull request that adds it (#106, 02706e83, schema 40), with Docker, local storage and a MinIO server for the off-site copy. Server A: Alex and Sam (Sam with two-step sign-in), the Notes and Calendar components, a protected link and three files (45,088,795 bytes in all). Tried: a backup with and without a passphrase of the same data, `orrby backup check` on both, a cut copy and a copy with one byte changed, the restore of both on new volumes through the setup API (compared table by table and file by file), the automatic backup without a passphrase into the folder and the bucket, going back to a passphrase, and the image of 1.7.0 given the archive. Not tried: the screens of the restore wizard in a browser for this part (their texts are read from the interface's message files), the choice of the address at a restore (read from the code and its tests), and the decryption of the S3 keys by a copy made from a restored server (the copy is paused after a restore).
+
+Orrby can write one file that holds the whole server, encrypted with a passphrase (or, from 1.8.0, without one: [Without a passphrase](#without-a-passphrase)), and read it back at setup on a new machine. This is the backup to use. Copying the data volume yourself ([Back up the volume yourself](#back-up-the-volume-yourself)) still works and is kept for when you prefer it.
 
 ## Back up from Orrby
 
@@ -22,11 +24,27 @@ The page shows the size to expect before encryption (6.8 MB for server A) and, w
 
 **The passphrase cannot be recovered.** Nobody, you included, can open the file without it. Keep it somewhere that is not this server.
 
+### Without a passphrase
+
+A passphrase is advised, but not required. Tick **Back up without a passphrase** under **Back up now** and the button becomes **Download without a passphrase**; no passphrase is asked.
+
+- **What the file holds, in the clear.** The database and `secret.key`: whoever gets the file reads everything, the files, the accounts, the two-step secrets and the S3 keys. Orrby says so under the box, in the list of backups (the label **No passphrase**) and in the Journal, where the line is drawn as a warning. Keep the file where you would keep your passwords.
+- **It is still an age file**, whose key is written in its header: it cannot be opened with `tar`, nor with `age -d`. Read it with `orrby backup check` or with the restore, which need no passphrase for it. An archive with a passphrase still asks for it: sending none answers `backup_passphrase_needed`. The reason for the format: age checks the header and every block of 64 KiB before it gives one byte back, so a file that was cut or damaged is refused whole, which a plain `tar` would not do.
+- **It costs nothing more to make.** For the same data, back to back (45,088,795 bytes of files), the file without a passphrase took 162 ms and was 45,913,677 bytes; the one with a passphrase took 1,027 ms (the passphrase goes through scrypt) and was 45,913,718 bytes. One measure each, on a busy machine.
+- **Orrby 1.8.0 or later is needed to read it.** See [Versions](#versions): an older Orrby calls the file damaged.
+- **Nothing proves who made it.** A passphrase also proves that the archive is yours: no one else could have made a file that opens with it. Without one, anyone who can write to the backup folder or to the bucket can put an archive of their own there, with their accounts and their address, and the wizard restores it without asking for anything. Restore an archive without a passphrase only if you made it yourself.
+- **Check it before you rely on it.** `orrby backup check --in <file>` asks nothing for such a file and says what it holds (the output is in [Check a backup](#check-a-backup)). A copy cut short, and a copy with one byte changed, were both refused with `The backup is incomplete: it ends before its closing record`.
+- **The restore wizard** skips the passphrase step for such a file (the step reads `not needed`) and says `This backup has no passphrase: restore it only if you made it yourself.` Restored on a new volume, the file without a passphrase and the one with a passphrase gave the same server: of the 79 tables of the database, 73 were identical, and the 6 others differ by what a server writes about itself (the Journal and its counter, the sessions and last sign-ins of the sign-in made on A between the two backups, and the settings that belong to each restored server: the markers of the cleanup of unused objects and of the pause of the off-site copy). The three files had the same SHA-256 on both, `secret.key` was the same, Sam signed in with the password and the two-step code, Alex signed in, the note was there, the protected link refused without its password and served the file with it, and the S3 keys were still saved.
+- **Automatic backup**: ticking **Back up without a passphrase** there erases the saved passphrase when you save (tried: the page then reports no passphrase saved), and going back to a passphrase asks for a new one: saving without one answers `Choose a passphrase to turn on the automatic backup.` (400 `passphrase_required`), and with one it goes through. A client that saves the schedule without the field `no_passphrase` (a script written for 1.7.0) goes back to a passphrase: it has to send one. The backups already in the folder keep the label **No passphrase** in the list.
+- **Old backups stay open.** Backups already made without a passphrase stay readable by anyone who gets them, even after you set a passphrase again: erase them from the folder (`/data/server-backups` by default; with Docker, `docker exec orrby rm /data/server-backups/<file>`) and from the bucket if needed. Orrby erases them only when the **Backups kept** rotation does.
+- **Off-site copy**: the copies sent to a bucket have no passphrase either, and the list **In the bucket** shows the same label. Tried with MinIO: turning the copy on sent the file at once, and its SHA-256 in the bucket was the one of the file in the folder (`da5bb61e...`).
+- **Command line**: `orrby backup --out <file> --no-passphrase` never asks anything and prints a warning. It cannot go with `--passphrase-file` or `ORRBY_BACKUP_PASSPHRASE`: it refuses and writes nothing.
+
 ### What the archive holds
 
-One file, encrypted with a passphrase (the age format, the same as the archive of [Export and import your data](export-import.md)).
+One file, in the age format (the same as the archive of [Export and import your data](export-import.md)), encrypted with a passphrase, or, for a [backup without a passphrase](#without-a-passphrase), with a key written in its header.
 
-Encrypting the archive, and opening it again to check or restore it, takes **about 256 MiB of memory** for a moment: the passphrase goes through scrypt (work factor 18, 128 x 8 x 2^18 bytes). Every backup takes it once, a scheduled one or the one Orrby runs two minutes after a start to make up for a missed time included. On a server with little memory, leave that much free.
+Encrypting an archive with a passphrase, and opening it again to check or restore it, takes **about 256 MiB of memory** for a moment: the passphrase goes through scrypt (work factor 18, 128 x 8 x 2^18 bytes). Every backup takes it once, a scheduled one or the one Orrby runs two minutes after a start to make up for a missed time included. On a server with little memory, leave that much free.
 
 Inside, in this order and nothing else:
 
@@ -42,7 +60,7 @@ It does **not** hold:
 - **the files of the mounted spaces** and their thumbnails: only their settings (name, path). Back those folders up as you do today;
 - `docker-compose.override.yml` and `.env`: keep them with the archive.
 
-The archive holds `secret.key` and the database. It is encrypted, so whoever holds it cannot read it without the passphrase, but store it as carefully as the server.
+The archive holds `secret.key` and the database. With a passphrase, whoever holds it cannot read it without the passphrase, but store it as carefully as the server. Without one, it is as open as the server: whoever holds it reads everything.
 
 ### With the `orrby backup` command
 
@@ -88,7 +106,7 @@ It took 0.9 s for 7 MB. Its refusals, all with exit code 1 and nothing written: 
 orrby backup check --in orrby-backup.orrby --passphrase-file pp.txt
 ```
 
-It reads the whole file and writes nothing. Run it on the copy you keep, not only on the one just made. For a good file:
+It reads the whole file and writes nothing. For a backup made without a passphrase, leave `--passphrase-file` out: it asks for nothing. Run it on the copy you keep, not only on the one just made. For a good file:
 
 ```
 Step: database
@@ -98,7 +116,18 @@ Orrby v1.3.0-1-g413e6c87, schema 38, made 2026-12-04T23:21:35Z: 2 accounts, 3 sp
 The backup is complete and readable.
 ```
 
-A wrong passphrase gives `The passphrase does not open this backup`; a file cut short (a download that stopped) gives `The backup is incomplete: it ends before its closing record`; anything else gives `This is not an Orrby server backup, or one this version cannot read`. All exit with code 1. With Docker, run it where the file is: `docker exec` needs the file inside the container.
+For a file made without a passphrase the output says so (1.8.0, schema 40):
+
+```
+Step: database
+Backup: /arch/open.orrby
+Orrby 1.8.0, schema 40, made 2026-12-11T18:22:44Z: 2 accounts, 2 spaces, storage local
+Without a passphrase: anyone who has this file reads everything in it.
+3 objects, 45088795 bytes
+The backup is complete and readable.
+```
+
+A wrong passphrase gives `The passphrase does not open this backup`; a file cut short (a download that stopped), or with one byte changed, gives `The backup is incomplete: it ends before its closing record (serverbackup: the archive ends before its closing record: the file is cut or damaged: failed to decrypt and authenticate payload chunk, file may be corrupted or tampered with).`; anything else gives `This is not an Orrby server backup, or one this version cannot read`. All exit with code 1. With Docker, run it where the file is: `docker exec` needs the file inside the container.
 
 ## Scheduled backups
 
@@ -157,6 +186,7 @@ An automatic backup in the folder of the server is lost with the server's disk. 
 ### What is copied
 
 - **Copied**: the files of the backup folder that Orrby itself named: the automatic backups and **Run now** (`orrby-backup-<date>T<time>Z.orrby`).
+- **Copied as they are**: a backup made [without a passphrase](#without-a-passphrase) goes to the bucket without one, and the list **In the bucket** labels it **No passphrase**.
 - **Not copied**: a download from your browser, a file you wrote with `orrby backup --out` under another name, a half-written `.tmp`. The copy never reads anything else in the folder.
 - **Removed from the bucket**: only files with a name of the same form, directly under the folder of the copies (below). Another name, a sub-folder or another application's object in the bucket is never touched.
 
@@ -299,12 +329,18 @@ A backup is restored **at the setup of a new Orrby**, before any account exists.
 3. Open Orrby, enter the setup code ([the setup code](installation.md#the-setup-code)). The wizard asks **What do you want to do?** with two choices: **Install a new server** and **Restore a backup** (`Take up an installation saved by Orrby: the accounts, the files and the settings come back as they were.`).
 4. The four steps are **Backup**, **Passphrase**, **Summary**, **Restore**:
    - **Backup**: **In the server's folder** lists the files of the folder (with **Refresh**) and says where to copy them when it is empty. **From this device**: **Choose a .orrby file** sends the file by a resumable upload; an upload that stopped goes on from where it stopped when you choose the same file again, **also after Orrby restarted**: the setup code changes at each start, so the wizard asks for the new code, then offers to go on, and the same file continues from what the server already holds (the same name and size are needed; an upload the server holds without a name is never continued). **Give up the upload** erases it on the server; if the server is still writing the last part, the wizard says so and the button tries again. **From an S3 bucket** lists the copies of the bucket and downloads one (see [Restore from an S3 bucket](#restore-from-an-s3-bucket));
-   - **Passphrase**: the one typed when the backup was made. A wrong one gives `The passphrase does not match this backup.`;
+   - **Passphrase**: the one typed when the backup was made. A wrong one gives `The passphrase does not match this backup.` For a backup made [without a passphrase](#without-a-passphrase) the step reads `not needed`, and the wizard says so;
    - **Summary** (**What the backup contains**): the date, the Orrby version, the number of accounts, spaces and files, the size, the storage (**On this machine's disk**, or the S3 bucket), and the **Mounted spaces** with, for each, whether the folder is there on this machine. A folder that is missing is not an error: its space stays offline until you put the folder back at the same path. For a backup from an older version, the summary adds `The database will be updated to this version of Orrby.`;
    - **Restore**: asks `Restore this backup?` (the content replaces this empty installation, then Orrby restarts by itself), then follows the restore.
 5. When it is done, Orrby **restarts by itself** in the same process. The page says **Restore finished** and `Orrby is restarting. This page waits for its answer.`, then, when Orrby answers again, `Orrby answers again.` with the **Go to the sign-in** button, and puts the focus on it (a screen reader also hears that the button is ready). It never leaves by itself: select **Go to the sign-in**. Sign in with an account of the old server: accounts, passwords, rights and spaces are as they were. On server A's 7 MB, the restarted server answered 1.8 seconds after the **Restore** request.
 
 Checked on the restored server B, from the folder and from an upload: both accounts signed in, the three files had the SHA-256 they had on A, and the thumbnail was served. What the restore does with what the new server already had: its own database and key go aside in `/data/backups/before-restore-<date>T<time>Z` (see below), and everything else of the new server is the archive's.
+
+### The address after a restore
+
+A backup brings the address saved in **Administration** > **Security** with it (see [Orrby's address](configuration.md#orrbys-address)), and a restored server keeps it. When the wizard is open at another address than the one the backup was made at, it says so and asks which one to keep: **Keep <the backup's address> (the backup's)**, chosen by default, or **Use <this page's address> (this page's)**. After the restore, Orrby accepts only that address for sign-ins and changes. The choice is written in the same step as the database. Nothing is asked when the backup has no address, when it is the page's own, or when `ORRBY_BASE_URL` is set (it wins).
+
+A kept address that does not lead to the new server blocks every change; the command that clears it, on the server, is `orrby admin reset-address` ([the command](configuration.md#if-the-address-is-wrong)). This part is read from the code and its tests; the screens were not run in a browser.
 
 ### Restore from an S3 bucket
 
@@ -324,6 +360,7 @@ Tried: the list and the download with a read-only key (above, an archive of 590 
 ### Versions
 
 - A backup from a **newer** version of Orrby than the one you run is refused before anything is written (`This backup comes from a newer version of Orrby than this one. Install the latest version, then try again.`). Install the newer version, then restore.
+- A backup made **without a passphrase** needs 1.8.0 or later to be read. An older Orrby (tried with the image of 1.7.0) does not say so. The restore wizard answers `400` `backup_invalid` (`This file is not a complete Orrby server backup.`) and installs nothing, as if the file were damaged. `orrby backup check` asks for a passphrase first: `No passphrase: give --passphrase-file <file>, set ORRBY_BACKUP_PASSPHRASE, or run the command in a terminal.`, and, for one of fewer than 12 characters, `The passphrase must have at least 12 characters.` The file is sound: install 1.8.0 or later, then restore it. From 1.8.0 on, Orrby says `This backup comes from a newer version of Orrby than this one` for any protection it does not know.
 - A backup from an **older** version is restored, and its database is migrated at the start that follows, like an update (with the copy taken before a migration, see [Upgrade and roll back](upgrade.md)). The summary says so beforehand. This path was read from the code and its tests, not run.
 
 ### S3 storage
@@ -372,6 +409,7 @@ The archive also brings back the two-step sign-in of the day it was made: recove
 - **A bucket that is full or does not answer** stops the restore (`The backup's S3 bucket does not answer...`); what it wrote before stays in the bucket (see [S3 storage](#s3-storage) for what to do with it).
 - **`orrby backup --out` checks no free space before it writes.** The backup of the folder and the download of **Administration** do (`There is not enough free space to make the backup.`); the command only finds out when the disk is full, then stops, removes its partial file and says `there is not enough free space for the backup`. Look at the free space of the folder first. A file of the folder that a stopped backup left half-written (`.tmp`) is removed by the next backup; a `<file>.tmp` that the command finds in its way is not removed for you, and the message gives the `rm` to run.
 - **A backup is not a copy of the mounted folders**, and the passphrase is not recoverable (above).
+- **A backup without a passphrase is open to whoever has it**, and proves nothing about who made it ([Without a passphrase](#without-a-passphrase)).
 - **The page cannot tell a cut download from a whole one.** If your browser's download stopped on the way, the file is incomplete: check it with `orrby backup check`.
 
 ## Back up the volume yourself

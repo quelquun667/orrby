@@ -444,7 +444,7 @@ func TestHostCookieSSO(t *testing.T) {
 // Over http the SSO cookie keeps its name and narrow path.
 func TestHostCookieSSOOverHTTP(t *testing.T) {
 	e, _ := ssoFixEnv(t, nil)
-	e.srv.baseURL = "http://orrby.example"
+	e.useBaseURL("http://orrby.example")
 	rec := e.do(http.MethodGet, "/api/v1/auth/sso/start?return=/", nil)
 	wantStatus(t, rec, http.StatusFound)
 	got := setCookies(rec)

@@ -3,9 +3,9 @@ import type { AdminUpdates } from '#lib/api/types.ts';
 /*
  * Administration > About, "Updates", as pure functions: the links to the
  * documentation at the tag of the new version, and the commands of each way
- * Orrby is installed. They repeat docs/upgrade.md ("Upgrade") and
- * docs/installation.md ("Binary and systemd") word for word: change both
- * together. Orrby never runs them itself (owner's decision, 2026-12-04).
+ * Orrby is installed. They repeat docs/upgrade.md ("Upgrade", "With
+ * Podman") and docs/installation.md ("Binary and systemd") word for word:
+ * change both together. Orrby never runs them itself (owner's decision, 2026-12-04).
  */
 
 const REPO = 'https://github.com/quelquun667/orrby';
@@ -41,6 +41,16 @@ export function dockerSteps(latest: string): UpdateStep[] {
 		{ id: 'tag', command: `export ORRBY_IMAGE_TAG=${latest}` },
 		{ id: 'pull', command: 'docker compose pull\ndocker compose up -d' },
 		{ id: 'logs', command: "docker logs orrby | grep 'database ready'" }
+	];
+}
+
+/** Podman, the same image and compose file as Docker: its own commands. */
+export function podmanSteps(latest: string): UpdateStep[] {
+	return [
+		{ id: 'backup' },
+		{ id: 'tag', command: `export ORRBY_IMAGE_TAG=${latest}` },
+		{ id: 'pull', command: 'podman compose pull\npodman compose up -d' },
+		{ id: 'logs', command: "podman logs orrby | grep 'database ready'" }
 	];
 }
 
@@ -85,7 +95,8 @@ export function textParts(text: string): { text: string; code: boolean }[] {
 
 /** The back-up page of each installation. */
 export function backupUrl(install: AdminUpdates['install'], version: string): string {
-	return install === 'docker'
+	// Podman runs the same image and volume as Docker: the same page.
+	return install !== 'binary'
 		? docUrl(version, 'backup-restore.md')
 		: docUrl(version, 'backup-restore.md', 'without-docker-binary-and-systemd');
 }

@@ -75,6 +75,8 @@ function setup(
 	let counter = 0;
 	const queue = new UploadQueueState({
 		engine,
+		// The tests count slots of 3; the default (MAX_CONCURRENT) is checked on its own.
+		maxConcurrent: 3,
 		now: () => clock.now,
 		createFolder: async (request) => {
 			folderCalls.push(request);
@@ -102,7 +104,7 @@ describe('concurrency', () => {
 			['a', 'b', 'c', 'd', 'e'].map((name) => item(name)),
 			TARGET
 		);
-		expect(MAX_CONCURRENT).toBe(3);
+		expect(MAX_CONCURRENT).toBe(5);
 		expect(engine.live.map((u) => u.job.filename)).toEqual(['a', 'b', 'c']);
 		expect(statuses(queue)).toEqual(['running', 'running', 'running', 'queued', 'queued']);
 

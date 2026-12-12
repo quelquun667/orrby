@@ -422,14 +422,8 @@ func (s *Server) mkdirMounted(ctx context.Context, q *store.Queries, fa folderAc
 // gives it and everything under it their new paths in the index. to is the
 // folder it ends in.
 func (s *Server) placeMounted(ctx context.Context, q *store.Queries, na nodeAccess, to folderAccess, name string, moved bool) error {
-	ms, err := s.mountFor(na.Parent.Space, na.Level, access.Modify)
+	ms, err := s.checkPlaceMounted(ctx, q, na, to, name)
 	if err != nil {
-		return err
-	}
-	if _, err := space.Join(relOf(to.Folder), name); err != nil {
-		return diskError("check the name", err)
-	}
-	if err := hiddenName(ctx, q, na.Parent.Space, name); err != nil {
 		return err
 	}
 	var ref space.Ref
@@ -447,6 +441,24 @@ func (s *Server) placeMounted(ctx context.Context, q *store.Queries, na nodeAcce
 		return fmt.Errorf("move the paths under %s: %w", na.Node.ID, err)
 	}
 	return nil
+}
+
+// checkPlaceMounted checks, before anything moves, what placeMounted would
+// refuse in na's mounted space: the space open for changes, and name in
+// the folder to (the path rules, a hidden name). A move that replaces runs
+// it before the replaced item goes to the trash (#96).
+func (s *Server) checkPlaceMounted(ctx context.Context, q *store.Queries, na nodeAccess, to folderAccess, name string) (space.Space, error) {
+	ms, err := s.mountFor(na.Parent.Space, na.Level, access.Modify)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := space.Join(relOf(to.Folder), name); err != nil {
+		return nil, diskError("check the name", err)
+	}
+	if err := hiddenName(ctx, q, na.Parent.Space, name); err != nil {
+		return nil, err
+	}
+	return ms, nil
 }
 
 // trashMounted moves a node of a mounted space into its .trash folder, and

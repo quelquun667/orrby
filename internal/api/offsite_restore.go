@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 
 	"github.com/quelquun667/orrby/internal/audit"
 	"github.com/quelquun667/orrby/internal/db/store"
@@ -103,7 +104,26 @@ func PauseOffsiteAfterRestore(ctx context.Context, conn *sql.DB, logger *slog.Lo
 			return false, err
 		}
 	}
+	// The protection of the archive the restore read (markRestoredDB),
+	// on the "restore done" line, once.
+	prot, err := q.GetSetting(ctx, restoreProtectionKey)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		prot = ""
+	case err != nil:
+		return false, err
+	default:
+		if _, err := q.DeleteSetting(ctx, restoreProtectionKey); err != nil {
+			return false, err
+		}
+	}
 	for _, ev := range notes {
+		if ev.Action == audit.BackupRestore && prot != "" {
+			d := make(map[string]any, len(ev.Details)+1)
+			maps.Copy(d, ev.Details)
+			d["protection"] = prot
+			ev.Details = d
+		}
 		if err := audit.Record(ctx, q, ev); err != nil {
 			return false, fmt.Errorf("audit: %w", err)
 		}

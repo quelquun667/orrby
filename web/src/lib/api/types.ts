@@ -41,6 +41,16 @@ export type FieldCode =
 	 * letter, a lower-case letter, a digit and a special character.
 	 */
 	| 'weak'
+	/**
+	 * An account's password (setup, a new user, a reset, one's own change):
+	 * it holds the username (`has_username`), it has fewer than 5 different
+	 * characters (`repetitive`), or it is one of the most used passwords
+	 * (`common`, checked by the server only). In this order, after the codes
+	 * of the rule (auth.CheckAccountPassword).
+	 */
+	| 'has_username'
+	| 'repetitive'
+	| 'common'
 	| 'taken'
 	/**
 	 * `name` in a mounted space that does not show hidden files: a name
@@ -261,6 +271,9 @@ export type ServerErrorCode =
 	| 'addon_sso_not_configured'
 	| 'rescue_admin'
 	| 'conflict_stale'
+	// 1.8 (#96): 409, PATCH /nodes/{id} with `onConflict: replace` and a
+	// `replaceId` that no longer holds the name; `conflict` is the item there now.
+	| 'conflict_changed'
 	| 'link_from_settings'
 	// v0.7, the account's single sign-on (internal/api/sso_link.go).
 	| 'sso_off'
@@ -325,6 +338,7 @@ export type ServerErrorCode =
 	| 'upload_busy'
 	| 'restore_storage_unreachable'
 	| 'backup_passphrase_wrong'
+	| 'backup_passphrase_needed'
 	| 'backup_invalid'
 	| 'backup_too_new'
 	| 'backup_not_found'
@@ -459,6 +473,8 @@ export type ServerErrorCode =
 	| 'confirm_by_sso'
 	/** 403, POST /auth/confirm/sso: this account confirms with its password (POST /auth/confirm). */
 	| 'confirm_by_password'
+	/** 409, PUT /admin/base-url: `ORRBY_BASE_URL` is set on the server and wins over the saved address. */
+	| 'base_url_from_env'
 	| 'internal';
 
 /** Codes the client makes up when there is no usable server answer. */
@@ -485,6 +501,8 @@ export interface ApiErrorBody {
 		message: string;
 		/** Only with `validation`. */
 		fields?: FieldErrors;
+		/** 1.8, only with a move's `validation` `name: taken` (PATCH /nodes/{id}): the item already there, when the folder's listing shows it; and with `conflict_changed`: the item there now. */
+		conflict?: MoveConflict;
 		/** Only with `storage_test_failed`: the S3 findings (`s3.*`). */
 		findings?: CheckFinding[];
 		/** Only with `before_floor`: the oldest instant the space can rebuild, in Unix seconds. */
@@ -1586,6 +1604,13 @@ export interface MeResponse extends UserResponse {
 	canCreateLinks: boolean;
 	/** 1.3: exports are on (`AdminSettings.personalExport`); the "Export" buttons hide when false. Optional: a server before 1.3 does not send it. */
 	canExport?: boolean;
+	/**
+	 * 1.8: Orrby's address in effect (`AdminSettings.baseUrl`), "" without one.
+	 * The screens show it in the CalDAV and WebDAV addresses, and a banner says
+	 * so when the page is open at another one. Optional: a server before 1.8
+	 * does not send it.
+	 */
+	baseUrl?: string;
 	/** #329: how this session confirms a sensitive action, and until when its last confirmation holds. */
 	confirm: ConfirmState;
 	/**
@@ -1903,6 +1928,30 @@ export interface CreateFolderRequest {
 export interface UpdateNodeRequest {
 	name?: string;
 	parentId?: string | null;
+	/**
+	 * 1.8, a move only (a new `parentId`): what to do when the name is taken
+	 * there. Absent or `error`: 422 `validation` `name: taken`, with the item
+	 * there in `conflict`. `replace` puts that item in the trash (a folder
+	 * with everything in it) and moves, in one step; `keep_both` moves under
+	 * the next free name, "name (2).ext". On a request that does not move:
+	 * 422 `onConflict: invalid`.
+	 */
+	onConflict?: 'error' | 'replace' | 'keep_both';
+	/**
+	 * 1.8, with `onConflict: replace` only (else 422 `replaceId: invalid`):
+	 * the `id` of the `conflict` the refusal named. When another item holds
+	 * the name now: 409 `conflict_changed` with that item in `conflict`, and
+	 * nothing moves. Absent: whatever holds the name goes to the trash.
+	 */
+	replaceId?: string;
+}
+
+/** The item that already holds a name a move asked for (`ApiErrorBody`). `size` is 0 for a folder. */
+export interface MoveConflict {
+	id: string;
+	name: string;
+	isDir: boolean;
+	size: number;
 }
 
 export interface NodeBody {
@@ -2025,17 +2074,46 @@ export interface AdminSettings {
 	 * to the screens.
 	 */
 	personalExport?: boolean;
+	/**
+	 * 1.8, Orrby's address in effect: `ORRBY_BASE_URL` when it is set, else the
+	 * one saved here (`baseUrlSaved`), else "". Always sent by a 1.8 server (the
+	 * three address fields are optional here like the fields of 1.2 and 1.3, so
+	 * that a screen that builds settings does not have to name them). Changed
+	 * with PUT /admin/base-url, never with PATCH /admin/settings.
+	 */
+	baseUrl?: string;
+	/** 1.8, key `base_url`: the address saved in Administration > Security, "" when none. Kept while `baseUrlFromEnv`, without effect. */
+	baseUrlSaved?: string;
+	/** 1.8: `ORRBY_BASE_URL` is set on the server: it wins, and PUT /admin/base-url answers 409 `base_url_from_env`. */
+	baseUrlFromEnv?: boolean;
 }
 
 /**
+ * PUT /admin/base-url (administrators; recent confirmation): the body, `""`
+ * clears the saved address. 200 with `BaseUrlResponse`. 422 `validation` with
+ * `fields.baseUrl = "invalid"` (not http or https, no host, a user, a path
+ * other than "/", a query or a fragment); 409 `base_url_from_env`.
+ */
+export interface BaseUrlUpdate {
+	baseUrl: string;
+}
+
+/** The answer of PUT /admin/base-url: the address fields of `AdminSettings`. */
+export type BaseUrlResponse = Required<
+	Pick<AdminSettings, 'baseUrl' | 'baseUrlSaved' | 'baseUrlFromEnv'>
+>;
+
+/**
  * PATCH /admin/settings: a partial `AdminSettings`, absent fields keep their
- * value. Answers 200 with the full `AdminSettings`. 422 `validation` with
+ * value. The address fields are read-only here (a 422 `invalid`). Answers 200 with the full `AdminSettings`. 422 `validation` with
  * `fields` naming each unknown field (`invalid`) or field of the wrong type
  * (`invalid`); an empty object is valid and changes nothing. Changing
  * `linkCreation` takes effect at the next request of every link, like any
  * change of the permission (see `LinkPermission`).
  */
-export type UpdateAdminSettingsRequest = Partial<AdminSettings>;
+export type UpdateAdminSettingsRequest = Partial<
+	Omit<AdminSettings, 'baseUrl' | 'baseUrlSaved' | 'baseUrlFromEnv'>
+>;
 
 /**
  * GET /admin/about (admins; 401, 403): what this running Orrby is, for
@@ -2084,8 +2162,8 @@ export interface AdminUpdates {
 	/** The last request failed: why ("" when it succeeded); `errorStatus` for `status`. */
 	error: '' | UpdateError;
 	errorStatus: number;
-	/** How Orrby is installed: `docker` (the published image) or `binary`. */
-	install: 'docker' | 'binary';
+	/** How Orrby is installed: `docker` or `podman` (the published image, run by that engine), or `binary`. */
+	install: 'docker' | 'podman' | 'binary';
 	/** The processor (Go's GOARCH: amd64, arm64), for the archive to download. */
 	arch: string;
 }
@@ -4841,7 +4919,11 @@ export type AuditDetailKey =
 	| 'ok'
 	| 'sent'
 	| 'removed'
-	| 'warnings';
+	| 'warnings'
+	| 'protection'
+	| 'unprotected'
+	| 'no_passphrase'
+	| 'passphrase_removed';
 
 export interface AuditResponse {
 	events: AuditEvent[];
@@ -4954,6 +5036,7 @@ export interface AdminOverview {
  *  GET    /admin/about         adminAbout      (admin only; 401, 403)
  *  GET    /admin/settings      adminSettings   (admin only; 401, 403)
  *  PATCH  /admin/settings      updateAdminSettings (admin only; 422 homeDiskForQuotaUsers)
+ *  PUT    /admin/base-url      setBaseUrl          (admin only, recent confirmation; 409 base_url_from_env, 422 baseUrl)
  *  GET    /admin/storage       adminStorage    (admin only)
  *  PUT    /admin/storage/s3/keys saveS3Keys    (admin only; 409 vault_locked, backend_locked)
  *  POST   /admin/storage/vault/reset resetVault (admin only; 409 vault_changed)
@@ -5097,6 +5180,8 @@ export interface Api {
 	adminAbout(): Promise<AdminAbout>;
 	adminSettings(): Promise<AdminSettings>;
 	updateAdminSettings(request: UpdateAdminSettingsRequest): Promise<AdminSettings>;
+	/** PUT /admin/base-url: saves Orrby's address, "" clears it (see `BaseUrlUpdate`). */
+	setBaseUrl(request: BaseUrlUpdate): Promise<BaseUrlResponse>;
 	adminStorage(): Promise<AdminStorage>;
 	saveS3Keys(request: S3KeysRequest): Promise<S3KeysResponse>;
 	resetVault(request: VaultResetRequest): Promise<AdminStorage>;

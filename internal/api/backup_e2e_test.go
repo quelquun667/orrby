@@ -166,9 +166,9 @@ func slicesContains(s []string, v string) bool {
 // not done. Each restart a restore asks for is counted in restarts and sent
 // on restarted (Done runs in the restore's goroutine, after it left the
 // server's wait group: settle does not wait for it).
-func newServerB(t *testing.T, dataDir string, restarts *atomic.Int32, restarted chan<- struct{}) *testEnv {
+func newServerB(t *testing.T, dataDir string, restarts *atomic.Int32, restarted chan<- struct{}, extra ...func(*Options)) *testEnv {
 	t.Helper()
-	return newEnv(t, func(o *Options) {
+	return newEnv(t, append([]func(*Options){func(o *Options) {
 		o.DataDir = dataDir
 		o.UploadDir = filepath.Join(dataDir, "uploads")
 		o.BackupDir = filepath.Join(dataDir, "server-backups")
@@ -179,7 +179,7 @@ func newServerB(t *testing.T, dataDir string, restarts *atomic.Int32, restarted 
 			default:
 			}
 		}}
-	})
+	}}, extra...)...)
 }
 
 // sendByTus sends archive to B by tus, in two pieces, and returns the

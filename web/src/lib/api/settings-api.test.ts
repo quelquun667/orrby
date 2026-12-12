@@ -27,13 +27,69 @@ async function demo() {
 	return { api, store };
 }
 
+describe("Orrby's address in the mock (#95)", () => {
+	it('saves a tidied address, shows it in the settings and in /auth/me, and clears it', async () => {
+		const { api } = await demo();
+		expect(await api.setBaseUrl({ baseUrl: ' https://files.example.com/ ' })).toEqual({
+			baseUrl: 'https://files.example.com',
+			baseUrlSaved: 'https://files.example.com',
+			baseUrlFromEnv: false
+		});
+		expect((await api.adminSettings()).baseUrl).toBe('https://files.example.com');
+		expect((await api.me()).baseUrl).toBe('https://files.example.com');
+		expect((await api.setBaseUrl({ baseUrl: '' })).baseUrl).toBe('');
+		expect((await api.me()).baseUrl).toBe('');
+	});
+
+	it('refuses a path with 422 validation, and PATCH keeps baseUrl out', async () => {
+		const { api } = await demo();
+		const error = await api
+			.setBaseUrl({ baseUrl: 'https://x.example/a' })
+			.catch((e: unknown) => e);
+		expect(error).toBeInstanceOf(ApiError);
+		expect((error as ApiError).status).toBe(422);
+		expect((error as ApiError).fields).toEqual({ baseUrl: 'invalid' });
+		const patch = await api
+			.updateAdminSettings({
+				baseUrl: 'https://x.example'
+			} as unknown as UpdateAdminSettingsRequest)
+			.catch((e: unknown) => e);
+		expect((patch as ApiError).status).toBe(422);
+	});
+
+	it('answers 409 base_url_from_env while ORRBY_BASE_URL is set, and keeps what is saved', async () => {
+		const store = new Map<string, string>();
+		const api = createMockApi({
+			latencyMs: 0,
+			demoAddress: 'env',
+			storage: {
+				getItem: (k) => store.get(k) ?? null,
+				setItem: (k, v) => void store.set(k, v)
+			},
+			preset: 'ready'
+		});
+		const settings = await api.adminSettings();
+		expect(settings.baseUrlFromEnv).toBe(true);
+		expect(settings.baseUrl).toBe('https://files.example.com');
+		expect(settings.baseUrlSaved).not.toBe('');
+		const error = await api
+			.setBaseUrl({ baseUrl: 'https://other.example' })
+			.catch((e: unknown) => e);
+		expect((error as ApiError).status).toBe(409);
+		expect((error as ApiError).code).toBe('base_url_from_env');
+	});
+});
+
 describe('the admin settings and the home page disk (mock)', () => {
 	it('starts off, and PATCH answers the full settings', async () => {
 		const { api } = await demo();
 		const everyone = {
 			linkCreation: 'everyone',
 			updateCheck: true,
-			personalExport: true
+			personalExport: true,
+			baseUrl: '',
+			baseUrlSaved: '',
+			baseUrlFromEnv: false
 		} as const;
 		expect(await api.adminSettings()).toEqual({ homeDiskForQuotaUsers: false, ...everyone });
 		expect(await api.updateAdminSettings({})).toEqual({

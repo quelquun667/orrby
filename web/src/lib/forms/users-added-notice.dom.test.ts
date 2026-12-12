@@ -52,7 +52,7 @@ describe('adding a user', () => {
 		type(document.getElementById('new-username') as HTMLInputElement, 'alex');
 		type(
 			document.getElementById('new-password') as HTMLInputElement,
-			'a long sentence for alex'
+			'a long and steady sentence'
 		);
 		const nudges = pending.nudges;
 		buttonNamed(m.admin_create_submit())!.click();

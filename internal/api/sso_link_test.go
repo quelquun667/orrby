@@ -29,7 +29,7 @@ func newLinkEnv(t *testing.T) (*testEnv, *fakeDirectory, *http.Cookie) {
 			Username: "lou", Email: "lou@example.org"}, nil
 	}
 	e, admin := newDirEnv(t, f)
-	e.srv.baseURL = "https://orrby.example"
+	e.useBaseURL("https://orrby.example")
 	// Over https the session cookie is __Host- (#329); one of the old name
 	// opened after the upgrade is refused.
 	admin = &http.Cookie{Name: hostPrefix + admin.Name, Value: admin.Value} //nolint:gosec // a request cookie
@@ -200,7 +200,7 @@ func TestSSOLinkNeedsTheCode(t *testing.T) {
 		return addon.Identity{Issuer: linkIssuer, Subject: "sub-1", Nonce: l.Nonce, Allowed: true, Username: "lou"}, nil
 	}}
 	e.srv.dirAddons = f
-	e.srv.baseURL = "https://orrby.example"
+	e.useBaseURL("https://orrby.example")
 	// Over https the session cookie is __Host- (#329).
 	*c = http.Cookie{Name: hostPrefix + c.Name, Value: c.Value} //nolint:gosec // a request cookie
 	secret, _ := e.enable(c)
@@ -458,11 +458,11 @@ func TestSSOStartErrorsGoToTheSignInPage(t *testing.T) {
 		}
 		return rec.Header().Get("Location")
 	}
-	e.srv.baseURL = ""
+	e.useBaseURL("")
 	if got := loc(); got != "/login?sso=config" {
 		t.Errorf("no ORRBY_BASE_URL: %q", got)
 	}
-	e.srv.baseURL = "https://orrby.example"
+	e.useBaseURL("https://orrby.example")
 	f.noLogin = true
 	if got := loc(); got != "/login?sso=off" {
 		t.Errorf("no SSO: %q", got)

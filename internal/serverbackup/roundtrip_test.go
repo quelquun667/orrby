@@ -55,7 +55,7 @@ func TestRoundTrip(t *testing.T) {
 	want := Manifest{Format: FormatVersion, OrrbyVersion: "1.4.0", Schema: s.schema, CreatedAt: m.CreatedAt,
 		Storage: StorageInfo{Kind: "local"}, Accounts: 1, Spaces: 2,
 		Objects: int64(len(s.objects)), ObjectBytes: objectBytes, DatabaseBytes: info.Size(),
-		Mounts: []Mount{{Name: "Photos", Path: "/mnt/photos"}}, Components: []string{"notes"}}
+		Mounts: []Mount{{Name: "Photos", Path: "/mnt/photos"}}, Components: []string{"notes"}, Protection: ProtectionPassphrase}
 	if !reflect.DeepEqual(m, want) {
 		t.Errorf("manifest:\n got %+v\nwant %+v", m, want)
 	}

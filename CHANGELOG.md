@@ -10,9 +10,57 @@ published.
 
 ## [Unreleased]
 
+### New
+
+- **A server backup without a passphrase.** A passphrase is still advised, but **Back up without a passphrase** (and `orrby backup --no-passphrase`) writes a file you can restore without remembering anything. It holds the database and `secret.key` in the clear, so anyone who gets it reads everything: the page, the list of backups and the Journal say so. The restore wizard skips the passphrase step for such a file. In the automatic backup, choosing it erases the saved passphrase; a client of an older version that saves the schedule without the new field goes back to a passphrase. An Orrby older than 1.8.0 cannot read such a file (it calls it damaged): restore it with 1.8.0 or later.
+- **Orrby's address in Administration.** Administration > Security now has **Orrby's address**: the address you open Orrby at, which single sign-on, secure cookies and share links need. It used to be set only with `ORRBY_BASE_URL`, which still wins when set. A change takes effect at once, after a confirmation that says who may have to sign in again. If the address is wrong, `orrby admin reset-address` on the server clears it. A restored backup keeps its address, unless the restore wizard is told to use the page's. Share links already sent keep the address they were sent with, and the return address of single sign-on has to be changed at the provider by hand.
+
+## [1.7.1] - 2026-12-11
+
+New account passwords are checked against the most used ones, a move onto
+a name already there asks what to do, and folders of small files upload
+faster. No migration: the schema stays at 40, so going back to 1.7.0 needs
+only the image ([Upgrade from 1.7.0](docs/upgrade.md#from-170-to-171)).
+
+### New
+
+- **Moving onto a name already there** asks, as an upload does: Replace
+  (the old item goes to the trash), Keep both ("name (2)") or Skip, with
+  Apply to all. Several checked items can be moved at once.
+- **Cancel all.** While files are waiting or uploading, the upload panel
+  has a **Cancel all** button. It first says how many files are left and
+  that the ones already uploaded stay, then stops the rest and ends each
+  started upload on the server, so nothing half-written is left. A small
+  file already on its way in its first request is left to finish.
+- **The time left** for the whole upload shows in the upload panel. It is
+  hidden when no byte has arrived for 10 seconds.
+
 ### Fixed
 
+- **A sign-in refused behind a reverse proxy now says why.** When the proxy
+  does not pass the address you open, the login page and the setup wizard
+  say to set `ORRBY_BASE_URL` to it, where to set it, to restart Orrby, and
+  where to read on ([Nginx Proxy Manager](docs/installation.md#nginx-proxy-manager)).
+  The log says the same, at most once a minute, with the count of the
+  refusals it left out. The refusal itself is unchanged (`403` `forbidden`),
+  and now carries `"reason": "cross_origin"`.
 - **The Copy buttons work on a plain HTTP address.** On `http://<ip>:8080` or `http://orrby.local`, every Copy button (update commands, share links, access tokens, calendar and drive addresses, recovery codes) said it could not copy. They now copy there too.
+
+### Changed
+
+- **Update steps, your choice of installation**: in **Administration** >
+  **About**, three buttons, **Docker**, **Podman** and **Binary only**, choose
+  which steps are shown, starting on the detected installation. Orrby now
+  tells Podman from Docker (`install` is `podman` in `GET /admin/about`), and
+  the upgrade guide has a Podman section (not run yet).
+- **Account passwords**: a new one can no longer contain the username,
+  repeat a few characters, or be one of the most used passwords. Passwords
+  already set keep working
+  ([The password of an account](docs/accounts.md#the-password-of-an-account)).
+- **Folders of many small files upload faster**: a small file goes in one
+  request, and 5 files go at once instead of 3 (1,100 files, 300 MB, no
+  proxy in front: 31 s down to 16 s).
+- Orrby is built with Go 1.27.5.
 
 ## [1.7.0] - 2026-12-08
 
@@ -889,7 +937,8 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/quelquun667/orrby/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/quelquun667/orrby/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/quelquun667/orrby/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/quelquun667/orrby/compare/v1.4.0...v1.5.0

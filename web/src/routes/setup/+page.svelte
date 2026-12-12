@@ -16,6 +16,7 @@
 		type TestStorageRequest
 	} from '#lib/api/index.ts';
 	import { MOCK_SETUP_CODE } from '#lib/api/mock.ts';
+	import { isOriginRefused, originRefusedMessage } from '#lib/api/origin-refused.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import { fieldMessage } from '#lib/auth/messages.ts';
 	import { normalizeSetupCode, validateSetupCode } from '#lib/auth/rules.ts';
@@ -136,6 +137,9 @@
 		submitError = null;
 	}
 
+	/** Set when a refusal of the server sends the wizard back to a step: the focus goes to the refused field. */
+	let focusInvalidOnStep = false;
+
 	function focusFirstInvalid() {
 		queueMicrotask(() =>
 			container?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid]')?.focus()
@@ -167,6 +171,7 @@
 
 	/** The text for a refused setup code. */
 	function codeErrorMessage(error: unknown): string {
+		if (isOriginRefused(error)) return originRefusedMessage('request');
 		if (error instanceof ApiError) {
 			if (error.code === 'setup_code_invalid') return m.setup_code_wrong();
 			if (error.code === 'setup_code_expired') return m.setup_code_expired();
@@ -263,8 +268,14 @@
 				serverErrors = error.fields;
 				for (const field of Object.keys(error.fields)) touch(field);
 				const index = firstStepWithErrors(error.fields);
-				if (index !== null) goTo(index);
-				else submitError = m.err_generic();
+				if (index === null) submitError = m.err_generic();
+				else if (index === step) focusFirstInvalid();
+				else {
+					// Back to the step of the refused field (a password among the
+					// most used is only known here), with the focus in that field.
+					focusInvalidOnStep = true;
+					goTo(index);
+				}
 			} else if (error instanceof ApiError && error.code === 'storage_test_failed') {
 				// Nothing was created: show what the test found, and the way back to the step.
 				submitFindings = error.findings ?? [];
@@ -280,6 +291,8 @@
 				submitError = rateMessage(error);
 			} else if (error instanceof ApiError && error.code === 'network') {
 				submitError = m.err_network();
+			} else if (isOriginRefused(error)) {
+				submitError = originRefusedMessage('request');
 			} else {
 				submitError = m.err_generic();
 			}
@@ -417,9 +430,14 @@
 		void step;
 		void codeOk;
 		void flow;
+		const invalid = focusInvalidOnStep;
+		focusInvalidOnStep = false;
 		if (done) readyHeading?.focus();
 		else
 			(
+				(invalid
+					? container?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid]')
+					: null) ??
 				container?.querySelector<HTMLElement>('[data-autofocus]') ??
 				container?.querySelector<HTMLElement>('#step-title')
 			)?.focus({ preventScroll: true });

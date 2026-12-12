@@ -76,7 +76,8 @@ function backupWith(offsite: OffsiteState): BackupState {
 			time: '03:00',
 			time_zone: 'UTC',
 			keep: 7,
-			passphrase_set: false
+			passphrase_set: false,
+			no_passphrase: false
 		},
 		folder: {
 			path: '/data/server-backups',

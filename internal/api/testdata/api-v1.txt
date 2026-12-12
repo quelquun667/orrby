@@ -45,7 +45,22 @@ GET /api/v1/admin/about response .version string
 GET /api/v1/admin/addons response . object
 GET /api/v1/admin/addons response .addons array
 GET /api/v1/admin/addons response .addons[] object
+GET /api/v1/admin/addons response .addons[].access object nullable
+GET /api/v1/admin/addons response .addons[].access.everyone boolean
+GET /api/v1/admin/addons response .addons[].access.groups array
+GET /api/v1/admin/addons response .addons[].access.groups[] object
+GET /api/v1/admin/addons response .addons[].access.groups[].directoryMissingSince string optional
+GET /api/v1/admin/addons response .addons[].access.groups[].id number
+GET /api/v1/admin/addons response .addons[].access.groups[].name string
+GET /api/v1/admin/addons response .addons[].access.groups[].source string
+GET /api/v1/admin/addons response .addons[].access.people number
+GET /api/v1/admin/addons response .addons[].access.users array
+GET /api/v1/admin/addons response .addons[].access.users[] object
+GET /api/v1/admin/addons response .addons[].access.users[].disabled boolean
+GET /api/v1/admin/addons response .addons[].access.users[].id number
+GET /api/v1/admin/addons response .addons[].access.users[].name string
 GET /api/v1/admin/addons response .addons[].addedAt string nullable
+GET /api/v1/admin/addons response .addons[].audience string
 GET /api/v1/admin/addons response .addons[].descriptionKey string
 GET /api/v1/admin/addons response .addons[].id string
 GET /api/v1/admin/addons response .addons[].idleCost object
@@ -59,6 +74,25 @@ GET /api/v1/admin/addons response .addons[].version string
 GET /api/v1/admin/addons response .toolsAvailable boolean
 GET /api/v1/admin/addons response .toolsChecking boolean
 GET /api/v1/admin/addons response .toolsUnneeded boolean
+GET /api/v1/admin/addons/{id}/access response . object
+GET /api/v1/admin/addons/{id}/access response .access object
+GET /api/v1/admin/addons/{id}/access response .access.everyone boolean
+GET /api/v1/admin/addons/{id}/access response .access.groups array
+GET /api/v1/admin/addons/{id}/access response .access.groups[] object
+GET /api/v1/admin/addons/{id}/access response .access.groups[].directoryMissingSince string optional
+GET /api/v1/admin/addons/{id}/access response .access.groups[].id number
+GET /api/v1/admin/addons/{id}/access response .access.groups[].name string
+GET /api/v1/admin/addons/{id}/access response .access.groups[].source string
+GET /api/v1/admin/addons/{id}/access response .access.people number
+GET /api/v1/admin/addons/{id}/access response .access.users array
+GET /api/v1/admin/addons/{id}/access response .access.users[] object
+GET /api/v1/admin/addons/{id}/access response .access.users[].disabled boolean
+GET /api/v1/admin/addons/{id}/access response .access.users[].id number
+GET /api/v1/admin/addons/{id}/access response .access.users[].name string
+GET /api/v1/admin/addons/{id}/access response .id string
+GET /api/v1/admin/addons/{id}/access/preview response . object
+GET /api/v1/admin/addons/{id}/access/preview response .includesYou boolean
+GET /api/v1/admin/addons/{id}/access/preview response .people number
 GET /api/v1/admin/addons/{id}/impact response . object
 GET /api/v1/admin/addons/{id}/impact response .counts array
 GET /api/v1/admin/addons/{id}/impact response .counts[] object
@@ -98,6 +132,7 @@ GET /api/v1/admin/backup response .archives array
 GET /api/v1/admin/backup response .archives[] object
 GET /api/v1/admin/backup response .archives[].created_at string(time)
 GET /api/v1/admin/backup response .archives[].name string
+GET /api/v1/admin/backup response .archives[].protection string
 GET /api/v1/admin/backup response .archives[].size number
 GET /api/v1/admin/backup response .estimate object
 GET /api/v1/admin/backup response .estimate.database_bytes number
@@ -125,6 +160,7 @@ GET /api/v1/admin/backup response .offsite.bucket.archives array
 GET /api/v1/admin/backup response .offsite.bucket.archives[] object
 GET /api/v1/admin/backup response .offsite.bucket.archives[].created_at string(time)
 GET /api/v1/admin/backup response .offsite.bucket.archives[].name string
+GET /api/v1/admin/backup response .offsite.bucket.archives[].protection string
 GET /api/v1/admin/backup response .offsite.bucket.archives[].size number
 GET /api/v1/admin/backup response .offsite.bucket.seen_at string(time)
 GET /api/v1/admin/backup response .offsite.enabled boolean
@@ -176,6 +212,7 @@ GET /api/v1/admin/backup response .schedule object
 GET /api/v1/admin/backup response .schedule.enabled boolean
 GET /api/v1/admin/backup response .schedule.frequency string
 GET /api/v1/admin/backup response .schedule.keep number
+GET /api/v1/admin/backup response .schedule.no_passphrase boolean
 GET /api/v1/admin/backup response .schedule.passphrase_set boolean
 GET /api/v1/admin/backup response .schedule.time string
 GET /api/v1/admin/backup response .schedule.time_zone string
@@ -384,6 +421,9 @@ GET /api/v1/admin/quotas response .alertPercent number
 GET /api/v1/admin/quotas response .defaultBytes number nullable
 GET /api/v1/admin/quotas response .fullMode string
 GET /api/v1/admin/settings response . object
+GET /api/v1/admin/settings response .baseUrl string
+GET /api/v1/admin/settings response .baseUrlFromEnv boolean
+GET /api/v1/admin/settings response .baseUrlSaved string
 GET /api/v1/admin/settings response .homeDiskForQuotaUsers boolean
 GET /api/v1/admin/settings response .linkCreation string
 GET /api/v1/admin/settings response .personalExport boolean
@@ -526,6 +566,11 @@ GET /api/v1/admin/users/{id}/access response .items[].name string
 GET /api/v1/admin/users/{id}/access response .items[].nodeId string nullable
 GET /api/v1/admin/users/{id}/access response .items[].path string
 GET /api/v1/admin/users/{id}/access response .items[].spaceId number
+GET /api/v1/admin/users/{id}/addons response . object
+GET /api/v1/admin/users/{id}/addons response .addons array
+GET /api/v1/admin/users/{id}/addons response .addons[] object
+GET /api/v1/admin/users/{id}/addons response .addons[].allowed boolean
+GET /api/v1/admin/users/{id}/addons response .addons[].id string
 GET /api/v1/auth/2fa response . object
 GET /api/v1/auth/2fa response .available boolean
 GET /api/v1/auth/2fa response .enabled boolean
@@ -542,6 +587,7 @@ GET /api/v1/auth/me response .addons[].menu[].id string
 GET /api/v1/auth/me response .addons[].menu[].labelKey string
 GET /api/v1/auth/me response .addons[].menu[].path string
 GET /api/v1/auth/me response .addons[].state string
+GET /api/v1/auth/me response .baseUrl string
 GET /api/v1/auth/me response .canCreateLinks boolean
 GET /api/v1/auth/me response .canExport boolean
 GET /api/v1/auth/me response .confirm object
@@ -1018,6 +1064,7 @@ GET /api/v1/setup/mounts response .mounts[].path string
 GET /api/v1/setup/mounts response .mounts[].problem string optional
 GET /api/v1/setup/mounts response .mounts[].readOnlyFs boolean
 GET /api/v1/setup/restore response . object
+GET /api/v1/setup/restore response .base_url_from_env boolean
 GET /api/v1/setup/restore response .download object nullable
 GET /api/v1/setup/restore response .download.error object nullable
 GET /api/v1/setup/restore response .download.error.attemptsLeft number nullable optional
@@ -1025,6 +1072,11 @@ GET /api/v1/setup/restore response .download.error.code string
 GET /api/v1/setup/restore response .download.error.confirm object nullable optional
 GET /api/v1/setup/restore response .download.error.confirm.method string
 GET /api/v1/setup/restore response .download.error.confirm.needsCode boolean
+GET /api/v1/setup/restore response .download.error.conflict object nullable optional
+GET /api/v1/setup/restore response .download.error.conflict.id string
+GET /api/v1/setup/restore response .download.error.conflict.isDir boolean
+GET /api/v1/setup/restore response .download.error.conflict.name string
+GET /api/v1/setup/restore response .download.error.conflict.size number
 GET /api/v1/setup/restore response .download.error.fields object optional
 GET /api/v1/setup/restore response .download.error.fields.* string
 GET /api/v1/setup/restore response .download.error.findings array optional
@@ -1054,6 +1106,11 @@ GET /api/v1/setup/restore response .job.error.code string
 GET /api/v1/setup/restore response .job.error.confirm object nullable optional
 GET /api/v1/setup/restore response .job.error.confirm.method string
 GET /api/v1/setup/restore response .job.error.confirm.needsCode boolean
+GET /api/v1/setup/restore response .job.error.conflict object nullable optional
+GET /api/v1/setup/restore response .job.error.conflict.id string
+GET /api/v1/setup/restore response .job.error.conflict.isDir boolean
+GET /api/v1/setup/restore response .job.error.conflict.name string
+GET /api/v1/setup/restore response .job.error.conflict.size number
 GET /api/v1/setup/restore response .job.error.fields object optional
 GET /api/v1/setup/restore response .job.error.fields.* string
 GET /api/v1/setup/restore response .job.error.findings array optional
@@ -1485,6 +1542,9 @@ PATCH /api/v1/admin/quotas response .fullMode string
 PATCH /api/v1/admin/settings request . object
 PATCH /api/v1/admin/settings request .* any
 PATCH /api/v1/admin/settings response . object
+PATCH /api/v1/admin/settings response .baseUrl string
+PATCH /api/v1/admin/settings response .baseUrlFromEnv boolean
+PATCH /api/v1/admin/settings response .baseUrlSaved string
 PATCH /api/v1/admin/settings response .homeDiskForQuotaUsers boolean
 PATCH /api/v1/admin/settings response .linkCreation string
 PATCH /api/v1/admin/settings response .personalExport boolean
@@ -1636,9 +1696,11 @@ PATCH /api/v1/links/{id} response .optionsLocked boolean
 PATCH /api/v1/links/{id} response .state string
 PATCH /api/v1/nodes/{id} request . object
 PATCH /api/v1/nodes/{id} request .name string nullable
+PATCH /api/v1/nodes/{id} request .onConflict string
 PATCH /api/v1/nodes/{id} request .parentId object
 PATCH /api/v1/nodes/{id} request .parentId.ID string
 PATCH /api/v1/nodes/{id} request .parentId.Set boolean
+PATCH /api/v1/nodes/{id} request .replaceId string
 PATCH /api/v1/nodes/{id} response . object
 PATCH /api/v1/nodes/{id} response .node object
 PATCH /api/v1/nodes/{id} response .node.childCount number nullable optional
@@ -1734,7 +1796,22 @@ POST /api/v1/admin/addons/apply request .changes[].id string
 POST /api/v1/admin/addons/apply response . object
 POST /api/v1/admin/addons/apply response .addons array
 POST /api/v1/admin/addons/apply response .addons[] object
+POST /api/v1/admin/addons/apply response .addons[].access object nullable
+POST /api/v1/admin/addons/apply response .addons[].access.everyone boolean
+POST /api/v1/admin/addons/apply response .addons[].access.groups array
+POST /api/v1/admin/addons/apply response .addons[].access.groups[] object
+POST /api/v1/admin/addons/apply response .addons[].access.groups[].directoryMissingSince string optional
+POST /api/v1/admin/addons/apply response .addons[].access.groups[].id number
+POST /api/v1/admin/addons/apply response .addons[].access.groups[].name string
+POST /api/v1/admin/addons/apply response .addons[].access.groups[].source string
+POST /api/v1/admin/addons/apply response .addons[].access.people number
+POST /api/v1/admin/addons/apply response .addons[].access.users array
+POST /api/v1/admin/addons/apply response .addons[].access.users[] object
+POST /api/v1/admin/addons/apply response .addons[].access.users[].disabled boolean
+POST /api/v1/admin/addons/apply response .addons[].access.users[].id number
+POST /api/v1/admin/addons/apply response .addons[].access.users[].name string
 POST /api/v1/admin/addons/apply response .addons[].addedAt string nullable
+POST /api/v1/admin/addons/apply response .addons[].audience string
 POST /api/v1/admin/addons/apply response .addons[].descriptionKey string
 POST /api/v1/admin/addons/apply response .addons[].id string
 POST /api/v1/admin/addons/apply response .addons[].idleCost object
@@ -1755,6 +1832,7 @@ POST /api/v1/admin/backup/offsite/run response .archives array
 POST /api/v1/admin/backup/offsite/run response .archives[] object
 POST /api/v1/admin/backup/offsite/run response .archives[].created_at string(time)
 POST /api/v1/admin/backup/offsite/run response .archives[].name string
+POST /api/v1/admin/backup/offsite/run response .archives[].protection string
 POST /api/v1/admin/backup/offsite/run response .archives[].size number
 POST /api/v1/admin/backup/offsite/run response .estimate object
 POST /api/v1/admin/backup/offsite/run response .estimate.database_bytes number
@@ -1782,6 +1860,7 @@ POST /api/v1/admin/backup/offsite/run response .offsite.bucket.archives array
 POST /api/v1/admin/backup/offsite/run response .offsite.bucket.archives[] object
 POST /api/v1/admin/backup/offsite/run response .offsite.bucket.archives[].created_at string(time)
 POST /api/v1/admin/backup/offsite/run response .offsite.bucket.archives[].name string
+POST /api/v1/admin/backup/offsite/run response .offsite.bucket.archives[].protection string
 POST /api/v1/admin/backup/offsite/run response .offsite.bucket.archives[].size number
 POST /api/v1/admin/backup/offsite/run response .offsite.bucket.seen_at string(time)
 POST /api/v1/admin/backup/offsite/run response .offsite.enabled boolean
@@ -1833,6 +1912,7 @@ POST /api/v1/admin/backup/offsite/run response .schedule object
 POST /api/v1/admin/backup/offsite/run response .schedule.enabled boolean
 POST /api/v1/admin/backup/offsite/run response .schedule.frequency string
 POST /api/v1/admin/backup/offsite/run response .schedule.keep number
+POST /api/v1/admin/backup/offsite/run response .schedule.no_passphrase boolean
 POST /api/v1/admin/backup/offsite/run response .schedule.passphrase_set boolean
 POST /api/v1/admin/backup/offsite/run response .schedule.time string
 POST /api/v1/admin/backup/offsite/run response .schedule.time_zone string
@@ -1842,6 +1922,7 @@ POST /api/v1/admin/backup/run response .archives array
 POST /api/v1/admin/backup/run response .archives[] object
 POST /api/v1/admin/backup/run response .archives[].created_at string(time)
 POST /api/v1/admin/backup/run response .archives[].name string
+POST /api/v1/admin/backup/run response .archives[].protection string
 POST /api/v1/admin/backup/run response .archives[].size number
 POST /api/v1/admin/backup/run response .estimate object
 POST /api/v1/admin/backup/run response .estimate.database_bytes number
@@ -1869,6 +1950,7 @@ POST /api/v1/admin/backup/run response .offsite.bucket.archives array
 POST /api/v1/admin/backup/run response .offsite.bucket.archives[] object
 POST /api/v1/admin/backup/run response .offsite.bucket.archives[].created_at string(time)
 POST /api/v1/admin/backup/run response .offsite.bucket.archives[].name string
+POST /api/v1/admin/backup/run response .offsite.bucket.archives[].protection string
 POST /api/v1/admin/backup/run response .offsite.bucket.archives[].size number
 POST /api/v1/admin/backup/run response .offsite.bucket.seen_at string(time)
 POST /api/v1/admin/backup/run response .offsite.enabled boolean
@@ -1920,6 +2002,7 @@ POST /api/v1/admin/backup/run response .schedule object
 POST /api/v1/admin/backup/run response .schedule.enabled boolean
 POST /api/v1/admin/backup/run response .schedule.frequency string
 POST /api/v1/admin/backup/run response .schedule.keep number
+POST /api/v1/admin/backup/run response .schedule.no_passphrase boolean
 POST /api/v1/admin/backup/run response .schedule.passphrase_set boolean
 POST /api/v1/admin/backup/run response .schedule.time string
 POST /api/v1/admin/backup/run response .schedule.time_zone string
@@ -2453,18 +2536,22 @@ POST /api/v1/setup/checkup response .findings[].params.* any
 POST /api/v1/setup/checkup response .findings[].reason string optional
 POST /api/v1/setup/checkup response .findings[].status string
 POST /api/v1/setup/restore request . object
+POST /api/v1/setup/restore request .baseUrl string nullable
 POST /api/v1/setup/restore request .passphrase string
 POST /api/v1/setup/restore request .source object
 POST /api/v1/setup/restore request .source.folder string nullable
 POST /api/v1/setup/restore request .source.upload string nullable
 POST /api/v1/setup/restore/manifest request . object
+POST /api/v1/setup/restore/manifest request .baseUrl string nullable
 POST /api/v1/setup/restore/manifest request .passphrase string
 POST /api/v1/setup/restore/manifest request .source object
 POST /api/v1/setup/restore/manifest request .source.folder string nullable
 POST /api/v1/setup/restore/manifest request .source.upload string nullable
 POST /api/v1/setup/restore/manifest response . object
+POST /api/v1/setup/restore/manifest response .base_url_from_env boolean
 POST /api/v1/setup/restore/manifest response .manifest object
 POST /api/v1/setup/restore/manifest response .manifest.accounts number
+POST /api/v1/setup/restore/manifest response .manifest.base_url string
 POST /api/v1/setup/restore/manifest response .manifest.components array
 POST /api/v1/setup/restore/manifest response .manifest.components[] string
 POST /api/v1/setup/restore/manifest response .manifest.created_at string(time)
@@ -2477,6 +2564,7 @@ POST /api/v1/setup/restore/manifest response .manifest.mounts[].path string
 POST /api/v1/setup/restore/manifest response .manifest.object_bytes number
 POST /api/v1/setup/restore/manifest response .manifest.objects number
 POST /api/v1/setup/restore/manifest response .manifest.orrby_version string
+POST /api/v1/setup/restore/manifest response .manifest.protection string
 POST /api/v1/setup/restore/manifest response .manifest.schema number
 POST /api/v1/setup/restore/manifest response .manifest.spaces number
 POST /api/v1/setup/restore/manifest response .manifest.storage object
@@ -2489,6 +2577,7 @@ POST /api/v1/setup/restore/manifest response .mounts[] object
 POST /api/v1/setup/restore/manifest response .mounts[].name string
 POST /api/v1/setup/restore/manifest response .mounts[].path string
 POST /api/v1/setup/restore/manifest response .mounts[].present boolean
+POST /api/v1/setup/restore/manifest response .protection string
 POST /api/v1/setup/restore/manifest response .will_migrate boolean
 POST /api/v1/setup/restore/s3/download request . object
 POST /api/v1/setup/restore/s3/download request .name string
@@ -2576,6 +2665,28 @@ POST /api/v1/zip response .files number
 POST /api/v1/zip response .folders number
 POST /api/v1/zip response .name string
 POST /api/v1/zip response .token string
+PUT /api/v1/admin/addons/{id}/access request . object
+PUT /api/v1/admin/addons/{id}/access request .everyone boolean nullable
+PUT /api/v1/admin/addons/{id}/access request .groups array
+PUT /api/v1/admin/addons/{id}/access request .groups[] number
+PUT /api/v1/admin/addons/{id}/access request .users array
+PUT /api/v1/admin/addons/{id}/access request .users[] number
+PUT /api/v1/admin/addons/{id}/access response . object
+PUT /api/v1/admin/addons/{id}/access response .access object
+PUT /api/v1/admin/addons/{id}/access response .access.everyone boolean
+PUT /api/v1/admin/addons/{id}/access response .access.groups array
+PUT /api/v1/admin/addons/{id}/access response .access.groups[] object
+PUT /api/v1/admin/addons/{id}/access response .access.groups[].directoryMissingSince string optional
+PUT /api/v1/admin/addons/{id}/access response .access.groups[].id number
+PUT /api/v1/admin/addons/{id}/access response .access.groups[].name string
+PUT /api/v1/admin/addons/{id}/access response .access.groups[].source string
+PUT /api/v1/admin/addons/{id}/access response .access.people number
+PUT /api/v1/admin/addons/{id}/access response .access.users array
+PUT /api/v1/admin/addons/{id}/access response .access.users[] object
+PUT /api/v1/admin/addons/{id}/access response .access.users[].disabled boolean
+PUT /api/v1/admin/addons/{id}/access response .access.users[].id number
+PUT /api/v1/admin/addons/{id}/access response .access.users[].name string
+PUT /api/v1/admin/addons/{id}/access response .id string
 PUT /api/v1/admin/addons/{id}/settings response . object
 PUT /api/v1/admin/addons/{id}/settings response .id string
 PUT /api/v1/admin/addons/{id}/settings response .settings any
@@ -2595,6 +2706,7 @@ PUT /api/v1/admin/backup/offsite response .archives array
 PUT /api/v1/admin/backup/offsite response .archives[] object
 PUT /api/v1/admin/backup/offsite response .archives[].created_at string(time)
 PUT /api/v1/admin/backup/offsite response .archives[].name string
+PUT /api/v1/admin/backup/offsite response .archives[].protection string
 PUT /api/v1/admin/backup/offsite response .archives[].size number
 PUT /api/v1/admin/backup/offsite response .estimate object
 PUT /api/v1/admin/backup/offsite response .estimate.database_bytes number
@@ -2622,6 +2734,7 @@ PUT /api/v1/admin/backup/offsite response .offsite.bucket.archives array
 PUT /api/v1/admin/backup/offsite response .offsite.bucket.archives[] object
 PUT /api/v1/admin/backup/offsite response .offsite.bucket.archives[].created_at string(time)
 PUT /api/v1/admin/backup/offsite response .offsite.bucket.archives[].name string
+PUT /api/v1/admin/backup/offsite response .offsite.bucket.archives[].protection string
 PUT /api/v1/admin/backup/offsite response .offsite.bucket.archives[].size number
 PUT /api/v1/admin/backup/offsite response .offsite.bucket.seen_at string(time)
 PUT /api/v1/admin/backup/offsite response .offsite.enabled boolean
@@ -2673,6 +2786,7 @@ PUT /api/v1/admin/backup/offsite response .schedule object
 PUT /api/v1/admin/backup/offsite response .schedule.enabled boolean
 PUT /api/v1/admin/backup/offsite response .schedule.frequency string
 PUT /api/v1/admin/backup/offsite response .schedule.keep number
+PUT /api/v1/admin/backup/offsite response .schedule.no_passphrase boolean
 PUT /api/v1/admin/backup/offsite response .schedule.passphrase_set boolean
 PUT /api/v1/admin/backup/offsite response .schedule.time string
 PUT /api/v1/admin/backup/offsite response .schedule.time_zone string
@@ -2681,6 +2795,7 @@ PUT /api/v1/admin/backup/schedule request . object
 PUT /api/v1/admin/backup/schedule request .enabled boolean
 PUT /api/v1/admin/backup/schedule request .frequency string
 PUT /api/v1/admin/backup/schedule request .keep number
+PUT /api/v1/admin/backup/schedule request .no_passphrase boolean
 PUT /api/v1/admin/backup/schedule request .passphrase string nullable optional
 PUT /api/v1/admin/backup/schedule request .time string
 PUT /api/v1/admin/backup/schedule request .weekday number
@@ -2689,6 +2804,7 @@ PUT /api/v1/admin/backup/schedule response .archives array
 PUT /api/v1/admin/backup/schedule response .archives[] object
 PUT /api/v1/admin/backup/schedule response .archives[].created_at string(time)
 PUT /api/v1/admin/backup/schedule response .archives[].name string
+PUT /api/v1/admin/backup/schedule response .archives[].protection string
 PUT /api/v1/admin/backup/schedule response .archives[].size number
 PUT /api/v1/admin/backup/schedule response .estimate object
 PUT /api/v1/admin/backup/schedule response .estimate.database_bytes number
@@ -2716,6 +2832,7 @@ PUT /api/v1/admin/backup/schedule response .offsite.bucket.archives array
 PUT /api/v1/admin/backup/schedule response .offsite.bucket.archives[] object
 PUT /api/v1/admin/backup/schedule response .offsite.bucket.archives[].created_at string(time)
 PUT /api/v1/admin/backup/schedule response .offsite.bucket.archives[].name string
+PUT /api/v1/admin/backup/schedule response .offsite.bucket.archives[].protection string
 PUT /api/v1/admin/backup/schedule response .offsite.bucket.archives[].size number
 PUT /api/v1/admin/backup/schedule response .offsite.bucket.seen_at string(time)
 PUT /api/v1/admin/backup/schedule response .offsite.enabled boolean
@@ -2767,10 +2884,17 @@ PUT /api/v1/admin/backup/schedule response .schedule object
 PUT /api/v1/admin/backup/schedule response .schedule.enabled boolean
 PUT /api/v1/admin/backup/schedule response .schedule.frequency string
 PUT /api/v1/admin/backup/schedule response .schedule.keep number
+PUT /api/v1/admin/backup/schedule response .schedule.no_passphrase boolean
 PUT /api/v1/admin/backup/schedule response .schedule.passphrase_set boolean
 PUT /api/v1/admin/backup/schedule response .schedule.time string
 PUT /api/v1/admin/backup/schedule response .schedule.time_zone string
 PUT /api/v1/admin/backup/schedule response .schedule.weekday number
+PUT /api/v1/admin/base-url request . object
+PUT /api/v1/admin/base-url request .baseUrl string nullable
+PUT /api/v1/admin/base-url response . object
+PUT /api/v1/admin/base-url response .baseUrl string
+PUT /api/v1/admin/base-url response .baseUrlFromEnv boolean
+PUT /api/v1/admin/base-url response .baseUrlSaved string
 PUT /api/v1/admin/file-types request . object
 PUT /api/v1/admin/file-types request .rules array
 PUT /api/v1/admin/file-types request .rules[] object
@@ -2909,6 +3033,7 @@ PUT /api/v1/nodes/{id}/access response .spaceId number
 error addon_busy
 error addon_changed
 error addon_confirm_mismatch
+error addon_for_server
 error addon_in_error
 error addon_no_data
 error addon_not_added
@@ -2925,11 +3050,13 @@ error backup_folder_unusable
 error backup_invalid
 error backup_no_space
 error backup_not_found
+error backup_passphrase_needed
 error backup_passphrase_wrong
 error backup_path
 error backup_running
 error backup_too_new
 error bad_request
+error base_url_from_env
 error body . object
 error body .error object
 error body .error.attemptsLeft number nullable optional
@@ -2937,6 +3064,11 @@ error body .error.code string
 error body .error.confirm object nullable optional
 error body .error.confirm.method string
 error body .error.confirm.needsCode boolean
+error body .error.conflict object nullable optional
+error body .error.conflict.id string
+error body .error.conflict.isDir boolean
+error body .error.conflict.name string
+error body .error.conflict.size number
 error body .error.fields object optional
 error body .error.fields.* string
 error body .error.findings array optional
@@ -2956,6 +3088,7 @@ error confirm_by_sso
 error confirm_mismatch
 error confirm_required
 error conflict
+error conflict_changed
 error conflict_stale
 error cross_site
 error directory_unavailable
@@ -3019,6 +3152,7 @@ error search_query_too_long
 error search_query_too_short
 error self_action
 error self_two_factor
+error setup_code_expired
 error setup_code_invalid
 error setup_done
 error space_confirm_mismatch
@@ -3085,11 +3219,14 @@ map (*Server).publicLink kind
 map (*Server).publicLink maxFileBytes
 map (*Server).publicLink passwordRequired
 map (*Server).setupMounts mounts
+map (*Server).setupRestoreManifest base_url_from_env
 map (*Server).setupRestoreManifest manifest
 map (*Server).setupRestoreManifest mounts
+map (*Server).setupRestoreManifest protection
 map (*Server).setupRestoreManifest will_migrate
 map (*Server).setupRestoreS3List archives
 map (*Server).setupRestoreS3List truncated
+map (*Server).setupRestoreStatus base_url_from_env
 map (*Server).setupRestoreStatus download
 map (*Server).setupRestoreStatus folder
 map (*Server).setupRestoreStatus folder.archives
@@ -3137,6 +3274,8 @@ route GET /api/v1/account/sso
 route GET /api/v1/account/tokens
 route GET /api/v1/admin/about
 route GET /api/v1/admin/addons
+route GET /api/v1/admin/addons/{id}/access
+route GET /api/v1/admin/addons/{id}/access/preview
 route GET /api/v1/admin/addons/{id}/impact
 route GET /api/v1/admin/addons/{id}/settings
 route GET /api/v1/admin/audit
@@ -3159,6 +3298,7 @@ route GET /api/v1/admin/storage
 route GET /api/v1/admin/tokens
 route GET /api/v1/admin/users
 route GET /api/v1/admin/users/{id}/access
+route GET /api/v1/admin/users/{id}/addons
 route GET /api/v1/auth/2fa
 route GET /api/v1/auth/me
 route GET /api/v1/auth/password-rules
@@ -3269,9 +3409,11 @@ route POST /api/v1/setup/verify-code
 route POST /api/v1/tasks/{id}/cancel
 route POST /api/v1/tasks/{id}/retry
 route POST /api/v1/zip
+route PUT /api/v1/admin/addons/{id}/access
 route PUT /api/v1/admin/addons/{id}/settings
 route PUT /api/v1/admin/backup/offsite
 route PUT /api/v1/admin/backup/schedule
+route PUT /api/v1/admin/base-url
 route PUT /api/v1/admin/file-types
 route PUT /api/v1/admin/storage/s3/keys
 route PUT /api/v1/favorites/{nodeId}

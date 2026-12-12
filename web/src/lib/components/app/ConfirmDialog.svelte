@@ -13,6 +13,7 @@
 		title,
 		description,
 		confirmLabel,
+		cancelLabel,
 		extra,
 		onconfirm
 	}: {
@@ -20,6 +21,8 @@
 		title: string;
 		description: string;
 		confirmLabel: string;
+		/** The label of the safe answer, where "Cancel" would be taken for the action itself. */
+		cancelLabel?: string;
 		/** A second sentence under the description (what else the action takes with it). */
 		extra?: string;
 		onconfirm: () => Promise<void> | void;
@@ -29,9 +32,10 @@
 	let cancelButton = $state<HTMLButtonElement | null>(null);
 
 	// Focus goes to Cancel once bits-ui has recorded the opener, so Escape and
-	// the buttons give focus back to it.
-	function focusCancel(event: Event) {
-		event.preventDefault();
+	// the buttons give focus back to it. The event is not stopped: bits-ui's own
+	// choice (the first button) is Cancel too, and it leaves the focus where it
+	// is once it is inside the dialog, so stopping it changed nothing.
+	function focusCancel() {
 		cancelButton?.focus();
 	}
 
@@ -55,7 +59,7 @@
 		</Dialog.Header>
 		<Dialog.Footer>
 			<Dialog.Close class={buttonVariants({ variant: 'ghost' })} bind:ref={cancelButton}>
-				{action_cancel()}
+				{cancelLabel ?? action_cancel()}
 			</Dialog.Close>
 			<Button variant="destructive" disabled={pending} onclick={confirm}>
 				{confirmLabel}

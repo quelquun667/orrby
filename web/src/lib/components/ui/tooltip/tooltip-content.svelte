@@ -24,7 +24,7 @@
 		{sideOffset}
 		{side}
 		class={cn(
-			'ui-pop z-50 w-fit origin-(--bits-tooltip-content-transform-origin) rounded-lg border border-border bg-popover px-3 py-1.5 text-sm text-balance text-popover-foreground shadow-overlay',
+			'ui-pop z-70 w-fit origin-(--bits-tooltip-content-transform-origin) rounded-lg border border-border bg-popover px-3 py-1.5 text-sm text-balance text-popover-foreground shadow-overlay',
 			className
 		)}
 		{...restProps}

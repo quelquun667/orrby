@@ -6,6 +6,7 @@ import type {
 	ConfirmHow,
 	ErrorCode,
 	FieldErrors,
+	MoveConflict,
 	ServerErrorCode
 } from '#lib/api/types.ts';
 import { createHttpMyData } from '#lib/account/data/client.ts';
@@ -30,6 +31,8 @@ export class ApiError extends Error {
 	readonly confirm: ConfirmHow | undefined;
 	/** 1.3: the numbers and the reason some import errors carry (`ErrorDetails`), flat in the body. */
 	readonly details: ErrorDetails | undefined;
+	/** 1.8, only with a move's `name: taken`: the item already there (types.ts, `MoveConflict`). */
+	readonly conflict: MoveConflict | undefined;
 
 	constructor(
 		status: number,
@@ -43,6 +46,7 @@ export class ApiError extends Error {
 			attemptsLeft?: number;
 			confirm?: ConfirmHow;
 			details?: ErrorDetails;
+			conflict?: MoveConflict;
 		} = {}
 	) {
 		super(message);
@@ -56,6 +60,7 @@ export class ApiError extends Error {
 		this.attemptsLeft = options.attemptsLeft;
 		this.confirm = options.confirm;
 		this.details = options.details;
+		this.conflict = options.conflict;
 	}
 }
 
@@ -114,6 +119,7 @@ async function parseErrorBody(response: Response): Promise<ApiError> {
 			floor: typeof error.floor === 'number' ? error.floor : undefined,
 			attemptsLeft: error.attemptsLeft,
 			confirm: error.confirm,
+			conflict: error.conflict,
 			details: errorDetails(error as unknown as Record<string, unknown>)
 		});
 	}
@@ -136,6 +142,18 @@ let passwordChangeRequired: () => void = () => {};
  */
 export function onPasswordChangeRequired(handler: () => void): void {
 	passwordChangeRequired = handler;
+}
+
+let originRefused: () => void = () => {};
+
+/**
+ * Called when a change (a request other than GET) is refused for coming from
+ * another address than the one Orrby is set to (403 `forbidden`, reason
+ * `cross_origin`, #90 and #95). The session store reads `/auth/me` again, so
+ * that the banner of the app tells which address to open.
+ */
+export function onOriginRefused(handler: () => void): void {
+	originRefused = handler;
 }
 
 let addonNotFound: () => void = () => {};
@@ -288,6 +306,13 @@ export function createHttpApi(
 		if (!response.ok) {
 			const error = await parseError(response, `${base}${path}`);
 			if (error.code === 'password_change_required') passwordChangeRequired();
+			if (
+				method !== 'GET' &&
+				error.status === 403 &&
+				error.code === 'forbidden' &&
+				error.details?.reason === 'cross_origin'
+			)
+				originRefused();
 			throw error;
 		}
 		return (await bodyOf(response)) as T;
@@ -335,6 +360,7 @@ export function createHttpApi(
 		adminAbout: () => request('GET', '/admin/about'),
 		adminSettings: () => request('GET', '/admin/settings'),
 		updateAdminSettings: (body) => request('PATCH', '/admin/settings', body),
+		setBaseUrl: (body) => request('PUT', '/admin/base-url', body),
 		adminStorage: () => request('GET', '/admin/storage'),
 		saveS3Keys: (body) => request('PUT', '/admin/storage/s3/keys', body),
 		resetVault: (body) => request('POST', '/admin/storage/vault/reset', body),

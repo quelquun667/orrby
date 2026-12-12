@@ -25,7 +25,7 @@
 </script>
 
 <DialogPortal {...portalProps}>
-	<DialogOverlay />
+	<DialogOverlay class="z-50" />
 	<DialogPrimitive.Content
 		bind:ref
 		data-slot="sheet-content"

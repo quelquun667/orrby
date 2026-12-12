@@ -34,6 +34,8 @@ import (
 
 	expslog "golang.org/x/exp/slog"
 
+	"github.com/quelquun667/orrby/internal/auth"
+	"github.com/quelquun667/orrby/internal/config"
 	"github.com/quelquun667/orrby/internal/db"
 	"github.com/quelquun667/orrby/internal/db/store"
 	"github.com/quelquun667/orrby/internal/secrets"
@@ -383,6 +385,9 @@ func (s *Server) setupRestoreStatus(w http.ResponseWriter, r *http.Request) {
 		"upload":   up,
 		"download": s.downloadView(up),
 		"job":      job,
+		// ORRBY_BASE_URL set: it wins over the backup's address and the
+		// page's, so the wizard asks nothing about the address (#95).
+		"base_url_from_env": s.envBaseURL != "",
 	})
 }
 
@@ -433,6 +438,73 @@ type restoreRequest struct {
 		Upload *string `json:"upload"`
 	} `json:"source"`
 	Passphrase string `json:"passphrase"`
+	// BaseURL is the address the restored server keeps (owner's decision,
+	// 2026-12-11): absent, the backup's own; set, this one, written in the
+	// restored database before it is put in place. Ignored when
+	// ORRBY_BASE_URL is set.
+	BaseURL *string `json:"baseUrl"`
+}
+
+// The settings markRestoredDB writes in the restored database.
+const (
+	// restoreProtectionKey is the protection of the archive restored, for
+	// the "restore done" audit line at the first start
+	// (PauseOffsiteAfterRestore), which removes it.
+	restoreProtectionKey = "backup.restored_protection"
+)
+
+// restorePrep is what the restore writes in the restored database, besides
+// what the archive holds.
+type restorePrep struct {
+	protection string
+	// baseURL replaces the backup's address; "" keeps it.
+	baseURL string
+}
+
+// restoreBaseURLOf is the address a restore request asks to keep: "" for
+// the backup's own (absent, or ORRBY_BASE_URL set: env), else the
+// normalized address; a refused one is a validation error. Pure.
+func restoreBaseURLOf(req *string, env string) (string, *apiError) {
+	if req == nil || env != "" {
+		return "", nil
+	}
+	v, err := config.ParseBaseURL(*req)
+	if err != nil {
+		return "", &apiError{status: http.StatusBadRequest, code: "validation",
+			message: "The address must look like https://files.example.com.",
+			fields:  map[string]string{"baseUrl": auth.FieldInvalid}}
+	}
+	return v, nil
+}
+
+// markRestoredDB writes prep in the restored database at dbPath, in one
+// transaction, before anything else is restored: the restore puts the
+// database in place only once it is done, so the address chosen and the
+// database go together.
+func markRestoredDB(ctx context.Context, dbPath string, prep restorePrep) error {
+	conn, err := sql.Open("sqlite", "file:"+dbPath+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return err
+	}
+	conn.SetMaxOpenConns(1)
+	defer func() { _ = conn.Close() }()
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := store.New(tx)
+	if prep.protection != "" {
+		if err := q.SetSetting(ctx, store.SetSettingParams{Key: restoreProtectionKey, Value: prep.protection}); err != nil {
+			return err
+		}
+	}
+	if prep.baseURL != "" {
+		if err := q.SetSetting(ctx, store.SetSettingParams{Key: baseURLSetting, Value: prep.baseURL}); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 var errBackupNotFound = &apiError{status: http.StatusNotFound, code: "backup_not_found", message: "No such backup."}
@@ -514,6 +586,8 @@ func restoreErrorOf(err error) *apiError {
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, serverbackup.ErrPassphraseNeeded):
+		return errBackupPassphraseNeeded
 	case errors.Is(err, serverbackup.ErrPassphrase):
 		return &apiError{status: http.StatusBadRequest, code: "backup_passphrase_wrong",
 			message: "The passphrase does not open this backup."}
@@ -532,6 +606,10 @@ func restoreErrorOf(err error) *apiError {
 }
 
 var (
+	// errBackupPassphraseNeeded: the archive has a passphrase and none was
+	// sent; the assistant then asks for it.
+	errBackupPassphraseNeeded = &apiError{status: http.StatusBadRequest, code: "backup_passphrase_needed",
+		message: "This backup has a passphrase: type it to open the backup."}
 	errBackupTooNew = &apiError{status: http.StatusConflict, code: "backup_too_new",
 		message: "This backup comes from a newer version of Orrby: install that version first."}
 	errRestoreNoSpace = &apiError{status: http.StatusInsufficientStorage, code: "backup_no_space",
@@ -607,8 +685,12 @@ func (s *Server) setupRestoreManifest(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"manifest":     m,
+		"protection":   m.Protection,
 		"mounts":       restoreMounts(m.Mounts),
 		"will_migrate": m.Schema < s.restore.known,
+		// The same as GET /setup/restore's: the address of the backup is
+		// not the one the restored server will use.
+		"base_url_from_env": s.envBaseURL != "",
 	})
 }
 
@@ -656,6 +738,12 @@ func (s *Server) setupRestoreStart(w http.ResponseWriter, r *http.Request) {
 	}
 	req, ok := decodeRestoreRequest(w, r)
 	if !ok {
+		return
+	}
+	baseURL, vae := restoreBaseURLOf(req.BaseURL, s.envBaseURL)
+	if vae != nil {
+		// 400, as the request is refused whole (the contract of the assistant).
+		writeErrorBody(w, vae.status, errorDetail{Code: vae.code, Message: vae.message, Fields: vae.fields})
 		return
 	}
 	rs := &s.restore
@@ -743,13 +831,13 @@ func (s *Server) setupRestoreStart(w http.ResponseWriter, r *http.Request) {
 	rs.job = &restoreJobView{State: restoreRunning, Step: serverbackup.StepDatabase}
 	rs.mu.Unlock()
 	started = true
-	go s.runRestore(ctx, leave, path, upload, req.Passphrase)
+	go s.runRestore(ctx, leave, path, upload, req.Passphrase, restorePrep{protection: m.Protection, baseURL: baseURL})
 	w.WriteHeader(http.StatusAccepted)
 }
 
 // runRestore restores the archive at path in the background, then, once it
 // is done, asks for the restart.
-func (s *Server) runRestore(ctx context.Context, leave func(), path, upload, passphrase string) {
+func (s *Server) runRestore(ctx context.Context, leave func(), path, upload, passphrase string, prep restorePrep) {
 	rs := &s.restore
 	done := false
 	defer func() {
@@ -787,7 +875,15 @@ func (s *Server) runRestore(ctx context.Context, leave func(), path, upload, pas
 				return err
 			}
 			defer func() { _ = f.Close() }()
-			target := serverbackup.Target{DataDir: s.dataDir, KnownSchema: rs.known, Storage: rs.openStorage}
+			// The database is written and checked when the storage is opened:
+			// prep goes in it then, before any object and before it is ready.
+			open := func(ctx context.Context, dbPath string, key []byte) (storage.Storage, error) {
+				if err := markRestoredDB(ctx, dbPath, prep); err != nil {
+					return nil, fmt.Errorf("restore: write the address and protection: %w", err)
+				}
+				return rs.openStorage(ctx, dbPath, key)
+			}
+			target := serverbackup.Target{DataDir: s.dataDir, KnownSchema: rs.known, Storage: open}
 			_, _, err = rs.restore(ctx, f, passphrase, target, progress)
 			return err
 		}()

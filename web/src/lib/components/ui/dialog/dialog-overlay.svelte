@@ -12,6 +12,6 @@
 <DialogPrimitive.Overlay
 	bind:ref
 	data-slot="dialog-overlay"
-	class={cn('ui-fade fixed inset-0 z-50 bg-scrim', className)}
+	class={cn('ui-fade fixed inset-0 z-60 bg-scrim', className)}
 	{...restProps}
 />

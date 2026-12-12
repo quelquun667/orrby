@@ -16,6 +16,7 @@ export const api: Api = MOCK_API
 			// Old files and duplicates for the Storage page; `&cleanup=none` leaves them out.
 			demoCleanup: new URLSearchParams(globalThis.location?.search).get('cleanup') !== 'none',
 			demoUpdate: demoUpdateFromUrl(),
+			demoAddress: demoAddressFromUrl(),
 			demoBackup: demoBackupFromUrl(),
 			demoRestore: demoRestoreFromUrl(),
 			demoAccess: new URLSearchParams(globalThis.location?.search).get('mock') === 'access'
@@ -64,16 +65,24 @@ function demoRestoreFromUrl(): 'empty' | 'running' | 'failed' | 'done' | 's3stop
 		: undefined;
 }
 
-/** `&update=docker`, `binary`, `off`, `error` or `current`: the check for a new version (dev:mock only). */
-function demoUpdateFromUrl(): 'docker' | 'binary' | 'off' | 'error' | 'current' | undefined {
+/** `&update=docker`, `podman`, `binary`, `off`, `error` or `current`: the check for a new version (dev:mock only). */
+function demoUpdateFromUrl():
+	'docker' | 'podman' | 'binary' | 'off' | 'error' | 'current' | undefined {
 	const value = new URLSearchParams(globalThis.location?.search).get('update');
 	return value === 'docker' ||
+		value === 'podman' ||
 		value === 'binary' ||
 		value === 'off' ||
 		value === 'error' ||
 		value === 'current'
 		? value
 		: undefined;
+}
+
+/** `&address=env` or `other`: Orrby's address set by ORRBY_BASE_URL, or saved and not the page's (dev:mock only). */
+function demoAddressFromUrl(): 'env' | 'other' | undefined {
+	const value = new URLSearchParams(globalThis.location?.search).get('address');
+	return value === 'env' || value === 'other' ? value : undefined;
 }
 
 /** `&demo-confirm=password`, `code` or `sso`: sensitive actions ask a confirmation first (dev:mock only). */
@@ -117,6 +126,7 @@ export {
 	isCancelled,
 	onAddonNotFound,
 	onConfirmRequired,
+	onOriginRefused,
 	onPasswordChangeRequired,
 	retryAfterConfirm
 } from './client.ts';

@@ -336,7 +336,7 @@ func (s *Server) publicLinkPassword(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   max(int(until.Sub(now)/time.Second), 1),
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
-		Secure:   isHTTPS(r, s.trusted) || strings.HasPrefix(s.baseURL, "https://"),
+		Secure:   s.secureCookies(r),
 	})
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -523,7 +523,7 @@ func (s *Server) setTicket(w http.ResponseWriter, r *http.Request, v linkView, n
 		MaxAge:   int(sharing.TicketLife / time.Second),
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
-		Secure:   isHTTPS(r, s.trusted) || strings.HasPrefix(s.baseURL, "https://"),
+		Secure:   s.secureCookies(r),
 	})
 }
 

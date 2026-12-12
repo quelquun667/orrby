@@ -14,7 +14,6 @@ import {
 	favorites_added,
 	favorites_removed,
 	toast_coming_soon,
-	toast_moved,
 	toast_trashed,
 	toast_trashed_many,
 	upload_folder_empty,
@@ -42,6 +41,7 @@ import { LEAVE_MS } from './files.svelte.ts';
 import { spaces } from './spaces.svelte.ts';
 import { isFolder, neighbourAfterRemoval, type FileEntry } from './model.ts';
 import { validateName } from './names.ts';
+import { moveEntries, type MoveOptions, type MovingEntry } from './move.ts';
 
 /** How long the "moved to trash" toast waits for an Undo. */
 export const UNDO_MS = 5000;
@@ -190,10 +190,15 @@ export function startCreateFolder(): void {
 	shell.dialog = { kind: 'create' };
 }
 
-export function startMove(id: string): void {
+export function startMove(id: string, ids: readonly string[] = [id]): void {
 	if (isProvisional(id)) return;
 	shell.sheetOpen = false;
-	shell.moving = { id };
+	const active = typeof document === 'undefined' ? null : document.activeElement;
+	shell.moving = {
+		id,
+		ids: ids.filter((other) => !isProvisional(other)),
+		opener: active instanceof HTMLElement && active !== document.body ? active : null
+	};
 }
 
 /**
@@ -295,29 +300,21 @@ function toastNameRefused(
 }
 
 /**
- * Moves an entry into a folder (`id: null` is the space root) and says so in
- * a toast with an Undo. Returns the reason in words when it fails.
+ * Moves entries into a folder (`id: null` is the space root) and says so in
+ * a toast with an Undo; a name taken there asks "Replace, Keep both or Skip"
+ * (move.ts, `onAsk` is called before the first question). Returns the reason
+ * in words when a move fails.
  */
 export async function moveTo(
-	entry: Pick<FileEntry, 'id' | 'parentId'>,
-	target: { id: string | null; name: string }
+	entries: MovingEntry | readonly MovingEntry[],
+	target: { id: string | null; name: string },
+	options?: MoveOptions
 ): Promise<string | null> {
-	try {
-		await explorer.move(entry.id, target.id);
-	} catch (error) {
-		return fileErrorMessage(error);
-	}
-	toast(toast_moved({ folder: target.name }), {
-		duration: UNDO_MS,
-		action: {
-			label: action_undo(),
-			onClick: () =>
-				void explorer
-					.move(entry.id, entry.parentId)
-					.catch((error) => toast.error(fileErrorMessage(error)))
-		}
-	});
-	return null;
+	return moveEntries(
+		Array.isArray(entries) ? entries : [entries as MovingEntry],
+		target,
+		options
+	);
 }
 
 /** Starts the download of a file: the browser follows the link, nothing is read into memory. */

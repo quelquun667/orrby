@@ -1,6 +1,27 @@
 # Upgrade and roll back
 
-Last checked: 2026-12-08, with Docker Compose and the `deploy/docker-compose.yml` of `main` at 18a41d4: the published image of 1.6.0 (schema 39) updated to an image of 1.7.0 built from `main` (schema 40), put back to 1.6.0 with the copy as [Roll back](#roll-back) says, then updated again; the published image was tagged locally, so there was no `docker compose pull`. The trial used the project name `rel170a` (volume `rel170a_data`, where yours is `orrby_data`), the container name `rel170a-orrby` and port 18780 in place of `orrby` and 8080. "Without Docker" was not run. The sections "From X to Y" below keep the date and the trial of their own update: they were not run again.
+Last checked: 2026-12-11, with Docker Compose and the `deploy/docker-compose.yml` of `main` at be559d4: the published image of 1.7.0 (schema 40) updated to an image of 1.7.1 built from `main` (schema 40, no migration), put back to 1.7.0 by the image alone, then updated again; the published image was tagged locally, so there was no `docker compose pull`. The trial used the project name `rel171a` (volume `rel171a_data`, where yours is `orrby_data`), the container name `rel171a-orrby` and port 18790 in place of `orrby` and 8080. "Without Docker" was not run. The sections "From X to Y" below keep the date and the trial of their own update: they were not run again.
+
+## From 1.7.0 to 1.7.1
+
+Last checked: 2026-12-11, on the images: the published `ghcr.io/quelquun667/orrby:1.7.0` and an image built from `main` for 1.7.1, with Docker Compose (amd64), changing only the image. On a 1.7.0 server set up for oneself and family, with an administrator, Alex with the password `password1234` (which 1.7.0 accepted), the Notes with a note of Alex's, a folder of three files and a share link: `up -d` took 0.8 s and `/healthz` answered 33 ms later; the API gave the same values as before for every item, the content of each file (same SHA-256), the link, its public page and the note, field by field, with no new field. The return to 1.7.0 below was run too. Image: 30,652 KB on disk (`du -skx /` in the container; 1.7.0: 30,116). Memory at rest after the update: 35 to 54 MiB (`docker stats`); 1.7.0 on the same data: 57 MiB.
+
+1. Back up first ([Back up and restore](backup-restore.md)) and note that you run 1.7.0.
+2. The Compose file has not changed since 1.4.0 (`deploy/` is identical in `v1.7.0` and `main`): keep yours and your `docker-compose.override.yml`.
+3. Set `ORRBY_IMAGE_TAG=1.7.1`, then `docker compose pull` and `docker compose up -d` (with `--profile outils` when you run the Tools container).
+4. Read the log. **There is no migration**: the schema stays at 40, so Orrby takes no copy of the database (no `copying` line, nothing new in `/data/backups`):
+
+   ```sh
+   docker logs orrby | grep -E 'copying|copied|database ready|listening'
+   ```
+
+   You should see `database ready` with `schema_version` 40, then `orrby listening` with `version` 1.7.1. The components keep their versions (`addon started`; Notes 0.1.0 in the trial). The trial logged no warning.
+5. **Passwords already set keep working**: Alex still signed in with `password1234`, and Orrby asks no one to change a password. A new password is checked ([The password of an account](accounts.md#the-password-of-an-account)): a new account with `password1234` was refused with `422` and `{"error":{"code":"validation","message":"Some fields are invalid.","fields":{"password":"common"}}}`, which the page shows as "This password is one of the most used. Choose another one."; one that holds the username got `"password":"has_username"`.
+6. **Administration** > **About** shows the update steps for **Docker**, **Podman** or **Binary only**, starting on the installation found: `GET /api/v1/admin/about` gave `"install":"docker"`, and the page had **Docker** chosen, marked as detected. The steps show only once a newer version is out.
+7. **Behind a reverse proxy**: nothing to change. No path and no method is new; a file of up to 2 MiB now goes in the request that starts its upload, well under the 50 MiB pieces a larger file is sent in.
+8. Nothing else changes for your data, accounts, links or tokens. Checked in the browser on 1.7.1: moving `plage.txt` into a folder that already had one asked **Replace**, **Keep both** or **Skip**, and **Keep both** made `plage (2).txt`; a folder of 200 files of 4 KB (uploads slowed to 30 KiB/s) showed "About 28 s left" after 8 s and arrived whole; a second one, stopped by **Cancel all** after 40 files, asked first ("Cancel the 160 files that are left?", "The 40 files already uploaded stay in Orrby."), kept the 47 files done by the time it was answered, and left no unfinished upload on the server (`/data/uploads` held only its `restore` folder).
+
+To go back to 1.7.0: the schema is the same, so **the image alone** is enough: set `ORRBY_IMAGE_TAG=1.7.0`, then `docker compose up -d`; there is no copy to put back. Checked on 2026-12-11: 1.7.0 answered `/healthz` 38 ms after `up -d`, logged no warning, and gave the same values as before the update for every item, file content, link and note, field by field; Alex and an account created under 1.7.1 both signed in. Nothing done under 1.7.1 is lost, but 1.7.0 does not check new passwords against the most used ones: it accepted `password1234` for a new account. Updating again to 1.7.1 took no copy either and gave the same values.
 
 ## From 1.6.0 to 1.7.0
 
@@ -367,7 +388,7 @@ To go back to 0.1.0: 0.1.0 refuses a database at schema 25 and changes nothing (
 
 ## Upgrade
 
-From 1.2.0, Orrby tells administrators when a new version is out: once a day it asks GitHub for the number of the latest release, and when it is newer than the one running, a banner shows at the top of Administration and a dot on its menu entry. Administration, About, **Updates** gives the new version, a link to what changed and the steps below for the way Orrby is installed (Docker Compose, or the binary with systemd), each command with a copy button. Orrby never updates itself. To turn the check off, untick **Check every day for a new version** in Administration, About, then **Save**: Orrby then makes no request at all, and the notice goes. What the request sends: see [Installation](installation.md#what-orrby-sends-out).
+From 1.2.0, Orrby tells administrators when a new version is out: once a day it asks GitHub for the number of the latest release, and when it is newer than the one running, a banner shows at the top of Administration and a dot on its menu entry. Administration, About, **Updates** gives the new version, a link to what changed and the steps below for the way Orrby is installed (Docker Compose, Podman, or the binary with systemd), each command with a copy button, and a choice of the other ways above them. Orrby never updates itself. To turn the check off, untick **Check every day for a new version** in Administration, About, then **Save**: Orrby then makes no request at all, and the notice goes. What the request sends: see [Installation](installation.md#what-orrby-sends-out).
 
 1. Back up first (see [Back up and restore](backup-restore.md)), and note the version you run now: that is the tag to go back to. Orrby writes it in its log when it starts, and shows it in Administration, About (the same page gives the data folder and the schema number of the database, which "Read the logs" below also explains):
 
@@ -405,6 +426,31 @@ From 1.2.0, Orrby tells administrators when a new version is out: once a day it 
    The copy is named `orrby-<old schema>-to-<new schema>-<UTC date and time>.db`. The schema your database is at is the `schema_version` of the `database ready` line, at every start (`docker logs orrby | grep 'database ready'`). Orrby keeps the last 3 copies, plus the one taken before the update in progress. Each migration is applied whole or not at all, but an update that runs several keeps the ones that succeeded before the one that failed. The server does not start, the log says why and names the copy, and the copy is still there. An older version of Orrby then refuses the partly migrated database: to run it again, restore the copy (see "Roll back").
 
 An update that does not change the schema takes no copy. These copies only protect the database, in the same volume: they do not replace the backup of step 1.
+
+### With Podman
+
+Not run yet: these commands were written from the Docker ones and have not been run on a machine with Podman (a rootless Podman with `podman compose` and the `deploy/docker-compose.yml` of the release). This note is replaced by the date of the check and what was run when it is done.
+
+The image and the volume are the same as with Docker, so the back-up and the roll back are the same too ([Back up and restore](backup-restore.md)). Orrby knows it runs under Podman when the image is run by Podman (`container=podman`, or the file `/run/.containerenv` in the container): Administration, About then shows **Podman** as the detected installation.
+
+Go to the folder of `docker-compose.yml`. The file takes `latest` by default; if you set `ORRBY_IMAGE_TAG`, change it first, in your shell or in the `.env` file next to `docker-compose.yml`:
+
+```sh
+export ORRBY_IMAGE_TAG=<new version>
+```
+
+Then pull the new image and restart:
+
+```sh
+podman compose pull
+podman compose up -d
+```
+
+Read the log (the line `database ready` gives the schema of the database, as in step 3 above):
+
+```sh
+podman logs orrby | grep 'database ready'
+```
 
 ### Without Docker (binary and systemd)
 

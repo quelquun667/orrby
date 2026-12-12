@@ -18,6 +18,8 @@ import (
 // BackupToFile (one backup at a time on the server, whoever asks).
 type Backuper interface {
 	BackupToFile(ctx context.Context, path, passphrase string, progress func(serverbackup.Progress)) (serverbackup.Manifest, serverbackup.End, error)
+	// BackupToFileOpen writes it without a passphrase (--no-passphrase).
+	BackupToFileOpen(ctx context.Context, path string, progress func(serverbackup.Progress)) (serverbackup.Manifest, serverbackup.End, error)
 }
 
 // The codes of OpBackup's refusals.
@@ -44,7 +46,8 @@ func (s *Server) serveBackup(c *net.UnixConn, actor string, req Request) {
 		s.answer(c, Response{Error: &Error{Code: CodeBadRequest, Message: "backup is not available"}})
 		return
 	}
-	if req.ID != "" || req.Erase || req.Confirm != "" || len(req.Config) > 0 || req.User != "" || req.Out == "" {
+	if req.ID != "" || req.Erase || req.Confirm != "" || len(req.Config) > 0 || req.User != "" || req.Out == "" ||
+		(req.NoPassphrase && req.Passphrase != "") {
 		s.answer(c, Response{Error: &Error{Code: CodeBadRequest, Message: "backup takes a file and a passphrase only"}})
 		return
 	}
@@ -70,7 +73,17 @@ func (s *Server) serveBackup(c *net.UnixConn, actor string, req Request) {
 		}
 	}
 	s.o.Logger.Info("control socket: backup of the server", "by", actor)
-	m, end, err := b.BackupToFile(ctx, req.Out, req.Passphrase, progress)
+	var (
+		m   serverbackup.Manifest
+		end serverbackup.End
+		err error
+	)
+	if req.NoPassphrase {
+		s.o.Logger.Warn("control socket: the backup is written without a passphrase", "by", actor)
+		m, end, err = b.BackupToFileOpen(ctx, req.Out, progress)
+	} else {
+		m, end, err = b.BackupToFile(ctx, req.Out, req.Passphrase, progress)
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	if gone {

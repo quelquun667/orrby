@@ -2,6 +2,8 @@
 
 Last checked: 2026-11-29, against `main` (9ce2cfe, binary built with `make build`), in a lab: Dex 2.46.1 (`ghcr.io/dexidp/dex:v2.46.1`) as the OpenID Connect provider, with its users and groups read from a Samba 4.22.11 Active Directory, and the directory component set up on the same Samba; a second Dex (one local user, no Active Directory) for the reserved name. Every value and message below is one seen during the checks of 2026-11-29 or of 2026-11-27. Run again on 2026-11-29: **Set it up**, **Why it is closed by default**, the refusals of **What the lab showed** (all but the first two rows), **Link your account to SSO**, **Linked accounts without a password**, **SSO and the directory together** (both cases, and the reserved name from a second Dex), **If something does not work** (a stopped provider), and the figures of **What it costs**. Not run again, and still as of 2026-11-27: the two first rows of **What the lab showed**, and the screenshots. Only Dex was tried: Entra ID, Keycloak and Authentik were not.
 
+Last checked: 2026-12-11 for "Before you start" and "If you change Orrby's address": against the pull request #106 (02706e83); the setup in the lab was not run again, and no real provider was tried after a change of address.
+
 ## What the component does
 
 With the **Single sign-on (SSO)** component, people sign in to Orrby through your identity provider (Entra ID, Keycloak, Authentik, Dex…) with OpenID Connect. The sign-in page shows a second button, **Sign in with** followed by the provider's name. The person goes to the provider's page, signs in there, and comes back to Orrby signed in.
@@ -16,17 +18,21 @@ The SSO never makes an administrator, and never brings groups: you put SSO accou
 
 You need:
 
-- **Orrby's address, set in `ORRBY_BASE_URL`**, for example `https://files.example.com`. Orrby builds the return address from it. Use `https://`: the provider sends the person back to that address. The lab used `http://127.0.0.1:18470`, which a browser accepts only because it is the machine itself.
+- **Orrby's address**, set in **Administration** > **Security** (**Orrby's address**) or with `ORRBY_BASE_URL` (the variable wins), for example `https://files.example.com`. Orrby builds the return address from it. Use `https://`: the provider sends the person back to that address. The lab used `http://127.0.0.1:18470`, which a browser accepts only because it is the machine itself.
 - **A client for Orrby at the provider** (also called an application or a relying party): a confidential client with a secret, for the "authorization code" flow. Declare this return address (redirect URI) there, exactly:
 
   ```
-  <ORRBY_BASE_URL>/api/v1/auth/sso/callback
+  <Orrby's address>/api/v1/auth/sso/callback
   ```
 
   In the lab: `http://127.0.0.1:18470/api/v1/auth/sso/callback`.
 - **The provider's issuer**: the address the provider gives for OpenID Connect, starting with `https://`. Orrby reads the rest from `<issuer>/.well-known/openid-configuration`. In the lab: `https://127.0.0.1:5556/dex`.
 - **The certificate of your certificate authority**, only if the provider has a certificate from your own authority (a provider inside your network). A provider with a public certificate needs nothing.
 - **A way to choose who gets in**: a group that the provider puts in the `groups` claim, or the domains of your people's email addresses.
+
+### If you change Orrby's address
+
+The return address is built from Orrby's address, so a new address means a new return address: change it at the provider too, exactly (`<new address>/api/v1/auth/sso/callback`), or the provider refuses the sign-in. The window that saves the address says so when the component is added. A sign-in started before the change ends with the address it started with, which the provider compares to the one it was given. Not tried with a real provider: only the tests, with a stand-in provider.
 
 ## Set it up
 

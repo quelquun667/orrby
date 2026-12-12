@@ -2,6 +2,7 @@
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import { toast } from 'svelte-sonner';
+	import { serverAddress } from '#lib/admin/address.ts';
 	import { copyText } from '#lib/clipboard.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -12,7 +13,9 @@
 	 * Shown when the WebDAV component is added and works. The address is
 	 * the addon's routes (internal/addons/webdav, Prefix).
 	 */
-	const address = `${location.origin}/api/v1/addons/webdav/`;
+	/** Orrby's address in effect (Administration > Security), else the page's own. */
+	const origin = $derived(serverAddress(session, location));
+	const address = $derived(`${origin}/api/v1/addons/webdav/`);
 	const shown = $derived(session.addons.some((a) => a.id === 'webdav' && a.state === 'added'));
 	const username = $derived(session.user?.username ?? '');
 

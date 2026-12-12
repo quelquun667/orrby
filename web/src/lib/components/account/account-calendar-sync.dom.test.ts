@@ -14,6 +14,7 @@ afterEach(() => {
 	document.body.innerHTML = '';
 	session.addons = [];
 	session.user = null;
+	session.baseUrl = '';
 	overwriteGetLocale(() => 'en');
 	vi.restoreAllMocks();
 });
@@ -77,5 +78,31 @@ describe('the block', () => {
 		expect(location.protocol === 'http:').toBe(
 			block()!.textContent!.includes('adresse en https')
 		);
+	});
+});
+
+describe("Orrby's address in effect (#95)", () => {
+	it('W8: gives the address Orrby is set to, not the one the page was opened with', async () => {
+		session.baseUrl = 'https://files.example.com';
+		await show(['caldav', 'calendar']);
+		const text = block()!.textContent!;
+		expect(text).toContain('https://files.example.com/api/v1/addons/caldav/');
+		expect(text).toContain('server: files.example.com');
+		expect(text).not.toContain(location.origin);
+		// The note about Apple's https follows the address, not the page.
+		expect(text.includes('Apple')).toBe(false);
+	});
+});
+
+describe("Orrby's address in effect (#95)", () => {
+	it('W8: gives the address Orrby is set to, not the one the page was opened with', async () => {
+		session.baseUrl = 'https://files.example.com';
+		await show(['caldav', 'calendar']);
+		const text = block()!.textContent!;
+		expect(text).toContain('https://files.example.com/api/v1/addons/caldav/');
+		expect(text).toContain('server: files.example.com');
+		expect(text).not.toContain(location.origin);
+		// The note about Apple's https follows the address, not the page.
+		expect(text).not.toContain('Apple devices ask for an https address.');
 	});
 });
