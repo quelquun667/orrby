@@ -218,7 +218,7 @@ func TestMigrate190(t *testing.T) {
 			t.Fatalf("the base takes %s", q)
 		}
 	}
-	if _, err := db.ExecContext(ctx, `UPDATE a_calendar_calendars SET owner_id = 1, name = 'Perso' WHERE id = `+alex.objectID()); err != nil {
+	if _, err := db.ExecContext(ctx, `UPDATE a_calendar_calendars SET owner_id = 1, name = 'Perso' WHERE id = ?`, alex.id); err != nil {
 		t.Fatalf("an update that keeps the owner: %v", err)
 	}
 

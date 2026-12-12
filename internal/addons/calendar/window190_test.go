@@ -3,8 +3,8 @@ package calendar
 import (
 	"database/sql"
 	"errors"
-	"net/http/httptest"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"

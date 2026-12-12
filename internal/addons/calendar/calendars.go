@@ -107,7 +107,7 @@ func (o ownerLimit) Unwrap() error { return o.err }
 // withOwner names c's owner in a ceiling met by caller on c, when the
 // owner is someone else.
 func withOwner(ctx context.Context, h addon.Host, caller addon.Account, c cal, err error) error {
-	if err == nil || c.owner == caller.ID || !(errors.Is(err, errTooMany) || errors.Is(err, errTooMuchText)) {
+	if err == nil || c.owner == caller.ID || (!errors.Is(err, errTooMany) && !errors.Is(err, errTooMuchText)) {
 		return err
 	}
 	return ownerLimit{err: err, owner: ownerName(ctx, h, c.owner)}

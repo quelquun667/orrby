@@ -97,22 +97,22 @@ type (
 		ID string `json:"id"`
 		// Occurrence is the key of one occurrence of a repeating event, null
 		// for the event itself or one that does not repeat.
-		Occurrence  *string      `json:"occurrence"`
-		Title       string       `json:"title"`
-		Place       string       `json:"place"`
-		Description *string      `json:"description,omitempty"`
+		Occurrence  *string `json:"occurrence"`
+		Title       string  `json:"title"`
+		Place       string  `json:"place"`
+		Description *string `json:"description,omitempty"`
 		// Colour is null when the event takes its calendar's (1.9.0).
 		Colour *string `json:"colour"`
 		// CalendarID is its calendar; Level what the caller may do there.
-		CalendarID string `json:"calendarId"`
-		Level      string `json:"level"`
-		AllDay      bool         `json:"allDay"`
-		Start       civilJSON    `json:"start"`
-		End         civilJSON    `json:"end"`
-		TZ          string       `json:"tz"`
-		StartAt     string       `json:"startAt"`
-		EndAt       string       `json:"endAt"`
-		Repeat      recur.Repeat `json:"repeat"`
+		CalendarID string       `json:"calendarId"`
+		Level      string       `json:"level"`
+		AllDay     bool         `json:"allDay"`
+		Start      civilJSON    `json:"start"`
+		End        civilJSON    `json:"end"`
+		TZ         string       `json:"tz"`
+		StartAt    string       `json:"startAt"`
+		EndAt      string       `json:"endAt"`
+		Repeat     recur.Repeat `json:"repeat"`
 		// Until is the last day of a repeating event, included
 		// ("2026-06-30"), null when it repeats without end.
 		Until   *string `json:"until"`
@@ -325,19 +325,19 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 // input is the body of POST and PATCH /events: every field optional,
 // except the title, start, end and time zone of a new event.
 type input struct {
-	Title       *string       `json:"title"`
-	Place       *string       `json:"place"`
-	Description *string       `json:"description"`
+	Title       *string `json:"title"`
+	Place       *string `json:"place"`
+	Description *string `json:"description"`
 	// Colour is a name, or null to take the calendar's (1.9.0).
 	Colour json.RawMessage `json:"colour"`
 	// CalendarID is the calendar of a new event (absent: the default one),
 	// or the one an event moves to.
-	CalendarID *string `json:"calendarId"`
-	AllDay      *bool         `json:"allDay"`
-	Start       *civilJSON    `json:"start"`
-	End         *civilJSON    `json:"end"`
-	TZ          *string       `json:"tz"`
-	Repeat      *recur.Repeat `json:"repeat"`
+	CalendarID *string       `json:"calendarId"`
+	AllDay     *bool         `json:"allDay"`
+	Start      *civilJSON    `json:"start"`
+	End        *civilJSON    `json:"end"`
+	TZ         *string       `json:"tz"`
+	Repeat     *recur.Repeat `json:"repeat"`
 	// Until is the last day of a repeating event ("2026-06-30"); "" takes
 	// the end away. Repeat and Until are those of an older page: with Rule
 	// in the same request, 422 rule conflict.

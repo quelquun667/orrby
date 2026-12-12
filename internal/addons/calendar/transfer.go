@@ -191,49 +191,47 @@ func (a *Addon) calendarImportRoute(replace bool) func(http.ResponseWriter, *htt
 // importInto imports the file of the request into the calendar pick reads.
 func (a *Addon) importInto(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account, replace bool,
 	pick func(tx *sql.Tx) (cal, error)) {
-	{
-		end, ok := a.imports.Begin(caller.ID)
-		if !ok {
-			dataport.WriteError(w, http.StatusConflict, "import_running", "an import of your calendar is already running")
-			return
-		}
-		defer end()
-		f := dataport.Spool(w, r, h, maxImport, fail)
-		if f == nil {
-			return
-		}
-		defer func() { _ = f.Close() }()
-		file, err := splitICS(r.Context(), f, MaxEventsPerAccount+1)
-		if r.Context().Err() != nil {
-			return // the client is gone
-		}
-		if errors.Is(err, ical.ErrInvalid) {
-			dataport.WriteError(w, http.StatusBadRequest, "import_invalid", "the file is not an iCalendar file")
-			return
-		}
+	end, ok := a.imports.Begin(caller.ID)
+	if !ok {
+		dataport.WriteError(w, http.StatusConflict, "import_running", "an import of your calendar is already running")
+		return
+	}
+	defer end()
+	f := dataport.Spool(w, r, h, maxImport, fail)
+	if f == nil {
+		return
+	}
+	defer func() { _ = f.Close() }()
+	file, err := splitICS(r.Context(), f, MaxEventsPerAccount+1)
+	if r.Context().Err() != nil {
+		return // the client is gone
+	}
+	if errors.Is(err, ical.ErrInvalid) {
+		dataport.WriteError(w, http.StatusBadRequest, "import_invalid", "the file is not an iCalendar file")
+		return
+	}
+	if err != nil {
+		fail(w, h, err)
+		return
+	}
+	var res *dataport.Result
+	err = inTx(r.Context(), h, func(tx *sql.Tx) error {
+		var err error
+		c, err := pick(tx)
 		if err != nil {
-			fail(w, h, err)
-			return
-		}
-		var res *dataport.Result
-		err = inTx(r.Context(), h, func(tx *sql.Tx) error {
-			var err error
-			c, err := pick(tx)
-			if err != nil {
-				return err
-			}
-			res, err = applyImport(r.Context(), tx, h, c, file, replace, dataport.Zone(r))
 			return err
-		})
-		var over *dataport.OverLimit
-		switch {
-		case errors.As(err, &over):
-			dataport.WriteOverLimit(w, over)
-		case err != nil:
-			fail(w, h, err)
-		default:
-			dataport.WriteResult(w, res)
 		}
+		res, err = applyImport(r.Context(), tx, h, c, file, replace, dataport.Zone(r))
+		return err
+	})
+	var over *dataport.OverLimit
+	switch {
+	case errors.As(err, &over):
+		dataport.WriteOverLimit(w, over)
+	case err != nil:
+		fail(w, h, err)
+	default:
+		dataport.WriteResult(w, res)
 	}
 }
 
