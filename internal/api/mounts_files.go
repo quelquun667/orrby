@@ -902,7 +902,7 @@ func (s *Server) unreplaceMounted(ctx context.Context, user store.User, ms space
 		return nil
 	})
 	if err != nil {
-		s.logger.ErrorContext(ctx, "upload: the replaced file stays in the trash",
+		s.logger.ErrorContext(ctx, "mounted space: the replaced file stays in the trash",
 			slog.String("node", id), slog.String("error", err.Error()))
 	}
 }
