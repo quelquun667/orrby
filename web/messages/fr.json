@@ -4909,11 +4909,7 @@
 	"calendars_max": "50 calendriers au plus",
 	"calendars_shown_max": "50 calendriers affichés au plus",
 	"calendars_menu_colour": "Couleur",
-	"calendars_menu_rename": "Renommer",
-	"calendars_menu_share": "Partager",
-	"calendars_menu_export": "Exporter",
 	"calendars_menu_delete": "Effacer",
-	"calendars_menu_hide": "Masquer",
 	"calendars_show": "Afficher {name}",
 	"calendars_field": "Calendrier",
 	"calendars_read_only": "Lecture seule : partagé par {owner}",
@@ -4937,12 +4933,9 @@
 	"calendars_drawer": "Calendriers",
 	"calendars_colour_calendar": "La couleur du calendrier",
 	"calendars_colour_for_me": "Couleur (pour moi)",
-	"calendars_name_label": "Nom",
 	"calendars_rename_title": "Renommer « {name} »",
-	"calendars_load_failed": "Les calendriers n’ont pas pu être chargés.",
 	"calendars_action_failed": "Le changement n’a pas pu être fait.",
 	"calendars_export_failed": "L’export a échoué.",
-	"calendars_deleted": "Calendrier effacé",
 	"lists_mine": "Mes listes",
 	"lists_shared": "Partagées avec moi",
 	"lists_new": "Nouvelle liste",
@@ -4969,14 +4962,8 @@
 	"lists_last": "C’est votre seule liste : elle ne peut pas être effacée.",
 	"lists_drawer": "Listes",
 	"lists_all": "Toutes les listes",
-	"lists_load_failed": "Les listes n’ont pas pu être chargées.",
-	"lists_deleted": "Liste effacée",
-	"share_add": "Ajouter une personne ou un groupe",
-	"share_level_read": "Lecture",
-	"share_level_edit": "Modification",
 	"share_level_label": "Accès de {name}",
 	"share_remove": "Retirer {name}",
-	"share_disabled": "Désactivé",
 	"share_directory_missing": "Absent de l’annuaire",
 	"share_people": [
 		{
@@ -5010,19 +4997,26 @@
 				"input objects",
 				"input people",
 				"local objectsPlural = objects: plural",
-				"local objectsText = objects: number"
+				"local objectsText = objects: number",
+				"local peoplePlural = people: plural",
+				"local peopleText = people: number"
 			],
-			"selectors": ["objectsPlural"],
+			"selectors": ["objectsPlural", "peoplePlural"],
 			"match": {
-				"objectsPlural=one": "{name} partage un calendrier ou une liste avec {people} personnes : il sera effacé pour elles aussi.",
-				"objectsPlural=many": "{name} partage {objectsText} de calendriers ou de listes avec {people} personnes : ils seront effacés pour elles aussi.",
-				"objectsPlural=other": "{name} partage {objectsText} calendriers ou listes avec {people} personnes : ils seront effacés pour elles aussi."
+				"objectsPlural=one, peoplePlural=one": "{name} partage un calendrier ou une liste avec {peopleText} personne : il sera effacé pour elle aussi.",
+				"objectsPlural=one, peoplePlural=many": "{name} partage un calendrier ou une liste avec {peopleText} de personnes : il sera effacé pour elles aussi.",
+				"objectsPlural=one, peoplePlural=other": "{name} partage un calendrier ou une liste avec {peopleText} personnes : il sera effacé pour elles aussi.",
+				"objectsPlural=many, peoplePlural=one": "{name} partage {objectsText} de calendriers ou de listes avec {peopleText} personne : ils seront effacés pour elle aussi.",
+				"objectsPlural=many, peoplePlural=many": "{name} partage {objectsText} de calendriers ou de listes avec {peopleText} de personnes : ils seront effacés pour elles aussi.",
+				"objectsPlural=many, peoplePlural=other": "{name} partage {objectsText} de calendriers ou de listes avec {peopleText} personnes : ils seront effacés pour elles aussi.",
+				"objectsPlural=other, peoplePlural=one": "{name} partage {objectsText} calendriers ou listes avec {peopleText} personne : ils seront effacés pour elle aussi.",
+				"objectsPlural=other, peoplePlural=many": "{name} partage {objectsText} calendriers ou listes avec {peopleText} de personnes : ils seront effacés pour elles aussi.",
+				"objectsPlural=other, peoplePlural=other": "{name} partage {objectsText} calendriers ou listes avec {peopleText} personnes : ils seront effacés pour elles aussi."
 			}
 		}
 	],
 	"collection_menu": "Options de {name}",
 	"collection_delete_title": "Effacer « {name} » ?",
 	"calendars_delete_plain": "Le calendrier et ses événements seront effacés.",
-	"lists_delete_plain": "La liste et ses rappels seront effacés.",
-	"calendars_colour_label": "Couleur de {name}"
+	"lists_delete_plain": "La liste et ses rappels seront effacés."
 }

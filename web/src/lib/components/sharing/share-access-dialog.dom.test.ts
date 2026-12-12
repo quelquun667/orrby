@@ -1,7 +1,10 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeNavigate, goto } from '$app/navigation';
 import { api } from '#lib/api/index.ts';
 import { ApiError } from '#lib/api/client.ts';
+import type { User } from '#lib/api/types.ts';
+import { session } from '#lib/auth/session.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
 import type { SharesRequest, SharesResponse } from '../../addons/shared/sharing';
 import type { ShareOps } from './model.ts';
@@ -326,5 +329,116 @@ describe('the checklist of a dialog', () => {
 		await settle();
 		expect(dialogs()).toHaveLength(0);
 		expect(document.activeElement).toBe(opener);
+	});
+});
+
+/** A navigation, as SvelteKit's router reports it to beforeNavigate. */
+function navigate(type: string, path: string) {
+	const callback = vi.mocked(beforeNavigate).mock.calls.at(-1)?.[0];
+	if (!callback) throw new Error('the dialog did not register');
+	const cancel = vi.fn();
+	callback({
+		type,
+		from: { url: new URL('http://localhost/a/calendar') },
+		to: { url: new URL(`http://localhost${path}`) },
+		willUnload: false,
+		cancel
+	} as unknown as Parameters<typeof callback>[0]);
+	return cancel;
+}
+
+describe('the back button with a draft (leave guard)', () => {
+	beforeEach(() => {
+		vi.mocked(goto).mockClear();
+		vi.mocked(beforeNavigate).mockClear();
+	});
+
+	it('is held back, and the three buttons ask; Stay keeps the draft and goes nowhere', async () => {
+		const { dialog } = await open();
+		await addLea();
+		const cancel = navigate('popstate', '/files');
+		await settle();
+		expect(cancel).toHaveBeenCalledOnce();
+		expect(guard()).not.toBeNull();
+		button(guard()!, m.leave_stay())!.click();
+		await settle();
+		expect(goto).not.toHaveBeenCalled();
+		expect(sharing()).not.toBeNull();
+		expect(dialog.querySelectorAll('[data-entry]')).toHaveLength(3);
+	});
+
+	it('goes on to where it was going after "Leave without saving", sending nothing', async () => {
+		const { ops } = await open();
+		await addLea();
+		navigate('popstate', '/files');
+		await settle();
+		button(guard()!, m.leave_discard())!.click();
+		await settle();
+		expect(ops.save).not.toHaveBeenCalled();
+		expect(dialogs()).toHaveLength(0);
+		expect(goto).toHaveBeenCalledExactlyOnceWith(new URL('http://localhost/files'));
+	});
+
+	it('goes on after "Save and leave" once the server took the draft', async () => {
+		const { ops } = await open();
+		await addLea();
+		navigate('popstate', '/files');
+		await settle();
+		button(guard()!, m.leave_save())!.click();
+		await settle();
+		expect(ops.save).toHaveBeenCalledTimes(1);
+		expect(goto).toHaveBeenCalledExactlyOnceWith(new URL('http://localhost/files'));
+	});
+
+	it('lets a navigation through when nothing changed, or when the dialog is closed', async () => {
+		await open();
+		expect(navigate('popstate', '/files')).not.toHaveBeenCalled();
+		expect(guard()).toBeNull();
+	});
+
+	it('leaves closing the tab to the browser warning, only while there is a draft', async () => {
+		await open();
+		const warn = () => {
+			const event = new Event('beforeunload', { cancelable: true });
+			window.dispatchEvent(event);
+			return event.defaultPrevented;
+		};
+		expect(warn()).toBe(false);
+		await addLea();
+		expect(navigate('leave', '/files')).not.toHaveBeenCalled();
+		expect(warn()).toBe(true);
+		button(sharing()!, m.action_cancel())!.click();
+		await settle();
+		expect(warn()).toBe(false);
+	});
+});
+
+describe('the field of people', () => {
+	afterEach(() => {
+		session.user = null;
+	});
+
+	it('never offers the owner: one cannot share with oneself', async () => {
+		session.user = {
+			id: 1,
+			username: 'alex',
+			isAdmin: false,
+			source: 'local'
+		} as unknown as User;
+		vi.spyOn(api.teams.access, 'principals').mockResolvedValue({
+			principals: [
+				{ kind: 'user', id: 1, name: 'alex' },
+				{ kind: 'user', id: 9, name: 'lea' }
+			]
+		} as never);
+		await open();
+		const field = document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+		field.focus();
+		field.value = 'le';
+		field.dispatchEvent(new Event('input', { bubbles: true }));
+		await vi.waitFor(() => expect(document.querySelector('[role="option"]')).not.toBeNull());
+		expect(
+			[...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.trim())
+		).toEqual(['lea']);
 	});
 });

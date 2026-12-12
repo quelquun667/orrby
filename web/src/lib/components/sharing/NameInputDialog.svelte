@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { focusFirstControl } from '#lib/components/ui/dialog/focus.ts';
@@ -28,8 +29,10 @@
 	let name = $state('');
 	let busy = $state(false);
 
+	// Only opening the dialog resets the field: a parent that recomputes
+	// `initial` while the person types must not erase what was typed.
 	$effect(() => {
-		if (open) name = initial;
+		if (open) name = untrack(() => initial);
 	});
 
 	async function submit(event: SubmitEvent) {

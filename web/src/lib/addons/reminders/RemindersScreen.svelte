@@ -13,6 +13,7 @@
 	import { session } from '#lib/auth/session.svelte.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Sheet from '#lib/components/ui/sheet/index.ts';
+	import ColumnDrawerHeader from '../shared/ColumnDrawerHeader.svelte';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
@@ -270,7 +271,7 @@
 				{#if !wide.current}
 					<Button variant="secondary" size="sm" onclick={() => (drawer = true)}>
 						<ListsIcon aria-hidden="true" />
-						<span class="max-sm:sr-only">{m.lists_drawer()}</span>
+						<span>{m.lists_drawer()}</span>
 					</Button>
 				{/if}
 				<ExportButton addon="reminders" helpId="reminders-export-help" />
@@ -387,7 +388,8 @@
 											: m.reminders_mark_done({
 													title: shownTitle(r, m.device_untitled())
 												})}
-										class="mt-2 grid size-5 shrink-0 place-items-center rounded-full border-2 {r.done
+										disabled={r.level === 'read'}
+										class="mt-2 grid size-5 shrink-0 place-items-center rounded-full border-2 disabled:cursor-not-allowed disabled:opacity-50 {r.done
 											? 'border-primary bg-primary text-primary-foreground'
 											: late
 												? 'border-destructive'
@@ -475,7 +477,7 @@
 {#if !wide.current}
 	<Sheet.Root bind:open={drawer}>
 		<Sheet.Content side="left" data-slot="lists-drawer">
-			<Sheet.Title class="sr-only">{m.lists_drawer()}</Sheet.Title>
+			<ColumnDrawerHeader title={m.lists_drawer()} />
 			<ListsColumn
 				items={lists}
 				{api}

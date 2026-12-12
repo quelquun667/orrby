@@ -1,6 +1,7 @@
 <script lang="ts">
 	import XIcon from '@lucide/svelte/icons/x';
 	import { tick, untrack } from 'svelte';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { toast } from 'svelte-sonner';
 	import { ApiError } from '#lib/api/client.ts';
 	import type { Principal } from '#lib/api/types.ts';
@@ -34,7 +35,9 @@
 	 * server keeps the dialog open with the reason. The count of people who
 	 * would have access is an administrator's: for anyone else the dialog never
 	 * asks for it and shows no figure (a count is a way to learn who is in a
-	 * group).
+	 * group). The browser's back button and closing the tab go through the same
+	 * guard while there is a draft: the first asks with the three buttons, the
+	 * second shows the browser's own warning.
 	 */
 	let {
 		open = $bindable(false),
@@ -62,6 +65,8 @@
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
 	let leaving = $state(false);
+	/** Where a navigation held back by the guard was going; null for a plain close. */
+	let destination: URL | null = null;
 	let search = $state<{ focus: () => void } | null>(null);
 	let turn = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -108,6 +113,34 @@
 			previewTurn++;
 		};
 	});
+
+	// The back button (or any navigation) with a draft is held back and the
+	// three-button window asks. Closing the tab is the browser's warning.
+	beforeNavigate((navigation) => {
+		if (!open || !dirty || navigation.type === 'leave') return;
+		navigation.cancel();
+		destination = navigation.to?.url ?? null;
+		leaving = true;
+	});
+
+	$effect(() => {
+		if (!open || !dirty) return;
+		const warn = (event: BeforeUnloadEvent) => {
+			event.preventDefault();
+			// Older browsers need a value to show their warning.
+			event.returnValue = '';
+		};
+		window.addEventListener('beforeunload', warn);
+		return () => window.removeEventListener('beforeunload', warn);
+	});
+
+	/** After the guard let the person go: on to the held-back destination, if any. */
+	function goOn() {
+		const target = destination;
+		destination = null;
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- the URL comes from a resolved navigation
+		if (target) void goto(target);
+	}
 
 	/** The count for the draft, 300 ms after the last change, for an administrator. */
 	function schedulePreview() {
@@ -181,13 +214,18 @@
 		if (await save()) {
 			leaving = false;
 			open = false;
-		} else leaving = false;
+			goOn();
+		} else {
+			leaving = false;
+			destination = null;
+		}
 	}
 
 	function leaveWithoutSaving() {
 		leaving = false;
 		draft = saved;
 		open = false;
+		goOn();
 	}
 
 	/**
@@ -257,7 +295,7 @@
 			{:else}
 				<PrincipalSearch
 					bind:this={search}
-					label={m.share_add()}
+					label={m.access_add_placeholder()}
 					disabled={full || busy}
 					exclude={(p) =>
 						draft.some((e) => keyOf(e) === keyOf(p)) ||
@@ -286,7 +324,7 @@
 									{label(entry)}
 									{#if entry.disabled}
 										<span class="font-normal text-muted-foreground">
-											· {m.share_disabled()}
+											· {m.admin_disabled()}
 										</span>
 									{/if}
 									{#if entry.directoryMissing}
@@ -309,8 +347,8 @@
 											)
 										)}
 								>
-									<option value="read">{m.share_level_read()}</option>
-									<option value="edit">{m.share_level_edit()}</option>
+									<option value="read">{m.access_level_read()}</option>
+									<option value="edit">{m.access_level_write()}</option>
 								</select>
 								<Button
 									type="button"
@@ -362,7 +400,14 @@
 	</Dialog.Content>
 </Dialog.Root>
 
-<Dialog.Root bind:open={leaving}>
+<Dialog.Root
+	open={leaving}
+	onOpenChange={(next) => {
+		leaving = next;
+		// "Stay": the held-back navigation is dropped.
+		if (!next) destination = null;
+	}}
+>
 	<Dialog.Content
 		showCloseButton={false}
 		onEscapeKeydown={(event) => busy && event.preventDefault()}

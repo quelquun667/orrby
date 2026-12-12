@@ -168,3 +168,72 @@ describe('a reminder of a list shared to read', () => {
 		expect(offered.join('|')).toContain(mine[0]);
 	});
 });
+
+describe('the done circle of a reminder', () => {
+	beforeEach(() => {
+		api = createMockRemindersApi({ now: () => NOW });
+	});
+
+	const circle = (title: string) =>
+		[...document.querySelectorAll<HTMLButtonElement>('button[role="checkbox"]')].find((b) =>
+			[m.reminders_mark_done({ title }), m.reminders_mark_todo({ title })].includes(
+				b.getAttribute('aria-label') ?? ''
+			)
+		)!;
+
+	it('is off for a reminder of a list shared to read: the server would refuse it', async () => {
+		const [shared] = (await api.listReminders({ listId: 'l3' })).reminders;
+		const [own] = (await api.listReminders({ listId: 'l1' })).reminders;
+		const update = vi.spyOn(api, 'updateReminder');
+		await show();
+		expect(circle(shared.title).disabled).toBe(true);
+		circle(shared.title).click();
+		await settle(5);
+		expect(update).not.toHaveBeenCalled();
+		expect(circle(own.title).disabled).toBe(false);
+		circle(own.title).click();
+		await settle(5);
+		expect(update).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('the list of a reminder that may be moved', () => {
+	it('offers only the lists of the same owner, where the person may add', async () => {
+		const base = createMockRemindersApi({ now: () => NOW });
+		const edit = (r: { listId: string }) =>
+			r.listId === 'l3' ? { level: 'edit' as const } : {};
+		const listOf = (id: string, owner: { id: number; name: string }) => ({
+			id,
+			name: id,
+			legacy: false,
+			colour: 'blue',
+			level: 'edit' as const,
+			owner,
+			hidden: false,
+			myColour: null,
+			ordering: 5,
+			shared: 0
+		});
+		api = {
+			...base,
+			lists: async () => {
+				const { lists } = await base.lists();
+				return {
+					lists: [
+						...lists.map((l) => (l.id === 'l3' ? { ...l, level: 'edit' as const } : l)),
+						listOf('l4', { id: 2, name: 'sam' }),
+						listOf('l5', { id: 3, name: 'kim' })
+					]
+				};
+			},
+			getReminder: async (id) => {
+				const r = await base.getReminder(id);
+				return { ...r, ...edit(r) };
+			}
+		};
+		const [shared] = (await base.listReminders({ listId: 'l3' })).reminders;
+		await show(shared.id);
+		const select = document.querySelector<HTMLSelectElement>('[data-slot="reminder-list"]')!;
+		expect([...select.options].map((o) => o.value)).toEqual(['l3', 'l4']);
+	});
+});

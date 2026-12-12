@@ -150,9 +150,9 @@ describe('the column of calendars', () => {
 		const own = labels(await openMenu('c2'));
 		expect(own).toEqual(
 			expect.arrayContaining([
-				m.calendars_menu_rename(),
-				m.calendars_menu_share(),
-				m.calendars_menu_export(),
+				m.action_rename(),
+				m.share_action(),
+				m.addon_export_button(),
 				m.calendars_menu_delete()
 			])
 		);
@@ -160,11 +160,11 @@ describe('the column of calendars', () => {
 		document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 		await settle();
 		const theirs = labels(await openMenu('c3'));
-		expect(theirs).toContain(m.calendars_menu_hide());
+		expect(theirs).toContain(m.home_block_hide());
 		for (const gone of [
-			m.calendars_menu_rename(),
-			m.calendars_menu_share(),
-			m.calendars_menu_export(),
+			m.action_rename(),
+			m.share_action(),
+			m.addon_export_button(),
 			m.calendars_menu_delete()
 		])
 			expect(theirs).not.toContain(gone);
@@ -173,7 +173,7 @@ describe('the column of calendars', () => {
 	it('hides the export when the server turned it off', async () => {
 		session.canExport = false;
 		await column();
-		expect(labels(await openMenu('c2'))).not.toContain(m.calendars_menu_export());
+		expect(labels(await openMenu('c2'))).not.toContain(m.addon_export_button());
 	});
 
 	it('hides a calendar at once with its box: PUT /view, no Save', async () => {

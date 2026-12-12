@@ -72,6 +72,7 @@
 					add: m.calendars_new,
 					fallback: m.calendars_default_name,
 					max: m.calendars_max,
+					last: m.calendars_last,
 					plain: m.calendars_delete_plain,
 					sharedText: m.calendars_delete_shared
 				}
@@ -81,6 +82,7 @@
 					add: m.lists_new,
 					fallback: m.lists_default_name,
 					max: m.lists_max,
+					last: m.lists_last,
 					plain: m.lists_delete_plain,
 					sharedText: m.lists_delete_shared
 				}
@@ -97,6 +99,8 @@
 
 	const split = $derived(groups(items));
 	const full = $derived(split.mine.length >= MAX_COLLECTIONS);
+	/** The only one of the person: the server refuses to delete it, so the menu does not offer it. */
+	const onlyOne = $derived(split.mine.length === 1);
 	const nameOf = (item: ColumnItem) => displayName(item, T.fallback());
 
 	let creating = $state(false);
@@ -243,7 +247,7 @@
 							renameOpen = true;
 						}}
 					>
-						{m.calendars_menu_rename()}
+						{m.action_rename()}
 					</DropdownMenu.Item>
 					<DropdownMenu.Item
 						class="min-h-9 pointer-coarse:min-h-11"
@@ -252,18 +256,22 @@
 							shareOpen = true;
 						}}
 					>
-						{m.calendars_menu_share()}
+						{m.share_action()}
 					</DropdownMenu.Item>
 					{#if session.canExport}
 						<DropdownMenu.Item
 							class="min-h-9 pointer-coarse:min-h-11"
 							onSelect={() => void exportItem(item)}
 						>
-							{m.calendars_menu_export()}
+							{m.addon_export_button()}
 						</DropdownMenu.Item>
 					{/if}
 					<DropdownMenu.Item
 						class="min-h-9 text-destructive pointer-coarse:min-h-11"
+						disabled={onlyOne}
+						aria-describedby={onlyOne
+							? `collections-last-${kind}-${item.id}`
+							: undefined}
 						onSelect={() => {
 							deleting = item;
 							deleteOpen = true;
@@ -271,12 +279,20 @@
 					>
 						{m.calendars_menu_delete()}
 					</DropdownMenu.Item>
+					{#if onlyOne}
+						<p
+							id="collections-last-{kind}-{item.id}"
+							class="px-2 pb-1 text-xs text-muted-foreground"
+						>
+							{T.last()}
+						</p>
+					{/if}
 				{:else}
 					<DropdownMenu.Item
 						class="min-h-9 pointer-coarse:min-h-11"
 						onSelect={() => void toggle(item, false)}
 					>
-						{m.calendars_menu_hide()}
+						{m.home_block_hide()}
 					</DropdownMenu.Item>
 				{/if}
 			</DropdownMenu.Content>
@@ -285,6 +301,19 @@
 {/snippet}
 
 <div class="grid gap-4 p-3" data-slot="collections-column" data-kind={kind}>
+	{#if onselect}
+		<button
+			type="button"
+			class="min-h-9 rounded-md px-2 text-start text-sm font-medium hover:bg-accent pointer-coarse:min-h-11 {selected ===
+			null
+				? 'bg-primary-soft text-primary-ink'
+				: ''}"
+			aria-current={selected === null ? 'true' : undefined}
+			onclick={() => onselect(null)}
+		>
+			{m.lists_all()}
+		</button>
+	{/if}
 	<section class="grid gap-1" aria-labelledby="collections-mine-{kind}">
 		<h2
 			id="collections-mine-{kind}"
@@ -292,19 +321,6 @@
 		>
 			{T.heading()}
 		</h2>
-		{#if onselect}
-			<button
-				type="button"
-				class="min-h-9 rounded-md px-2 text-start text-sm font-medium hover:bg-accent pointer-coarse:min-h-11 {selected ===
-				null
-					? 'bg-primary-soft text-primary-ink'
-					: ''}"
-				aria-current={selected === null ? 'true' : undefined}
-				onclick={() => onselect(null)}
-			>
-				{m.lists_all()}
-			</button>
-		{/if}
 		<ul class="grid gap-0.5">
 			{#each split.mine as item (item.id)}
 				{@render row(item)}
@@ -342,16 +358,11 @@
 	{/if}
 </div>
 
-<NameInputDialog
-	bind:open={creating}
-	title={T.add()}
-	label={m.calendars_name_label()}
-	onsubmit={create}
-/>
+<NameInputDialog bind:open={creating} title={T.add()} label={m.col_name()} onsubmit={create} />
 <NameInputDialog
 	bind:open={renameOpen}
 	title={m.calendars_rename_title({ name: renaming ? nameOf(renaming) : '' })}
-	label={m.calendars_name_label()}
+	label={m.col_name()}
 	initial={renaming?.name ?? ''}
 	onsubmit={rename}
 />

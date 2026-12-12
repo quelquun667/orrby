@@ -13,6 +13,7 @@
 	import { page } from '$app/state';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Sheet from '#lib/components/ui/sheet/index.ts';
+	import ColumnDrawerHeader from '../shared/ColumnDrawerHeader.svelte';
 	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
 	import { colourOf, hexOf, shownIds } from '../shared/collections.ts';
@@ -526,7 +527,7 @@
 {#if !wide.current}
 	<Sheet.Root bind:open={drawer}>
 		<Sheet.Content side="left" data-slot="calendars-drawer">
-			<Sheet.Title class="sr-only">{m.calendars_drawer()}</Sheet.Title>
+			<ColumnDrawerHeader title={m.calendars_drawer()} />
 			<CalendarsColumn items={calendars} {api} onreload={reload} />
 		</Sheet.Content>
 	</Sheet.Root>
