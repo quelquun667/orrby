@@ -27,9 +27,11 @@ const (
 
 // testEnv is the real router on a temporary database, with a settable clock.
 type testEnv struct {
-	t      *testing.T
-	srv    *Server
-	h      http.Handler
+	t   *testing.T
+	srv *Server
+	h   http.Handler
+	// origin is the Origin of the writes; "" means testOrigin.
+	origin string
 	db     *sql.DB
 	mounts string
 	clock  time.Time
@@ -112,7 +114,11 @@ func (e *testEnv) do(method, target string, body any, opts ...reqOpt) *httptest.
 	}
 	r := httptest.NewRequestWithContext(e.t.Context(), method, target, rd)
 	if method != http.MethodGet && method != http.MethodHead {
-		r.Header.Set("Origin", testOrigin)
+		origin := testOrigin
+		if e.origin != "" {
+			origin = e.origin
+		}
+		r.Header.Set("Origin", origin)
 	}
 	if strings.HasPrefix(target, "/api/v1/setup") {
 		r.Header.Set(setupCodeHeader, e.srv.SetupCode())
@@ -258,4 +264,13 @@ func isCookie(c *http.Cookie, name string) bool {
 		return c.MaxAge >= 0 || !c.Secure
 	}
 	return false
+}
+
+// useBaseURL sets ORRBY_BASE_URL on the test server after New ("" unsets
+// it), and makes the test client send the Origin that goes with it: the
+// origin check reads Orrby's address on each request (#95), so the
+// httptest origin would be refused as cross-origin once an address is set.
+func (e *testEnv) useBaseURL(base string) {
+	e.srv.envBaseURL = base
+	e.origin = base
 }

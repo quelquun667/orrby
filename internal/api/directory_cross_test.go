@@ -49,7 +49,7 @@ func TestLinkedAdminDisabledAccountStaysDisabled(t *testing.T) {
 // the other, from the same address.
 func TestSignInAndSSOLimitersAreIndependent(t *testing.T) {
 	e, _ := newDirEnv(t, &fakeDirectory{verify: dirDown()})
-	e.srv.baseURL = "https://orrby.example"
+	e.useBaseURL("https://orrby.example")
 	const remote = "192.0.2.9:443"
 	limited := 0
 	for i := range 200 {

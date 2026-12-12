@@ -381,6 +381,12 @@ func TestConfirmThroughSSO(t *testing.T) {
 	e, f, _ := newLinkEnv(t)
 	vouch := func(subject string) {
 		f.identity = func(l addon.LoginFinish) (addon.Identity, error) {
+			// The callback ends with the address of its start: the
+			// provider asks for the same one, and the real addon refuses
+			// an empty one (#95's review).
+			if l.RedirectURL == "" || l.RedirectURL != f.started.RedirectURL {
+				t.Errorf("finished with the callback %q, started with %q", l.RedirectURL, f.started.RedirectURL)
+			}
 			// The provider says it signed the person in just now: since
 			// #329's review, an SSO sign-in without it opens unconfirmed
 			// (TestSilentSSOSignInDoesNotConfirm).

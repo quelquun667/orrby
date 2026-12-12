@@ -150,6 +150,10 @@ type Pending struct {
 	// Issuer is the sso addon's issuer at the start: the identity must
 	// come back from exactly this one.
 	Issuer string
+	// RedirectURL is the callback sent to the provider at the start, from
+	// Orrby's address then: the end sends the same one, as the provider
+	// asks, even if the address changed meanwhile (#95).
+	RedirectURL string
 	// LinkUser, when not 0, links the identity to this signed-in account
 	// (the account page, DecideLink) instead of signing in. LinkSession is
 	// SessionPrint of the session that started it, LinkStamp the

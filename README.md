@@ -4,7 +4,7 @@ Lightweight self-hosted cloud: what most people use in Nextcloud, for a fraction
 
 https://github.com/user-attachments/assets/65468474-8a11-4220-a125-022d77e51f47
 
-**v1.7.0**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); from 1.7, an administrator chooses who can use each component (Notes, Calendar, Reminders and the others), by group or by person. [What changed](CHANGELOG.md) · [Upgrade from 1.6.0](docs/upgrade.md#from-160-to-170)
+**v1.7.1**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); 1.7.1 refuses the most used passwords for new account passwords, asks Replace, Keep both or Skip when a move meets a name already there, and uploads folders of small files faster, with the time left and Cancel all. [What changed](CHANGELOG.md) · [Upgrade from 1.7.0](docs/upgrade.md#from-170-to-171)
 
 ## What it does
 
@@ -26,7 +26,7 @@ What Orrby does today:
   - an overview for administrators: the disk, who takes the most room, the quotas near their limit, the refused uploads
   - sign in with Active Directory or LDAP: the people of the groups you choose, administrators from a group, accounts disabled when they leave ([Connect Active Directory or LDAP](docs/directory.md))
   - sign in with single sign-on (OpenID Connect: Entra ID, Keycloak, Authentik…), closed until you choose an access group or email domains ([Sign in with single sign-on (SSO)](docs/sso.md))
-- Back up the whole server in one encrypted file, with a passphrase, from **Administration** > **Backup** or with `orrby backup`, by hand or on a schedule you choose (off by default), and restore it on a new server from the setup wizard ([Back up and restore](docs/backup-restore.md))
+- Back up the whole server in one encrypted file, with a passphrase (or, if you choose, without one), from **Administration** > **Backup** or with `orrby backup`, by hand or on a schedule you choose (off by default), and restore it on a new server from the setup wizard ([Back up and restore](docs/backup-restore.md))
 - Export everything you own in one archive (your personal files, notes, calendar and reminders), protected by a passphrase if you want, and bring it back into this server or another; export and import the file of Notes, Calendar or Reminders ([Export and import your data](docs/export-import.md))
 - Personal API tokens, for a script or for the drive: read only or read and write, with an end date, and never an administrator
 - Several accounts, each with its own space, a trash, and two-step sign-in (a 6-digit code from an app on the phone, and 10 recovery codes; [Accounts and sign-in](docs/accounts.md))
@@ -123,7 +123,7 @@ On a fresh instance, Orrby prints a one-time setup code in its logs (the `setup_
 
 ## Configuration
 
-Orrby is configured with environment variables: `ORRBY_PORT`, `ORRBY_DATA_DIR`, `ORRBY_MOUNTS_DIR`, `ORRBY_BASE_URL`, `ORRBY_TRUSTED_PROXIES` and `ORRBY_HEAVY_JOBS`; for video previews, `ORRBY_TOOLS_LISTEN` (set by the Compose file) or, without Docker, `ORRBY_FFMPEG`. Each one, with its default and an example, is in [docs/configuration.md](docs/configuration.md). With Docker Compose, put them in a `docker-compose.override.yml` next to `docker-compose.yml` ([how](docs/installation.md#set-options)), then run `docker compose up -d` again. Set `ORRBY_BASE_URL` even for an instance that only your home network reaches: without it Orrby answers to any host name, which lets a web page elsewhere pass for it (DNS rebinding, [details](docs/configuration.md#orrby_base_url)). Once it is set, open Orrby through that address only: by another name or address, the login and every change are refused.
+Orrby is configured with environment variables: `ORRBY_PORT`, `ORRBY_DATA_DIR`, `ORRBY_MOUNTS_DIR`, `ORRBY_BASE_URL`, `ORRBY_TRUSTED_PROXIES` and `ORRBY_HEAVY_JOBS`; for video previews, `ORRBY_TOOLS_LISTEN` (set by the Compose file) or, without Docker, `ORRBY_FFMPEG`. Each one, with its default and an example, is in [docs/configuration.md](docs/configuration.md). With Docker Compose, put them in a `docker-compose.override.yml` next to `docker-compose.yml` ([how](docs/installation.md#set-options)), then run `docker compose up -d` again. Set `ORRBY_BASE_URL` even for an instance that only your home network reaches: without it Orrby answers to any host name, which lets a web page elsewhere pass for it (DNS rebinding, [details](docs/configuration.md#orrby_base_url)). Once it is set, open Orrby through that address only: by another name or address, the login and every change are refused. You can also save the address in **Administration** > **Security**; the variable wins ([Orrby's address](docs/configuration.md#orrbys-address)).
 
 ## Components
 
@@ -150,7 +150,7 @@ Who may use the command: the `orrby` command reaches the running Orrby through a
 
 ## Back up, restore, upgrade
 
-**Administration** > **Backup** (or `orrby backup --out <file>`) writes the whole server, encrypted with a passphrase, in one file: the database, the key for the stored secrets (`secret.key`) and the files, thumbnails included. It can also run by itself, every day or every week, into a folder you can put on another disk; the setup wizard of a new server restores it (**Restore a backup**). Everything Orrby keeps is in one data folder (`/data`, the `orrby_data` volume with the Compose file of this repository), and archiving that folder with Orrby stopped still works too. Your `docker-compose.override.yml`, your `.env` and the existing folders are not in it: back them up separately. Back up `secret.key` together with `orrby.db`: without it, the stored secrets (such as S3 credentials) cannot be decrypted and every one of them has to be entered again.
+**Administration** > **Backup** (or `orrby backup --out <file>`) writes the whole server in one file, encrypted with a passphrase (or, if you tick **Back up without a passphrase** or give `--no-passphrase`, not: whoever gets that file reads everything, and an Orrby older than 1.8.0 cannot read it): the database, the key for the stored secrets (`secret.key`) and the files, thumbnails included. It can also run by itself, every day or every week, into a folder you can put on another disk; the setup wizard of a new server restores it (**Restore a backup**). Everything Orrby keeps is in one data folder (`/data`, the `orrby_data` volume with the Compose file of this repository), and archiving that folder with Orrby stopped still works too. Your `docker-compose.override.yml`, your `.env` and the existing folders are not in it: back them up separately. Back up `secret.key` together with `orrby.db`: without it, the stored secrets (such as S3 credentials) cannot be decrypted and every one of them has to be entered again.
 
 - [Files: copy, cut and paste](docs/files.md)
 - [Back up and restore](docs/backup-restore.md), and what to do if `secret.key` is lost

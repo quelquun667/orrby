@@ -638,7 +638,7 @@ func TestAdminBackupHoldReleased(t *testing.T) {
 		job, _ := b.srv.backups.start(backupKindCommand, b.clock)
 		func() {
 			defer func() { _ = recover() }()
-			_, _, _ = b.srv.runBackup(ctx, job, io.Discard, backupPass)
+			_, _, _ = b.srv.runBackup(ctx, job, io.Discard, backupProtect{passphrase: backupPass})
 		}()
 		b.srv.backups.finish(job)
 		cancel()

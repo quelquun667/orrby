@@ -28,7 +28,7 @@ func TestSameOrigin(t *testing.T) {
 		{"base URL, downgrade", "https://files.example", "192.0.2.1:5", "files.example", "", "http://files.example", false},
 	}
 	for _, c := range cases {
-		s := &Server{baseURL: c.base, trusted: trusted}
+		s := &Server{envBaseURL: c.base, trusted: trusted}
 		r := httptest.NewRequestWithContext(t.Context(), "GET", "/api/v1/addons/devices/ws", nil)
 		r.RemoteAddr, r.Host = c.remote, c.host
 		if c.fwd != "" {

@@ -4,6 +4,7 @@ import {
 	api,
 	ApiError,
 	onAddonNotFound,
+	onOriginRefused,
 	onPasswordChangeRequired,
 	type AddedAddon,
 	type LoginChallenge,
@@ -27,6 +28,8 @@ class Session {
 	canCreateLinks = $state(false);
 	/** 1.3: exports are on (GET /auth/me `canExport`); the "Export" buttons hide when false. */
 	canExport = $state(false);
+	/** 1.8: Orrby's address in effect (GET /auth/me `baseUrl`), "" without one; the banner and the CalDAV and WebDAV addresses read it. */
+	baseUrl = $state('');
 	/** 1.2: a newer release is out (GET /auth/me `update`, administrators only), else null. */
 	update = $state.raw<MeUpdate | null>(null);
 	#loading: Promise<void> | null = null;
@@ -59,6 +62,7 @@ class Session {
 			this.addons = [];
 			this.canCreateLinks = false;
 			this.canExport = false;
+			this.baseUrl = '';
 			this.update = null;
 			if (done) {
 				try {
@@ -68,6 +72,7 @@ class Session {
 					this.addons = me.addons ?? [];
 					this.canCreateLinks = me.canCreateLinks === true;
 					this.canExport = me.canExport === true;
+					this.baseUrl = me.baseUrl ?? '';
 					this.update = me.update ?? null;
 				} catch (error) {
 					if (mine !== this.#generation) return void (await this.#latest);
@@ -173,6 +178,7 @@ class Session {
 			this.addons = me.addons ?? [];
 			this.canCreateLinks = me.canCreateLinks === true;
 			this.canExport = me.canExport === true;
+			this.baseUrl = me.baseUrl ?? '';
 			this.update = me.update ?? null;
 		} catch (error) {
 			if (mine !== this.#generation) return this.#superseded();
@@ -198,6 +204,7 @@ class Session {
 			this.addons = [];
 			this.canCreateLinks = false;
 			this.canExport = false;
+			this.baseUrl = '';
 			this.update = null;
 			clearBadges();
 		}
@@ -217,6 +224,7 @@ class Session {
 		this.addons = [];
 		this.canCreateLinks = false;
 		this.canExport = false;
+		this.baseUrl = '';
 		this.update = null;
 		clearBadges();
 	}
@@ -228,6 +236,10 @@ export const session = new Session();
 // account, #78): the menu is read again, at most once every 5 s, once for a burst.
 export const ADDON_GONE_GAP_MS = 5000;
 onAddonNotFound(() => void session.refreshAddonsShared(ADDON_GONE_GAP_MS));
+
+// A change refused as coming from another address than Orrby's (403 `forbidden`, reason `cross_origin`): the address
+// may have been changed from another tab, so read it again (at most every 5 s) for the banner of the app.
+onOriginRefused(() => void session.refreshAddonsShared(ADDON_GONE_GAP_MS));
 
 // A 403 `password_change_required` from any call: the layout leads to Account.
 onPasswordChangeRequired(() => {

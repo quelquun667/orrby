@@ -1,7 +1,9 @@
 // Package serverbackup writes and reads the backup of a whole Orrby server
 // (owner's decision, 2026-12-04, issue #23): one file, encrypted with a
-// passphrase in the age format (internal/agecrypt), that holds a tar stream
-// of, in this order and nothing else:
+// passphrase in the age format (internal/agecrypt), or, on an explicit choice
+// (owner's decision, 2026-12-11, issue #94), an age file whose key is in its
+// header (no protection, but every byte still authenticated before it is
+// used), that holds a tar stream of, in this order and nothing else:
 //
 //	manifest.json   what the backup holds (Manifest)
 //	secret.key      the key of the secret store
@@ -34,6 +36,13 @@ const Ext = ".orrby"
 // of the personal archive.
 const MinPassphrase = 12
 
+// Protection of an archive, in Manifest.Protection: read from the age header,
+// which the manifest must agree with.
+const (
+	ProtectionPassphrase = "passphrase"
+	ProtectionNone       = "none"
+)
+
 // MaxMissing bounds the keys End.Missing lists; End.MissingCount counts them all.
 const MaxMissing = 1000
 
@@ -49,13 +58,16 @@ var (
 	ErrPassphraseTooShort = errors.New("serverbackup: the passphrase is shorter than 12 characters")
 	// ErrPassphrase: the archive does not open with this passphrase.
 	ErrPassphrase = errors.New("serverbackup: wrong passphrase")
+	// ErrPassphraseNeeded: the archive has a passphrase and none was given.
+	ErrPassphraseNeeded = errors.New("serverbackup: this backup needs its passphrase")
 	// ErrNotBackup: not an Orrby server backup, or one this binary cannot
 	// read (another FormatVersion, an entry out of place, a size that
 	// disagrees with the manifest).
 	ErrNotBackup = errors.New("serverbackup: not an Orrby server backup")
 	// ErrIncomplete: the archive ends before end.json.
 	ErrIncomplete = errors.New("serverbackup: the archive ends before its closing record")
-	// ErrTooNew: the backup's schema is newer than this binary knows.
+	// ErrTooNew: the backup's schema is newer than this binary knows, or
+	// its protection is one of a newer Orrby (an unknown orrby- recipient).
 	ErrTooNew = errors.New("serverbackup: the backup comes from a newer version of Orrby")
 	// ErrNoSpace: not enough free space for what must be written.
 	ErrNoSpace = errors.New("serverbackup: not enough free space")
@@ -90,6 +102,12 @@ type Manifest struct {
 	DatabaseBytes int64       `json:"database_bytes"`
 	Mounts        []Mount     `json:"mounts"`
 	Components    []string    `json:"components"`
+	// Protection is ProtectionPassphrase or ProtectionNone. A manifest
+	// without it (Orrby 1.4.0 to 1.7.0) reads as ProtectionPassphrase.
+	Protection string `json:"protection"`
+	// BaseURL is the address of Orrby saved in the copy of the database
+	// (setting base_url), "" without one.
+	BaseURL string `json:"base_url"`
 }
 
 // End is the archive's last entry, end.json.

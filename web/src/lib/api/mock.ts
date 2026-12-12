@@ -13,6 +13,7 @@
 import { mockTasks } from './mock-tasks.ts';
 import { MockLinks, linkPermissionOf, type LinkCaller } from './mock-links.ts';
 import { accountRule, normalizeSetupCode, validateUsername } from '#lib/auth/rules.ts';
+import { addressInvalid, normalizeAddress } from '#lib/admin/address.ts';
 import { mockAccountPassword } from './mock-passwords.ts';
 import { ApiError } from './client.ts';
 import { withConfirmDemo, type ConfirmDemo } from './mock-confirm.ts';
@@ -123,6 +124,8 @@ interface State {
 	linkCreation?: LinkCreationDefault;
 	/** Admin setting `personalExport`; absent in older stored states: on (a personal server). */
 	personalExport?: boolean;
+	/** 1.8: the address saved in Administration > Security (`base_url`); absent: none. */
+	baseUrlSaved?: string;
 	/** 1.2: the check for a new version (mock-updates.ts); absent: the demo's default. */
 	updates?: upd.MockUpdates;
 	/** Addons, favorites (mock-v02.ts); absent in older stored states: the demo. */
@@ -131,6 +134,22 @@ interface State {
 	v02b?: v02b.V02bState;
 	/** Version history (mock-history.ts); written on the first history call of a space. */
 	history?: hist.MockHistory;
+}
+
+/** The address `ORRBY_BASE_URL` gives the `&address=env` demo. */
+const DEMO_ENV_ADDRESS = 'https://files.example.com';
+/** The address the demo saved, for `&address=env` (it takes no effect) and `&address=other`. */
+const DEMO_SAVED_ADDRESS = 'https://drive.example.org';
+
+/** What the mock answers for the address, from its state: ORRBY_BASE_URL wins over the saved address. */
+function addressFields(state: State, demo: MockOptions['demoAddress']) {
+	const fromEnv = demo === 'env';
+	const saved = state.baseUrlSaved ?? (demo === undefined ? '' : DEMO_SAVED_ADDRESS);
+	return {
+		baseUrl: fromEnv ? DEMO_ENV_ADDRESS : saved,
+		baseUrlSaved: saved,
+		baseUrlFromEnv: fromEnv
+	};
 }
 
 /** The overview carries `backup_alert`, read from the backup mock (1.4). */
@@ -184,6 +203,11 @@ export interface MockOptions {
 	 * duplicates and a file still waiting for its hash (mock-v02b.ts).
 	 */
 	demoCleanup?: boolean;
+	/**
+	 * 1.8: Orrby's address, `&address=`: `env` (set by ORRBY_BASE_URL, with another one
+	 * saved here) or `other` (saved, and not the page's: the banner of the app).
+	 */
+	demoAddress?: 'env' | 'other';
 	/** 1.2: the check for a new version, `&update=` (mock-updates.ts). */
 	demoUpdate?: upd.UpdateDemo;
 	/** 1.4: the server backup, `&backup=` (serverbackup/mock.ts). */
@@ -825,6 +849,7 @@ export function createMockApi(options: MockOptions = {}): Api {
 		now,
 		demo: options.demoBackup,
 		restoreDemo: options.demoRestore,
+		baseUrlFromEnv: options.demoAddress === 'env',
 		checkSetupCode: (code) => checkSetupCode(read(), code),
 		requireAdmin: () => void adminUser(read())
 	});
@@ -905,8 +930,24 @@ export function createMockApi(options: MockOptions = {}): Api {
 				homeDiskForQuotaUsers: state.homeDiskForQuotaUsers === true,
 				linkCreation: state.linkCreation ?? 'everyone',
 				updateCheck: upd.updateCheckOn(state.updates, options.demoUpdate),
-				personalExport: state.personalExport !== false
+				personalExport: state.personalExport !== false,
+				...addressFields(state, options.demoAddress)
 			};
+		},
+
+		async setBaseUrl(request) {
+			await delay();
+			const state = read();
+			adminUser(state);
+			if (typeof request.baseUrl !== 'string' || addressInvalid(request.baseUrl)) {
+				throw validation({ baseUrl: 'invalid' });
+			}
+			if (options.demoAddress === 'env') {
+				throw new ApiError(409, 'base_url_from_env', 'ORRBY_BASE_URL is set');
+			}
+			state.baseUrlSaved = normalizeAddress(request.baseUrl);
+			write(state);
+			return addressFields(state, options.demoAddress);
 		},
 
 		async updateAdminSettings(request) {
@@ -941,7 +982,8 @@ export function createMockApi(options: MockOptions = {}): Api {
 				homeDiskForQuotaUsers: state.homeDiskForQuotaUsers === true,
 				linkCreation: state.linkCreation ?? 'everyone',
 				updateCheck: upd.updateCheckOn(state.updates, options.demoUpdate),
-				personalExport: state.personalExport !== false
+				personalExport: state.personalExport !== false,
+				...addressFields(state, options.demoAddress)
 			};
 		},
 
@@ -1270,6 +1312,7 @@ export function createMockApi(options: MockOptions = {}): Api {
 				addons: v02.meAddons(v02State(state)),
 				canCreateLinks: user.linkPermission?.effective === true,
 				canExport: state.personalExport !== false,
+				baseUrl: addressFields(state, options.demoAddress).baseUrl,
 				// #329: only the demo (`demoConfirm`) asks a confirmation (mock-confirm.ts).
 				confirm: { method: 'password', needsCode: false, until: null },
 				// 1.2: only administrators are told (mock-updates.ts).

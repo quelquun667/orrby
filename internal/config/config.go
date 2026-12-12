@@ -222,17 +222,35 @@ func ParseToolsListen(v string) error {
 }
 
 // ParseBaseURL checks ORRBY_BASE_URL: an http or https URL with a host and no
-// path, query or fragment. It returns it without a trailing slash.
+// path, query or fragment. It returns it in the form a browser writes in
+// Origin, which the CSRF check compares it with: no trailing slash, the
+// host rebuilt from its name and a checked port, so that an empty port
+// ("https://x:"), leading zeros (":0443") and the scheme's default port go.
+// A port outside 1 to 65535 and an IPv6 zone ("%eth0") are refused: no
+// browser sends them, and every write would then be refused.
 func ParseBaseURL(v string) (string, error) {
 	u, err := url.Parse(v)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
 		u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
 		return "", fmt.Errorf("ORRBY_BASE_URL must look like https://files.example.com, got %q", v)
 	}
-	host := u.Host
-	// Browsers leave the default port out of Origin: so must the base URL.
-	if (u.Scheme == "https" && u.Port() == "443") || (u.Scheme == "http" && u.Port() == "80") {
-		host = strings.TrimSuffix(host, ":"+u.Port())
+	name := u.Hostname()
+	if name == "" || strings.Contains(name, "%") {
+		return "", fmt.Errorf("ORRBY_BASE_URL must look like https://files.example.com (a host name, no IPv6 zone), got %q", v)
+	}
+	host := name
+	if strings.Contains(name, ":") {
+		host = "[" + name + "]"
+	}
+	if p := u.Port(); p != "" {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 1 || n > 65535 {
+			return "", fmt.Errorf("ORRBY_BASE_URL: the port of %q must be from 1 to 65535", v)
+		}
+		// Browsers leave the default port out of Origin: so must the base URL.
+		if (u.Scheme != "https" || n != 443) && (u.Scheme != "http" || n != 80) {
+			host += ":" + strconv.Itoa(n)
+		}
 	}
 	return u.Scheme + "://" + host, nil
 }

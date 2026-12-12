@@ -496,6 +496,15 @@ export function describeEvent(event: AuditEvent, locale: Locale = getLocale()): 
 
 		case 'setting.update': {
 			const setting = text(d.setting);
+			if (setting === 'base_url') {
+				// Orrby's address (#95): the route has an actor, the rescue command
+				// on the server (`orrby admin reset-address`) has reason "command".
+				const empty = m.journal_value_empty({}, o);
+				const p = { old: text(d.old) || empty, new: text(d.new) || empty };
+				return d.reason === 'command'
+					? m.journal_base_url_cleared_by_command(p, o)
+					: m.journal_base_url_update({ actor, ...p }, o);
+			}
 			return setting
 				? m.journal_setting_update({ actor, setting: settingName(setting, locale) }, o) +
 						change()

@@ -2,9 +2,12 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/netip"
 	"os"
@@ -180,10 +183,14 @@ type fakeOffsite struct {
 	aborts     []string
 	cfg        storage.S3Config
 	opened     int
+	// sums is the SHA-256 (hex) of the size bytes each Put read from
+	// where the file stood, as a real upload would.
+	sums map[string]string
 }
 
 func newFakeOffsite() *fakeOffsite {
-	return &fakeOffsite{objs: map[string]int64{}, putErr: map[string]error{}, removeErr: map[string]error{}}
+	return &fakeOffsite{objs: map[string]int64{}, putErr: map[string]error{}, removeErr: map[string]error{},
+		sums: map[string]string{}}
 }
 
 func (f *fakeOffsite) List(ctx context.Context, _ int) ([]storage.ArchiveObject, bool, error) {
@@ -221,6 +228,11 @@ func (f *fakeOffsite) Put(ctx context.Context, name string, file *os.File, size 
 	if err != nil || info.Size() != size {
 		return fmt.Errorf("fake put: size %d, file %v: %w", size, info, err)
 	}
+	h := sha256.New()
+	if _, err := io.Copy(h, io.LimitReader(file, size)); err != nil {
+		return fmt.Errorf("fake put: read: %w", err)
+	}
+	f.sums[name] = hex.EncodeToString(h.Sum(nil))
 	sent(size)
 	f.objs[name] = size
 	return nil

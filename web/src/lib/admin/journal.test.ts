@@ -35,6 +35,33 @@ function en(e: AuditEvent): string {
 }
 
 describe('the sentence of an event of the journal', () => {
+	it("tells Orrby's address, old and new, and when the command cleared it", () => {
+		const set = event('setting.update', {
+			target: target('setting', 'base_url', 'base_url'),
+			details: { setting: 'base_url', old: '', new: 'https://files.example.com' }
+		});
+		expect(fr(set)).toBe(
+			'alex a modifié l’adresse d’Orrby\u00a0: vide → https://files.example.com'
+		);
+		expect(en(set)).toBe('alex changed Orrby’s address: empty → https://files.example.com');
+		const cleared = event('setting.update', {
+			actor: null,
+			target: target('setting', 'base_url', 'base_url'),
+			details: {
+				setting: 'base_url',
+				old: 'https://files.example.com',
+				new: '',
+				reason: 'command'
+			}
+		});
+		expect(fr(cleared)).toBe(
+			'Adresse d’Orrby\u00a0: https://files.example.com → vide (effacée par la commande)'
+		);
+		expect(en(cleared)).toBe(
+			'Orrby’s address: https://files.example.com → empty (cleared by the command)'
+		);
+	});
+
 	it('reads the settings by their names and the fixes of the review of #290', () => {
 		const rh = target('group', 'RH');
 		const linkRight = { setting: 'link_permission', old: 'default', new: 'forbidden' };

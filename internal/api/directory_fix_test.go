@@ -185,7 +185,7 @@ func TestSSOIssuerIsCheckedByTheCore(t *testing.T) {
 			return addon.Identity{Issuer: c.issuer, Subject: "sub-1", Nonce: l.Nonce, Username: "noa", Allowed: true}, nil
 		}
 		e, _ := newDirEnv(t, f)
-		e.srv.baseURL = "https://orrby.example"
+		e.useBaseURL("https://orrby.example")
 		ck := ssoStartFor(t, e, "/")
 		rec := e.do(http.MethodGet, "/api/v1/auth/sso/callback?code=c&state="+url.QueryEscape(f.started.State), nil, withCookie(ck))
 		failed := rec.Header().Get("Location") == "/login?sso=failed"

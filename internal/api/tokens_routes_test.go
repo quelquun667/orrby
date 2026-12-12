@@ -270,6 +270,8 @@ var tokenRouteDecisions = map[string]bool{
 	"GET /api/v1/admin/backup/archives/{name}": false, // the /admin area: a token never downloads a backup of the folder
 	"PUT /api/v1/admin/backup/offsite":         false, // the /admin area: a token never points the off-site copy elsewhere
 	"POST /api/v1/admin/backup/offsite/run":    false, // the /admin area: a token never starts an off-site copy
+	// Orrby's address (#95): the /admin area, refused to tokens by its prefix.
+	"PUT /api/v1/admin/base-url": false, // the /admin area: a token never changes the address the origin check follows
 	// The restore at setup (#23): no session, no token.
 	"GET /api/v1/setup/restore":              false,
 	"POST /api/v1/setup/restore":             false,

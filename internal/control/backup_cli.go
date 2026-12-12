@@ -1,11 +1,15 @@
 package control
 
-// orrby backup --out <file> [--passphrase-file <file>]: the running Orrby
-// writes a backup of the whole server to file (issue #23), asked through
-// the socket; the command prints its progress, then a summary.
+// orrby backup --out <file> [--passphrase-file <file> | --no-passphrase]:
+// the running Orrby writes a backup of the whole server to file (issue
+// #23), asked through the socket; the command prints its progress, then a
+// summary. --no-passphrase writes it without one: never a question, a
+// warning on stderr.
 //
 // orrby backup check --in <file> [--passphrase-file <file>]: reads and
-// checks a whole backup, without a server and writing nothing.
+// checks a whole backup, without a server and writing nothing. The file's
+// header says first whether it has a passphrase: none is asked for a
+// backup without one.
 //
 // The passphrase is read, in this order, from --passphrase-file, from
 // ORRBY_BACKUP_PASSPHRASE, or asked twice at the terminal without echo
@@ -68,6 +72,8 @@ func parseBackup(args []string) (command, error) {
 			c.help = true
 		case name == "--out" && c.op == OpBackup && c.out == "":
 			c.out, err = valueOf()
+		case a == "--no-passphrase" && c.op == OpBackup && !c.noPass:
+			c.noPass = true
 		case name == "--in" && c.op == opBackupCheck && c.in == "":
 			c.in, err = valueOf()
 		case name == "--passphrase-file" && c.passFile == "":
@@ -147,25 +153,92 @@ func readBackupPassphrase(c command, env Env, twice bool) (string, error) {
 
 // runBackupCommand runs `orrby backup` or `orrby backup check`.
 func runBackupCommand(c command, path string, env Env, lang string) int {
-	pass, err := readBackupPassphrase(c, env, c.op == OpBackup)
+	if c.op == opBackupCheck {
+		return runBackupCheck(c, env, lang)
+	}
+	if c.noPass {
+		getenv := env.Getenv
+		if getenv == nil {
+			getenv = os.Getenv
+		}
+		if c.passFile != "" || getenv(BackupPassphraseEnv) != "" {
+			_, _ = fmt.Fprintln(env.Stderr, bmsg(lang, "no_passphrase_conflict", BackupPassphraseEnv))
+			return ExitUsage
+		}
+		_, _ = fmt.Fprintln(env.Stderr, bmsg(lang, "no_passphrase_warning"))
+		return sendBackup(c, path, env, lang, "")
+	}
+	pass, ok := backupPassphraseOf(c, env, lang, true)
+	if !ok {
+		return ExitFailed
+	}
+	return sendBackup(c, path, env, lang, pass)
+}
+
+// backupPassphraseOf finds the passphrase and checks its length; false
+// once it said why not.
+func backupPassphraseOf(c command, env Env, lang string, twice bool) (string, bool) {
+	pass, err := readBackupPassphrase(c, env, twice)
 	switch {
 	case errors.Is(err, errNoPassphrase):
 		_, _ = fmt.Fprintln(env.Stderr, bmsg(lang, "passphrase_none", BackupPassphraseEnv))
-		return ExitFailed
+		return "", false
 	case errors.Is(err, errPassphraseMismatch):
 		_, _ = fmt.Fprintln(env.Stderr, bmsg(lang, "passphrase_mismatch"))
-		return ExitFailed
+		return "", false
 	case err != nil:
 		_, _ = fmt.Fprintln(env.Stderr, bmsg(lang, "passphrase_unreadable", err))
-		return ExitFailed
+		return "", false
 	}
 	if len([]rune(strings.TrimSpace(pass))) < serverbackup.MinPassphrase {
 		_, _ = fmt.Fprintln(env.Stderr, bmsg(lang, "passphrase_short", serverbackup.MinPassphrase))
-		return ExitFailed
+		return "", false
 	}
-	if c.op == opBackupCheck {
-		return checkBackup(c.in, pass, env, lang)
+	return pass, true
+}
+
+// runBackupCheck reads the header of the file first (serverbackup.Protection,
+// no key derived): a passphrase is asked only when the backup has one.
+func runBackupCheck(c command, env Env, lang string) int {
+	// A file that cannot be opened: the passphrase is asked as before, and
+	// checkBackup says why it cannot be read.
+	prot := serverbackup.ProtectionPassphrase
+	if f, err := os.Open(c.in); err == nil { //nolint:gosec // G304: the file the administrator named
+		prot, err = serverbackup.Protection(f)
+		_ = f.Close()
+		if err != nil {
+			_, _ = fmt.Fprintln(env.Stderr, bmsg(lang, checkErrorKey(err), err))
+			return ExitFailed
+		}
 	}
+	pass := ""
+	if prot != serverbackup.ProtectionNone {
+		var ok bool
+		if pass, ok = backupPassphraseOf(c, env, lang, false); !ok {
+			return ExitFailed
+		}
+	}
+	return checkBackup(c.in, pass, env, lang)
+}
+
+// checkErrorKey is the message of a backup check's error.
+func checkErrorKey(err error) string {
+	switch {
+	case errors.Is(err, serverbackup.ErrPassphrase):
+		return "check_passphrase"
+	case errors.Is(err, serverbackup.ErrIncomplete):
+		return "check_incomplete"
+	case errors.Is(err, serverbackup.ErrTooNew):
+		return "check_too_new"
+	case errors.Is(err, serverbackup.ErrNotBackup):
+		return "check_not_backup"
+	}
+	return "check_failed"
+}
+
+// sendBackup asks the running Orrby for the backup ("" and c.noPass:
+// without a passphrase) and prints its progress, then its summary.
+func sendBackup(c command, path string, env Env, lang, pass string) int {
 	conn, code := dial(path, env, lang)
 	if code == ExitNotRunning {
 		_, _ = fmt.Fprintln(env.Stderr, bmsg(lang, "not_running"))
@@ -176,7 +249,7 @@ func runBackupCommand(c command, path string, env Env, lang string) int {
 	}
 	defer func() { _ = conn.Close() }()
 	//nolint:gosec // G117: the passphrase goes to the local socket only
-	if err := json.NewEncoder(conn).Encode(Request{V: Version, Op: OpBackup, Out: c.out, Passphrase: pass}); err != nil {
+	if err := json.NewEncoder(conn).Encode(Request{V: Version, Op: OpBackup, Out: c.out, Passphrase: pass, NoPassphrase: c.noPass}); err != nil {
 		_, _ = fmt.Fprintln(env.Stderr, msg(lang, "unreachable", path, err))
 		return ExitFailed
 	}
@@ -224,16 +297,7 @@ func checkBackup(path, pass string, env Env, lang string) int {
 		}
 	})
 	if err != nil {
-		key := "check_failed"
-		switch {
-		case errors.Is(err, serverbackup.ErrPassphrase):
-			key = "check_passphrase"
-		case errors.Is(err, serverbackup.ErrIncomplete):
-			key = "check_incomplete"
-		case errors.Is(err, serverbackup.ErrNotBackup):
-			key = "check_not_backup"
-		}
-		_, _ = fmt.Fprintln(env.Stderr, bmsg(lang, key, err))
+		_, _ = fmt.Fprintln(env.Stderr, bmsg(lang, checkErrorKey(err), err))
 		return ExitFailed
 	}
 	printSummary(env.Stdout, lang, path, &m, end)
@@ -253,6 +317,9 @@ func printSummary(w io.Writer, lang, file string, m *serverbackup.Manifest, end 
 	if m != nil {
 		_, _ = fmt.Fprintln(w, bmsg(lang, "summary_manifest", m.OrrbyVersion, m.Schema,
 			m.CreatedAt.UTC().Format(time.RFC3339), m.Accounts, m.Spaces, m.Storage.Kind))
+		if m.Protection == serverbackup.ProtectionNone {
+			_, _ = fmt.Fprintln(w, bmsg(lang, "summary_no_passphrase"))
+		}
 	}
 	_, _ = fmt.Fprintln(w, bmsg(lang, "summary_objects", end.Objects, end.ObjectBytes))
 	if end.MissingCount > 0 {
@@ -265,48 +332,56 @@ func printSummary(w io.Writer, lang, file string, m *serverbackup.Manifest, end 
 //nolint:misspell,gosec // French messages; G101: texts about a passphrase, not credentials
 var backupMessages = map[string]map[string]string{
 	"en": {
-		"passphrase_prompt":     "Passphrase of the backup: ",
-		"passphrase_again":      "The same passphrase again: ",
-		"passphrase_none":       "No passphrase: give --passphrase-file <file>, set %s, or run the command in a terminal. Nothing was written.",
-		"passphrase_mismatch":   "The two passphrases differ. Nothing was written.",
-		"passphrase_unreadable": "The passphrase could not be read: %v",
-		"passphrase_short":      "The passphrase must have at least %d characters. A short sentence works well.",
-		"not_running":           "Orrby is not running: orrby backup asks the running server to write the backup. Start Orrby first.",
-		"failed":                "The backup failed: %s",
-		"progress_step":         "Step: %s",
-		"progress_objects":      "Files: %d of %d (%d of %d bytes)",
-		"summary_file":          "Backup: %s",
-		"summary_manifest":      "Orrby %s, schema %d, made %s: %d accounts, %d spaces, storage %s",
-		"summary_objects":       "%d objects, %d bytes",
-		"summary_missing":       "Warning: %d objects the database names were missing from the storage (listed in the backup's end.json).",
-		"open_failed":           "Cannot open %s: %v",
-		"check_failed":          "The backup is not valid: %v",
-		"check_passphrase":      "The passphrase does not open this backup (%v).",
-		"check_incomplete":      "The backup is incomplete: it ends before its closing record (%v).",
-		"check_not_backup":      "This is not an Orrby server backup, or one this version cannot read (%v).",
-		"check_ok":              "The backup is complete and readable.",
+		"passphrase_prompt":      "Passphrase of the backup: ",
+		"passphrase_again":       "The same passphrase again: ",
+		"passphrase_none":        "No passphrase: give --passphrase-file <file>, set %s, or run the command in a terminal. Nothing was written.",
+		"passphrase_mismatch":    "The two passphrases differ. Nothing was written.",
+		"passphrase_unreadable":  "The passphrase could not be read: %v",
+		"passphrase_short":       "The passphrase must have at least %d characters. A short sentence works well.",
+		"not_running":            "Orrby is not running: orrby backup asks the running server to write the backup. Start Orrby first.",
+		"failed":                 "The backup failed: %s",
+		"progress_step":          "Step: %s",
+		"progress_objects":       "Files: %d of %d (%d of %d bytes)",
+		"summary_file":           "Backup: %s",
+		"summary_manifest":       "Orrby %s, schema %d, made %s: %d accounts, %d spaces, storage %s",
+		"summary_objects":        "%d objects, %d bytes",
+		"summary_missing":        "Warning: %d objects the database names were missing from the storage (listed in the backup's end.json).",
+		"open_failed":            "Cannot open %s: %v",
+		"check_failed":           "The backup is not valid: %v",
+		"check_passphrase":       "The passphrase does not open this backup (%v).",
+		"check_incomplete":       "The backup is incomplete: it ends before its closing record (%v).",
+		"check_not_backup":       "This is not an Orrby server backup, or one this version cannot read (%v).",
+		"check_ok":               "The backup is complete and readable.",
+		"check_too_new":          "This backup comes from a newer version of Orrby: install that version to read it (%v).",
+		"summary_no_passphrase":  "Without a passphrase: anyone who has this file reads everything in it.",
+		"no_passphrase_conflict": "--no-passphrase cannot go with --passphrase-file or %s: choose one. Nothing was written.",
+		"no_passphrase_warning":  "Warning: this backup has no passphrase. It holds the database and secret.key in the clear: anyone who gets the file reads everything (files, accounts, two-step secrets, S3 keys). Keep it where you would keep your passwords.",
 	},
 	"fr": {
-		"passphrase_prompt":     "Phrase de passe de la sauvegarde : ",
-		"passphrase_again":      "La même phrase de passe, encore une fois : ",
-		"passphrase_none":       "Aucune phrase de passe : donnez --passphrase-file <fichier>, réglez %s, ou lancez la commande dans un terminal. Rien n’a été écrit.",
-		"passphrase_mismatch":   "Les deux phrases de passe diffèrent. Rien n’a été écrit.",
-		"passphrase_unreadable": "Impossible de lire la phrase de passe : %v",
-		"passphrase_short":      "La phrase de passe doit compter au moins %d caractères. Une courte phrase convient bien.",
-		"not_running":           "Orrby ne tourne pas : orrby backup demande au serveur en marche d’écrire la sauvegarde. Démarrez d’abord Orrby.",
-		"failed":                "La sauvegarde a échoué : %s",
-		"progress_step":         "Étape : %s",
-		"progress_objects":      "Fichiers : %d sur %d (%d sur %d octets)",
-		"summary_file":          "Sauvegarde : %s",
-		"summary_manifest":      "Orrby %s, schéma %d, faite le %s : %d comptes, %d espaces, stockage %s",
-		"summary_objects":       "%d objets, %d octets",
-		"summary_missing":       "Attention : %d objets nommés par la base manquaient au stockage (listés dans le end.json de la sauvegarde).",
-		"open_failed":           "Impossible d’ouvrir %s : %v",
-		"check_failed":          "La sauvegarde n’est pas valide : %v",
-		"check_passphrase":      "La phrase de passe n’ouvre pas cette sauvegarde (%v).",
-		"check_incomplete":      "La sauvegarde est incomplète : elle s’arrête avant son enregistrement de fin (%v).",
-		"check_not_backup":      "Ce n’est pas une sauvegarde de serveur Orrby, ou cette version ne sait pas la lire (%v).",
-		"check_ok":              "La sauvegarde est complète et lisible.",
+		"passphrase_prompt":      "Phrase de passe de la sauvegarde : ",
+		"passphrase_again":       "La même phrase de passe, encore une fois : ",
+		"passphrase_none":        "Aucune phrase de passe : donnez --passphrase-file <fichier>, réglez %s, ou lancez la commande dans un terminal. Rien n’a été écrit.",
+		"passphrase_mismatch":    "Les deux phrases de passe diffèrent. Rien n’a été écrit.",
+		"passphrase_unreadable":  "Impossible de lire la phrase de passe : %v",
+		"passphrase_short":       "La phrase de passe doit compter au moins %d caractères. Une courte phrase convient bien.",
+		"not_running":            "Orrby ne tourne pas : orrby backup demande au serveur en marche d’écrire la sauvegarde. Démarrez d’abord Orrby.",
+		"failed":                 "La sauvegarde a échoué : %s",
+		"progress_step":          "Étape : %s",
+		"progress_objects":       "Fichiers : %d sur %d (%d sur %d octets)",
+		"summary_file":           "Sauvegarde : %s",
+		"summary_manifest":       "Orrby %s, schéma %d, faite le %s : %d comptes, %d espaces, stockage %s",
+		"summary_objects":        "%d objets, %d octets",
+		"summary_missing":        "Attention : %d objets nommés par la base manquaient au stockage (listés dans le end.json de la sauvegarde).",
+		"open_failed":            "Impossible d’ouvrir %s : %v",
+		"check_failed":           "La sauvegarde n’est pas valide : %v",
+		"check_passphrase":       "La phrase de passe n’ouvre pas cette sauvegarde (%v).",
+		"check_incomplete":       "La sauvegarde est incomplète : elle s’arrête avant son enregistrement de fin (%v).",
+		"check_not_backup":       "Ce n’est pas une sauvegarde de serveur Orrby, ou cette version ne sait pas la lire (%v).",
+		"check_ok":               "La sauvegarde est complète et lisible.",
+		"check_too_new":          "Cette sauvegarde vient d’une version plus récente d’Orrby : installez cette version pour la lire (%v).",
+		"summary_no_passphrase":  "Sans phrase de passe : quiconque a ce fichier lit tout ce qu’il contient.",
+		"no_passphrase_conflict": "--no-passphrase ne va pas avec --passphrase-file ni avec %s : choisissez l’un ou l’autre. Rien n’a été écrit.",
+		"no_passphrase_warning":  "Attention : cette sauvegarde n’a pas de phrase de passe. Elle contient la base et secret.key en clair : quiconque obtient le fichier lit tout (fichiers, comptes, secrets de double authentification, clés S3). Gardez-la là où vous garderiez vos mots de passe.",
 	},
 }
 

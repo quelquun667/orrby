@@ -736,5 +736,5 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, meJSON{User: user, Addons: addons, CanExport: canExport,
 		CanCreateLinks: user.LinkPermission != nil && user.LinkPermission.Effective,
 		Confirm:        confirmStateOf(how, sess.confirmedAt, s.now()),
-		Update:         upd})
+		Update:         upd, BaseURL: s.baseURL()})
 }
