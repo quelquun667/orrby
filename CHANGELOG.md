@@ -10,31 +10,40 @@ published.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-12
+
+Copy, cut and paste in the explorer and on the server, a server backup
+without a passphrase, and Orrby's address in Administration. No migration:
+the schema stays at 40, so going back to 1.7.1 needs only the image
+([Upgrade from 1.7.1](docs/upgrade.md#from-171-to-180)).
+
 ### New
 
 - **A server backup without a passphrase.** A passphrase is still advised, but **Back up without a passphrase** (and `orrby backup --no-passphrase`) writes a file you can restore without remembering anything. It holds the database and `secret.key` in the clear, so anyone who gets it reads everything: the page, the list of backups and the Journal say so. The restore wizard skips the passphrase step for such a file. In the automatic backup, choosing it erases the saved passphrase; a client of an older version that saves the schedule without the new field goes back to a passphrase. An Orrby older than 1.8.0 cannot read such a file (it calls it damaged): restore it with 1.8.0 or later.
 - **Orrby's address in Administration.** Administration > Security now has **Orrby's address**: the address you open Orrby at, which single sign-on, secure cookies and share links need. It used to be set only with `ORRBY_BASE_URL`, which still wins when set. A change takes effect at once, after a confirmation that says who may have to sign in again. If the address is wrong, `orrby admin reset-address` on the server clears it. A restored backup keeps its address, unless the restore wizard is told to use the page's. Share links already sent keep the address they were sent with, and the return address of single sign-on has to be changed at the provider by hand.
-- **Copy on the server**: files and folders, with all they hold, are copied
-  into a folder you may write to, in any space (`POST /api/v1/nodes/copy`).
-  The copy counts in the used space and is refused beyond the quota; a name
-  already there asks the same question as a move (in a drop-only folder it
-  asks nothing: "name (2)"). Up to 100 files and 128 MiB it is made at once;
-  a larger one runs as a task in Activity and can be cancelled. A copy that
-  is cancelled or fails keeps what it already copied, and Activity says how
-  many out of how many, and where. A restart of Orrby stops a copy made of
-  several batches ("Retry" copies everything again); a copy not yet started
-  starts again by itself. The storage copies the bytes itself when it can
-  (an S3 service without Orrby downloading them); in a mounted space, each
+- **Copy on the server** (`POST /api/v1/nodes/copy`): files and folders, with
+  all they hold, into any folder you may write to, in any space. The copy
+  counts in the used space and is refused beyond the quota; a name already
+  there asks the same question as a move ("name (2)" without a question in a
+  drop-only folder). Up to 100 files and 128 MiB it is made at once; a larger
+  copy runs as a task in Activity and can be cancelled. A copy cancelled or
+  failed keeps what it copied, and Activity says how much and where. A
+  restart stops a copy of several batches (**Retry** copies it all again) and
+  starts again one not yet started. The storage copies the bytes itself when
+  it can (on S3, without Orrby downloading them); in a mounted space each
   copied folder appears on the disk whole. Links, favorites and rights stay
-  with the original. No database change.
+  with the original.
 - **Copy, Cut and Paste in the explorer** ([Files: copy, cut and paste](docs/files.md)):
-  Ctrl+C, Ctrl+X and Ctrl+V, the Menu key and Shift+F10, and a right click
-  with a menu for an item and a menu for the empty space (New folder, Upload,
-  Paste, Select all, Refresh). On a phone, a long press and a **Paste here**
-  bar. Ctrl+V also sends files copied on the computer, and screenshots
+  Ctrl+C, Ctrl+X, Ctrl+V, the Menu key and Shift+F10, and a right click with
+  a menu for an item or for the empty space (New folder, Upload, Paste,
+  Select all, Refresh). On a phone, a long press and a **Paste here** bar.
+  Ctrl+V also sends files and screenshots copied on the computer
   ("Screenshot 2026-12-11 14-05-33.png"); folders do not paste, and the page
   says so. Cut and Paste between two spaces is refused, with a **Copy here**
   button.
+- **A new page fades in.** After a change of page, the page appears in a
+  fade of 120 ms instead of jumping into place; nothing waits for it and no
+  click is delayed. There is no fade when the system asks for reduced motion.
 
 ### Fixed
 
@@ -50,6 +59,10 @@ published.
   goes back on the disk, and so does the item a **Replace** sent to the
   trash (in a move, an upload or a copy); if even that fails, the log says
   where the file is.
+- **The Activity panel no longer covers Save.** On a page with unsaved
+  changes, the panel at the bottom right hid the **Save** button of the bar
+  for as long as it showed tasks or uploads, finished ones included. It now
+  moves above the bar while the bar shows.
 
 ### Changed
 
@@ -979,7 +992,8 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.7.1...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/quelquun667/orrby/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/quelquun667/orrby/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/quelquun667/orrby/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/quelquun667/orrby/compare/v1.5.0...v1.6.0
