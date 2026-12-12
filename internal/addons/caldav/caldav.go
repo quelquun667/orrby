@@ -4,8 +4,10 @@
 //
 // It keeps nothing: no table, no task, nothing in memory between two
 // requests. The collections are those of Host.CalendarSync, read again at
-// each request, so that a collection whose addon was removed disappears at
-// once. The texts, revisions, sync tokens and traces of deletions live in
+// each request, so that a collection whose addon was removed, or whose
+// share was taken back, disappears at once. Since 1.9.0 a person has
+// several calendars and lists, theirs and those shared with them: each is
+// a collection of its own, named by its key (paths.go). The texts, revisions, sync tokens and traces of deletions live in
 // the Calendar's and the Reminders' own tables.
 //
 // The core lets a request in only with the account's username and an API
@@ -24,6 +26,8 @@ import (
 	"time"
 
 	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/addon/calobj"
+	"github.com/quelquun667/orrby/internal/addonshare"
 )
 
 // ID is the addon's id.
@@ -167,13 +171,28 @@ type call struct {
 	who addon.Account
 	t   target
 	src addon.SyncSource // a collection or an item: its collection's source
+	// col is the target's collection, with the person's level, once open
+	// read it (opened).
+	col    addon.SyncCollection
+	opened bool
 	w   http.ResponseWriter
 	r   *http.Request
 }
 
-// key names the target's collection to its source: until the collections
-// of 1.9.0, the path's segment, "events" or "reminders".
-func (c *call) key() string { return string(c.t.coll) }
+// key names the target's collection to its source: the path's segment,
+// "events", "reminders", "e-<id>" or "t-<id>".
+func (c *call) key() string { return c.t.key }
+
+// collHref and itemHref are the addresses of the call's collection and of
+// its item ("" when the target is not an item).
+func (c *call) collHref() string { return collectionHref(c.t.owner, c.t.key) }
+
+func (c *call) itemHref() string {
+	if c.t.kind != targetItem {
+		return ""
+	}
+	return c.t.href()
+}
 
 func (a *Addon) serve(w http.ResponseWriter, r *http.Request) {
 	h := a.running()
@@ -206,7 +225,7 @@ func (a *Addon) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	c := &call{h: h, who: who, t: t, w: w, r: r}
 	if t.kind == targetCollection || t.kind == targetItem {
-		src, err := sourceOf(r.Context(), h, who.ID, t.coll)
+		src, err := sourceOf(r.Context(), h, who.ID, t.syncKind())
 		if err != nil {
 			h.Logger().ErrorContext(r.Context(), "caldav: the collections of an account", "error", err.Error())
 			writeError(w, errInternal)
@@ -281,6 +300,46 @@ func sourceOf(ctx context.Context, h addon.Host, owner addon.UserID, kind addon.
 	return nil, nil
 }
 
+// load reads the call's collection and the person's level (1.9.0), once:
+// at each request, so that a share taken back or lowered counts at the next
+// one; after the request's XML is read, so that a hostile body costs no
+// read of a source. A key the person may not see is addon.ErrSyncNotFound.
+func (c *call) load() error {
+	if c.opened {
+		return nil
+	}
+	col, err := c.src.Collection(c.r.Context(), c.who.ID, c.t.key)
+	if err != nil {
+		return err
+	}
+	if !oneAddress(c.t.key, col) {
+		return addon.ErrSyncNotFound
+	}
+	c.col, c.opened = col, true
+	return nil
+}
+
+// open is load, answering its error: false when it did.
+func (c *call) open() bool {
+	if err := c.load(); err != nil {
+		c.fail(err, false)
+		return false
+	}
+	return true
+}
+
+// oneAddress reports whether col, read under key, is served there: one's
+// own collection of before 1.9.0 only under "events" or "reminders", never
+// also under "e-<id>" or "t-<id>", so that a device never shows it twice.
+// Its token names it by the kind ("events"), whatever key asked. Pure.
+func oneAddress(key string, col addon.SyncCollection) bool {
+	if key == string(addon.SyncEvents) || key == string(addon.SyncReminders) || col.Level != addonshare.Owner {
+		return true
+	}
+	k, _, _, _, ok := calobj.ParseToken(col.Token)
+	return !ok || (k != string(addon.SyncEvents) && k != string(addon.SyncReminders))
+}
+
 // fail answers err, a refusal or an error of a source, unless the answer
 // already started: then the connection is cut, so that a client never takes
 // a cut multistatus for a whole one.
@@ -295,7 +354,7 @@ func (c *call) fail(err error, started bool) {
 	if c.r.Context().Err() != nil {
 		return
 	}
-	if e := asDAVError(err, collectionHref(c.t.owner, c.t.coll)); e != nil {
+	if e := asDAVError(err, c.collHref(), c.itemHref()); e != nil {
 		writeError(c.w, e)
 		return
 	}

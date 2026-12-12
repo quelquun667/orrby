@@ -17,7 +17,21 @@ type davError struct {
 	status  int
 	code    string
 	element string // "{DAV:}propfind-finite-depth"; "" for none
-	href    string // no-uid-conflict: the address of the other resource
+	href    string // no-uid-conflict: the address of the other resource; need-privileges: the resource
+	// privilege is the privilege a need-privileges refusal names: "bind",
+	// "write-content" or "unbind" (1.9.0).
+	privilege string
+}
+
+// needPrivileges is the element of a write refused below Edit (RFC 3744
+// section 7.1.1).
+const needPrivileges = "{DAV:}need-privileges"
+
+// readOnly refuses a write to a person below Edit: 403 need-privileges,
+// naming the resource whose privilege is missing (the collection for bind
+// and unbind, the item for write-content).
+func readOnly(privilege, href string) *davError {
+	return &davError{status: http.StatusForbidden, code: "caldav_read_only", element: needPrivileges, href: href, privilege: privilege}
 }
 
 func (e *davError) Error() string { return "caldav: " + e.code }
@@ -49,12 +63,15 @@ var (
 	errSyncToken       = refusal(http.StatusForbidden, "caldav_valid_sync_token", "{DAV:}valid-sync-token")
 	errWrongType       = refusal(http.StatusForbidden, "caldav_wrong_type", "{"+nsCalDAV+"}supported-calendar-data")
 	errResourceTooBig  = refusal(http.StatusRequestEntityTooLarge, "caldav_resource_too_large", "{"+nsCalDAV+"}max-resource-size")
+	errNotOwner        = refusal(http.StatusForbidden, "caldav_not_owner", "")
 )
 
 // asDAVError converts what a source or calobj.Parse returned into the
 // refusal to answer, nil for any other error. collection is the address of
-// the collection, which a no-uid-conflict's href is in.
-func asDAVError(err error, collection string) *davError {
+// the collection, which a no-uid-conflict's href is in; item is the address
+// of the item asked ("" for none), which a need-privileges write-content
+// names.
+func asDAVError(err error, collection, item string) *davError {
 	var (
 		de *davError
 		se *addon.SyncError
@@ -64,9 +81,9 @@ func asDAVError(err error, collection string) *davError {
 	case errors.As(err, &de):
 		return de
 	case errors.As(err, &se):
-		return fromFields(se.Status, se.Code, se.Element, se.Href, collection)
+		return fromFields(refused{se.Status, se.Code, se.Element, se.Href, se.Privilege}, collection, item)
 	case errors.As(err, &re):
-		return fromFields(re.Status, re.Code, re.Element, re.Href, collection)
+		return fromFields(refused{re.Status, re.Code, re.Element, re.Href, re.Privilege}, collection, item)
 	case errors.Is(err, addon.ErrSyncNotFound):
 		return errNotFound
 	case errors.Is(err, addon.ErrStopped):
@@ -75,19 +92,45 @@ func asDAVError(err error, collection string) *davError {
 		return errStopped
 	case errors.Is(err, addon.ErrSyncTokenInvalid):
 		return errSyncToken
+	case errors.Is(err, addon.ErrSyncNameRefused):
+		// The plan refuses a name to anyone but the owner first; this is a
+		// share changed between the two.
+		return errNotOwner
 	}
 	return nil
 }
 
-func fromFields(status int, code, element, name, collection string) *davError {
-	if status < 400 || status > 599 || code == "" {
+// refused is the fields addon.SyncError and calobj.Refusal share.
+type refused struct {
+	status                         int
+	code, element, name, privilege string
+}
+
+func fromFields(f refused, collection, item string) *davError {
+	if f.status < 400 || f.status > 599 || f.code == "" {
 		return nil
 	}
-	e := &davError{status: status, code: code, element: element}
-	if name != "" {
-		e.href = collection + escapeSegment(name)
+	e := &davError{status: f.status, code: f.code, element: f.element}
+	switch {
+	case f.element == needPrivileges:
+		e.privilege, e.href = f.privilege, collection
+		if f.privilege == "write-content" && item != "" {
+			e.href = item
+		}
+	case f.name != "":
+		e.href = collection + escapeSegment(f.name)
 	}
 	return e
+}
+
+// privilegeName is the privilege a need-privileges names: one of those a
+// write misses, write for any other. Pure.
+func privilegeName(p string) string {
+	switch p {
+	case "bind", "write-content", "unbind":
+		return p
+	}
+	return "write"
 }
 
 // writeError answers e as RFC 4918 section 8.7 says: a DAV:error body with
@@ -96,7 +139,10 @@ func writeError(w http.ResponseWriter, e *davError) {
 	var b strings.Builder
 	b.WriteString(xmlHeader)
 	b.WriteString(`<D:error xmlns:D="DAV:" xmlns:C="` + nsCalDAV + `" xmlns:O="` + nsOrrby + `">`)
-	if ns, local, ok := splitClark(e.element); ok {
+	if e.element == needPrivileges {
+		b.WriteString("<D:need-privileges><D:resource>" + href(e.href) + "<D:privilege><D:" + privilegeName(e.privilege) +
+			"/></D:privilege></D:resource></D:need-privileges>")
+	} else if ns, local, ok := splitClark(e.element); ok {
 		name, decl := qname(ns, local)
 		b.WriteString("<" + name + decl)
 		if e.href != "" {
