@@ -59,6 +59,10 @@ the schema stays at 40, so going back to 1.7.1 needs only the image
   goes back on the disk, and so does the item a **Replace** sent to the
   trash (in a move, an upload or a copy); if even that fails, the log says
   where the file is.
+- **The Activity panel no longer covers Save.** On a page with unsaved
+  changes, the panel at the bottom right hid the **Save** button of the bar
+  for as long as it showed tasks or uploads, finished ones included. It now
+  moves above the bar while the bar shows.
 
 ### Changed
 
