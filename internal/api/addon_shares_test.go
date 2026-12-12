@@ -413,12 +413,9 @@ func TestListPrincipalsToShare(t *testing.T) {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	list := func() *http.Response {
-		return e.do(http.MethodGet, "/api/v1/principals?q=", nil, withCookie(samC)).Result()
-	}
 	want := func(name string, code int) {
 		t.Helper()
-		if got := list().StatusCode; got != code {
+		if got := e.do(http.MethodGet, "/api/v1/principals?q=", nil, withCookie(samC)).Code; got != code {
 			t.Errorf("%s: %d, want %d", name, got, code)
 		}
 	}
