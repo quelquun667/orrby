@@ -867,6 +867,47 @@ func (m *MountedSpace) Restore(_ context.Context, trashed Ref, dir Ref, name str
 	return Ref{Path: rel, Dir: trashed.Dir}, nil
 }
 
+// Retrash moves the item at ref back to trashed, where a Restore took it
+// from, without replacing. .trash/<batch> is made again when the Restore
+// removed it as empty; the folders below it were left in place.
+func (m *MountedSpace) Retrash(_ context.Context, ref Ref, trashed Ref) error {
+	if err := m.writable(); err != nil {
+		return err
+	}
+	if _, err := CleanTrashRel(trashed.Path); err != nil {
+		return err
+	}
+	parent, base, err := split(ref.Path)
+	if err != nil {
+		return err
+	}
+	parts := strings.Split(trashed.Path, "/")
+	r, err := m.openRoot()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = r.Close() }()
+	d, err := m.openDir(r, parent)
+	if err != nil {
+		return mapErr(err, false)
+	}
+	defer func() { _ = d.Close() }()
+	td, err := m.openTrash(r, parts[1], true)
+	if err != nil {
+		return mapErr(err, true)
+	}
+	for _, p := range parts[2 : len(parts)-1] {
+		next, err := openDirAt(td, p)
+		_ = td.Close()
+		if err != nil {
+			return mapErr(err, false)
+		}
+		td = next
+	}
+	defer func() { _ = td.Close() }()
+	return mapErr(renameNoReplace(d, base, td, parts[len(parts)-1]), true)
+}
+
 // Delete removes an item for good, a folder with what is inside. A trashed
 // item (a .trash/... ref) is removed from the trash.
 func (m *MountedSpace) Delete(_ context.Context, ref Ref) error {

@@ -88,6 +88,9 @@ func (ManagedSpace) Restore(_ context.Context, trashed Ref, _ Ref, _ string) (Re
 	return trashed, nil
 }
 
+// Retrash has nothing to do.
+func (ManagedSpace) Retrash(context.Context, Ref, Ref) error { return nil }
+
 // Delete deletes a file's blob. The routes go through pending_blob_deletes
 // (files.go) so that a crash or a storage that is down leaves nothing behind.
 func (m ManagedSpace) Delete(ctx context.Context, ref Ref) error {

@@ -196,6 +196,14 @@ func (f *fakeSpace) Restore(_ context.Context, trashed, dir space.Ref, name stri
 	return f.move(trashed.Path, rel, trashed.Dir)
 }
 
+func (f *fakeSpace) Retrash(_ context.Context, r, trashed space.Ref) error {
+	if err := f.root.MkdirAll(filepath.Dir(trashed.Path), 0o750); err != nil {
+		return fsErr(err)
+	}
+	_, err := f.move(r.Path, trashed.Path, r.Dir)
+	return err
+}
+
 func (f *fakeSpace) Delete(_ context.Context, r space.Ref) error {
 	if f.rofs {
 		return space.ErrReadOnlyFS
