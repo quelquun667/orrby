@@ -196,10 +196,23 @@ func (s *Server) personalExportOn(ctx context.Context) (bool, error) {
 
 // addonExportPath reports whether rest, the path an addon's handler gets
 // (under /api/v1/addons/{id}, already a clean path: serveAddon refuses the
-// others), is the addon's export, GET /export, whatever the method and
-// with or without a final slash. Pure.
+// others), is an export of the addon, whatever the method and with or
+// without a final slash: the whole addon's, GET /export, or one calendar's
+// or list's, GET /calendars/{cid}/export and GET /lists/{lid}/export
+// (1.9.0, issue #119), whatever {cid} holds. Pure.
 func addonExportPath(rest string) bool {
-	return strings.TrimSuffix(rest, "/") == "/export"
+	rest = strings.TrimSuffix(rest, "/")
+	if rest == "/export" {
+		return true
+	}
+	for _, prefix := range collectionRoutes {
+		if cid, ok := strings.CutPrefix(rest, prefix); ok {
+			if cid, ok = strings.CutSuffix(cid, "/export"); ok && cid != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // addonExportRefused reports whether a request of an addon's API on rest is
