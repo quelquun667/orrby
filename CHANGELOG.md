@@ -10,6 +10,17 @@ published.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A restore from the trash in a mounted space that fails no longer leaves
+  the disk changed.** When Orrby could not record the restore, the item
+  stayed back in its folder on the disk while the trash still listed it: the
+  next scan showed it again as a new file, and the trash kept an entry that
+  could not be restored. It now goes back to its place in the trash. The
+  same goes for the file a **Replace** sent to the trash, put back after an
+  upload or a copy that failed. When the disk refuses that too, the log says
+  where the item is and where Orrby has it.
+
 ## [1.8.0] - 2026-12-12
 
 Copy, cut and paste in the explorer and on the server, a server backup

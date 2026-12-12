@@ -188,16 +188,27 @@ func (f *fakeSpace) Trash(_ context.Context, r space.Ref, batch string) (space.R
 	return f.move(r.Path, to, r.Dir)
 }
 
+// Restore removes the batch folder once empty, as the disk does.
 func (f *fakeSpace) Restore(_ context.Context, trashed, dir space.Ref, name string) (space.Ref, error) {
 	rel, err := space.Join(dir.Path, name)
 	if err != nil {
 		return space.Ref{}, err
 	}
-	return f.move(trashed.Path, rel, trashed.Dir)
+	ref, err := f.move(trashed.Path, rel, trashed.Dir)
+	if parts := strings.Split(trashed.Path, "/"); err == nil && len(parts) >= 3 {
+		_ = f.root.Remove(parts[0] + "/" + parts[1]) // fails while not empty: fine
+	}
+	return ref, err
 }
 
+// Retrash makes the batch folder again, as the disk does, but none below
+// it: they must still be there.
 func (f *fakeSpace) Retrash(_ context.Context, r, trashed space.Ref) error {
-	if err := f.root.MkdirAll(filepath.Dir(trashed.Path), 0o750); err != nil {
+	parts := strings.Split(trashed.Path, "/")
+	if len(parts) < 3 || parts[0] != space.TrashDir {
+		return space.ErrBadPath
+	}
+	if err := f.root.MkdirAll(parts[0]+"/"+parts[1], 0o750); err != nil {
 		return fsErr(err)
 	}
 	_, err := f.move(r.Path, trashed.Path, r.Dir)

@@ -197,3 +197,61 @@ func TestRestoreMountedPutBackFails(t *testing.T) {
 		})
 	}
 }
+
+// TestRestoreMountedFailsAfterTheCommit: an error once the restore is
+// committed (the links of the answer) leaves the item restored on both.
+func TestRestoreMountedFailsAfterTheCommit(t *testing.T) {
+	t.Parallel()
+	mm := newMountedMove(t)
+	mm.srv.linking = func() []LinkingAddon { return []LinkingAddon{{ID: "notes", Target: newFakeTarget()}} }
+	mm.trashIt(mm.mine)
+	mm.exec(`ALTER TABLE node_links RENAME TO node_links_gone`)
+	if code, body := mm.restore(mm.mine); code != http.StatusInternalServerError {
+		t.Fatalf("restore: %d %s; want 500 (the links could not be read)", code, body)
+	}
+	mm.wantInPlace(mm.mine, "x.txt")
+	if left := trashEntries(mm.mountEnv, "ent"); len(left) != 0 {
+		t.Errorf("left in .trash: %v", left)
+	}
+}
+
+// TestUnreplaceMountedCommitFails: putting back the file a "Replace" sent to
+// the trash moves the disk last, and the commit can still fail after it;
+// the file then goes back to the trash the index keeps it in. When the disk
+// refuses that too, the log says where it is, and not that it stays in the
+// trash.
+func TestUnreplaceMountedCommitFails(t *testing.T) {
+	t.Parallel()
+	for _, refused := range []bool{false, true} {
+		t.Run(map[bool]string{false: "back", true: "refused"}[refused], func(t *testing.T) {
+			t.Parallel()
+			mm := newMountedMove(t)
+			logs := mm.logTo()
+			user, err := mm.srv.q.GetUserByID(t.Context(), mm.alexID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rel := mm.trashIt(mm.mine)
+			var ms space.Space = mm.sp
+			if refused {
+				ms = &retrashFaultSpace{fakeSpace: mm.sp.fakeSpace}
+			}
+			failRestore(mm.testEnv, "commit", mm.mine)
+			mm.srv.unreplaceMounted(t.Context(), user, ms, space.Ref{Dir: true}, mm.mine)
+			stays := strings.Contains(logs.String(), "the replaced file stays in the trash")
+			onDisk := strings.Contains(logs.String(), "a restore the index did not record stays on the disk")
+			if refused {
+				if !mm.onDisk("ent/x.txt") || !onDisk || stays {
+					t.Errorf("on the disk at x.txt %v, logged on the disk %v, logged in the trash %v; want true, true, false: %s",
+						mm.onDisk("ent/x.txt"), onDisk, stays, logs.String())
+				}
+				return
+			}
+			mm.wantInTrash(mm.mine, rel)
+			mm.wantNothingAt("x.txt")
+			if !stays || onDisk {
+				t.Errorf("logged in the trash %v, on the disk %v; want true, false: %s", stays, onDisk, logs.String())
+			}
+		})
+	}
+}
