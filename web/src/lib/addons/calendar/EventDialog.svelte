@@ -20,7 +20,15 @@
 	import { otherZoneNote } from '../shared/zone.ts';
 	import { errorMessage } from './errors.ts';
 	import type { CalendarFiles } from './files-port.ts';
-	import type { CalendarApi, CalendarEvent, Colour, EventLink, WallClock } from './types';
+	import { defaultOf, displayName, writable } from '../shared/collections.ts';
+	import type {
+		CalendarApi,
+		CalendarEvent,
+		CalendarInfo,
+		Colour,
+		EventLink,
+		WallClock
+	} from './types';
 	import {
 		browserZone,
 		COLOURS,
@@ -41,6 +49,11 @@
 	 * scroll between a fixed title and a fixed row of buttons, so that Save
 	 * and Delete stay in view on a short screen.
 	 *
+	 * Since 1.9.0 it has a "Calendar" choice (only the calendars the person may add
+	 * to; on an existing event, those of the same owner), and an event of a calendar
+	 * shared to read opens read-only, with who shares it. Linking a file is the
+	 * owner's.
+	 *
 	 * From "+ Link" > "Link an event" of a file (LinkEventDialog), a new event
 	 * starts with the item's name as its title and is linked to it once made.
 	 */
@@ -51,6 +64,7 @@
 		files,
 		now = () => new Date(),
 		linkTo = null,
+		calendars = [],
 		onchanged
 	}: {
 		open: boolean;
@@ -60,16 +74,21 @@
 		now?: () => Date;
 		/** A new event is linked to this file or folder once made, and titled after it. */
 		linkTo?: { nodeId: string; name: string } | null;
+		/** The calendars the person sees (1.9.0). */
+		calendars?: CalendarInfo[];
 		/** Something was saved or deleted: the view reads itself again. */
 		onchanged: () => void;
 	} = $props();
 
+	const LAST_KEY = 'orrby.calendar.lastCalendar';
 	let phase = $state<'loading' | 'ready' | 'failed'>('ready');
 	let shown = $state.raw<CalendarEvent | null>(null);
 	let title = $state('');
 	let place = $state('');
 	let description = $state('');
-	let colour = $state<Colour>('teal');
+	/** '' : the colour of the calendar. */
+	let colour = $state<Colour | ''>('');
+	let calendarId = $state('');
 	let allDay = $state(false);
 	let startDate = $state('');
 	let startTime = $state('09:00');
@@ -89,6 +108,19 @@
 	let confirmOpen = $state(false);
 
 	const editing = $derived(target.kind === 'edit');
+	/** An event of a calendar shared to read: nothing in it changes. */
+	const readOnly = $derived(editing && shown?.level === 'read');
+	const ownerOnly = $derived(shown?.level === 'owner');
+	const ownerName = $derived(
+		calendars.find((c) => c.id === shown?.calendarId)?.owner?.name ?? ''
+	);
+	/** The calendars the event may be put in: where the person may add; on an existing event, its owner's. */
+	const choices = $derived.by(() => {
+		const may = writable(calendars);
+		if (!editing || !shown) return may;
+		const owner = calendars.find((c) => c.id === shown!.calendarId)?.owner?.id ?? null;
+		return may.filter((c) => (c.owner?.id ?? null) === owner);
+	});
 	const oneOfMany = $derived(shown !== null && shown.occurrence !== null);
 	/** The device's own repeat, which Orrby shows but does not edit. */
 	const foreign = $derived(shown?.ruleForeign ?? null);
@@ -101,13 +133,26 @@
 		repeatInvalid || (!(foreign !== null && !replaceRule) && Object.keys(ruleErrors).length > 0)
 	);
 
+	/** The calendar a new event goes to: the one used last, else the person's own default. */
+	function firstChoice(): string {
+		let last: string | null = null;
+		try {
+			last = localStorage.getItem(LAST_KEY);
+		} catch {
+			// Storage is off: the default applies.
+		}
+		const may = writable(calendars);
+		return may.find((c) => c.id === last)?.id ?? defaultOf(may)?.id ?? may[0]?.id ?? '';
+	}
+
 	function fill(e: CalendarEvent | null, day: string) {
 		shown = e;
 		const times = e ?? defaultTimes(day, now());
 		title = e?.title ?? linkTo?.name.slice(0, 300) ?? '';
 		place = e?.place ?? '';
 		description = e?.description ?? '';
-		colour = e?.colour ?? 'teal';
+		colour = e?.colour ?? '';
+		calendarId = e?.calendarId ?? firstChoice();
 		allDay = e?.allDay ?? false;
 		startDate = times.start.date;
 		startTime = e?.allDay ? '09:00' : times.start.time;
@@ -242,22 +287,37 @@
 			...(untitled && title.trim() === '' ? {} : { title }),
 			place,
 			description,
-			colour,
+			colour: colour === '' ? null : colour,
 			allDay,
 			tz: shown?.tz ?? browserZone(),
 			homeTz: browserZone()
 		};
 		try {
 			if (target.kind === 'new') {
+				try {
+					localStorage.setItem(LAST_KEY, calendarId);
+				} catch {
+					// Storage is off: the next event starts on the default.
+				}
 				const made = await api.createEvent({
 					...fields,
+					...(calendarId ? { calendarId } : {}),
 					start,
 					end,
 					...(rule ? { rule } : {})
 				});
 				if (linkTo) await api.linkEvent(made.id, linkTo.nodeId);
 			} else if (oneOfMany && scope === 'one') {
-				await api.updateEvent(target.id, { ...fields, start, end }, shown?.occurrence);
+				await api.updateEvent(
+					target.id,
+					{
+						...fields,
+						...(calendarId && calendarId !== shown?.calendarId ? { calendarId } : {}),
+						start,
+						end
+					},
+					shown?.occurrence
+				);
 			} else {
 				if (oneOfMany && shown) {
 					// "All" from one occurrence: the series moves by what it moved.
@@ -266,6 +326,8 @@
 				}
 				await api.updateEvent(target.id, {
 					...fields,
+					// A move to another calendar of the same owner: only when it changed.
+					...(calendarId && calendarId !== shown?.calendarId ? { calendarId } : {}),
 					start,
 					end,
 					// A rule only the device understands is left alone until replaced.
@@ -378,213 +440,271 @@
 				{:else if phase === 'failed'}
 					<p role="alert" class="text-sm text-destructive">{m.calendar_load_failed()}</p>
 				{:else}
-					<label class="grid gap-1 text-sm font-medium" for="event-title">
-						{m.calendar_field_title()}
-						<Input
-							id="event-title"
-							maxlength={300}
-							required={!untitled}
-							readonly={truncated.includes('title')}
-							placeholder={untitled ? m.device_untitled() : undefined}
-							bind:value={title}
-						/>
-					</label>
-					<label class="flex items-center gap-2 text-sm font-medium">
-						<input
-							type="checkbox"
-							class="size-4 accent-primary"
-							bind:checked={allDay}
-						/>
-						{m.calendar_field_all_day()}
-					</label>
-					<div class="grid grid-cols-2 gap-2">
-						<label class="grid gap-1 text-sm" for="event-start-date">
-							{m.calendar_field_start()}
-							<input
-								id="event-start-date"
-								type="date"
-								min="1900-01-01"
-								max="2999-12-31"
-								required
-								class={field}
-								bind:value={startDate}
-								onchange={() => {
-									if (endDate < startDate) endDate = startDate;
-								}}
-							/>
-						</label>
-						<label class="grid gap-1 text-sm" for="event-start-time">
-							<span class={allDay ? 'opacity-50' : ''}>
-								{m.calendar_field_time()}
-							</span>
-							<input
-								id="event-start-time"
-								type="time"
-								required={!allDay}
-								disabled={allDay}
-								class={field}
-								bind:value={startTime}
-							/>
-						</label>
-						<label class="grid gap-1 text-sm" for="event-end-date">
-							{m.calendar_field_end()}
-							<input
-								id="event-end-date"
-								type="date"
-								min="1900-01-01"
-								max="2999-12-31"
-								required
-								class={field}
-								bind:value={endDate}
-							/>
-						</label>
-						<label class="grid gap-1 text-sm" for="event-end-time">
-							<span class={allDay ? 'opacity-50' : ''}>
-								{m.calendar_field_time()}
-							</span>
-							<input
-								id="event-end-time"
-								type="time"
-								required={!allDay}
-								disabled={allDay}
-								class={field}
-								bind:value={endTime}
-							/>
-						</label>
-					</div>
-					{#if zoneNote}
-						<p class="-mt-2 text-xs text-muted-foreground" data-slot="event-zone">
-							{zoneNote}
+					{#if readOnly}
+						<p
+							class="rounded-md bg-muted p-3 text-sm text-muted-foreground"
+							role="status"
+							data-slot="event-read-only"
+						>
+							{m.calendars_read_only({ owner: ownerName })}
 						</p>
 					{/if}
-					<RepeatEditor
-						bind:rule
-						bind:replaceRule
-						bind:invalid={repeatInvalid}
-						start={startDate}
-						{foreign}
-						disabled={oneOfMany && scope === 'one'}
-						idPrefix="event"
-					/>
-					<label class="grid gap-1 text-sm font-medium" for="event-place">
-						{m.calendar_field_place()}
-						<Input
-							id="event-place"
-							maxlength={300}
-							readonly={truncated.includes('place')}
-							bind:value={place}
+					<fieldset disabled={readOnly} class="grid min-w-0 gap-4" data-slot="event-form">
+						<label class="grid gap-1 text-sm font-medium" for="event-title">
+							{m.calendar_field_title()}
+							<Input
+								id="event-title"
+								maxlength={300}
+								required={!untitled}
+								readonly={truncated.includes('title')}
+								placeholder={untitled ? m.device_untitled() : undefined}
+								bind:value={title}
+							/>
+						</label>
+						{#if choices.length > 0 || readOnly}
+							<label class="grid gap-1 text-sm font-medium" for="event-calendar">
+								{m.calendars_field()}
+								<select
+									id="event-calendar"
+									class={field}
+									bind:value={calendarId}
+									data-slot="event-calendar"
+								>
+									{#if readOnly}
+										{@const own = calendars.find(
+											(c) => c.id === shown?.calendarId
+										)}
+										<option value={shown?.calendarId}>
+											{own
+												? displayName(own, m.calendars_default_name())
+												: ''}
+										</option>
+									{:else}
+										{#each choices as c (c.id)}
+											<option value={c.id}>
+												{displayName(c, m.calendars_default_name())}{c.owner
+													? ` · ${c.owner.name}`
+													: ''}
+											</option>
+										{/each}
+									{/if}
+								</select>
+							</label>
+						{/if}
+						<label class="flex items-center gap-2 text-sm font-medium">
+							<input
+								type="checkbox"
+								class="size-4 accent-primary"
+								bind:checked={allDay}
+							/>
+							{m.calendar_field_all_day()}
+						</label>
+						<div class="grid grid-cols-2 gap-2">
+							<label class="grid gap-1 text-sm" for="event-start-date">
+								{m.calendar_field_start()}
+								<input
+									id="event-start-date"
+									type="date"
+									min="1900-01-01"
+									max="2999-12-31"
+									required
+									class={field}
+									bind:value={startDate}
+									onchange={() => {
+										if (endDate < startDate) endDate = startDate;
+									}}
+								/>
+							</label>
+							<label class="grid gap-1 text-sm" for="event-start-time">
+								<span class={allDay ? 'opacity-50' : ''}>
+									{m.calendar_field_time()}
+								</span>
+								<input
+									id="event-start-time"
+									type="time"
+									required={!allDay}
+									disabled={allDay}
+									class={field}
+									bind:value={startTime}
+								/>
+							</label>
+							<label class="grid gap-1 text-sm" for="event-end-date">
+								{m.calendar_field_end()}
+								<input
+									id="event-end-date"
+									type="date"
+									min="1900-01-01"
+									max="2999-12-31"
+									required
+									class={field}
+									bind:value={endDate}
+								/>
+							</label>
+							<label class="grid gap-1 text-sm" for="event-end-time">
+								<span class={allDay ? 'opacity-50' : ''}>
+									{m.calendar_field_time()}
+								</span>
+								<input
+									id="event-end-time"
+									type="time"
+									required={!allDay}
+									disabled={allDay}
+									class={field}
+									bind:value={endTime}
+								/>
+							</label>
+						</div>
+						{#if zoneNote}
+							<p class="-mt-2 text-xs text-muted-foreground" data-slot="event-zone">
+								{zoneNote}
+							</p>
+						{/if}
+						<RepeatEditor
+							bind:rule
+							bind:replaceRule
+							bind:invalid={repeatInvalid}
+							start={startDate}
+							{foreign}
+							disabled={oneOfMany && scope === 'one'}
+							idPrefix="event"
 						/>
-					</label>
-					<fieldset class="grid gap-1 text-sm">
-						<legend class="mb-1 font-medium">{m.calendar_field_colour()}</legend>
-						<div class="flex flex-wrap gap-2">
-							{#each Object.entries(COLOURS) as [name, hex] (name)}
+						<label class="grid gap-1 text-sm font-medium" for="event-place">
+							{m.calendar_field_place()}
+							<Input
+								id="event-place"
+								maxlength={300}
+								readonly={truncated.includes('place')}
+								bind:value={place}
+							/>
+						</label>
+						<fieldset class="grid gap-1 text-sm">
+							<legend class="mb-1 font-medium">{m.calendar_field_colour()}</legend>
+							<div class="flex flex-wrap gap-2">
 								<label
-									class="grid size-8 cursor-pointer place-items-center rounded-full ring-offset-2 ring-offset-background has-checked:ring-2 has-checked:ring-ring has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:size-10"
-									style="background: {hex}"
-									title={colourLabel[name as Colour]()}
+									class="grid h-8 cursor-pointer place-items-center rounded-full border px-2 text-xs ring-offset-2 ring-offset-background has-checked:ring-2 has-checked:ring-ring has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:h-10"
 								>
 									<input
 										type="radio"
 										name="event-colour"
-										value={name}
+										value=""
 										class="sr-only"
-										aria-label={colourLabel[name as Colour]()}
 										bind:group={colour}
 									/>
+									{m.calendars_colour_calendar()}
 								</label>
-							{/each}
-						</div>
-					</fieldset>
-					<label class="grid gap-1 text-sm font-medium" for="event-description">
-						{m.calendar_field_description()}
-						<textarea
-							id="event-description"
-							rows="3"
-							class="min-h-16 rounded-md border border-input bg-secondary px-2 py-1.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 pointer-coarse:text-base"
-							aria-invalid={tooLong}
-							readonly={truncated.includes('description')}
-							bind:value={description}></textarea>
-						{#if tooLong}
-							<span role="alert" class="text-xs text-destructive">
-								{m.calendar_error_description_too_long()}
-							</span>
-						{/if}
-					</label>
-					{#if truncated.length > 0 || (shown?.kept?.length ?? 0) > 0 || shown?.zone === 'guessed' || shown?.zone === 'unknown' || shown?.floating}
-						<div
-							class="grid gap-1 text-xs text-muted-foreground"
-							data-slot="device-notes"
-						>
-							{#if truncated.length > 0}
-								<p>{m.device_truncated()}</p>
-							{/if}
-							{#if shown?.kept?.length}
-								<p>{m.device_kept({ parts: keptText(shown.kept) })}</p>
-							{/if}
-							{#if shown?.zone === 'guessed'}
-								<p>{m.device_zone_guessed()}</p>
-							{:else if shown?.zone === 'unknown'}
-								<p>{m.device_zone_unknown()}</p>
-							{/if}
-							{#if shown?.floating}
-								<p>{m.device_floating()}</p>
-							{/if}
-						</div>
-					{/if}
-					{#if oneOfMany}
-						<fieldset
-							class="grid gap-1 rounded-md border p-3 text-sm"
-							data-slot="scope"
-						>
-							<legend class="px-1 font-medium">{m.calendar_scope_label()}</legend>
-							<label class="flex items-center gap-2">
-								<input
-									type="radio"
-									name="event-scope"
-									value="one"
-									class="size-4 accent-primary"
-									bind:group={scope}
-								/>
-								{m.calendar_scope_one()}
-							</label>
-							<label class="flex items-center gap-2">
-								<input
-									type="radio"
-									name="event-scope"
-									value="all"
-									class="size-4 accent-primary"
-									bind:group={scope}
-								/>
-								{m.calendar_scope_all()}
-							</label>
+								{#each Object.entries(COLOURS) as [name, hex] (name)}
+									<label
+										class="grid size-8 cursor-pointer place-items-center rounded-full ring-offset-2 ring-offset-background has-checked:ring-2 has-checked:ring-ring has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:size-10"
+										style="background: {hex}"
+										title={colourLabel[name as Colour]()}
+									>
+										<input
+											type="radio"
+											name="event-colour"
+											value={name}
+											class="sr-only"
+											aria-label={colourLabel[name as Colour]()}
+											bind:group={colour}
+										/>
+									</label>
+								{/each}
+							</div>
 						</fieldset>
-					{/if}
-					{#if lost > 0}
-						<p
-							role="status"
-							class="flex items-start gap-2 rounded-md bg-warning-soft p-3 text-sm text-warning"
-							data-slot="exceptions-warning"
-						>
-							<TriangleAlertIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-							{m.calendar_exceptions_warning({ count: lost })}
-						</p>
-					{/if}
+						<label class="grid gap-1 text-sm font-medium" for="event-description">
+							{m.calendar_field_description()}
+							<textarea
+								id="event-description"
+								rows="3"
+								class="min-h-16 rounded-md border border-input bg-secondary px-2 py-1.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 pointer-coarse:text-base"
+								aria-invalid={tooLong}
+								readonly={truncated.includes('description')}
+								bind:value={description}></textarea>
+							{#if tooLong}
+								<span role="alert" class="text-xs text-destructive">
+									{m.calendar_error_description_too_long()}
+								</span>
+							{/if}
+						</label>
+						{#if truncated.length > 0 || (shown?.kept?.length ?? 0) > 0 || shown?.zone === 'guessed' || shown?.zone === 'unknown' || shown?.floating}
+							<div
+								class="grid gap-1 text-xs text-muted-foreground"
+								data-slot="device-notes"
+							>
+								{#if truncated.length > 0}
+									<p>{m.device_truncated()}</p>
+								{/if}
+								{#if shown?.kept?.length}
+									<p>{m.device_kept({ parts: keptText(shown.kept) })}</p>
+								{/if}
+								{#if shown?.zone === 'guessed'}
+									<p>{m.device_zone_guessed()}</p>
+								{:else if shown?.zone === 'unknown'}
+									<p>{m.device_zone_unknown()}</p>
+								{/if}
+								{#if shown?.floating}
+									<p>{m.device_floating()}</p>
+								{/if}
+							</div>
+						{/if}
+						{#if oneOfMany}
+							<fieldset
+								class="grid gap-1 rounded-md border p-3 text-sm"
+								data-slot="scope"
+							>
+								<legend class="px-1 font-medium">{m.calendar_scope_label()}</legend>
+								<label class="flex items-center gap-2">
+									<input
+										type="radio"
+										name="event-scope"
+										value="one"
+										class="size-4 accent-primary"
+										bind:group={scope}
+									/>
+									{m.calendar_scope_one()}
+								</label>
+								<label class="flex items-center gap-2">
+									<input
+										type="radio"
+										name="event-scope"
+										value="all"
+										class="size-4 accent-primary"
+										bind:group={scope}
+									/>
+									{m.calendar_scope_all()}
+								</label>
+							</fieldset>
+						{/if}
+						{#if lost > 0}
+							<p
+								role="status"
+								class="flex items-start gap-2 rounded-md bg-warning-soft p-3 text-sm text-warning"
+								data-slot="exceptions-warning"
+							>
+								<TriangleAlertIcon
+									class="mt-0.5 size-4 shrink-0"
+									aria-hidden="true"
+								/>
+								{m.calendar_exceptions_warning({ count: lost })}
+							</p>
+						{/if}
+					</fieldset>
 					{#if editing}
 						<section class="grid gap-2" aria-label={m.calendar_links_heading()}>
 							<div class="flex items-center gap-2">
 								<h3 class="flex-1 text-sm font-semibold text-muted-foreground">
 									{m.calendar_links_heading()}
 								</h3>
-								<Button
-									type="button"
-									variant="secondary"
-									size="sm"
-									onclick={() => (picking = true)}
-								>
-									<LinkIcon aria-hidden="true" />
-									{m.calendar_links_add()}
-								</Button>
+								{#if ownerOnly}
+									<Button
+										type="button"
+										variant="secondary"
+										size="sm"
+										onclick={() => (picking = true)}
+									>
+										<LinkIcon aria-hidden="true" />
+										{m.calendar_links_add()}
+									</Button>
+								{/if}
 							</div>
 							{#if links.length === 0}
 								<p class="text-sm text-muted-foreground">
@@ -628,17 +748,19 @@
 													{stateText(l)}
 												</span>
 											{/if}
-											<Button
-												type="button"
-												variant="ghost"
-												size="icon"
-												aria-label={m.calendar_unlink({
-													name: l.name ?? stateText(l)
-												})}
-												onclick={() => unlink(l)}
-											>
-												<XIcon aria-hidden="true" />
-											</Button>
+											{#if ownerOnly}
+												<Button
+													type="button"
+													variant="ghost"
+													size="icon"
+													aria-label={m.calendar_unlink({
+														name: l.name ?? stateText(l)
+													})}
+													onclick={() => unlink(l)}
+												>
+													<XIcon aria-hidden="true" />
+												</Button>
+											{/if}
 										</li>
 									{/each}
 								</ul>
@@ -648,7 +770,7 @@
 				{/if}
 			</div>
 			<Dialog.Footer class="shrink-0 gap-2 border-t pt-4" data-slot="event-actions">
-				{#if editing && phase === 'ready'}
+				{#if editing && phase === 'ready' && !readOnly}
 					<Button
 						type="button"
 						variant="ghost"
@@ -665,16 +787,18 @@
 				<Dialog.Close type="button" class={buttonVariants({ variant: 'ghost' })}>
 					{m.action_cancel()}
 				</Dialog.Close>
-				<Button
-					type="submit"
-					disabled={busy ||
-						phase !== 'ready' ||
-						(title.trim() === '' && !untitled) ||
-						tooLong ||
-						ruleInvalid}
-				>
-					{editing ? m.action_save() : m.calendar_create()}
-				</Button>
+				{#if !readOnly}
+					<Button
+						type="submit"
+						disabled={busy ||
+							phase !== 'ready' ||
+							(title.trim() === '' && !untitled) ||
+							tooLong ||
+							ruleInvalid}
+					>
+						{editing ? m.action_save() : m.calendar_create()}
+					</Button>
+				{/if}
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>

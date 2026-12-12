@@ -1,5 +1,11 @@
 import type { DeviceFields, RuleInput } from '../shared/repeat';
-import type { AccessLevel, OwnerRef } from '../shared/sharing';
+import type {
+	AccessLevel,
+	OwnerRef,
+	SharesPreview,
+	SharesRequest,
+	SharesResponse
+} from '../shared/sharing';
 
 /*
  * The API contract of the Reminders addon (internal/addons/reminders), served
@@ -101,6 +107,10 @@ export interface Reminder extends DeviceFields {
 	 */
 	done: boolean;
 	doneAt: string | null;
+	/** The list the reminder is in (1.9.0). */
+	listId: string;
+	/** What the caller may do with it. */
+	level: AccessLevel;
 	created: string;
 	updated: string;
 }
@@ -114,6 +124,8 @@ export interface ReminderInput extends RuleInput {
 	homeTz?: string;
 	repeat?: Repeat;
 	done?: boolean;
+	/** The list to put the reminder in (a change moves it, within the owner's lists). */
+	listId?: string;
 }
 
 /**
@@ -173,12 +185,6 @@ export interface ListViewInput {
 	colour?: ListColour | null;
 	ordering?: number;
 }
-// 1.9.0, written by the agent of the web screens with the client: Reminder
-// gains listId: string and level: AccessLevel; ReminderInput gains
-// listId?: string; RemindersApi gains lists, createList, updateList,
-// deleteList, setListView, listShares, setListShares, previewListShares,
-// exportList; ReminderListQuery's listId below is read by the server.
-
 export interface ReminderListQuery {
 	/** 1.9.0: one list the caller sees; absent, every list shown. */
 	listId?: string;
@@ -228,4 +234,15 @@ export interface RemindersApi {
 	unlinkReminder(id: ReminderId, linkId: number): Promise<void>;
 	searchReminders(q: string, limit?: number): Promise<ReminderList>;
 	summary(until?: string): Promise<ReminderSummary>;
+	/** 1.9.0: the lists of the caller, and everything done to them. */
+	lists(): Promise<ListsResponse>;
+	createList(input: ListInput): Promise<ReminderListInfo>;
+	updateList(id: string, input: ListInput): Promise<ReminderListInfo>;
+	deleteList(id: string): Promise<void>;
+	setListView(id: string, input: ListViewInput): Promise<ReminderListInfo>;
+	listShares(id: string): Promise<SharesResponse>;
+	setListShares(id: string, request: SharesRequest): Promise<SharesResponse>;
+	previewListShares(id: string, user: number[], group: number[]): Promise<SharesPreview>;
+	/** The list as an iCalendar file. */
+	exportList(id: string): Promise<Blob>;
 }

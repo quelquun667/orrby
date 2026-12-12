@@ -10,8 +10,19 @@ import { ruleFieldsMessage } from '../shared/repeat.ts';
 export function errorMessage(error: unknown): string | null {
 	if (!(error instanceof ApiError)) return null;
 	switch (error.code) {
-		case 'calendar_too_many':
-			return m.calendar_limit_count();
+		case 'calendar_too_many': {
+			// In someone else's calendar the owner pays: the owner's name comes with the error.
+			const owner = (error.details as { owner?: unknown } | undefined)?.owner;
+			return typeof owner === 'string' && owner !== ''
+				? m.calendars_full_owner({ owner })
+				: m.calendar_limit_count();
+		}
+		case 'calendar_too_many_calendars':
+			return m.calendars_max();
+		case 'calendar_last':
+			return m.calendars_last();
+		case 'calendar_too_many_shown':
+			return m.calendars_shown_max();
 		case 'calendar_too_many_exceptions':
 			return m.calendar_limit_exceptions();
 		case 'calendar_too_much_text':
@@ -33,6 +44,19 @@ export function errorMessage(error: unknown): string | null {
 			if (fields.description === 'too_long') return m.calendar_error_description_too_long();
 			return ruleFieldsMessage(fields) ?? m.calendar_error_invalid();
 		}
+		default:
+			return null;
+	}
+}
+
+/** The words for an error of the column of calendars (ceilings, the last calendar), or null. */
+export function calendarErrorText(error: unknown): string | null {
+	if (!(error instanceof ApiError)) return null;
+	switch (error.code) {
+		case 'calendar_too_many_calendars':
+		case 'calendar_last':
+		case 'calendar_too_many_shown':
+			return errorMessage(error);
 		default:
 			return null;
 	}

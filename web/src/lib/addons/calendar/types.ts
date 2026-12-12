@@ -1,5 +1,11 @@
 import type { DeviceFields, RuleInput } from '../shared/repeat';
-import type { AccessLevel, OwnerRef } from '../shared/sharing';
+import type {
+	AccessLevel,
+	OwnerRef,
+	SharesPreview,
+	SharesRequest,
+	SharesResponse
+} from '../shared/sharing';
 
 /*
  * The API contract of the Calendar addon (internal/addons/calendar), served
@@ -129,19 +135,6 @@ export interface CalendarViewInput {
 	colour?: Colour | null;
 	ordering?: number;
 }
-// 1.9.0, written by the agent of the web screens with the client, so that
-// both change together:
-// CalendarEvent gains:
-//   calendarId: string;
-//   level: AccessLevel;
-//   colour: Colour | null;   // null: the calendar's colour (was Colour)
-// EventInput gains: calendarId?: string; colour?: Colour | null
-// CalendarApi gains: calendars, createCalendar, updateCalendar, deleteCalendar,
-//   setCalendarView, calendarShares, setCalendarShares, previewCalendarShares,
-//   exportCalendar; occurrences(from, to, calendars?: string[])
-// Validation fields gain calendarId (other_owner), entries (too_many,
-//   invalid, self), users (unknown), groups (unknown).
-
 export interface WallClock {
 	/** "2026-11-20". */
 	date: string;
@@ -158,7 +151,12 @@ export interface CalendarEvent extends DeviceFields {
 	place: string;
 	/** Only from getEvent, createEvent and updateEvent. */
 	description?: string;
-	colour: Colour;
+	/** null: the colour of the calendar, for the caller. */
+	colour: Colour | null;
+	/** The calendar the event is in (1.9.0). */
+	calendarId: string;
+	/** What the caller may do with it. */
+	level: AccessLevel;
 	allDay: boolean;
 	start: WallClock;
 	end: WallClock;
@@ -194,7 +192,10 @@ export interface EventInput extends RuleInput {
 	title?: string;
 	place?: string;
 	description?: string;
-	colour?: Colour;
+	/** null: the colour of the calendar. */
+	colour?: Colour | null;
+	/** The calendar to put the event in (a change moves it, within the owner's calendars). */
+	calendarId?: string;
 	allDay?: boolean;
 	start?: WallClock;
 	end?: WallClock;
@@ -217,7 +218,8 @@ export interface EventLink {
 }
 
 export interface CalendarApi {
-	occurrences(from: string, to: string): Promise<OccurrenceList>;
+	/** `calendars`: the ids of the calendars to read (50 at most); absent, those shown. */
+	occurrences(from: string, to: string, calendars?: string[]): Promise<OccurrenceList>;
 	linkedEvents(nodeId: string): Promise<EventList>;
 	createEvent(input: EventInput): Promise<CalendarEvent>;
 	getEvent(id: string, occurrence?: string | null): Promise<CalendarEvent>;
@@ -227,4 +229,15 @@ export interface CalendarApi {
 	linkEvent(id: string, nodeId: string): Promise<void>;
 	unlinkEvent(id: string, linkId: number): Promise<void>;
 	searchEvents(q: string, limit?: number): Promise<EventList>;
+	/** 1.9.0: the calendars of the caller, and everything done to them. */
+	calendars(): Promise<CalendarsResponse>;
+	createCalendar(input: CalendarInput): Promise<CalendarInfo>;
+	updateCalendar(id: string, input: CalendarInput): Promise<CalendarInfo>;
+	deleteCalendar(id: string): Promise<void>;
+	setCalendarView(id: string, input: CalendarViewInput): Promise<CalendarInfo>;
+	calendarShares(id: string): Promise<SharesResponse>;
+	setCalendarShares(id: string, request: SharesRequest): Promise<SharesResponse>;
+	previewCalendarShares(id: string, user: number[], group: number[]): Promise<SharesPreview>;
+	/** The calendar as an iCalendar file. */
+	exportCalendar(id: string): Promise<Blob>;
 }

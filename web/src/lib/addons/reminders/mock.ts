@@ -7,12 +7,15 @@
  */
 import { ApiError } from '#lib/api/client.ts';
 import type { FieldErrors } from '#lib/api/types.ts';
+import { createCollectionStore } from '../shared/mock-collections.ts';
 import { checkRule, ruleFromRepeat } from '../shared/repeat.ts';
 import { fold } from './view.ts';
 import type {
 	Due,
+	ListColour,
 	Reminder,
 	ReminderInput,
+	ReminderListInfo,
 	ReminderLink,
 	ReminderListQuery,
 	RemindersApi
@@ -48,7 +51,7 @@ interface Row extends Reminder {
 export interface MockOptions {
 	/** The clock of the mock; the real time by default. */
 	now?: () => Date;
-	/** Starts empty instead of with Alex's reminders. */
+	/** Starts empty instead of with Alex's reminders (the lists stay). */
 	empty?: boolean;
 }
 
@@ -63,7 +66,58 @@ export function createMockRemindersApi(options: MockOptions = {}): RemindersApi 
 	let nextLink = 1;
 
 	const stamp = () => now().toISOString();
-	function make(input: ReminderInput): Row {
+	// 1.9.0: Alex's list of before ("Reminders", never named), "Courses" shared with
+	// a group, "Maison" shared by Sam to read.
+	const store = createCollectionStore(
+		{
+			notOwner: 'reminders_not_owner',
+			last: 'reminders_list_last',
+			tooMany: 'reminders_too_many_lists'
+		},
+		[
+			{
+				id: 'l1',
+				name: '',
+				legacy: true,
+				colour: 'teal',
+				level: 'owner',
+				owner: null,
+				hidden: false,
+				myColour: null,
+				ordering: 0,
+				shared: 0
+			},
+			{
+				id: 'l2',
+				name: 'Courses',
+				legacy: false,
+				colour: 'green',
+				level: 'owner',
+				owner: null,
+				hidden: false,
+				myColour: null,
+				ordering: 1,
+				shared: 0
+			},
+			{
+				id: 'l3',
+				name: 'Maison',
+				legacy: false,
+				colour: 'amber',
+				level: 'read',
+				owner: { id: 2, name: 'sam' },
+				hidden: false,
+				myColour: null,
+				ordering: 2,
+				shared: 0
+			}
+		]
+	);
+	if (!options.empty) store.seedShare('l2', [{ kind: 'user', id: 2, level: 'edit' }]);
+	const levelOf = (listId: string) => store.visible(listId).level;
+	/** The reminders of the lists shown (not hidden), or of the one asked for. */
+	const inShownLists = (r: Row) => !store.visible(r.listId).hidden;
+	function make(input: ReminderInput, listId = 'l1'): Row {
 		const due = input.due ?? null;
 		const rule =
 			input.rule !== undefined
@@ -87,6 +141,8 @@ export function createMockRemindersApi(options: MockOptions = {}): RemindersApi 
 			floating: false,
 			done: false,
 			doneAt: null,
+			listId,
+			level: 'owner',
 			created: stamp(),
 			updated: stamp(),
 			anchorDay: due ? Number(due.date.slice(8)) : 0
@@ -111,7 +167,14 @@ export function createMockRemindersApi(options: MockOptions = {}): RemindersApi 
 			},
 			{ title: 'Acheter du pain' }
 		];
-		for (const input of seed) rows.push(make(input));
+		for (const input of seed)
+			rows.push(make(input, input.title === 'Acheter du pain' ? 'l2' : 'l1'));
+		rows.push(
+			make(
+				{ title: 'Sortir les poubelles', due: { date: day(0), time: '19:00', tz: 'UTC' } },
+				'l3'
+			)
+		);
 		// Sent by a phone: a rule Orrby does not edit, a title it cut, alarms it keeps.
 		const phone = make({
 			title: 'Bilan trimestriel',
@@ -137,10 +200,15 @@ export function createMockRemindersApi(options: MockOptions = {}): RemindersApi 
 		const pub = { ...rest } as Partial<Row>;
 		delete pub.owner;
 		delete pub.anchorDay;
+		pub.level = levelOf(r.listId);
 		return (
 			full ? { ...pub, note } : { ...pub, excerpt: (note ?? '').slice(0, 160) }
 		) as Reminder;
 	};
+
+	function writable(listId: string) {
+		if (levelOf(listId) === 'read') throw new ApiError(403, 'reminders_read_only', 'Read only');
+	}
 
 	function check(input: ReminderInput, create: boolean) {
 		const fields: FieldErrors = {};
@@ -222,7 +290,9 @@ export function createMockRemindersApi(options: MockOptions = {}): RemindersApi 
 		links,
 		async listReminders(q = {}) {
 			const until = q.until ? Date.parse(q.until) : now().getTime();
+			if (q.listId !== undefined) store.visible(q.listId);
 			let list = rows.filter((r) => {
+				if (q.listId !== undefined ? r.listId !== q.listId : !inShownLists(r)) return false;
 				switch (q.list ?? 'todo') {
 					case 'todo':
 						return !r.done;
@@ -245,7 +315,10 @@ export function createMockRemindersApi(options: MockOptions = {}): RemindersApi 
 		},
 		async createReminder(input) {
 			check(input, true);
-			const row = make(input);
+			const listId = input.listId ?? store.defaultId()!;
+			store.visible(listId);
+			writable(listId);
+			const row = make(input, listId);
 			if (row.due === null && row.repeat !== 'none')
 				throw new ApiError(422, 'validation', 'invalid fields', {
 					fields: { repeat: 'needs_date' }
@@ -259,13 +332,19 @@ export function createMockRemindersApi(options: MockOptions = {}): RemindersApi 
 		async updateReminder(id, input) {
 			check(input, false);
 			const row = find(id);
+			writable(row.listId);
+			if (input.listId !== undefined && input.listId !== row.listId) {
+				store.visible(input.listId);
+				writable(input.listId);
+			}
 			const copy = { ...row };
+			if (input.listId !== undefined) copy.listId = input.listId;
 			apply(copy, input);
 			Object.assign(row, copy);
 			return out(row, true);
 		},
 		async deleteReminder(id) {
-			find(id);
+			writable(find(id).listId);
 			rows.splice(
 				rows.findIndex((r) => r.id === id),
 				1
@@ -303,6 +382,7 @@ export function createMockRemindersApi(options: MockOptions = {}): RemindersApi 
 				.filter(Boolean);
 			if (words.length === 0) return { reminders: [], more: false };
 			const hits = rows.filter((r) => {
+				if (!inShownLists(r)) return false;
 				const text = fold(`${r.title} ${r.note ?? ''}`).split(/[^\p{L}\p{N}]+/u);
 				return words.every((w) => text.some((t) => t.startsWith(w)));
 			});
@@ -311,15 +391,46 @@ export function createMockRemindersApi(options: MockOptions = {}): RemindersApi 
 		async summary(until) {
 			const t = now().getTime();
 			const end = until ? Date.parse(until) : t;
-			const open = rows.filter((r) => !r.done);
+			const shown = rows.filter(inShownLists);
+			const open = shown.filter((r) => !r.done);
 			const due = (r: Row) => (r.dueAt === null ? null : Date.parse(r.dueAt));
 			return {
 				overdue: open.filter((r) => (due(r) ?? Infinity) <= t).length,
 				today: open.filter((r) => (due(r) ?? Infinity) < end).length,
 				todo: open.length,
 				scheduled: open.filter((r) => r.dueAt !== null).length,
-				done: rows.length - open.length
+				done: shown.length - open.length
 			};
+		},
+		async lists() {
+			return { lists: store.list() as ReminderListInfo[] };
+		},
+		async createList(input) {
+			return store.create(input) as ReminderListInfo;
+		},
+		async updateList(id, input) {
+			return store.update(id, input) as ReminderListInfo;
+		},
+		async deleteList(id) {
+			store.remove(id);
+			for (let i = rows.length - 1; i >= 0; i--) if (rows[i].listId === id) rows.splice(i, 1);
+		},
+		async setListView(id, input) {
+			return store.setView(id, input) as ReminderListInfo;
+		},
+		listShares: (id) => store.shares(id),
+		setListShares: (id, request) => store.setShares(id, request),
+		previewListShares: (id, user, group) => store.preview(id, user, group),
+		async exportList(id) {
+			const list = store.owned(id);
+			return new Blob(
+				[
+					`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:${list.name}\r\nEND:VCALENDAR\r\n`
+				],
+				{
+					type: 'text/calendar'
+				}
+			);
 		}
 	};
 }

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Api } from '#lib/api/types.ts';
 import { session } from '#lib/auth/session.svelte.ts';
 import CalendarScreen from './CalendarScreen.svelte';
+import { calendarStubs } from './mock.ts';
 import type { CalendarApi, CalendarEvent } from './types';
 
 /*
@@ -35,6 +36,8 @@ const event = (over: Partial<CalendarEvent>): CalendarEvent => ({
 	title: 'Point',
 	place: '',
 	colour: 'teal',
+	calendarId: 'c1',
+	level: 'owner',
 	allDay: false,
 	start: { date: '2026-11-24', time: '09:00' },
 	end: { date: '2026-11-24', time: '10:00' },
@@ -60,7 +63,8 @@ function fakeApi(list: CalendarEvent[] = []) {
 		eventLinks: vi.fn(async () => ({ links: [] })),
 		linkEvent: vi.fn(),
 		unlinkEvent: vi.fn(),
-		searchEvents: vi.fn(async () => ({ events: [] }))
+		searchEvents: vi.fn(async () => ({ events: [] })),
+		...calendarStubs()
 	} satisfies CalendarApi;
 }
 

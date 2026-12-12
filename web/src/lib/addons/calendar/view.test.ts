@@ -23,6 +23,8 @@ const event = (over: Partial<CalendarEvent>): CalendarEvent => ({
 	title: 'x',
 	place: '',
 	colour: 'teal',
+	calendarId: 'c1',
+	level: 'owner',
 	allDay: false,
 	start: { date: '2026-11-20', time: '09:00' },
 	end: { date: '2026-11-20', time: '10:00' },

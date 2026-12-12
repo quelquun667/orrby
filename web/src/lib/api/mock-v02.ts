@@ -1100,12 +1100,15 @@ export function previewAddonAccess(
 	return { people: accessPeople(rule, dir), includesYou: letIn(rule, dir, userId) };
 }
 
-/** GET /admin/users/{id}/shares (1.9.0): the stand-in has no calendar shared, so 0 and 0 for a known account. */
+/**
+ * GET /admin/users/{id}/shares (1.9.0): Sam shares two calendars with four
+ * people (the figures of the Calendar and Reminders stand-ins); everyone else
+ * shares nothing.
+ */
 export function userShares(userId: number, dir: AccessDirectory): UserSharesSummary {
-	if (!dir.users.some((u) => u.id === userId)) {
-		throw new ApiError(404, 'not_found', 'No such user.');
-	}
-	return { objects: 0, people: 0 };
+	const user = dir.users.find((u) => u.id === userId);
+	if (!user) throw new ApiError(404, 'not_found', 'No such user.');
+	return user.name === 'sam' ? { objects: 2, people: 4 } : { objects: 0, people: 0 };
 }
 
 /** GET /admin/users/{id}/addons: the added components that serve people, by id. */

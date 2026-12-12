@@ -6,6 +6,7 @@ import { overwriteGetLocale } from '#lib/paraglide/runtime.js';
 import type { Api } from '#lib/api/types.ts';
 import EventDialogHost from './EventDialogHost.test-host.svelte';
 import type { CalendarFiles } from './files-port.ts';
+import { calendarStubs } from './mock.ts';
 import type { CalendarApi, CalendarEvent } from './types';
 import type { DialogTarget } from './view.ts';
 
@@ -26,6 +27,8 @@ const series: CalendarEvent = {
 	place: '',
 	description: '',
 	colour: 'teal',
+	calendarId: 'c1',
+	level: 'owner',
 	allDay: false,
 	start: { date: '2026-10-29', time: '09:00' },
 	end: { date: '2026-10-29', time: '10:00' },
@@ -61,7 +64,8 @@ function fakeApi() {
 		eventLinks: vi.fn(async () => ({ links: [] })),
 		linkEvent: vi.fn(async () => {}),
 		unlinkEvent: vi.fn(async () => {}),
-		searchEvents: vi.fn(async () => ({ events: [] }))
+		searchEvents: vi.fn(async () => ({ events: [] })),
+		...calendarStubs()
 	} satisfies CalendarApi;
 }
 
