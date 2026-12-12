@@ -25,7 +25,6 @@ import {
 } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/i18n/locale.ts';
 import { activity } from '#lib/tasks/activity.svelte.ts';
-import { isActive } from '#lib/tasks/model.ts';
 import type { UploadTarget } from '#lib/upload/contract.ts';
 import { clipboard, type ClipSource } from './clipboard.svelte.ts';
 import {
@@ -45,6 +44,10 @@ import { sendFiles } from './actions.ts';
 import { explorer, files } from './explorer.svelte.ts';
 import { spaces } from './spaces.svelte.ts';
 import { moveEntries } from './move.ts';
+import { following } from './copy-follow.ts';
+
+// Activity's panel watches the large copies (copy-follow.ts); still readable from here.
+export { watchCopyTasks } from './copy-follow.ts';
 
 /*
  * Copying and pasting in the explorer (#98). Copy and Cut put the selection in
@@ -206,9 +209,6 @@ async function oneByOne(
 	return total;
 }
 
-/** The copies of large copies being followed: each is looked at again when it ends (`watchCopyTasks`). */
-const following = new Map<number, UploadTarget>();
-
 /**
  * Copies the items into the target (a folder, or a space root with
  * `parentId: null`). Up to 80 items go in a request, in order; a copy that is
@@ -285,23 +285,6 @@ async function showCopies(target: UploadTarget, nodes: readonly FileNode[]): Pro
 	}
 	await tick();
 	document.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(nodes[0].id)}"]`)?.focus();
-}
-
-/**
- * Looks at the large copies being followed: one that ended makes the folder
- * it went to show its new items, without moving the focus. Called with the
- * tasks of the Activity panel each time they change.
- */
-export function watchCopyTasks(tasks: readonly Task[]): void {
-	for (const task of tasks) {
-		const target = following.get(task.id);
-		if (!target || isActive(task.state)) continue;
-		following.delete(task.id);
-		if (task.state !== 'done') continue;
-		explorer.invalidate(target);
-		spaces.changed();
-		if (explorer.isShowing(target)) void explorer.reload();
-	}
 }
 
 /** True when the items of the clipboard can be pasted in the folder on screen; else says why. */

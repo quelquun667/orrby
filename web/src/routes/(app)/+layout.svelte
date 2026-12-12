@@ -24,15 +24,8 @@
 	import LeaveGuard from '#lib/forms/LeaveGuard.svelte';
 	import * as Sheet from '#lib/components/ui/sheet/index.ts';
 	import { pickFiles, startCreateFolder, startRename, trashMany } from '#lib/files/actions.ts';
-	import { clipboard } from '#lib/files/clipboard.svelte.ts';
-	import { canCopyEntries } from '#lib/files/clipboard.ts';
-	import {
-		copyToClipboard,
-		cutToClipboard,
-		handlePaste,
-		watchCopyTasks,
-		writeNamesTo
-	} from '#lib/files/copy.ts';
+	// Not the clipboard itself: it comes with the explorer's code (clip-host.ts).
+	import { clipHost } from '#lib/files/clip-host.ts';
 	import { explorer, files } from '#lib/files/explorer.svelte.ts';
 	import { explorerHost } from '#lib/files/explorer-host.svelte.ts';
 	import { EXPLORER_ROUTES, folderHref, spaceHref } from '#lib/files/nav.ts';
@@ -54,7 +47,6 @@
 		shortcutApplies,
 		shortcutFor
 	} from '#lib/shell/keys.ts';
-	import { activity } from '#lib/tasks/activity.svelte.ts';
 	import { connection } from '#lib/shell/online.svelte.ts';
 	import { staleVersion } from '#lib/shell/stale.svelte.ts';
 	import { shell } from '#lib/shell/shell.svelte.ts';
@@ -148,10 +140,7 @@
 	$effect(() => uploadQueue.onFolderFailed(() => toast.error(err_drop_folder())));
 
 	// What Copy and Cut held goes with the session: the shell is left when it ends.
-	$effect(() => () => clipboard.clear());
-
-	// A large copy that ended shows its items in the folder it went to.
-	$effect(() => watchCopyTasks(activity.tasks));
+	$effect(() => () => clipHost.events?.clear());
 
 	// The network going away and coming back is told in a band under the top bar.
 	$effect(() => connection.start(window));
@@ -211,13 +200,7 @@
 
 	/** Copy and cut by the browser (its menu, or the key): the names go to the computer's clipboard with the event. */
 	function onclipboardout(event: ClipboardEvent, cut: boolean): void {
-		if (!clipboardApplies(event, true) || files.targets.length === 0) return;
-		if (cut) {
-			if (!explorer.mayChange) return;
-			clipboard.cut(files.targets);
-		} else if (canCopyEntries(files.targets, explorer.access)) clipboard.copy(files.targets);
-		else return;
-		writeNamesTo(event, files.targets);
+		if (clipboardApplies(event, true)) clipHost.events?.clipboardOut(event, cut);
 	}
 
 	function onkeydown(event: KeyboardEvent) {
@@ -261,21 +244,16 @@
 			if (files.checkedIds.size > 0) {
 				event.preventDefault();
 				files.clearChecked();
-			} else if (
-				files.selectedId === null &&
-				clipboard.mode === 'cut' &&
-				!clipboard.isEmpty
-			) {
-				// Nothing picked: Escape gives up the cut.
+			} else if (files.selectedId === null && clipHost.events?.dropCut()) {
+				// Nothing picked: Escape gave up the cut.
 				event.preventDefault();
-				clipboard.clear();
 			}
 		} else if (shortcut === 'copy') {
 			// No preventDefault: the browser's copy event follows and writes the names too.
-			if (canCopyEntries(files.targets, explorer.access)) copyToClipboard(files.targets);
+			clipHost.events?.copyKey();
 		} else if (shortcut === 'cut') {
 			if (!explorer.mayChange) return;
-			cutToClipboard(files.targets);
+			clipHost.events?.cutKey();
 		} else if (shortcut === 'parent') {
 			event.preventDefault();
 			goUp();
@@ -306,7 +284,7 @@
 	oncut={(event) => onclipboardout(event, true)}
 	onpaste={(event) => {
 		// In the past nothing is written: files pasted there would land in the present.
-		if (!timeMachine.past && clipboardApplies(event, false)) handlePaste(event);
+		if (!timeMachine.past && clipboardApplies(event, false)) clipHost.events?.paste(event);
 	}}
 />
 

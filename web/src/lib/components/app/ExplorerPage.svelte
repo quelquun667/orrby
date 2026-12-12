@@ -14,6 +14,8 @@
 	import * as Sheet from '#lib/components/ui/sheet/index.ts';
 	import { timeMachine } from '#lib/history/mode.svelte.ts';
 	import { prefetchOnAim } from '#lib/files/aim.ts';
+	// Copy, Cut and Paste of the layout's keys and events: registered as the explorer loads (clip-host.ts).
+	import '#lib/files/clip-events.ts';
 	import { drag, dropZone } from '#lib/files/drag.svelte.ts';
 	import { explorer, files, type Collection } from '#lib/files/explorer.svelte.ts';
 	import { countByType } from '#lib/files/model.ts';

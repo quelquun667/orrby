@@ -18,6 +18,7 @@
 	import { ApiError } from '#lib/api/client.ts';
 	import type { Task } from '#lib/api/types.ts';
 	import { explorer } from '#lib/files/explorer.svelte.ts';
+	import { watchCopyTasks } from '#lib/files/copy-follow.ts';
 	import { spaces } from '#lib/files/spaces.svelte.ts';
 	import { activity } from '#lib/tasks/activity.svelte.ts';
 	import {
@@ -153,6 +154,10 @@
 		activity.start();
 		return () => activity.stop();
 	});
+
+	// A large copy that ended shows its items in the folder it went to (#98). The panel is the one
+	// that follows the tasks, and stays mounted once the app has opened.
+	$effect(() => watchCopyTasks(activity.tasks));
 
 	let collapsed = $state(false);
 	let sheetOpen = $state(false);
