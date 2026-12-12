@@ -312,10 +312,10 @@ func Validate(m Manifest, migrations fs.FS) error {
 	}
 	for _, c := range m.Capabilities {
 		switch {
-		case c != CapAPILoopback && c != CapDirectory && c != CapCalendarSync:
+		case c != CapAPILoopback && c != CapDirectory && c != CapCalendarSync && c != CapShares:
 			bad("capability %q is unknown", c)
 		case c == CapAPILoopback && !loopbackAddons[m.ID], c == CapDirectory && !directoryAddons[m.ID],
-			c == CapCalendarSync && !calendarSyncAddons[m.ID]:
+			c == CapCalendarSync && !calendarSyncAddons[m.ID], c == CapShares && !sharesAddons[m.ID]:
 			bad("capability %q is not granted to addon %q", c, m.ID)
 		}
 	}

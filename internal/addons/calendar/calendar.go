@@ -63,6 +63,8 @@ func (a *Addon) Manifest() addon.Manifest {
 		NameKey:        "addon_calendar_name",
 		DescriptionKey: "addon_calendar_description",
 		Version:        "0.2.0",
+		// Shares (1.9.0): its objects are shared through the core.
+		Capabilities: []string{addon.CapShares},
 		Tables: []addon.Table{
 			{Name: "a_calendar_events"},
 			{Name: "a_calendar_exceptions"},

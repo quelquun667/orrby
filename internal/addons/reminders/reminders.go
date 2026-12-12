@@ -60,6 +60,8 @@ func (a *Addon) Manifest() addon.Manifest {
 		NameKey:        "addon_reminders_name",
 		DescriptionKey: "addon_reminders_description",
 		Version:        "0.2.0",
+		// Shares (1.9.0): its objects are shared through the core.
+		Capabilities: []string{addon.CapShares},
 		Tables: []addon.Table{
 			{Name: "a_reminders_reminders"},
 			{Name: "a_reminders_fts", Module: "fts5"},
