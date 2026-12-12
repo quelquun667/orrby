@@ -800,13 +800,14 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 				if back, err = s.placeMounted(ctx, q, na, in, name, moved); err != nil {
 					// Nothing moved on the disk (placeMounted moved it back);
 					// untrashMounted brings the replaced item back now.
-					untrash = nil
 					if there != nil && !s.untrashMounted(ctx, q, *there) {
 						// The replaced item stays in the trash, on the disk
-						// as in the index; the move does not happen.
+						// as in the index; the move does not happen. untrash
+						// stays: it tries again if this does not commit.
 						failed = err
 						return nil
 					}
+					untrash = nil
 					return err
 				}
 			}

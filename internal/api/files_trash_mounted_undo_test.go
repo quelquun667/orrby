@@ -2,12 +2,15 @@ package api
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/quelquun667/orrby/internal/space"
@@ -242,5 +245,55 @@ func TestCopyMountedReplaceTrashFails(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// restoreOnceSpace refuses every move, and the first restore only.
+type restoreOnceSpace struct {
+	*fakeSpace
+	restores atomic.Int32
+}
+
+func (s *restoreOnceSpace) Move(context.Context, space.Ref, space.Ref, string) (space.Ref, error) {
+	return space.Ref{}, errors.New("the disk refused the move")
+}
+
+func (s *restoreOnceSpace) Restore(ctx context.Context, trashed, dir space.Ref, name string) (space.Ref, error) {
+	if s.restores.Add(1) == 1 {
+		return space.Ref{}, errors.New("the disk refused the restore")
+	}
+	return s.fakeSpace.Restore(ctx, trashed, dir, name)
+}
+
+// TestMoveMountedReplaceKeptInTrashThenCommitFails: the disk refuses the
+// move, then the put-back of the replaced item, so the move records it in
+// the trash; then that commit fails. The index says the item is live, so
+// it is brought back from .trash once more.
+func TestMoveMountedReplaceKeptInTrashThenCommitFails(t *testing.T) {
+	t.Parallel()
+	mm := newMountedMove(t)
+	logs := mm.logTo()
+	sp := &restoreOnceSpace{fakeSpace: mm.sp.fakeSpace}
+	mm.srv.openMount = func(sid int64) (space.Space, error) {
+		if sid != mm.id {
+			return mm.fm.open(sid)
+		}
+		return sp, nil
+	}
+	failTrash(mm.testEnv, "commit", mm.there)
+	code, body := mm.patch(mm.mine, map[string]any{"parentId": mm.dest, "onConflict": "replace", "replaceId": mm.there})
+	if code != http.StatusInternalServerError {
+		t.Fatalf("replace: %d %s; want 500", code, body)
+	}
+	if n := sp.restores.Load(); n != 2 {
+		t.Errorf("%d restores on the disk, want 2", n)
+	}
+	mm.wantInPlace(mm.mine, "x.txt")
+	mm.wantInPlace(mm.there, "Dest/x.txt")
+	if left := trashEntries(mm.mountEnv, "ent"); len(left) != 0 {
+		t.Errorf("left in .trash: %v", left)
+	}
+	if strings.Contains(logs.String(), "stays on the disk") {
+		t.Errorf("logged: %s", logs.String())
 	}
 }
