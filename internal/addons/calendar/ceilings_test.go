@@ -68,8 +68,9 @@ func TestCountCeiling(t *testing.T) {
 func (e *env) seedExceptions(id string, owner addon.UserID, start string, n int) {
 	e.t.Helper()
 	if _, err := e.db.ExecContext(e.t.Context(), `WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM seq WHERE i < ?)
-		INSERT INTO a_calendar_exceptions (event_id, owner_id, occurrence, cancelled, updated_at)
-		SELECT ?, ?, date(?, '+' || i || ' days') || 'T08:00', 1, 0 FROM seq`, n, id, int64(owner), start); err != nil {
+		INSERT INTO a_calendar_exceptions (event_id, owner_id, occurrence, cancelled, updated_at, calendar_id)
+		SELECT ?, ?, date(?, '+' || i || ' days') || 'T08:00', 1, 0, (SELECT calendar_id FROM a_calendar_events WHERE id = ?)
+		FROM seq`, n, id, int64(owner), start, id); err != nil {
 		e.t.Fatal(err)
 	}
 }

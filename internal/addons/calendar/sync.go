@@ -25,14 +25,6 @@ import (
 // seq of the account's collection as the event's revision, so that a sync
 // token (the seq) names a state, and a deletion leaves a trace.
 
-// syncState is an account's collection (a_calendar_sync).
-type syncState struct {
-	epoch                string
-	seq, floor           int64
-	homeTZ, name, colour string
-	order                int
-}
-
 // newEpoch draws an epoch: 8 hexadecimal characters.
 func newEpoch() string {
 	var b [4]byte
@@ -40,68 +32,41 @@ func newEpoch() string {
 	return hex.EncodeToString(b[:])
 }
 
-// ensureSync creates owner's collection line when missing, with an epoch
-// of its own: the Calendar erased then added back starts a new epoch, and
-// the tokens of before are refused.
-func ensureSync(ctx context.Context, q querier, owner addon.UserID) error {
-	_, err := q.ExecContext(ctx, `INSERT INTO a_calendar_sync (owner_id, epoch) VALUES (?, ?)
-		ON CONFLICT (owner_id) DO NOTHING`, int64(owner), newEpoch())
-	return err
+// readSync reads the collection state of the calendar calID (its row).
+func readSync(ctx context.Context, q querier, calID int64) (cal, error) {
+	return calendarByID(ctx, q, calID)
 }
 
-// readSync reads owner's collection, created when missing.
-func readSync(ctx context.Context, q querier, owner addon.UserID) (syncState, error) {
-	if err := ensureSync(ctx, q, owner); err != nil {
-		return syncState{}, err
-	}
-	var s syncState
-	err := q.QueryRowContext(ctx, `SELECT epoch, seq, floor, home_tz, name, colour, ordering FROM a_calendar_sync
-		WHERE owner_id = ?`, int64(owner)).Scan(&s.epoch, &s.seq, &s.floor, &s.homeTZ, &s.name, &s.colour, &s.order)
-	return s, err
-}
-
-// home is the zone of the floating times and whole days of s: that of the
-// last change made in the web, UTC before any.
-func (s syncState) home() *time.Location {
-	if loc, ok := recur.LoadZone(s.homeTZ); ok {
-		return loc
-	}
-	return time.UTC
-}
-
-// bump takes the next seq of owner's collection, the revision of a write,
+// bump takes the next seq of the calendar calID, the revision of a write,
 // and purges the old traces (calobj.GonePurge): no task, no cost at rest.
-func bump(ctx context.Context, tx *sql.Tx, owner addon.UserID, now time.Time) (int64, error) {
-	if err := ensureSync(ctx, tx, owner); err != nil {
-		return 0, err
-	}
+func bump(ctx context.Context, tx *sql.Tx, calID int64, now time.Time) (int64, error) {
 	var seq int64
-	if err := tx.QueryRowContext(ctx, `UPDATE a_calendar_sync SET seq = seq + 1 WHERE owner_id = ? RETURNING seq`,
-		int64(owner)).Scan(&seq); err != nil {
+	if err := tx.QueryRowContext(ctx, `UPDATE a_calendar_calendars SET seq = seq + 1 WHERE id = ? RETURNING seq`,
+		calID).Scan(&seq); err != nil {
 		return 0, err
 	}
-	return seq, purgeGone(ctx, tx, owner, now)
+	return seq, purgeGone(ctx, tx, calID, now)
 }
 
 // purgeGone deletes the traces older than calobj.GoneKeep and those past
 // calobj.GoneMax, then raises floor past the highest seq deleted: a token
 // from before it no longer lists every deletion since, so it is refused.
-func purgeGone(ctx context.Context, tx *sql.Tx, owner addon.UserID, now time.Time) error {
+func purgeGone(ctx context.Context, tx *sql.Tx, calID int64, now time.Time) error {
 	var count int
 	var oldest sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT count(*), min(gone_at) FROM a_calendar_gone WHERE owner_id = ?`,
-		int64(owner)).Scan(&count, &oldest); err != nil || count == 0 {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*), min(gone_at) FROM a_calendar_removed WHERE calendar_id = ?`,
+		calID).Scan(&count, &oldest); err != nil || count == 0 {
 		return err
 	}
 	before, keep := calobj.GonePurge(now, count, time.UnixMilli(oldest.Int64))
 	var top sql.NullInt64
 	if !before.IsZero() {
-		if err := tx.QueryRowContext(ctx, `SELECT max(seq) FROM a_calendar_gone WHERE owner_id = ? AND gone_at < ?`,
-			int64(owner), before.UnixMilli()).Scan(&top); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT max(seq) FROM a_calendar_removed WHERE calendar_id = ? AND gone_at < ?`,
+			calID, before.UnixMilli()).Scan(&top); err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, `DELETE FROM a_calendar_gone WHERE owner_id = ? AND gone_at < ?`,
-			int64(owner), before.UnixMilli())
+		res, err := tx.ExecContext(ctx, `DELETE FROM a_calendar_removed WHERE calendar_id = ? AND gone_at < ?`,
+			calID, before.UnixMilli())
 		if err != nil {
 			return err
 		}
@@ -110,12 +75,12 @@ func purgeGone(ctx context.Context, tx *sql.Tx, owner addon.UserID, now time.Tim
 	}
 	if count > keep {
 		var more sql.NullInt64
-		if err := tx.QueryRowContext(ctx, `SELECT max(seq) FROM (SELECT seq FROM a_calendar_gone WHERE owner_id = ?
-			ORDER BY seq LIMIT ?)`, int64(owner), count-keep).Scan(&more); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT max(seq) FROM (SELECT seq FROM a_calendar_removed
+			WHERE calendar_id = ? ORDER BY seq LIMIT ?)`, calID, count-keep).Scan(&more); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM a_calendar_gone WHERE owner_id = ? AND seq <= ?`,
-			int64(owner), more.Int64); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM a_calendar_removed WHERE calendar_id = ? AND seq <= ?`,
+			calID, more.Int64); err != nil {
 			return err
 		}
 		if !top.Valid || more.Int64 > top.Int64 {
@@ -125,8 +90,20 @@ func purgeGone(ctx context.Context, tx *sql.Tx, owner addon.UserID, now time.Tim
 	if !top.Valid {
 		return nil
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE a_calendar_sync SET floor = max(floor, ?) WHERE owner_id = ?`,
-		top.Int64+1, int64(owner))
+	_, err := tx.ExecContext(ctx, `UPDATE a_calendar_calendars SET floor = max(floor, ?) WHERE id = ?`,
+		top.Int64+1, calID)
+	return err
+}
+
+// leaveTrace keeps the trace of href leaving the calendar calID at seq,
+// for sync-collection.
+func leaveTrace(ctx context.Context, tx *sql.Tx, calID int64, href string, seq int64, now time.Time) error {
+	if href == "" {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO a_calendar_removed (calendar_id, href, seq, gone_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT (calendar_id, href) DO UPDATE SET seq = excluded.seq, gone_at = excluded.gone_at`,
+		calID, href, seq, msOf(now))
 	return err
 }
 
@@ -172,15 +149,17 @@ func storedBytes(e event, text []byte, xs []exception) (int64, int64) {
 }
 
 // writeItem is the one write of the columns of an event (title ... shape),
-// its exceptions and its revision: a new event when prev is nil, else
-// prev. d is what the columns hold: drawn from the text kept (o.text) or
-// from the web's change of an event without text. It answers the event as
-// written.
-func writeItem(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.UserID, prev *event, d derived,
+// its exceptions and its revision: a new event of the calendar c when prev
+// is nil, else prev (in c). d is what the columns hold: drawn from the text
+// kept (o.text) or from the web's change of an event without text. Its
+// owner is c's, whoever writes: the ceilings are the owner's (S5). It
+// answers the event as written.
+func writeItem(ctx context.Context, tx *sql.Tx, h addon.Host, c cal, prev *event, d derived,
 	o writeOpts) (event, error) {
 	now := h.Now()
+	owner := c.owner
 	e := rowOf(d)
-	e.owner, e.kept = owner, o.text != nil
+	e.owner, e.calendar, e.kept = owner, c.id, o.text != nil
 	if prev != nil {
 		e.id, e.href = prev.id, prev.href
 		if e.uid == "" {
@@ -233,14 +212,14 @@ func writeItem(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.UserID
 			}
 		}
 	}
-	seq, err := bump(ctx, tx, owner, now)
+	seq, err := bump(ctx, tx, c.id, now)
 	if err != nil {
 		return event{}, err
 	}
 	e.revision = seq
 	if o.homeTZ != "" {
-		if _, err := tx.ExecContext(ctx, `UPDATE a_calendar_sync SET home_tz = ? WHERE owner_id = ?`, o.homeTZ,
-			int64(owner)); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE a_calendar_calendars SET home_tz = ? WHERE id = ?`, o.homeTZ,
+			c.id); err != nil {
 			return event{}, err
 		}
 	}
@@ -307,7 +286,7 @@ func insertRow(ctx context.Context, tx *sql.Tx, e *event, href string, cols []an
 			name = calobj.DefaultHref(uid, id)
 			var taken bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM a_calendar_events
-				WHERE owner_id = ? AND href = ?)`, int64(e.owner), name).Scan(&taken); err != nil {
+				WHERE calendar_id = ? AND href = ?)`, e.calendar, name).Scan(&taken); err != nil {
 				return 0, err
 			}
 			if taken {
@@ -317,9 +296,9 @@ func insertRow(ctx context.Context, tx *sql.Tx, e *event, href string, cols []an
 		res, err := tx.ExecContext(ctx, `INSERT INTO a_calendar_events (title, title_key, place, description,
 			colour, text_bytes, all_day, start_local, end_local, tz, start_at, end_at, repeat, anchor_day,
 			anchor_month, created_at, updated_at, repeat_until, revision, rule, rule_foreign, last_end_at, shape,
-			read_tz, ical, uid, id, owner_id, href)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (id) DO NOTHING`, append(cols, uid, id, int64(e.owner), name)...)
+			read_tz, ical, uid, id, owner_id, href, calendar_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (id) DO NOTHING`, append(cols, uid, id, int64(e.owner), name, e.calendar)...)
 		if err != nil {
 			return 0, uniqueRefusal(err)
 		}
@@ -327,8 +306,8 @@ func insertRow(ctx context.Context, tx *sql.Tx, e *event, href string, cols []an
 			return 0, err
 		} else if k == 1 {
 			e.uid, e.href = uid, name
-			_, err := tx.ExecContext(ctx, `DELETE FROM a_calendar_gone WHERE owner_id = ? AND href = ?`,
-				int64(e.owner), name)
+			_, err := tx.ExecContext(ctx, `DELETE FROM a_calendar_removed WHERE calendar_id = ? AND href = ?`,
+				e.calendar, name)
 			return id, err
 		}
 	}
@@ -348,14 +327,11 @@ func deleteItem(ctx context.Context, tx *sql.Tx, h addon.Host, e event) error {
 	if err := h.Links().UnlinkObjectIn(ctx, tx, strconv.FormatInt(e.id, 10)); err != nil {
 		return err
 	}
-	seq, err := bump(ctx, tx, e.owner, h.Now())
+	seq, err := bump(ctx, tx, e.calendar, h.Now())
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO a_calendar_gone (owner_id, href, seq, gone_at) VALUES (?, ?, ?, ?)
-		ON CONFLICT (owner_id, href) DO UPDATE SET seq = excluded.seq, gone_at = excluded.gone_at`,
-		int64(e.owner), e.href, seq, msOf(h.Now()))
-	return err
+	return leaveTrace(ctx, tx, e.calendar, e.href, seq, h.Now())
 }
 
 // exceptionsOf reads the exceptions of an event, in order of key.
@@ -391,11 +367,12 @@ func textOf(ctx context.Context, q querier, e event) ([]byte, error) {
 	return generate(e, xs), nil
 }
 
-// itemByHref reads owner's event named href, nil when none.
-func itemByHref(ctx context.Context, q querier, owner addon.UserID, href string) (*event, []byte, error) {
+// itemByHref reads the event of the calendar calID named href, nil when
+// none.
+func itemByHref(ctx context.Context, q querier, calID int64, href string) (*event, []byte, error) {
 	var text sql.NullString
 	e, err := scanEvent(q.QueryRowContext(ctx, `SELECT `+columns+`, ical FROM a_calendar_events
-		WHERE owner_id = ? AND href = ?`, int64(owner), href), &text)
+		WHERE calendar_id = ? AND href = ?`, calID, href), &text)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, nil
 	}
@@ -457,36 +434,6 @@ func syncError(err error) error {
 
 // SyncKind is the events collection (VEVENT).
 func (a *Addon) SyncKind() addon.SyncKind { return addon.SyncEvents }
-
-// head reads what every answer needs: the Host, the generation and owner's
-// collection.
-func (a *Addon) head(ctx context.Context, owner addon.UserID) (addon.Host, string, syncState, error) {
-	h, err := a.h()
-	if err != nil {
-		return nil, "", syncState{}, err
-	}
-	gen, err := h.SyncGeneration(ctx)
-	if err != nil {
-		return nil, "", syncState{}, err
-	}
-	var s syncState
-	err = inTx(ctx, h, func(tx *sql.Tx) error {
-		var err error
-		s, err = readSync(ctx, tx, owner)
-		return err
-	})
-	return h, gen, s, err
-}
-
-// syncCollection is owner's collection: its token and what a device set.
-func (a *Addon) syncCollection(ctx context.Context, owner addon.UserID) (addon.SyncCollection, error) {
-	_, gen, s, err := a.head(ctx, owner)
-	if err != nil {
-		return addon.SyncCollection{}, err
-	}
-	return addon.SyncCollection{Token: calobj.Token(string(addon.SyncEvents), gen, s.epoch, s.seq), Name: s.name,
-		Colour: s.colour, Order: s.order, HomeZone: s.home().String()}, nil
-}
 
 // ref is an event as a list names it, before its text is read.
 type ref struct {
@@ -572,13 +519,9 @@ func list(ctx context.Context, q querier, where string, args ...any) ([]ref, err
 	return scanRefs(rows)
 }
 
-// syncItems lists every event of owner.
-func (a *Addon) syncItems(ctx context.Context, owner addon.UserID, withData bool, fn func(addon.SyncItem) error) error {
-	h, gen, s, err := a.head(ctx, owner)
-	if err != nil {
-		return err
-	}
-	refs, err := list(ctx, h.DB(), `owner_id = ? ORDER BY id`, int64(owner))
+// syncItems lists every event of s.
+func (a *Addon) syncItems(ctx context.Context, h addon.Host, gen string, s cal, withData bool, fn func(addon.SyncItem) error) error {
+	refs, err := list(ctx, h.DB(), `calendar_id = ? ORDER BY id`, s.id)
 	if err != nil {
 		return err
 	}
@@ -587,15 +530,11 @@ func (a *Addon) syncItems(ctx context.Context, owner addon.UserID, withData bool
 
 // syncGet sends the events of hrefs that exist, in the order asked; the others
 // are left out.
-func (a *Addon) syncGet(ctx context.Context, owner addon.UserID, hrefs []string, withData bool,
+func (a *Addon) syncGet(ctx context.Context, h addon.Host, gen string, s cal, hrefs []string, withData bool,
 	fn func(addon.SyncItem) error) error {
-	h, gen, s, err := a.head(ctx, owner)
-	if err != nil {
-		return err
-	}
 	var refs []ref
 	for _, href := range hrefs {
-		got, err := list(ctx, h.DB(), `owner_id = ? AND href = ?`, int64(owner), href)
+		got, err := list(ctx, h.DB(), `calendar_id = ? AND href = ?`, s.id, href)
 		if err != nil {
 			return err
 		}
@@ -612,18 +551,14 @@ const rangeSteps = 64
 // syncQuery sends the events that may meet q: by the index of the UID, and by
 // a time-range, on the occurrences of each series (calobj.EventMeets),
 // cancelled ones left out, a device's rule answered by excess.
-func (a *Addon) syncQuery(ctx context.Context, owner addon.UserID, q addon.SyncQuery, withData bool,
+func (a *Addon) syncQuery(ctx context.Context, h addon.Host, gen string, s cal, q addon.SyncQuery, withData bool,
 	fn func(addon.SyncItem) error) error {
-	h, gen, s, err := a.head(ctx, owner)
-	if err != nil {
-		return err
-	}
 	if q.Range == nil {
 		// Neither a time-range nor a UID: every event (vdirsyncer lists a
 		// collection this way, and takes an empty answer for deletions).
-		where, args := `owner_id = ? ORDER BY id`, []any{int64(owner)}
+		where, args := `calendar_id = ? ORDER BY id`, []any{s.id}
 		if q.UID != "" {
-			where, args = `owner_id = ? AND uid = ? ORDER BY id`, []any{int64(owner), q.UID}
+			where, args = `calendar_id = ? AND uid = ? ORDER BY id`, []any{s.id, q.UID}
 		}
 		refs, err := list(ctx, h.DB(), where, args...)
 		if err != nil {
@@ -631,16 +566,16 @@ func (a *Addon) syncQuery(ctx context.Context, owner addon.UserID, q addon.SyncQ
 		}
 		return emit(ctx, h, gen, s.epoch, refs, withData, fn)
 	}
-	refs, err := inRange(ctx, h.DB(), owner, q, s.home())
+	refs, err := inRange(ctx, h.DB(), s.id, q, s.home())
 	if err != nil {
 		return err
 	}
 	return emit(ctx, h, gen, s.epoch, refs, withData, fn)
 }
 
-// inRange lists the refs of owner's events that may meet q.Range (and have
-// q.UID when set).
-func inRange(ctx context.Context, db querier, owner addon.UserID, q addon.SyncQuery, _ *time.Location) ([]ref, error) {
+// inRange lists the refs of the events of the calendar calID that may meet
+// q.Range (and have q.UID when set).
+func inRange(ctx context.Context, db querier, calID int64, q addon.SyncQuery, _ *time.Location) ([]ref, error) {
 	r := calobj.SyncRange{Start: q.Range.Start, End: q.Range.End}
 	lo, hi := int64(math.MinInt64), int64(math.MaxInt64)
 	if !r.Start.IsZero() {
@@ -649,9 +584,9 @@ func inRange(ctx context.Context, db querier, owner addon.UserID, q addon.SyncQu
 	if !r.End.IsZero() {
 		hi = msOf(r.End)
 	}
-	where := `owner_id = ? AND (? = '' OR uid = ?) AND ((start_at < ? AND (last_end_at IS NULL OR last_end_at >= ?))
-		OR id IN (SELECT event_id FROM a_calendar_exceptions WHERE owner_id = ? AND start_at < ? AND end_at >= ?))`
-	args := []any{int64(owner), q.UID, q.UID, hi, lo, int64(owner), hi, lo}
+	where := `calendar_id = ? AND (? = '' OR uid = ?) AND ((start_at < ? AND (last_end_at IS NULL OR last_end_at >= ?))
+		OR id IN (SELECT event_id FROM a_calendar_exceptions WHERE calendar_id = ? AND start_at < ? AND end_at >= ?))`
+	args := []any{calID, q.UID, q.UID, hi, lo, calID, hi, lo}
 	rows, err := db.QueryContext(ctx, `SELECT `+windowColumns+`, `+refColumns+` FROM a_calendar_events WHERE `+
 		where+` ORDER BY id`, args...)
 	if err != nil {
@@ -682,7 +617,7 @@ func inRange(ctx context.Context, db querier, owner addon.UserID, q addon.SyncQu
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	moved, err := movedIDs(ctx, db, owner, lo, hi)
+	moved, err := movedIDs(ctx, db, calID, lo, hi)
 	if err != nil {
 		return nil, err
 	}
@@ -712,9 +647,9 @@ func inRange(ctx context.Context, db querier, owner addon.UserID, q addon.SyncQu
 
 // movedIDs are the events with an occurrence changed on its own that meets
 // [lo, hi] in Unix ms.
-func movedIDs(ctx context.Context, db querier, owner addon.UserID, lo, hi int64) (map[int64]bool, error) {
+func movedIDs(ctx context.Context, db querier, calID int64, lo, hi int64) (map[int64]bool, error) {
 	rows, err := db.QueryContext(ctx, `SELECT DISTINCT event_id FROM a_calendar_exceptions
-		WHERE owner_id = ? AND start_at < ? AND end_at >= ?`, int64(owner), hi, lo)
+		WHERE calendar_id = ? AND start_at < ? AND end_at >= ?`, calID, hi, lo)
 	if err != nil {
 		return nil, err
 	}
@@ -768,44 +703,36 @@ func seriesMeets(e event, r calobj.SyncRange, skip []int64) bool {
 // its seq, and the names deleted since (Gone). The empty token lists every
 // event. A token of another collection, epoch or generation, from before
 // the floor or from the future is addon.ErrSyncTokenInvalid.
-func (a *Addon) syncChanges(ctx context.Context, owner addon.UserID, token string, withData bool,
+func (a *Addon) syncChanges(ctx context.Context, h addon.Host, gen, key string, calID int64, token string, withData bool,
 	fn func(addon.SyncChange) error) (string, error) {
-	h, err := a.h()
-	if err != nil {
-		return "", err
-	}
-	gen, err := h.SyncGeneration(ctx)
-	if err != nil {
-		return "", err
-	}
-	var s syncState
+	var s cal
 	var refs []ref
 	var gone []string
-	err = inTx(ctx, h, func(tx *sql.Tx) error {
+	err := inTx(ctx, h, func(tx *sql.Tx) error {
 		var err error
-		if s, err = readSync(ctx, tx, owner); err != nil {
+		if s, err = readSync(ctx, tx, calID); err != nil {
 			return err
 		}
 		var from int64
 		if token != "" {
 			var ok bool
-			if from, ok = calobj.TokenValid(token, string(addon.SyncEvents), gen, s.epoch, s.floor, s.seq); !ok {
+			if from, ok = calobj.TokenValid(token, key, gen, s.epoch, s.floor, s.seq); !ok {
 				return addon.ErrSyncTokenInvalid
 			}
 		}
-		where := `owner_id = ? AND revision > ? ORDER BY revision`
+		where := `calendar_id = ? AND revision > ? ORDER BY revision`
 		if token == "" {
-			where, from = `owner_id = ? AND ? = ? ORDER BY revision`, 0
+			where, from = `calendar_id = ? AND ? = ? ORDER BY revision`, 0
 		}
-		args := []any{int64(owner), from}
+		args := []any{calID, from}
 		if token == "" {
 			args = append(args, 0)
 		}
 		if refs, err = list(ctx, tx, where, args...); err != nil || token == "" {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT href FROM a_calendar_gone WHERE owner_id = ? AND seq > ? ORDER BY seq`,
-			int64(owner), from)
+		rows, err := tx.QueryContext(ctx, `SELECT href FROM a_calendar_removed WHERE calendar_id = ? AND seq > ?
+			ORDER BY seq`, calID, from)
 		if err != nil {
 			return err
 		}
@@ -830,16 +757,15 @@ func (a *Addon) syncChanges(ctx context.Context, owner addon.UserID, token strin
 	err = emit(ctx, h, gen, s.epoch, refs, withData, func(it addon.SyncItem) error {
 		return fn(addon.SyncChange{Href: it.Href, Item: it})
 	})
-	return calobj.Token(string(addon.SyncEvents), gen, s.epoch, s.seq), err
+	return calobj.Token(key, gen, s.epoch, s.seq), err
 }
 
 // syncPut writes the text of p, kept byte for byte, its columns drawn from it:
 // its conditions and its UID are read in the transaction of the write.
-func (a *Addon) syncPut(ctx context.Context, owner addon.UserID, p addon.SyncPut) (addon.SyncPutResult, error) {
-	h, err := a.h()
-	if err != nil {
-		return addon.SyncPutResult{}, err
-	}
+// level is person's level on the calendar: a person below Edit is refused
+// with need-privileges.
+func (a *Addon) syncPut(ctx context.Context, h addon.Host, gen string, calID int64, level addonshare.Level,
+	p addon.SyncPut) (addon.SyncPutResult, error) {
 	if !calobj.ValidHref(p.Href) {
 		return addon.SyncPutResult{}, syncError(invalidObject())
 	}
@@ -847,19 +773,22 @@ func (a *Addon) syncPut(ctx context.Context, owner addon.UserID, p addon.SyncPut
 	if err != nil {
 		return addon.SyncPutResult{}, syncError(err)
 	}
-	gen, err := h.SyncGeneration(ctx)
-	if err != nil {
-		return addon.SyncPutResult{}, err
-	}
 	var out addon.SyncPutResult
 	err = inTx(ctx, h, func(tx *sql.Tx) error {
-		s, err := readSync(ctx, tx, owner)
+		s, err := readSync(ctx, tx, calID)
 		if err != nil {
 			return err
 		}
-		prev, text, err := itemByHref(ctx, tx, owner, p.Href)
+		prev, text, err := itemByHref(ctx, tx, calID, p.Href)
 		if err != nil {
 			return err
+		}
+		if !addonshare.Allows(level, addonshare.Write) {
+			privilege := "bind"
+			if prev != nil {
+				privilege = "write-content"
+			}
+			return readOnly(privilege)
 		}
 		current := ""
 		if prev != nil {
@@ -868,7 +797,7 @@ func (a *Addon) syncPut(ctx context.Context, owner addon.UserID, p addon.SyncPut
 		if !calobj.Conditions(current, p.IfMatch, p.IfNoneMatch) {
 			return &addon.SyncError{Status: http.StatusPreconditionFailed, Code: "caldav_precondition_failed"}
 		}
-		if err := uidFree(ctx, tx, owner, res.UID, p.Href); err != nil {
+		if err := uidFree(ctx, tx, calID, res.UID, p.Href); err != nil {
 			return err
 		}
 		if prev != nil && prev.uid != res.UID {
@@ -883,7 +812,7 @@ func (a *Addon) syncPut(ctx context.Context, owner addon.UserID, p addon.SyncPut
 		if err != nil {
 			return err
 		}
-		e, err := writeItem(ctx, tx, h, owner, prev, d, writeOpts{href: p.Href, text: p.Body, ceilings: true})
+		e, err := writeItem(ctx, tx, h, s, prev, d, writeOpts{href: p.Href, text: p.Body, ceilings: true})
 		if err != nil {
 			return err
 		}
@@ -893,11 +822,12 @@ func (a *Addon) syncPut(ctx context.Context, owner addon.UserID, p addon.SyncPut
 	return out, syncError(err)
 }
 
-// uidFree refuses a UID another event of owner bears under another name.
-func uidFree(ctx context.Context, q querier, owner addon.UserID, uid, href string) error {
+// uidFree refuses a UID another event of the calendar calID bears under
+// another name.
+func uidFree(ctx context.Context, q querier, calID int64, uid, href string) error {
 	var other string
-	err := q.QueryRowContext(ctx, `SELECT coalesce(href, '') FROM a_calendar_events WHERE owner_id = ? AND uid = ?
-		AND coalesce(href, '') <> ?`, int64(owner), uid, href).Scan(&other)
+	err := q.QueryRowContext(ctx, `SELECT coalesce(href, '') FROM a_calendar_events WHERE calendar_id = ? AND uid = ?
+		AND coalesce(href, '') <> ?`, calID, uid, href).Scan(&other)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil
@@ -909,26 +839,22 @@ func uidFree(ctx context.Context, q querier, owner addon.UserID, uid, href strin
 }
 
 // syncDelete deletes the event href as the web does, its links with it.
-func (a *Addon) syncDelete(ctx context.Context, owner addon.UserID, href string, ifMatch []string) error {
-	h, err := a.h()
-	if err != nil {
-		return err
-	}
-	gen, err := h.SyncGeneration(ctx)
-	if err != nil {
-		return err
-	}
+func (a *Addon) syncDelete(ctx context.Context, h addon.Host, gen string, calID int64, level addonshare.Level, href string,
+	ifMatch []string) error {
 	return inTx(ctx, h, func(tx *sql.Tx) error {
-		s, err := readSync(ctx, tx, owner)
+		s, err := readSync(ctx, tx, calID)
 		if err != nil {
 			return err
 		}
-		prev, _, err := itemByHref(ctx, tx, owner, href)
+		prev, _, err := itemByHref(ctx, tx, calID, href)
 		if err != nil {
 			return err
 		}
 		if prev == nil {
 			return addon.ErrSyncNotFound
+		}
+		if !addonshare.Allows(level, addonshare.Write) {
+			return readOnly("unbind")
 		}
 		if !calobj.Conditions(calobj.ETag(gen, s.epoch, prev.revision), ifMatch, false) {
 			return &addon.SyncError{Status: http.StatusPreconditionFailed, Code: "caldav_precondition_failed"}
@@ -937,134 +863,258 @@ func (a *Addon) syncDelete(ctx context.Context, owner addon.UserID, href string,
 	})
 }
 
-// syncSetProps keeps the name, colour and order a device set: they do not
-// move the token.
-func (a *Addon) syncSetProps(ctx context.Context, owner addon.UserID, p addon.SyncProps) error {
+// The source by collection (1.9.0). A person's own legacy calendar is
+// served under the key of its kind ("events", its address of before 1.9.0)
+// and only there; any other calendar they see under "e-<id>", their own
+// and those shared with them. A key person may not see (None, a shared
+// calendar they hid, their legacy one under e-<id>, unknown) is
+// addon.ErrSyncNotFound, the same as one that does not exist.
+
+// keyPrefix starts the key of a calendar other than the legacy one.
+const keyPrefix = "e-"
+
+// keyOf is the key of c for person.
+func keyOf(person addon.UserID, c cal) string {
+	if c.legacy && c.owner == person {
+		return string(addon.SyncEvents)
+	}
+	return keyPrefix + c.objectID()
+}
+
+// readOnly is the refusal of a write by a person below Edit.
+func readOnly(privilege string) error {
+	return &addon.SyncError{Status: http.StatusForbidden, Code: "caldav_read_only", Element: "{DAV:}need-privileges",
+		Privilege: privilege}
+}
+
+// resolve reads the calendar of key for person, person's level on it and
+// their choices.
+func (a *Addon) resolve(ctx context.Context, h addon.Host, person addon.UserID, key string) (cal, addonshare.Level, view, error) {
+	var c cal
+	var err error
+	switch {
+	case key == string(addon.SyncEvents):
+		err = inTx(ctx, h, func(tx *sql.Tx) error {
+			if _, err := ensureDefault(ctx, tx, person); err != nil {
+				return err
+			}
+			c, err = legacyOf(ctx, tx, person)
+			return err
+		})
+	case strings.HasPrefix(key, keyPrefix):
+		id, ok := parseCalendarID(strings.TrimPrefix(key, keyPrefix))
+		if !ok {
+			return cal{}, addonshare.None, view{}, addon.ErrSyncNotFound
+		}
+		c, err = calendarByID(ctx, h.DB(), id)
+	default:
+		return cal{}, addonshare.None, view{}, addon.ErrSyncNotFound
+	}
+	if errors.Is(err, errNotFound) {
+		return cal{}, addonshare.None, view{}, addon.ErrSyncNotFound
+	}
+	if err != nil {
+		return cal{}, addonshare.None, view{}, err
+	}
+	if keyOf(person, c) != key {
+		return cal{}, addonshare.None, view{}, addon.ErrSyncNotFound
+	}
+	l, err := levelOf(ctx, h, person, c)
+	if err != nil {
+		return cal{}, addonshare.None, view{}, err
+	}
+	if l == addonshare.None {
+		return cal{}, addonshare.None, view{}, addon.ErrSyncNotFound
+	}
+	v, err := viewOf(ctx, h.DB(), person, c.id)
+	if err != nil {
+		return cal{}, addonshare.None, view{}, err
+	}
+	if v.hidden && l != addonshare.Owner {
+		// A shared calendar hidden is absent from the person's devices too.
+		return cal{}, addonshare.None, view{}, addon.ErrSyncNotFound
+	}
+	return c, l, v, nil
+}
+
+// open is resolve with the Host and the generation.
+func (a *Addon) open(ctx context.Context, person addon.UserID, key string) (addon.Host, string, cal, addonshare.Level, view, error) {
 	h, err := a.h()
 	if err != nil {
-		return err
+		return nil, "", cal{}, addonshare.None, view{}, err
 	}
-	return inTx(ctx, h, func(tx *sql.Tx) error {
-		if err := ensureSync(ctx, tx, owner); err != nil {
-			return err
-		}
-		set := func(col string, v any) error {
-			q := map[string]string{
-				"name":     `UPDATE a_calendar_sync SET name = ? WHERE owner_id = ?`,
-				"colour":   `UPDATE a_calendar_sync SET colour = ? WHERE owner_id = ?`,
-				"ordering": `UPDATE a_calendar_sync SET ordering = ? WHERE owner_id = ?`,
-			}[col]
-			_, err := tx.ExecContext(ctx, q, v, int64(owner))
-			return err
-		}
-		if p.Name != nil {
-			if err := set("name", *p.Name); err != nil {
-				return err
-			}
-		}
-		if p.Colour != nil {
-			if err := set("colour", *p.Colour); err != nil {
-				return err
-			}
-		}
-		if p.Order != nil {
-			return set("ordering", *p.Order)
-		}
-		return nil
-	})
-}
-
-// The source by collection (1.9.0). A person has one collection here, of
-// before 1.9.0, under the key of its kind, at the level Owner: any other
-// key is not found. The collections of 1.9.0 come with their own tables.
-
-// legacyOwner is the owner of the collection key for person: person, for
-// the key of the kind.
-func legacyOwner(person addon.UserID, key string) (addon.UserID, error) {
-	if key != string(addon.SyncEvents) {
-		return 0, addon.ErrSyncNotFound
+	c, l, v, err := a.resolve(ctx, h, person, key)
+	if err != nil {
+		return nil, "", cal{}, addonshare.None, view{}, err
 	}
-	return person, nil
+	gen, err := h.SyncGeneration(ctx)
+	return h, gen, c, l, v, err
 }
 
-// Collections lists the collections person sees: their own.
-func (a *Addon) Collections(_ context.Context, person addon.UserID) ([]addon.SyncCollectionRef, error) {
-	return []addon.SyncCollectionRef{{Key: string(addon.SyncEvents), Level: addonshare.Owner, Owner: person}}, nil
+// Collections lists the collections person sees: their own first (the
+// legacy one first, then by ordering and id; hidden ones stay served), at
+// most MaxCalendarsPerAccount, then those shared with them and not hidden
+// (by owner's name, then name, then id), maxCollections in all.
+func (a *Addon) Collections(ctx context.Context, person addon.UserID) ([]addon.SyncCollectionRef, error) {
+	h, err := a.h()
+	if err != nil {
+		return nil, err
+	}
+	list, err := a.visible(ctx, h, person)
+	if err != nil {
+		return nil, err
+	}
+	var own, shared []addon.SyncCollectionRef
+	for _, s := range list {
+		r := addon.SyncCollectionRef{Key: keyOf(person, s.c), Level: s.level, Owner: s.c.owner, OwnerName: s.ownerName}
+		switch {
+		case s.mine() && s.c.legacy:
+			own = append([]addon.SyncCollectionRef{r}, own...)
+		case s.mine():
+			own = append(own, r)
+		case !s.v.hidden:
+			shared = append(shared, r)
+		}
+	}
+	if len(own) > MaxCalendarsPerAccount {
+		own = own[:MaxCalendarsPerAccount]
+	}
+	out := append(own, shared...)
+	if len(out) > maxCollections {
+		out = out[:maxCollections]
+	}
+	return out, nil
 }
 
-// Collection is person's collection key: its token and what a device set.
+// davColour is the colour a device sees of c for a person with choices v:
+// theirs (a device's, then the web's), else the calendar's.
+func davColour(c cal, v view) string {
+	switch {
+	case v.davColour != "":
+		return v.davColour
+	case v.colour != "":
+		return paletteHex[v.colour]
+	case c.davColour != "":
+		return c.davColour
+	}
+	return paletteHex[c.colour]
+}
+
+// Collection is the collection key: its token and what the person sees of
+// it (the owner's name of the calendar, the person's colour and order).
 func (a *Addon) Collection(ctx context.Context, person addon.UserID, key string) (addon.SyncCollection, error) {
-	owner, err := legacyOwner(person, key)
+	h, gen, c, l, v, err := a.open(ctx, person, key)
 	if err != nil {
 		return addon.SyncCollection{}, err
 	}
-	c, err := a.syncCollection(ctx, owner)
-	c.Level = addonshare.Owner
-	return c, err
+	out := addon.SyncCollection{Token: calobj.Token(key, gen, c.epoch, c.seq), Name: c.name, Colour: davColour(c, v),
+		Order: c.ordering, HomeZone: c.home().String(), Level: l}
+	if l != addonshare.Owner {
+		out.OwnerName = ownerName(ctx, h, c.owner)
+		out.Order = 0
+	}
+	if v.ordering.Valid {
+		out.Order = int(v.ordering.Int64)
+	}
+	return out, nil
 }
 
 // Items lists the items of the collection key.
 func (a *Addon) Items(ctx context.Context, person addon.UserID, key string, withData bool, fn func(addon.SyncItem) error) error {
-	owner, err := legacyOwner(person, key)
+	h, gen, c, _, _, err := a.open(ctx, person, key)
 	if err != nil {
 		return err
 	}
-	return a.syncItems(ctx, owner, withData, fn)
+	return a.syncItems(ctx, h, gen, c, withData, fn)
 }
 
 // Get reads the items of the collection key named by hrefs.
 func (a *Addon) Get(ctx context.Context, person addon.UserID, key string, hrefs []string, withData bool,
 	fn func(addon.SyncItem) error) error {
-	owner, err := legacyOwner(person, key)
+	h, gen, c, _, _, err := a.open(ctx, person, key)
 	if err != nil {
 		return err
 	}
-	return a.syncGet(ctx, owner, hrefs, withData, fn)
+	return a.syncGet(ctx, h, gen, c, hrefs, withData, fn)
 }
 
 // Query lists the items of the collection key that meet q.
 func (a *Addon) Query(ctx context.Context, person addon.UserID, key string, q addon.SyncQuery, withData bool,
 	fn func(addon.SyncItem) error) error {
-	owner, err := legacyOwner(person, key)
+	h, gen, c, _, _, err := a.open(ctx, person, key)
 	if err != nil {
 		return err
 	}
-	return a.syncQuery(ctx, owner, q, withData, fn)
+	return a.syncQuery(ctx, h, gen, c, q, withData, fn)
 }
 
 // Changes lists what changed in the collection key since token.
 func (a *Addon) Changes(ctx context.Context, person addon.UserID, key, token string, withData bool,
 	fn func(addon.SyncChange) error) (string, error) {
-	owner, err := legacyOwner(person, key)
+	h, gen, c, _, _, err := a.open(ctx, person, key)
 	if err != nil {
 		return "", err
 	}
-	return a.syncChanges(ctx, owner, token, withData, fn)
+	return a.syncChanges(ctx, h, gen, key, c.id, token, withData, fn)
 }
 
-// Put writes one resource of the collection key.
+// Put writes one resource of the collection key; a person below Edit is
+// refused (need-privileges: bind for a new one, write-content else).
 func (a *Addon) Put(ctx context.Context, person addon.UserID, key string, p addon.SyncPut) (addon.SyncPutResult, error) {
-	owner, err := legacyOwner(person, key)
+	h, gen, c, l, _, err := a.open(ctx, person, key)
 	if err != nil {
 		return addon.SyncPutResult{}, err
 	}
-	return a.syncPut(ctx, owner, p)
+	return a.syncPut(ctx, h, gen, c.id, l, p)
 }
 
-// Delete removes one resource of the collection key.
+// Delete removes one resource of the collection key; a person below Edit
+// is refused (need-privileges: unbind).
 func (a *Addon) Delete(ctx context.Context, person addon.UserID, key, href string, ifMatch []string) error {
-	owner, err := legacyOwner(person, key)
+	h, gen, c, l, _, err := a.open(ctx, person, key)
 	if err != nil {
 		return err
 	}
-	return a.syncDelete(ctx, owner, href, ifMatch)
+	return a.syncDelete(ctx, h, gen, c.id, l, href, ifMatch)
 }
 
-// SetProps keeps what a device sets on the collection key.
+// SetProps keeps what a device sets on the collection key, without moving
+// its token: for the owner, on the calendar (a name "" leaves a named
+// calendar as it is); for anyone else, the colour and order in their own
+// choices, and a name is refused.
 func (a *Addon) SetProps(ctx context.Context, person addon.UserID, key string, p addon.SyncProps) error {
-	owner, err := legacyOwner(person, key)
+	h, _, c, l, _, err := a.open(ctx, person, key)
 	if err != nil {
 		return err
 	}
-	return a.syncSetProps(ctx, owner, p)
+	if l != addonshare.Owner && p.Name != nil {
+		return addon.ErrSyncNameRefused
+	}
+	return inTx(ctx, h, func(tx *sql.Tx) error {
+		if l != addonshare.Owner {
+			v, err := viewOf(ctx, tx, person, c.id)
+			if err != nil {
+				return err
+			}
+			if p.Colour != nil {
+				v.davColour = *p.Colour
+			}
+			if p.Order != nil {
+				v.ordering = sql.NullInt64{Int64: int64(*p.Order), Valid: true}
+			}
+			return putView(ctx, tx, person, c.id, v)
+		}
+		if p.Name != nil && (*p.Name != "" || c.legacy) {
+			c.name = *p.Name
+		}
+		if p.Colour != nil {
+			c.davColour = *p.Colour
+		}
+		if p.Order != nil {
+			c.ordering = *p.Order
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE a_calendar_calendars SET name = ?, dav_colour = ?, ordering = ? WHERE id = ?`,
+			c.name, c.davColour, c.ordering, c.id)
+		return err
+	})
 }
