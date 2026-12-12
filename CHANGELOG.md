@@ -42,6 +42,12 @@ published.
   files of `files/tmp` older than 24 hours are deleted when Orrby starts;
   objects left on a storage that went away during a copy are deleted
   5 minutes later instead of at the next hourly pass.
+- **A move in a mounted space that fails no longer leaves the file moved on
+  the disk.** When Orrby could not record a move or a rename after doing it
+  on the disk, the file stayed at its new place while Orrby still showed it
+  at the old one, and the next scan listed it again as a new file. It now
+  goes back on the disk, and so does the item a **Replace** sent to the
+  trash; if even that fails, the log says where the file is.
 
 ### Changed
 
