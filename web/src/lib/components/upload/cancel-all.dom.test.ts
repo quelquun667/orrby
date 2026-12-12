@@ -16,7 +16,8 @@ vi.mock('#lib/api/index.ts', () => ({
 	MOCK_API: true,
 	api: { listTasks: vi.fn().mockResolvedValue({ tasks: [], cursor: 1 }) },
 	onPasswordChangeRequired: vi.fn(),
-	onAddonNotFound: vi.fn()
+	onAddonNotFound: vi.fn(),
+	onOriginRefused: vi.fn()
 }));
 vi.mock('#lib/upload/index.ts', async () => {
 	const { UploadQueueState } = await import('#lib/upload/queue.svelte.ts');
