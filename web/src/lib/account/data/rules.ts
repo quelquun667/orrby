@@ -165,7 +165,11 @@ function readAddon(value: unknown): ImportAddonReport {
 					adding: typeof e.adding === 'number' ? e.adding : undefined,
 					limit: typeof e.limit === 'number' ? e.limit : undefined
 				}
-			: null
+			: null,
+		removed: count(r.removed),
+		failed: Array.isArray(r.failed)
+			? r.failed.filter(isRecord).map((f) => ({ name: text(f.name), reason: text(f.reason) }))
+			: []
 	};
 }
 

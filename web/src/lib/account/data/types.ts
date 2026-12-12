@@ -71,6 +71,20 @@ export interface ImportAddonReport {
 	simplified: ImportSimplified[];
 	more: number;
 	error: ImportAddonError | null;
+	/** Calendar and Reminders (1.9.0): the calendars or lists a replace deleted, absent from the archive. */
+	removed: number;
+	/** Calendar and Reminders (1.9.0): the calendars or lists of the archive that were not imported. */
+	failed: ImportCollectionFail[];
+}
+
+/**
+ * A calendar or list of the archive that was not imported, and why: `not_exported` (it
+ * could not be read when the archive was made), a ceiling's code (`calendar_too_many_calendars`,
+ * `reminders_too_many_lists`), or another code.
+ */
+export interface ImportCollectionFail {
+	name: string;
+	reason: string;
 }
 
 /** The `result` of an `account.import` task (GET /tasks). */
