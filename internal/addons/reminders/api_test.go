@@ -2,6 +2,7 @@ package reminders
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/addonshare"
 )
 
 // apiReminder is a reminder as the API returns it.
@@ -112,7 +114,7 @@ func TestTablesAreExactlyTheManifest(t *testing.T) {
 			t.Errorf("table %s of the manifest is missing", tb.Name)
 		}
 	}
-	if len(m.Tables) != 5 {
+	if len(m.Tables) != 8 { // 1.9.0: a_reminders_lists, a_reminders_removed, a_reminders_views (M1)
 		t.Errorf("manifest lists %d tables", len(m.Tables))
 	}
 }
@@ -417,8 +419,9 @@ func TestLinks(t *testing.T) {
 func (e *env) seed(owner addon.UserID, n int, bytes int64) {
 	e.t.Helper()
 	if _, err := e.db.ExecContext(e.t.Context(), `WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM seq WHERE i < ?)
-		INSERT INTO a_reminders_reminders (id, owner_id, title, title_key, text_bytes, created_at, updated_at)
-		SELECT 1000000 + i + ?, ?, 'x', 'x', ?, 0, 0 FROM seq`, n, int64(owner)*100000000, int64(owner), bytes); err != nil {
+		INSERT INTO a_reminders_reminders (id, owner_id, title, title_key, text_bytes, created_at, updated_at, list_id)
+		SELECT 1000000 + i + ?, ?, 'x', 'x', ?, 0, 0, ? FROM seq`, n, int64(owner)*100000000, int64(owner), bytes,
+		legacyID(e.t, e.db, owner)); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -504,14 +507,23 @@ func TestStoppedAndSignedOut(t *testing.T) {
 	}
 }
 
-func TestMay(t *testing.T) {
-	admin := addon.Account{ID: leo, IsAdmin: true}
-	for _, a := range []Action{View, Edit, Delete, Link} {
-		if !May(addon.Account{ID: alex}, alex, a) || May(admin, alex, a) || May(addon.Account{}, 0, a) {
-			t.Errorf("May wrong for action %d", a)
+// TestPermit: the level of a list decides every action (1.9.0, S1 to S3):
+// below Read, the answer of a reminder that does not exist; a write at
+// Read, reminders_read_only; what only the owner does, reminders_not_owner.
+func TestPermit(t *testing.T) {
+	all := []addonshare.Action{addonshare.View, addonshare.Write, addonshare.Arrange, addonshare.Manage,
+		addonshare.Share, addonshare.Link, addonshare.Export}
+	for _, a := range all {
+		if err := permit(addonshare.None, a); !errors.Is(err, errNotFound) {
+			t.Errorf("None, %d = %v", a, err)
+		}
+		if err := permit(addonshare.Owner, a); err != nil {
+			t.Errorf("Owner, %d = %v", a, err)
 		}
 	}
-	if May(addon.Account{ID: alex}, alex, Action(99)) {
-		t.Error("an unknown action is allowed")
+	if permit(addonshare.Read, addonshare.View) != nil || !errors.Is(permit(addonshare.Read, addonshare.Write), errReadOnly) ||
+		permit(addonshare.Edit, addonshare.Write) != nil || !errors.Is(permit(addonshare.Edit, addonshare.Link), errNotOwner) ||
+		!errors.Is(permit(addonshare.Edit, addonshare.Manage), errNotOwner) {
+		t.Error("permit at Read or Edit is wrong")
 	}
 }

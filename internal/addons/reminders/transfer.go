@@ -13,6 +13,7 @@ import (
 	"github.com/quelquun667/orrby/internal/addon/calobj"
 	"github.com/quelquun667/orrby/internal/addon/dataport"
 	"github.com/quelquun667/orrby/internal/addon/ical"
+	"github.com/quelquun667/orrby/internal/addonshare"
 )
 
 // The export and import of reminders as iCalendar to-dos (VTODO). Since
@@ -58,6 +59,25 @@ func stampOf(c *ical.Component, name string) int64 {
 func ownedAll(ctx context.Context, q querier, owner addon.UserID) ([]reminder, error) {
 	rows, err := q.QueryContext(ctx, `SELECT `+columns+` FROM a_reminders_reminders
 		WHERE owner_id = ? ORDER BY created_at, id`, int64(owner))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []reminder
+	for rows.Next() {
+		r, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ownedIn reads every reminder of the list listID, oldest first.
+func ownedIn(ctx context.Context, q querier, listID int64) ([]reminder, error) {
+	rows, err := q.QueryContext(ctx, `SELECT `+columns+` FROM a_reminders_reminders
+		WHERE list_id = ? ORDER BY created_at, id`, listID)
 	if err != nil {
 		return nil, err
 	}
@@ -130,12 +150,34 @@ func writeExport(ctx context.Context, q querier, out io.Writer, list []reminder)
 	return w.Flush()
 }
 
+// exportRoute serves GET /export: the reminders of all the caller's own
+// lists, in one file (the export of before 1.9.0, and the archive's).
 func (a *Addon) exportRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
 	list, err := ownedAll(r.Context(), h.DB(), caller.ID)
 	if err != nil {
 		fail(w, h, err)
 		return
 	}
+	sendExport(w, r, h, list)
+}
+
+// exportListRoute serves GET /lists/{lid}/export: one list, its owner only.
+func (a *Addon) exportListRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
+	l, _, err := listFor(r.Context(), h.DB(), h, caller.ID, r.PathValue("lid"), addonshare.Export)
+	if err != nil {
+		fail(w, h, err)
+		return
+	}
+	list, err := ownedIn(r.Context(), h.DB(), l.id)
+	if err != nil {
+		fail(w, h, err)
+		return
+	}
+	sendExport(w, r, h, list)
+}
+
+// sendExport answers the reminders of list as one iCalendar file.
+func sendExport(w http.ResponseWriter, r *http.Request, h addon.Host, list []reminder) {
 	now := h.Now()
 	w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="orrby-reminders-`+now.UTC().Format("2006-01-02")+`.ics"`)
@@ -145,8 +187,36 @@ func (a *Addon) exportRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 }
 
 // importRoute answers POST /import/merge and /import/replace (the core
-// asks a recent confirmation for replace).
+// asks a recent confirmation for replace): into the caller's default list,
+// whose reminders alone replace empties.
 func (a *Addon) importRoute(replace bool) func(http.ResponseWriter, *http.Request, addon.Host, addon.Account) {
+	return a.importInto(replace, func(ctx context.Context, tx *sql.Tx, _ addon.Host, caller addon.Account) (list, error) {
+		return ensureDefault(ctx, tx, caller.ID)
+	})
+}
+
+// importListRoute answers POST /lists/{lid}/import/merge and
+// /import/replace: into one list, its owner only, refused before the file
+// is read.
+func (a *Addon) importListRoute(replace bool) func(http.ResponseWriter, *http.Request, addon.Host, addon.Account) {
+	inner := func(id int64) func(ctx context.Context, tx *sql.Tx, _ addon.Host, _ addon.Account) (list, error) {
+		return func(ctx context.Context, tx *sql.Tx, _ addon.Host, _ addon.Account) (list, error) {
+			return listByID(ctx, tx, id)
+		}
+	}
+	return func(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
+		l, _, err := listFor(r.Context(), h.DB(), h, caller.ID, r.PathValue("lid"), addonshare.Export)
+		if err != nil {
+			fail(w, h, err)
+			return
+		}
+		a.importInto(replace, inner(l.id))(w, r, h, caller)
+	}
+}
+
+// importInto answers an import into the list target gives, read in the
+// import's transaction.
+func (a *Addon) importInto(replace bool, target func(context.Context, *sql.Tx, addon.Host, addon.Account) (list, error)) func(http.ResponseWriter, *http.Request, addon.Host, addon.Account) {
 	return func(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
 		end, ok := a.imports.Begin(caller.ID)
 		if !ok {
@@ -165,8 +235,11 @@ func (a *Addon) importRoute(replace bool) func(http.ResponseWriter, *http.Reques
 		}
 		var res *dataport.Result
 		err := inTx(r.Context(), h, func(tx *sql.Tx) error {
-			var err error
-			res, err = applyImport(r.Context(), tx, h, caller.ID, f, home, replace)
+			l, err := target(r.Context(), tx, h, caller)
+			if err != nil {
+				return err
+			}
+			res, err = applyImport(r.Context(), tx, h, l, f, home, replace)
 			return err
 		})
 		if r.Context().Err() != nil {
@@ -217,30 +290,31 @@ func sameColumns(cur reminder, d derived) bool {
 	return cur.due == nil || *cur.due == *d.due && cur.tz == d.tz && sameRule(cur.effectiveRule(), d.rule, *d.due)
 }
 
-// applyImport writes the to-dos of the file f for owner in tx, each through
-// the path of a PUT: replace deletes first; a UID that names one of
-// owner's reminders replaces its text (identical: nothing written); any
+// applyImport writes the to-dos of the file f into the list l in tx, each
+// through the path of a PUT: replace empties l first; a UID that names a
+// reminder of l replaces its text (identical: nothing written); any
 // other is added under its default name. Past a ceiling, a
 // *dataport.OverLimit, and nothing is written. home is the zone of the
-// floating times and dates (?tz=, kept as the collection's), else the
-// collection's.
-func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.UserID, f io.Reader, home *time.Location, replace bool) (*dataport.Result, error) {
+// floating times and dates (?tz=, kept as the list's), else the list's. The
+// ceilings are those of l's owner.
+func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, l list, f io.Reader, home *time.Location, replace bool) (*dataport.Result, error) {
+	owner := l.owner
 	res := dataport.NewResult()
 	countBefore, bytesBefore, err := totals(ctx, tx, owner)
 	if err != nil {
 		return nil, err
 	}
 	if home != nil {
-		if err := setHome(ctx, tx, owner, home.String()); err != nil {
+		if err := setHome(ctx, tx, l.id, home.String()); err != nil {
 			return nil, err
 		}
 	}
-	s, err := readSync(ctx, tx, owner)
+	s, err := readSync(ctx, tx, l.id)
 	if err != nil {
 		return nil, err
 	}
 	if replace {
-		if err := deleteOwned(ctx, tx, h, owner); err != nil {
+		if err := deleteOwned(ctx, tx, h, s); err != nil {
 			return nil, err
 		}
 	}
@@ -299,12 +373,12 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 		}
 		res.Simplify(name, lost)
 		if noUID {
-			if body, one, d, err = byText(ctx, tx, owner, body, one, d, s.home()); err != nil {
+			if body, one, d, err = byText(ctx, tx, s.id, body, one, d, s.home()); err != nil {
 				return err
 			}
 		}
 		prev, err := scanOne(tx.QueryRowContext(ctx, `SELECT `+columns+` FROM a_reminders_reminders
-			WHERE owner_id = ? AND uid = ?`, int64(owner), one.UID))
+			WHERE list_id = ? AND uid = ?`, s.id, one.UID))
 		if err != nil {
 			return err
 		}
@@ -323,14 +397,14 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 				return nil
 			}
 			room += max(int64(len(body))-prev.size(), 0)
-			if _, err := writeItem(ctx, tx, h, owner, prev, body, d.reminder); err != nil {
+			if _, err := writeItem(ctx, tx, h, s, prev, body, d.reminder); err != nil {
 				return err
 			}
 			res.Updated++
 			return nil
 		}
 		room += int64(len(body)) + rowOverhead
-		if _, err := writeItem(ctx, tx, h, owner, nil, body, d.reminder); err != nil {
+		if _, err := writeItem(ctx, tx, h, s, nil, body, d.reminder); err != nil {
 			return err
 		}
 		res.Added++
@@ -339,7 +413,7 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 	if err != nil {
 		return nil, err
 	}
-	if err := purgeGone(ctx, tx, owner, h.Now()); err != nil {
+	if err := purgeGone(ctx, tx, s.id, h.Now()); err != nil {
 		return nil, err
 	}
 	count, bytes, err := totals(ctx, tx, owner)
@@ -360,17 +434,17 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 	return res, nil
 }
 
-// byText gives a to-do the file wrote without a UID the UID of owner's
-// reminder with its title and note, among those whose UID Orrby made
+// byText gives a to-do the file wrote without a UID the UID of the
+// reminder of the list listID with its title and note, among those whose UID Orrby made
 // (made in Orrby, or imported without one): the match of 1.5.0, so that a
 // file without UIDs imported twice is already there the second time.
 // None found: it keeps the UID drawn from its text.
-func byText(ctx context.Context, tx *sql.Tx, owner addon.UserID, body []byte, one *calobj.Resource, d derived,
+func byText(ctx context.Context, tx *sql.Tx, listID int64, body []byte, one *calobj.Resource, d derived,
 	home *time.Location) ([]byte, *calobj.Resource, derived, error) {
 	var uid string
 	err := tx.QueryRowContext(ctx, `SELECT uid FROM a_reminders_reminders
-		WHERE owner_id = ? AND title = ? AND note = ? AND uid GLOB '*@orrby' ORDER BY id LIMIT 1`,
-		int64(owner), d.title, d.note).Scan(&uid)
+		WHERE list_id = ? AND title = ? AND note = ? AND uid GLOB '*@orrby' ORDER BY id LIMIT 1`,
+		listID, d.title, d.note).Scan(&uid)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && uid == one.UID {
 		return body, one, d, nil
 	}
@@ -399,15 +473,15 @@ func scanOne(row *sql.Row) (*reminder, error) {
 	return &r, nil
 }
 
-// deleteOwned deletes every reminder of owner and their links, in tx,
+// deleteOwned empties the list l: every reminder and its links, in tx,
 // leaving a trace of each name for the devices.
-func deleteOwned(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.UserID) error {
-	list, err := ownedAll(ctx, tx, owner)
+func deleteOwned(ctx context.Context, tx *sql.Tx, h addon.Host, l list) error {
+	all, err := ownedIn(ctx, tx, l.id)
 	if err != nil {
 		return err
 	}
-	for _, r := range list {
-		if err := deleteItem(ctx, tx, h, owner, r); err != nil {
+	for _, r := range all {
+		if err := deleteItem(ctx, tx, h, l, r); err != nil {
 			return err
 		}
 	}
