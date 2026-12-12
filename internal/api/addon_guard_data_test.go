@@ -32,7 +32,12 @@ func TestArchiveOfAClosedAddon(t *testing.T) {
 		it.addons.mu.Lock()
 		it.addons.calls = append(it.addons.calls, u.Username+" reminders "+r.Method+" "+r.URL.Path)
 		it.addons.mu.Unlock()
-		if r.URL.Path == "/export" {
+		if r.URL.Path == "/lists" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"lists":[{"id":"1","name":"","legacy":true,"colour":"teal","level":"owner"}]}`))
+			return
+		}
+		if r.URL.Path == "/lists/1/export" {
 			w.Header().Set("Content-Type", "text/calendar")
 			_, _ = w.Write([]byte("BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nUID:1@orrby\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"))
 			return
@@ -55,7 +60,7 @@ func TestArchiveOfAClosedAddon(t *testing.T) {
 	if !slices.ContainsFunc(names, func(n string) bool { return strings.HasSuffix(n, "Work/Plan.md") }) {
 		t.Errorf("the archive lost the part of the closed notes: %v", names)
 	}
-	if !slices.ContainsFunc(names, func(n string) bool { return strings.HasSuffix(n, "reminders.ics") }) {
+	if !slices.ContainsFunc(names, func(n string) bool { return strings.HasSuffix(n, "reminders/Reminders.ics") }) {
 		t.Fatalf("the archive has no part of the reminders: %v", names)
 	}
 	wantError(t, it.do(http.MethodGet, "/api/v1/addons/notes/export", nil, withCookie(it.alexC)), http.StatusNotFound, "addon_not_found")
@@ -87,7 +92,7 @@ func TestArchiveOfAClosedAddon(t *testing.T) {
 	calls := slices.Clone(it.addons.calls)
 	it.addons.mu.Unlock()
 	if slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, "alex notes ") }) ||
-		!slices.Contains(calls, "alex calendar POST /import/merge") {
+		!slices.Contains(calls, "alex calendar POST /calendars/1/import/merge") {
 		t.Errorf("the addons asked: %v, want calendar and not notes", calls)
 	}
 
@@ -109,7 +114,7 @@ func TestArchiveOfAClosedAddon(t *testing.T) {
 		}
 		it.addons.mu.Lock()
 		defer it.addons.mu.Unlock()
-		return got, slices.Contains(it.addons.calls, "alex reminders POST /import/merge")
+		return got, slices.Contains(it.addons.calls, "alex reminders POST /lists/1/import/merge")
 	}
 	for _, c := range []struct {
 		name  string

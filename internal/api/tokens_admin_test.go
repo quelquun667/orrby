@@ -173,6 +173,7 @@ var getUserByIDExempt = map[string]string{ //nolint:gosec // function names and 
 	"directory.go:listDirectoryConflicts":      "under /admin, refused to a token: names the local account of a conflict",
 	"directory.go:linkDirectoryConflict":       "under /admin, refused to a token: the account to link",
 	"addons_access_admin.go:userAddons":        "under /admin, refused to a token: reads the account its components are listed for, no right",
+	"admin_user_shares.go:userShares":          "under /admin, refused to a token: only checks that the account exists, no right",
 	"addon_shares.go:shareActor":               "names the actor of a journal line (its id and username): no right",
 	"admin_deletions.go:pendingAccounts":       "under /admin, refused to a token: rereads each account being deleted, to count it as gone in a demotion, a disable, a deletion or the link of a directory conflict (#329); no right",
 }

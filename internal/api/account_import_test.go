@@ -165,7 +165,7 @@ func TestPlanImportRefused(t *testing.T) {
 		reason string
 	}{
 		{"no manifest", []zipItem{{name: "files/a.txt", body: "a"}}, defaultImportLimits, "no_manifest"},
-		{"unknown format", []zipItem{{name: "orrby-export.json", body: `{"format": 2}`}}, defaultImportLimits, "format"},
+		{"unknown format", []zipItem{{name: "orrby-export.json", body: `{"format": 3}`}}, defaultImportLimits, "format"},
 		{"bad manifest", []zipItem{{name: "orrby-export.json", body: `{`}}, defaultImportLimits, "manifest"},
 		{"too many entries", []zipItem{manifestItem(), {name: "files/a"}, {name: "files/b"}, {name: "files/c"}}, small, "too_many_entries"},
 		// 4 MiB of zeros deflate to about 4 KiB: over 1,000 to 1.
@@ -256,7 +256,11 @@ func newImportAddons(t *testing.T) *importAddons {
 			a.received[u.Username+" "+id] = body
 			block := a.block
 			a.mu.Unlock()
-			if r.URL.Path == "/export" {
+			if id == "calendar" && r.URL.Path == "/calendars" {
+				oneCalendar(w)
+				return
+			}
+			if r.URL.Path == "/export" || (id == "calendar" && r.URL.Path == "/calendars/1/export") {
 				if id == "notes" {
 					w.Header().Set("Content-Type", "application/zip")
 					_, _ = w.Write(buildZip(t, []zipItem{{name: "Work/", method: zip.Store}, {name: "Work/Plan.md", body: "# Plan", method: zip.Deflate}}))

@@ -690,6 +690,8 @@ func (s *Server) routes(r chi.Router) {
 		r.Put("/addons/{id}/access", s.putAddonAccess)
 		r.Get("/addons/{id}/access/preview", s.previewAddonAccess)
 		r.Get("/users/{id}/addons", s.userAddons)
+		// 1.9.0: what the account shares, before it is deleted.
+		r.Get("/users/{id}/shares", s.userShares)
 		r.Get("/addons/{id}/settings", s.addonSettings)
 		r.Put("/addons/{id}/settings", s.saveAddonSettings)
 		r.Post("/addons/apply", s.applyAddons)

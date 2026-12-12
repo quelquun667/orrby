@@ -168,6 +168,10 @@ The box appears on the page you changed the password on, once the change is done
 
 The archive keeps the part of a component that an administrator closed to you ([Who can use a component](addons.md#who-can-use-a-component)): you can still take that data out. An import does not fill a closed component: its part of the archive is answered `not_added`, as for a component that is not there, and the other parts go on (checked on 2026-12-07 with `curl` on a binary of the source of this change: Notes closed to the person, the archive imported back with `POST /api/v1/account/import`, `notes` `not_added`, the calendar and the reminders imported).
 
+### Calendars and lists in your data
+
+Since 1.9.0 you can own several calendars and several lists of reminders and share them with other people. Your archive holds each calendar and list you own, one file each, and **not** the ones shared with you ([what is inside](export-import.md#what-is-inside)). If your account is deleted, what you shared is deleted with it, and the people it was shared with lose it: an administrator is warned of how many calendars and lists, and how many people, before confirming ([Sharing a calendar or a list](teams.md#sharing-a-calendar-or-a-list)). Export your calendars first if you want to keep them.
+
 ## Confirm it is you
 
 Some actions are sensitive: they make a way in that outlives your session, or change who can sign in. When the last sign-in or confirmation of your session is **more than 10 minutes old**, Orrby asks you again for your password before doing one of them (and for a code of two-step sign-in, if it is on). So someone who finds a browser you left open cannot make a token or change an account in it. The window is 10 minutes from the sign-in or the confirmation (the 10 minutes included): doing things in between does not make it longer.

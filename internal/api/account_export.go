@@ -3,8 +3,8 @@ package api
 // GET /account/export: everything a person owns, in one zip written while
 // it is sent (owner's decision, 2026-12-04). The files of their personal
 // space under files/, the exports of the addons that have one (notes/,
-// calendar.ics, reminders.ics, each the answer of the addon's own
-// GET /export), a manifest (orrby-export.json) and a README.txt. And the
+// calendar/ and reminders/, one iCalendar file per calendar or list, each
+// the answer of the addon's own GET /export), a manifest (orrby-export.json) and a README.txt. And the
 // administrator's switch that turns exports off: this archive and the
 // addons' exports, never the imports.
 //
@@ -217,13 +217,16 @@ type exportPart struct {
 	// Item is the iCalendar component counted as one item ("" for a zip,
 	// whose items are its .md files).
 	Item string
+	// Collection is set for the addons that hold several calendars (or
+	// lists) of a person: one file each under Name's folder (1.9.0).
+	Collection *collectionKind
 }
 
 // exportParts are the addons whose export goes in the archive, in order.
 var exportParts = []exportPart{
 	{ID: "notes", Name: "notes/"},
-	{ID: "calendar", Name: "calendar.ics", Item: "BEGIN:VEVENT"},
-	{ID: "reminders", Name: "reminders.ics", Item: "BEGIN:VTODO"},
+	{ID: "calendar", Name: "calendar/", Item: "BEGIN:VEVENT", Collection: calendarKind},
+	{ID: "reminders", Name: "reminders/", Item: "BEGIN:VTODO", Collection: reminderKind},
 }
 
 // maxAddonExport bounds what one addon's export may weigh in the archive;
@@ -242,6 +245,10 @@ type exportManifestJSON struct {
 	Username     string            `json:"username"`
 	Files        exportFilesJSON   `json:"files"`
 	Addons       []exportAddonJSON `json:"addons"`
+	// Calendars and ReminderLists are the files of calendar/ and
+	// reminders/, one per calendar or list the person owns (format 2).
+	Calendars     []exportCollectionJSON `json:"calendars"`
+	ReminderLists []exportCollectionJSON `json:"reminderLists"`
 }
 
 // exportFilesJSON counts the files part: the personal space's files and
@@ -276,8 +283,8 @@ This archive holds everything you own on an Orrby server:
                     spaces are not in it: they belong to the team.
 - notes/            your notes, one Markdown file per note, a folder per
                     notebook.
-- calendar.ics      your calendar events (iCalendar).
-- reminders.ics     your reminders (iCalendar).
+- calendar/         your calendars, one iCalendar file each.
+- reminders/        your lists of reminders, one iCalendar file each.
 - orrby-export.json what this archive holds, and the components that were
                     not added or did not answer.
 
@@ -364,6 +371,10 @@ type fetchedPart struct {
 	file *os.File
 	size int64
 	zip  *zip.Reader
+	// files and collections are a part of calendars or lists: each one's
+	// export, and its row of the manifest.
+	files       []fetchedFile
+	collections []exportCollectionJSON
 }
 
 // accountExportEncrypted: POST /account/export, the archive encrypted with
@@ -456,11 +467,12 @@ func (s *Server) serveAccountExport(w http.ResponseWriter, r *http.Request, pass
 			if p.file != nil {
 				_ = p.file.Close()
 			}
+			p.closeFiles()
 		}
 	}()
 	for _, p := range exportParts {
 		extend(0)
-		fp := s.fetchAddonExport(ctx, p)
+		fp := s.fetchAddonExport(ctx, p, r.Header.Get("Accept-Language"))
 		parts = append(parts, fp)
 		if ctx.Err() != nil {
 			return
@@ -481,8 +493,9 @@ func (s *Server) serveAccountExport(w http.ResponseWriter, r *http.Request, pass
 	h.Set("Content-Security-Policy", "sandbox")
 	h.Set("Cache-Control", "no-store")
 
-	manifest := exportManifestJSON{Format: 1, OrrbyVersion: s.version, CreatedAt: now.Format(time.RFC3339),
-		Username: sess.user.Username, Files: exportFilesJSON{Path: "files/", PersonalSpace: hasSpace}}
+	manifest := exportManifestJSON{Format: exportFormat, OrrbyVersion: s.version, CreatedAt: now.Format(time.RFC3339),
+		Username: sess.user.Username, Files: exportFilesJSON{Path: "files/", PersonalSpace: hasSpace},
+		Calendars: []exportCollectionJSON{}, ReminderLists: []exportCollectionJSON{}}
 	var out io.Writer = w
 	var sealed io.WriteCloser
 	if encrypted {
@@ -595,6 +608,16 @@ func (s *Server) writeAccountExport(ctx context.Context, w io.Writer, user store
 				return err
 			}
 		}
+		if p.part.Collection != nil {
+			if err := writeCollectionsPart(ctx, zw, p, now, extend); err != nil {
+				return err
+			}
+			if p.part.Collection.Reminders {
+				manifest.ReminderLists = p.collections
+			} else {
+				manifest.Calendars = p.collections
+			}
+		}
 		manifest.Addons = append(manifest.Addons, p.json)
 	}
 	body, err := json.MarshalIndent(manifest, "", "  ")
@@ -614,6 +637,36 @@ func (s *Server) writeAccountExport(ctx context.Context, w io.Writer, user store
 		}
 	}
 	return zw.Close()
+}
+
+// exportFormat is the format of orrby-export.json this version writes: 2
+// since the calendars and lists are one file each (1.9.0). An archive of 1
+// (calendar.ics, reminders.ics) is still read.
+const exportFormat = 2
+
+// writeCollectionsPart writes a part of calendars or lists: its folder, then
+// each file. A part that is not exported has none.
+func writeCollectionsPart(ctx context.Context, zw *zip.Writer, p fetchedPart, now time.Time, extend func(int64)) error {
+	if p.json.State != "exported" {
+		return nil
+	}
+	if err := exportDir(zw, p.part.Name, now); err != nil {
+		return err
+	}
+	for _, f := range p.files {
+		extend(f.size)
+		if _, err := f.file.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		dst, err := zw.CreateHeader(&zip.FileHeader{Name: f.name, Method: zip.Deflate, Modified: now.UTC()})
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(dst, ctxReader{ctx: ctx, r: f.file}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // exportDir writes the folder entry name.
@@ -758,7 +811,10 @@ func exportEntryName(dir, name string) (string, bool) {
 // request's context as serveAddon gives it (RequestUser). The answer waits
 // in a spool file, so that an error is told in the manifest rather than
 // cutting the archive. A part never fails the whole export.
-func (s *Server) fetchAddonExport(ctx context.Context, p exportPart) fetchedPart {
+func (s *Server) fetchAddonExport(ctx context.Context, p exportPart, lang string) fetchedPart {
+	if p.Collection != nil {
+		return s.fetchCollections(ctx, p, lang)
+	}
 	fp := fetchedPart{part: p, json: exportAddonJSON{ID: p.ID}}
 	fail := func(code string) fetchedPart {
 		if fp.file != nil {
