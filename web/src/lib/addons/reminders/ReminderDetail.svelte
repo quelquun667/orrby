@@ -15,7 +15,8 @@
 	import type { RemindersFiles } from './files-port.ts';
 	import ReminderForm from './ReminderForm.svelte';
 	import { checkRule, ruleFromRepeat, ruleInput, type RepeatRule } from '../shared/repeat.ts';
-	import type { Reminder, ReminderLink, RemindersApi } from './types';
+	import { writable } from '../shared/collections.ts';
+	import type { Reminder, ReminderLink, ReminderListInfo, RemindersApi } from './types';
 	import { browserZone, defaultDue, MAX_NOTE_BYTES, noteBytes } from './view.ts';
 
 	/*
@@ -28,6 +29,7 @@
 		api,
 		files,
 		now = () => new Date(),
+		lists = [],
 		onchanged,
 		onclose
 	}: {
@@ -35,6 +37,8 @@
 		api: RemindersApi;
 		files: RemindersFiles;
 		now?: () => Date;
+		/** The lists the person sees (1.9.0). */
+		lists?: ReminderListInfo[];
 		/** The reminder changed (null: deleted); the list reads itself again. */
 		onchanged: (reminder: Reminder | null) => void;
 		onclose: () => void;
@@ -50,6 +54,16 @@
 	let rule = $state<RepeatRule | null>(null);
 	let replaceRule = $state(false);
 	let ruleInvalid = $state(false);
+	let listId = $state('');
+	/** A reminder of a list shared to read: nothing in it changes. */
+	const readOnly = $derived(current?.level === 'read');
+	const ownerOnly = $derived(current?.level === 'owner');
+	const listOf = $derived(lists.find((l) => l.id === current?.listId));
+	/** The lists it may move to: where the person may add, of the same owner. */
+	const choices = $derived.by(() => {
+		const owner = listOf?.owner?.id ?? null;
+		return writable(lists).filter((l) => (l.owner?.id ?? null) === owner);
+	});
 	/**
 	 * The date keeps the zone it was written in until it changes: say it when
 	 * it is not the browser's. A date alone has no hour to place in a zone.
@@ -68,6 +82,7 @@
 
 	function show(r: Reminder) {
 		current = r;
+		listId = r.listId;
 		title = r.title;
 		note = r.note ?? '';
 		hasDate = r.due !== null;
@@ -128,7 +143,8 @@
 				: ruleInput(hasDate ? rule : null, replaceRule);
 		// A reminder without a title on the device stays so until one is typed.
 		const titleField = current?.untitled === true && title.trim() === '' ? {} : { title };
-		void write({ ...titleField, note, due, homeTz: browserZone(), ...ruleFields });
+		const move = listId && listId !== current?.listId ? { listId } : {};
+		void write({ ...titleField, note, due, homeTz: browserZone(), ...ruleFields, ...move });
 	}
 
 	async function remove() {
@@ -185,7 +201,7 @@
 			<ArrowLeftIcon aria-hidden="true" />
 		</Button>
 		<h2 class="min-w-0 flex-1 truncate font-semibold">{current?.title ?? ''}</h2>
-		{#if current}
+		{#if current && !readOnly}
 			<Button
 				variant="secondary"
 				size="sm"
@@ -218,8 +234,20 @@
 		{:else if phase === 'failed'}
 			<p role="alert" class="text-sm text-destructive">{m.reminders_load_failed()}</p>
 		{:else}
+			{#if readOnly}
+				<p
+					class="mb-4 max-w-xl rounded-md bg-muted p-3 text-sm text-muted-foreground"
+					role="status"
+					data-slot="reminder-read-only"
+				>
+					{m.lists_read_only({ owner: listOf?.owner?.name ?? '' })}
+				</p>
+			{/if}
 			<form class="grid max-w-xl gap-4" onsubmit={save}>
 				<ReminderForm
+					bind:listId
+					listChoices={choices}
+					{readOnly}
 					bind:title
 					bind:note
 					bind:hasDate
@@ -232,19 +260,21 @@
 					device={current}
 					idPrefix="edit"
 				/>
-				<div>
-					<Button
-						type="submit"
-						disabled={busy ||
-							(title.trim() === '' && current?.untitled !== true) ||
-							noteBytes(note) > MAX_NOTE_BYTES ||
-							(hasDate &&
-								rule !== null &&
-								(ruleInvalid || Object.keys(checkRule(rule, date)).length > 0))}
-					>
-						{m.action_save()}
-					</Button>
-				</div>
+				{#if !readOnly}
+					<div>
+						<Button
+							type="submit"
+							disabled={busy ||
+								(title.trim() === '' && current?.untitled !== true) ||
+								noteBytes(note) > MAX_NOTE_BYTES ||
+								(hasDate &&
+									rule !== null &&
+									(ruleInvalid || Object.keys(checkRule(rule, date)).length > 0))}
+						>
+							{m.action_save()}
+						</Button>
+					</div>
+				{/if}
 			</form>
 
 			<section class="mt-6 grid max-w-xl gap-2" aria-label={m.reminders_links_heading()}>
@@ -252,10 +282,12 @@
 					<h3 class="flex-1 text-sm font-semibold text-muted-foreground">
 						{m.reminders_links_heading()}
 					</h3>
-					<Button variant="secondary" size="sm" onclick={() => (picking = true)}>
-						<LinkIcon aria-hidden="true" />
-						{m.reminders_links_add()}
-					</Button>
+					{#if ownerOnly}
+						<Button variant="secondary" size="sm" onclick={() => (picking = true)}>
+							<LinkIcon aria-hidden="true" />
+							{m.reminders_links_add()}
+						</Button>
+					{/if}
 				</div>
 				{#if links.length === 0}
 					<p class="text-sm text-muted-foreground">{m.reminders_links_none()}</p>
@@ -290,16 +322,18 @@
 										<span class="text-muted-foreground">{stateText(l)}</span>
 									</span>
 								{/if}
-								<Button
-									variant="ghost"
-									size="icon"
-									aria-label={m.reminders_unlink({
-										name: l.name ?? stateText(l)
-									})}
-									onclick={() => unlink(l)}
-								>
-									<XIcon aria-hidden="true" />
-								</Button>
+								{#if ownerOnly}
+									<Button
+										variant="ghost"
+										size="icon"
+										aria-label={m.reminders_unlink({
+											name: l.name ?? stateText(l)
+										})}
+										onclick={() => unlink(l)}
+									>
+										<XIcon aria-hidden="true" />
+									</Button>
+								{/if}
 							</li>
 						{/each}
 					</ul>

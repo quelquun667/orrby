@@ -7,7 +7,8 @@
 	import { errorMessage } from './errors.ts';
 	import ReminderForm from './ReminderForm.svelte';
 	import { checkRule, ruleInput, type RepeatRule } from '../shared/repeat.ts';
-	import type { Reminder, RemindersApi } from './types';
+	import { defaultOf, writable } from '../shared/collections.ts';
+	import type { Reminder, ReminderListInfo, RemindersApi } from './types';
 	import { browserZone, defaultDue, MAX_NOTE_BYTES, noteBytes } from './view.ts';
 
 	/*
@@ -19,11 +20,17 @@
 		open = $bindable(false),
 		api,
 		now = () => new Date(),
+		lists = [],
+		preferredList = null,
 		oncreated
 	}: {
 		open: boolean;
 		api: RemindersApi;
 		now?: () => Date;
+		/** The lists the person sees (1.9.0). */
+		lists?: ReminderListInfo[];
+		/** The list the screen is on, taken as the default when the person may add to it. */
+		preferredList?: string | null;
 		oncreated: (reminder: Reminder) => void;
 	} = $props();
 
@@ -36,6 +43,8 @@
 	let replaceRule = $state(false);
 	let ruleInvalid = $state(false);
 	let busy = $state(false);
+	let listId = $state('');
+	const choices = $derived(writable(lists));
 
 	// A fresh form each time the dialog opens.
 	$effect(() => {
@@ -48,6 +57,9 @@
 		time = due.time ?? '';
 		rule = null;
 		replaceRule = false;
+		const may = writable(lists);
+		listId =
+			may.find((l) => l.id === preferredList)?.id ?? defaultOf(may)?.id ?? may[0]?.id ?? '';
 	});
 
 	async function submit(event: SubmitEvent) {
@@ -59,6 +71,7 @@
 				note,
 				due: hasDate ? { date, time: time || null, tz: browserZone() } : null,
 				homeTz: browserZone(),
+				...(listId ? { listId } : {}),
 				...(hasDate && rule ? ruleInput(rule, false) : {})
 			});
 			open = false;
@@ -86,6 +99,8 @@
 				bind:rule
 				bind:replaceRule
 				bind:ruleInvalid
+				bind:listId
+				listChoices={choices}
 				idPrefix="new"
 			/>
 			<Dialog.Footer>

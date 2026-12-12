@@ -46,6 +46,8 @@
 		ops,
 		errorText,
 		onreload,
+		selected = null,
+		onselect,
 		isAdmin = session.user?.isAdmin === true
 	}: {
 		kind: 'calendar' | 'list';
@@ -55,6 +57,10 @@
 		errorText: (error: unknown) => string | null;
 		/** Something changed: the screen reads itself again. */
 		onreload: () => void;
+		/** With `onselect`: the one the screen shows alone (null: all of them). */
+		selected?: string | null;
+		/** Makes a name pick the one to show (the lists of reminders); absent, a name only toggles its box. */
+		onselect?: ((id: string | null) => void) | undefined;
 		isAdmin?: boolean;
 	} = $props();
 
@@ -155,27 +161,48 @@
 {#snippet row(item: ColumnItem)}
 	{@const own = item.owner === null}
 	<li class="flex items-center gap-1" data-collection={item.id}>
-		<label
-			class="flex min-h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 pointer-coarse:min-h-11"
-		>
-			<input
-				type="checkbox"
-				class="size-4 shrink-0"
-				style="accent-color: {hexOf(colourOf(item))}"
-				checked={!item.hidden}
-				aria-label={m.calendars_show({ name: nameOf(item) })}
-				data-colour={colourOf(item)}
-				onchange={(event) => void toggle(item, event.currentTarget.checked)}
-			/>
-			<span class="min-w-0">
+		<input
+			id="collection-{kind}-{item.id}"
+			type="checkbox"
+			class="m-2.5 size-4 shrink-0"
+			style="accent-color: {hexOf(colourOf(item))}"
+			checked={!item.hidden}
+			aria-label={m.calendars_show({ name: nameOf(item) })}
+			data-colour={colourOf(item)}
+			onchange={(event) => void toggle(item, event.currentTarget.checked)}
+		/>
+		{#if onselect}
+			<button
+				type="button"
+				class="min-h-9 min-w-0 flex-1 rounded-md px-1 text-start hover:bg-accent pointer-coarse:min-h-11 {selected ===
+				item.id
+					? 'bg-primary-soft text-primary-ink'
+					: ''}"
+				aria-current={selected === item.id ? 'true' : undefined}
+				onclick={() => onselect(item.id)}
+			>
 				<span class="block truncate text-sm font-medium">{nameOf(item)}</span>
 				{#if item.owner}
 					<span class="block truncate text-xs text-muted-foreground">
 						{item.owner.name}
 					</span>
 				{/if}
-			</span>
-		</label>
+			</button>
+		{:else}
+			<label
+				for="collection-{kind}-{item.id}"
+				class="flex min-h-9 min-w-0 flex-1 cursor-pointer items-center pointer-coarse:min-h-11"
+			>
+				<span class="min-w-0">
+					<span class="block truncate text-sm font-medium">{nameOf(item)}</span>
+					{#if item.owner}
+						<span class="block truncate text-xs text-muted-foreground">
+							{item.owner.name}
+						</span>
+					{/if}
+				</span>
+			</label>
+		{/if}
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger
 				aria-label={m.collection_menu({ name: nameOf(item) })}
@@ -265,6 +292,19 @@
 		>
 			{T.heading()}
 		</h2>
+		{#if onselect}
+			<button
+				type="button"
+				class="min-h-9 rounded-md px-2 text-start text-sm font-medium hover:bg-accent pointer-coarse:min-h-11 {selected ===
+				null
+					? 'bg-primary-soft text-primary-ink'
+					: ''}"
+				aria-current={selected === null ? 'true' : undefined}
+				onclick={() => onselect(null)}
+			>
+				{m.lists_all()}
+			</button>
+		{/if}
 		<ul class="grid gap-0.5">
 			{#each split.mine as item (item.id)}
 				{@render row(item)}
