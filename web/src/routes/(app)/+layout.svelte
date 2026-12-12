@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { toast } from 'svelte-sonner';
-	import { goto, invalidateAll } from '$app/navigation';
+	import { afterNavigate, goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import AddressBanner from '#lib/components/app/AddressBanner.svelte';
@@ -16,6 +16,7 @@
 	import OfflineBanner from '#lib/components/app/OfflineBanner.svelte';
 	import StaleBanner from '#lib/components/app/StaleBanner.svelte';
 	import { watchClosedAddons } from '#lib/addons/gone.ts';
+	import { fadePage } from '#lib/motion.ts';
 	import { menuEntryAt } from '#lib/addons/registry.ts';
 	// Registers the confirmation window with the client: a sensitive action refused for a stale sign-in asks it.
 	import { watchConfirmReturn } from '#lib/auth/confirm.svelte.ts';
@@ -294,6 +295,9 @@
 			moveFocus(shortcut);
 		}
 	}
+	let pageArea: HTMLElement | undefined = $state();
+	// The page area fades in after a change of page; the menu and the top bar stay (see lib/motion.ts).
+	afterNavigate((navigation) => fadePage(pageArea, navigation));
 </script>
 
 <svelte:window
@@ -325,7 +329,7 @@
 		<StaleBanner />
 		<AddressBanner />
 		<PasswordNotice />
-		<main class="flex min-h-0 flex-1">
+		<main bind:this={pageArea} class="flex min-h-0 flex-1">
 			<!-- One explorer for all its routes, handed over by their chunks: from a folder to another, or back, the page stays and only its rows change (#199). Nothing until an explorer route was loaded; it draws nothing on the other routes. -->
 			<explorerHost.page />
 			{@render children()}
