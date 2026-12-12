@@ -771,8 +771,8 @@ func (a *Addon) syncPut(ctx context.Context, h addon.Host, gen string, calID int
 	}
 	if !addonshare.Allows(level, addonshare.Write) {
 		// Refused before the text is read: a person who cannot write has
-		// none of their text parsed (the check in the transaction below
-		// stays for a share changed since).
+		// none of their text parsed. level is read once, when the request
+		// starts, as in the reminders.
 		privilege := "bind"
 		prev, _, err := itemByHref(ctx, h.DB(), calID, p.Href)
 		if err != nil {
@@ -796,13 +796,6 @@ func (a *Addon) syncPut(ctx context.Context, h addon.Host, gen string, calID int
 		prev, text, err := itemByHref(ctx, tx, calID, p.Href)
 		if err != nil {
 			return err
-		}
-		if !addonshare.Allows(level, addonshare.Write) {
-			privilege := "bind"
-			if prev != nil {
-				privilege = "write-content"
-			}
-			return readOnly(privilege)
 		}
 		current := ""
 		if prev != nil {
