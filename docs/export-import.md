@@ -1,6 +1,6 @@
 # Export and import your data
 
-Last checked: 2026-12-04, on a binary built from `main` at 0c7f0cc3 (version 1.3.0-dev, schema 38, local storage, a new database, Alex as administrator, the Notes, Calendar and Reminders components added). Tried by the API with `curl`: the archive with and without a passphrase, a passphrase that is too short, the archive opened with `age` 1.4.0, the three component files (written like Google Calendar, Apple Reminders and Markdown apps write them) merged twice, bad files, an archive imported with no passphrase, a wrong one and a good one, a second import while the first ran, an API token on each route. Looked at in a browser at 1440 x 900: the **My data** section of **My account**. Not tried: **Replace** in a browser and the window that asks for the password (read from the code and its tests), the **Export** buttons of the three screens, the switch in Administration (read from the code), a phone, an archive of a team (no team space was made).
+Last checked: 2026-12-04 (the parts about calendars and lists of 1.9.0 were written on 2026-12-12 from the source and tried only against simulated components, not yet on a running server); on a binary built from `main` at 0c7f0cc3 (version 1.3.0-dev, schema 38, local storage, a new database, Alex as administrator, the Notes, Calendar and Reminders components added). Tried by the API with `curl`: the archive with and without a passphrase, a passphrase that is too short, the archive opened with `age` 1.4.0, the three component files (written like Google Calendar, Apple Reminders and Markdown apps write them) merged twice, bad files, an archive imported with no passphrase, a wrong one and a good one, a second import while the first ran, an API token on each route. Looked at in a browser at 1440 x 900: the **My data** section of **My account**. Not tried: **Replace** in a browser and the window that asks for the password (read from the code and its tests), the **Export** buttons of the three screens, the switch in Administration (read from the code), a phone, an archive of a team (no team space was made).
 
 Everything you own can leave Orrby in one archive, and come back into an Orrby server, the same one or another. Three things are in your hands: **Export all my data** (one zip), the **Export** button of Notes, Calendar and Reminders (one file each), and **Import** (the zip or one file).
 
@@ -19,13 +19,17 @@ This is not a backup of the server. It holds one person's data, not the other ac
 ```
 files/             the files and folders of your personal space
 notes/             your notes: one .md file per note, a folder per notebook
-calendar.ics       your calendar events
-reminders.ics      your reminders
+calendar/          your calendars: one .ics file each
+reminders/         your lists of reminders: one .ics file each
 orrby-export.json  what the archive holds
 README.txt         what each part is
 ```
 
-On the trial server, with two files, one folder, four notes, three events and two reminders, the archive listed `files/Holidays/packing-list.txt`, `files/budget.csv`, `notes/Recipes/Pancakes.md`, `notes/Garden ideas.md`, `calendar.ics` and `reminders.ics`, and `orrby-export.json` said `"personalSpace": true`, `"files": 2`, `"folders": 1` and, for each component, `"state": "exported"` with its number of items.
+Since 1.9.0 you can have several calendars and several lists of reminders, and the archive holds each one you **own** in its own file, named after it: `calendar/Personal.ics`, `calendar/Work.ics`, `reminders/Reminders.ics`. A calendar or a list that was never named (the one every account had before 1.9.0) takes the default name, "Calendar" or "Reminders" (in French, "Calendrier" or "Rappels", when your browser asks for French). The characters a file name cannot hold (`/ \ : * ? " < > |`) become `_`, a name is cut at 100 characters, and two names that differ only by their capital letters are told apart: `Work.ics` and `Work (2).ics`. A calendar or a list **shared with you** is not in your archive: it belongs to the person who shared it. Neither are the shares themselves (who can see what).
+
+`orrby-export.json` is now of **format 2**. Besides the parts, it lists `calendars` and `reminderLists`: for each, its `file`, its `id`, its `name`, its `colour`, whether it is the default one (`legacy`) and how many items it holds (`events` or `reminders`). A calendar that could not be read has `"state": "error"` and a reason instead of a file, and the others are exported anyway.
+
+On the trial server of 1.4.0, with two files, one folder, four notes, three events and two reminders, the archive listed `files/Holidays/packing-list.txt`, `files/budget.csv`, `notes/Recipes/Pancakes.md`, `notes/Garden ideas.md`, `calendar.ics` and `reminders.ics` (the layout of before 1.9.0), and `orrby-export.json` said `"personalSpace": true`, `"files": 2`, `"folders": 1` and, for each component, `"state": "exported"` with its number of items.
 
 A component that is not added on the server has no part in the archive, and `orrby-export.json` says so (`"state": "not_added"`). A component that does not answer is listed with its reason (`"state": "error"`) and the rest is exported anyway.
 
@@ -33,12 +37,12 @@ What the archive does **not** hold:
 
 - the team spaces and the mounted spaces: they belong to the team or to the folder on the server, not to you;
 - the older versions of your files (Version history) and what is in your trash: only the files as they are now;
-- your shares and share links, your tokens, your passwords, your two-step sign-in, your favorites and the arrangement of your home page;
+- who each of your calendars and lists is shared with, your share links, your tokens, your passwords, your two-step sign-in, your favorites and the arrangement of your home page;
 - the links between a note, an event or a reminder and a file or a folder: they only mean something on this server, and a note never carries the path of a file.
 
 A very large personal space is refused (`zip_too_large`, with the limits in the message): download its folders one by one instead. One export at a time per person.
 
-A component that an administrator closed to you ([Who can use a component](addons.md#who-can-use-a-component)) is still in the archive: its folder (`notes/`) and its files (`calendar.ics`, `reminders.ics`) hold what you wrote before. You can no longer see or use the component, but your data is yours to take out (checked on 2026-12-07 with `GET /api/v1/account/export` on a binary of the source of this change: Notes closed to the person, the archive held `notes/` and the note).
+A component that an administrator closed to you ([Who can use a component](addons.md#who-can-use-a-component)) is still in the archive: its folder (`notes/`) and its folders (`calendar/`, `reminders/`) hold what you wrote before. You can no longer see or use the component, but your data is yours to take out (checked on 2026-12-07 with `GET /api/v1/account/export` on a binary of the source of this change: Notes closed to the person, the archive held `notes/` and the note).
 
 ### Protect the archive with a passphrase
 
@@ -101,6 +105,16 @@ When the import ends, **Summary of the import of <archive>** shows under the but
 
 Importing the archive made on the trial server a second time, on the same server, gave **2 already there** for the files, 4 for the notes, 3 for the events and 2 for the reminders: nothing doubled.
 
+**Calendars and lists in an archive.** An archive of format 2 (1.9.0) brings each calendar and each list back as itself:
+
+- **Merge**: each calendar of the archive goes into your own calendar that has the same `id`, else the same name (capital letters ignored), else into a new calendar made for it. Items with the same identifier are updated, nothing is doubled. You can own 50 calendars: the 51st is not made, and the summary lists it under **failed** (`too_many_calendars`) while the others come back.
+- **Replace**: the same matching; each calendar found is emptied then filled (its shares stay), a calendar of the archive that you do not have is made, and **your own calendars that the archive does not hold are deleted, with their shares**. Your default calendar is never deleted: it is emptied if the archive does not hold it, because its address is the one your devices sync. The summary says how many were removed. A calendar shared with you is never touched.
+- A calendar the archive lists with an error was never exported: it is not made, and **Replace** leaves the one you have with that name alone.
+- A file of `calendar/` or `reminders/` that the manifest does not name is left out (`not_in_manifest`).
+- The same rules apply to the lists of reminders.
+
+**An archive made by 1.8.0 or before** (format 1, `calendar.ics` and `reminders.ics`) is still read: its calendar goes into your default calendar and its reminders into your default list, as before, and nothing in it is lost. **Replace** empties only that default calendar. An archive of a later format than this server knows is refused (`format`): before 1.9.0 a server would have lost the calendars without saying it; now it says it.
+
 If Orrby stops during an import, the summary says it was interrupted (not cancelled), keeps what was already brought back, and the import does not start again by itself: start it again from My account, and give the passphrase again if there was one. If the archive was moved or erased meanwhile, the Activity panel says so.
 
 ## Export or import one component
@@ -114,6 +128,8 @@ Notes, Calendar and Reminders each have an **Export** button in their toolbar (a
 | Reminders | `orrby-reminders-<date>.ics` | your reminders, with their due date, done or not, and repeat |
 
 The `.ics` files open in Google Calendar, Apple Calendar, Thunderbird and Outlook. An empty export is a valid file with nothing in it.
+
+Since 1.9.0 the **Export** button of a calendar (or of a list of reminders) downloads that calendar alone, and only its owner has it. The old route `GET /addons/calendar/export` (and `/addons/reminders/export`) stays: it gives **all your calendars** in one file. The old import routes put a file into your default calendar (default list), and **Replace** empties only that one. An API token never exports a calendar or a list (`403 token_not_allowed`), as it never exports the archive.
 
 The import is in **My account**, **My data**, **A component's file**: choose the **Component**, the **File to import**, then **Merge and import** (or **Replace and import**, which erases your data in that component first and asks you to confirm it is you).
 

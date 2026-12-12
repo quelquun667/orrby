@@ -2,6 +2,20 @@
 
 Last checked: 2026-12-12, with Docker Compose and the `deploy/docker-compose.yml` of `main` at 7e885c2: the published image of 1.7.1 (schema 40) updated to an image of 1.8.0 built from `main` (schema 40, no migration), put back to 1.7.1 by the image alone, then updated again; the published image was tagged locally, so there was no `docker compose pull`. The trial used the project name `rel180a` (volume `rel180a_data`, where yours is `orrby_data`), the container name `rel180a-orrby` and port 18800 in place of `orrby` and 8080. "Without Docker" was not run. The sections "From X to Y" below keep the date and the trial of their own update: they were not run again.
 
+## From 1.8.0 to 1.9.0
+
+Not yet tried on a running server: written on 2026-12-12 from the source, to be checked and dated before the release.
+
+Several calendars and lists of reminders, shared between people ([Sharing a calendar or a list](teams.md#sharing-a-calendar-or-a-list)). **This update migrates**: the schema goes from 40 to 41 (the table of shares), and the Calendar and Reminders components migrate too (version 0.1.0 stays, new tables for calendars and lists). Orrby takes a copy of the database first, as for any migration (`database copied before migrating` in the log, in `/data/backups`).
+
+1. Back up first ([Back up and restore](backup-restore.md)) and note that you run 1.8.0.
+2. The Compose file does not change: set `ORRBY_IMAGE_TAG=1.9.0`, then `docker compose pull` and `docker compose up -d`.
+3. Read the log: `docker logs orrby | grep -E 'copying|copied|database ready|listening'`. You should see the copy, then `database ready` with `schema_version` 41.
+4. **What your people find:** each account's calendar and list of reminders become its first calendar and first list, with all their events and reminders, their links to files and their sync state. Nothing is shared until someone shares it. Phones and computers keep syncing the same addresses; a device that synced before the update does not reload everything.
+5. **The archive "Export all my data"** is now of format 2 (one file per calendar and list). An archive of 1.8.0 can still be imported; an archive of 1.9.0 cannot be imported by 1.8.0 (it answers that the format is unknown).
+
+**To go back to 1.8.0** you need the copy: the migration changed the tables, so the image alone is not enough ([Roll back](#roll-back)). Put back the copy named `orrby-40-to-41-...` taken just before the update. **What was shared since is lost**: the copy has no share, and the `Down` part of the migration (used when a migration is undone) empties the table of shares. The calendars and lists made since the update are lost too, with what was done in Orrby since. The copy taken **before** the migration keeps everything as it was in 1.8.0, shares included if the copy is of a database that already had some (it does not, going from 1.8.0).
+
 ## From 1.7.1 to 1.8.0
 
 Last checked: 2026-12-12, on the images: the published `ghcr.io/quelquun667/orrby:1.7.1` and an image built from `main` for 1.8.0, with Docker Compose (amd64), changing only the image. On a 1.7.1 server set up for oneself and family, with an administrator, Alex, the Notes with a note of Alex's, a folder of three files, a share link and a server backup made under 1.7.1 with a passphrase: `up -d` took 0.4 s and `/healthz` answered 33 ms later; the API gave the same values as before for every item, the content of each file (same SHA-256), the link, its public page and the note, field by field, with no new field, and the backup made under 1.7.1 was still listed, with the same size, as protected by a passphrase. The return to 1.7.1 below was run too. Image: 31,028 KB on disk (`du -skx /` in the container; 1.7.1: 30,652). Memory at rest after the update and the copies below: 28 MiB (`docker stats`).
