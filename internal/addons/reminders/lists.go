@@ -548,7 +548,7 @@ func (in *listInput) check(w http.ResponseWriter, create, legacy bool) bool {
 	fields := map[string]string{}
 	if in.Name != nil {
 		*in.Name = strings.TrimSpace(*in.Name)
-		if bad := badName(*in.Name); bad != "" && !(bad == "required" && legacy) {
+		if bad := badName(*in.Name); bad != "" && (bad != "required" || !legacy) {
 			fields["name"] = bad
 		}
 	} else if create {

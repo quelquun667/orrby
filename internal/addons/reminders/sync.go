@@ -195,9 +195,8 @@ func leaveTrace(ctx context.Context, tx *sql.Tx, h addon.Host, listID int64, hre
 // nothing changes; a name to already holds gives it orrby-<id>.ics. The
 // caller purges the traces of both lists.
 func moveItem(ctx context.Context, tx *sql.Tx, h addon.Host, from, to list, r reminder) (reminder, error) {
-	if from.owner != to.owner || r.owner != from.owner {
-		return reminder{}, errOtherOwner
-	}
+	// The caller checks the owners (errOtherOwner); the base refuses a
+	// reminder in a list of another owner anyway (a_reminders_list_bu).
 	var taken bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM a_reminders_reminders
 		WHERE list_id = ? AND uid = ? AND id <> ?)`, to.id, r.uid, r.id).Scan(&taken); err != nil {
