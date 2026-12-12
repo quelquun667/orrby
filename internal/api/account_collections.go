@@ -258,10 +258,10 @@ func (s *Server) fetchCollections(ctx context.Context, p exportPart, lang string
 		return fp
 	}
 	h, state, code := s.addonRoute(p.ID)
-	switch {
-	case state == "error":
+	switch state {
+	case "error":
 		return fail(code)
-	case state == "not_added":
+	case "not_added":
 		fp.json.State = "not_added"
 		return fp
 	}
