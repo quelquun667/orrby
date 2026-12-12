@@ -1029,6 +1029,7 @@ func (s *Server) restoreNode(w http.ResponseWriter, r *http.Request) {
 	u := currentSession(r).user
 	var out nodeJSON
 	var kept int
+	var undo *restoreUndo
 	// Not cancelled with the request: in a mounted space the disk may have
 	// changed already, and the index must follow it (context.WithoutCancel).
 	err := s.withTx(context.WithoutCancel(r.Context()), func(q *store.Queries) error {
@@ -1078,7 +1079,9 @@ func (s *Server) restoreNode(w http.ResponseWriter, r *http.Request) {
 		below = slices.DeleteFunc(below, func(id string) bool { _, ok := refused[id]; return ok })
 		kept = len(refused)
 		if isMounted(fa.Space) {
-			if name, err = s.restoreMounted(ctx, q, fa, n, target); err != nil {
+			// undo puts the item back in its .trash when the transaction
+			// below does not commit: the disk moved first (#112).
+			if name, undo, err = s.restoreMounted(ctx, q, fa, n, target); err != nil {
 				return err
 			}
 		}
@@ -1102,6 +1105,11 @@ func (s *Server) restoreNode(w http.ResponseWriter, r *http.Request) {
 		out, err = nodeWithCount(ctx, q, fa, restored)
 		return err
 	})
+	if err != nil {
+		// The transaction did not commit: the item goes back to the .trash
+		// it came from, so the index and the disk still agree (#112).
+		s.undoRestore(r.Context(), undo)
+	}
 	if err == nil {
 		err = s.markLinked(r.Context(), u.ID, []*nodeJSON{&out})
 	}
