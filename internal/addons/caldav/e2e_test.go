@@ -111,7 +111,7 @@ func TestEndToEndWithRealAddons(t *testing.T) {
 // real Calendar and Reminders: their routes of calendars, lists and shares
 // come with their own changes, which this package is built apart from. Set
 // to true once all of 1.9.0 is in the same tree.
-const e2eCollections = false
+const e2eCollections = true
 
 // realShareEnv is the real Calendar and Reminders, on one database, with
 // alex (7) and sam (9); calHost and remHost are their hosts, whose caller
@@ -142,11 +142,18 @@ func newRealShareEnv(t *testing.T) *realShareEnv {
 		alex: {ID: alex, Username: "alex", Language: "en", ByToken: true},
 		sam:  {ID: sam, Username: "sam", Language: "en", ByToken: true},
 	}
+	// The routes of calendars, lists and shares are the web's, in a
+	// session: an API token is refused there (token_not_allowed).
+	web := map[addon.UserID]addon.Account{}
+	for id, a := range accounts {
+		a.ByToken = false
+		web[id] = a
+	}
 	hosts := map[string]*addontest.Host{}
 	for _, a := range []addon.Addon{cal, rem} {
 		id := a.Manifest().ID
 		migrate(t, db, id, a.Migrations())
-		hosts[id] = &addontest.Host{AddonID: id, Database: db, CallerID: alex, Accounts: accounts}
+		hosts[id] = &addontest.Host{AddonID: id, Database: db, CallerID: alex, Accounts: web}
 		if err := a.Start(t.Context(), hosts[id]); err != nil {
 			t.Fatal(err)
 		}
@@ -228,7 +235,31 @@ func TestEndToEndSharedCollections(t *testing.T) {
 		t.Fatalf("alex's home: %s", body)
 	}
 	wantErr(t, e.do("PROPFIND", "/calendars/7/e-"+legacyID+"/", "", "Depth", "0"), http.StatusNotFound, "caldav_not_found", "")
-	wantIn(t, e.do("REPORT", famP, syncReport("")), http.StatusMultiStatus, famP+"s.ics", "SUMMARY:Dinner")
+	// The same for the default list (oneAddress): its token is named
+	// "reminders", and it is never served as t-<id> too.
+	var lists struct {
+		Lists []struct {
+			ID     string `json:"id"`
+			Legacy bool   `json:"legacy"`
+		} `json:"lists"`
+	}
+	e.api(e.rem, http.MethodGet, "/lists", "", http.StatusOK, &lists)
+	legacyList := ""
+	for _, x := range lists.Lists {
+		if x.Legacy {
+			legacyList = x.ID
+		}
+	}
+	if legacyList == "" {
+		t.Fatalf("alex's lists: %+v", lists)
+	}
+	if tok := tokenIn(e.do("REPORT", "/calendars/7/reminders/", syncReport("")).Body.String()); !strings.HasPrefix(tok, "urn:orrby:sync:reminders:") {
+		t.Fatalf("reminders token %q", tok)
+	}
+	wantErr(t, e.do("PROPFIND", "/calendars/7/t-"+legacyList+"/", "", "Depth", "0"), http.StatusNotFound, "caldav_not_found", "")
+	// A sync-collection report asks only the ETags: the text comes by GET.
+	wantIn(t, e.do("REPORT", famP, syncReport("")), http.StatusMultiStatus, famP+"s.ics")
+	wantIn(t, e.do(http.MethodGet, famP+"s.ics", ""), http.StatusOK, "SUMMARY:Dinner")
 
 	// Read: every write refused with need-privileges, nothing kept.
 	w := e.do(http.MethodPut, famP+"a.ics", event("a@x", "A"))
@@ -252,7 +283,8 @@ func TestEndToEndSharedCollections(t *testing.T) {
 	put := e.do(http.MethodPut, famP+"a.ics", event("a@x", "From alex"))
 	wantIn(t, put, http.StatusCreated)
 	e.as(sam)
-	wantIn(t, e.do("REPORT", "/calendars/9/e-"+c.ID+"/", syncReport("")), http.StatusMultiStatus, "SUMMARY:From alex")
+	wantIn(t, e.do("REPORT", "/calendars/9/e-"+c.ID+"/", syncReport("")), http.StatusMultiStatus, "/calendars/9/e-"+c.ID+"/a.ics")
+	wantIn(t, e.do(http.MethodGet, "/calendars/9/e-"+c.ID+"/a.ics", ""), http.StatusOK, "SUMMARY:From alex")
 	e.api(e.cal, http.MethodPut, "/calendars/"+c.ID+"/shares", shareTo(alex, "read"), http.StatusOK, nil)
 	e.as(alex)
 	w = e.do(http.MethodPut, famP+"a.ics", event("a@x", "Again"), "If-Match", put.Header().Get("ETag"))
