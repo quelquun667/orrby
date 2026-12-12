@@ -155,6 +155,7 @@ var tokenRouteDecisions = map[string]bool{
 	"POST /api/v1/admin/spaces/{id}/restore":        false,
 	"GET /api/v1/admin/users/{id}/access":           false,
 	"GET /api/v1/admin/users/{id}/addons":           false,
+	"GET /api/v1/admin/users/{id}/shares":           false,
 	"GET /api/v1/admin/audit":                       false,
 	"GET /api/v1/admin/audit.csv":                   false,
 	"GET /api/v1/admin/audit/settings":              false,

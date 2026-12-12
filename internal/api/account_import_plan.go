@@ -46,7 +46,7 @@ type importLimits struct {
 // bytes takes at least 2 bits): an entry that declares more lies about its
 // size, as a zip bomb does.
 var defaultImportLimits = importLimits{
-	Entries:   defaultZipLimits.Entries + maxAddonExportEntries + 16,
+	Entries:   defaultZipLimits.Entries + maxAddonExportEntries + 16 + 2*maxArchiveCollections,
 	Bytes:     uint64(defaultZipLimits.Bytes) + 3*uint64(maxAddonExport),
 	Ratio:     1100,
 	RatioFrom: 1 << 20,
@@ -75,14 +75,15 @@ type importSkipJSON struct {
 
 // Reasons of an entry left out.
 const (
-	importReasonUnsafe    = "unsafe_name"  // "..", absolute, "\", a control character, not UTF-8
-	importReasonName      = "invalid_name" // refused by files.ValidateName
-	importReasonDuplicate = "duplicate"    // the same path as an earlier entry, once in NFC
-	importReasonDeep      = "too_deep"     // deeper than files.MaxFolderDepth folders
-	importReasonMethod    = "invalid"      // neither stored nor deflated, or unreadable
-	importReasonTaken     = "name_taken"   // a folder where a file is, or the other way round
-	importReasonType      = "type_refused" // a file type rule of the space refuses it
-	importReasonFailed    = "failed"       // the storage or the database failed for it
+	importReasonUnsafe    = "unsafe_name"     // "..", absolute, "\", a control character, not UTF-8
+	importReasonName      = "invalid_name"    // refused by files.ValidateName
+	importReasonDuplicate = "duplicate"       // the same path as an earlier entry, once in NFC
+	importReasonDeep      = "too_deep"        // deeper than files.MaxFolderDepth folders
+	importReasonMethod    = "invalid"         // neither stored nor deflated, or unreadable
+	importReasonNotListed = "not_in_manifest" // a file of calendar/ or reminders/ the manifest does not name
+	importReasonTaken     = "name_taken"      // a folder where a file is, or the other way round
+	importReasonType      = "type_refused"    // a file type rule of the space refuses it
+	importReasonFailed    = "failed"          // the storage or the database failed for it
 
 	// Reasons of a part that stopped or was not done (importFilesJSON).
 	importReasonCancelled   = "cancelled"   // a person cancelled the import
@@ -110,8 +111,12 @@ type importPlan struct {
 	// Notes are the entries under notes/; NotesBytes their declared size.
 	Notes      []*zip.File
 	NotesBytes uint64
-	// Calendar and Reminders are calendar.ics and reminders.ics, or nil.
+	// Calendar and Reminders are calendar.ics and reminders.ics of an
+	// archive of format 1, or nil.
 	Calendar, Reminders *zip.File
+	// Calendars and ReminderLists are the files of calendar/ and
+	// reminders/ a manifest of format 2 names, in its order.
+	Calendars, ReminderLists []importCollection
 }
 
 // planImport checks zr, an archive of GET /account/export, and returns what
@@ -162,8 +167,15 @@ func planImport(zr *zip.Reader, lim importLimits) (importPlan, error) {
 	if err := json.Unmarshal(body, &plan.Manifest); err != nil {
 		return plan, &importInvalid{Reason: "manifest"}
 	}
-	if plan.Manifest.Format != 1 {
+	if plan.Manifest.Format != 1 && plan.Manifest.Format != 2 {
 		return plan, &importInvalid{Reason: "format"}
+	}
+	if plan.Manifest.Format == 1 {
+		// calendar.ics and reminders.ics are read only for the archives
+		// that have them: a later one holds a file per calendar.
+	} else {
+		plan.Calendar, plan.Reminders = nil, nil
+		plan.planCollections(zr)
 	}
 	for dir := range folders {
 		plan.Folders = append(plan.Folders, dir)
