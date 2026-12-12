@@ -709,11 +709,15 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 	// space whose disk refused it and kept the replaced item in its trash).
 	replaced := false
 	var failed error
+	// In a mounted space the disk does not roll back with the transaction
+	// (#105): back moves the item back, untrash brings back the item a
+	// "replace" sent to .trash, in that order, when it does not commit.
+	var back, untrash func(context.Context)
 	// Not cancelled with the request: in a mounted space the disk may have
 	// changed already, and the index must follow it (context.WithoutCancel).
 	err := s.withTx(context.WithoutCancel(r.Context()), func(q *store.Queries) error {
 		ctx := context.WithoutCancel(r.Context())
-		replaced, failed = false, nil
+		replaced, failed, back, untrash = false, nil, nil, nil
 		na, err := accessNode(ctx, q, u, chi.URLParam(r, "id"))
 		if err != nil {
 			return err
@@ -791,9 +795,17 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 					return err
 				}
 				replaced = true
+				if mounted {
+					if untrash, err = s.untrashLaterMounted(ctx, q, *there); err != nil {
+						return err
+					}
+				}
 			}
 			if mounted {
-				if err := s.placeMounted(ctx, q, na, in, name, moved); err != nil {
+				if back, err = s.placeMounted(ctx, q, na, in, name, moved); err != nil {
+					// Nothing moved on the disk (placeMounted moved it back);
+					// untrashMounted brings the replaced item back now.
+					untrash = nil
 					if there != nil && !s.untrashMounted(ctx, q, *there) {
 						// The replaced item stays in the trash, on the disk
 						// as in the index; the move does not happen.
@@ -826,6 +838,15 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 		out, err = nodeWithCount(ctx, q, in, n)
 		return err
 	})
+	if err != nil {
+		ctx := context.WithoutCancel(r.Context())
+		if back != nil {
+			back(ctx)
+		}
+		if untrash != nil {
+			untrash(ctx)
+		}
+	}
 	if err == nil && replaced {
 		s.storageMemo.forget(u.ID) // after the commit, as trashNode does
 	}
