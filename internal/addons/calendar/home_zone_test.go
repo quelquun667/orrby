@@ -17,7 +17,7 @@ func crlf(s string) []byte { return []byte(strings.ReplaceAll(s, "\n", "\r\n")) 
 func (e *env) homeTZ() string {
 	e.t.Helper()
 	var tz string
-	if err := e.db.QueryRowContext(e.t.Context(), `SELECT home_tz FROM a_calendar_sync WHERE owner_id = ?`,
+	if err := e.db.QueryRowContext(e.t.Context(), `SELECT home_tz FROM a_calendar_calendars WHERE owner_id = ? AND legacy = 1`,
 		int64(alex)).Scan(&tz); err != nil {
 		e.t.Fatal(err)
 	}

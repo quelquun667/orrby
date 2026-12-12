@@ -82,7 +82,7 @@ func TestCreateGetUpdateDelete(t *testing.T) {
 	e := newEnv(t)
 	ev := e.create(alex, `{"title":"  Dentiste ","start":{"date":"2026-11-24","time":"14:30"},
 		"end":{"date":"2026-11-24","time":"15:00"},"tz":"Europe/Paris","description":"Apporter la carte"}`)
-	if ev.Title != "Dentiste" || ev.Colour != "teal" || ev.Repeat != "none" || ev.Occurrence != nil ||
+	if ev.Title != "Dentiste" || ev.Colour != nil || ev.Repeat != "none" || ev.Occurrence != nil ||
 		ev.StartAt != "2026-11-24T13:30:00.000Z" || ev.EndAt != "2026-11-24T14:00:00.000Z" {
 		t.Fatalf("created = %+v", ev)
 	}

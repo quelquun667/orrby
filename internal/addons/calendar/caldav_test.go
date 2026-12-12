@@ -226,7 +226,7 @@ func TestGenerateReadsBack(t *testing.T) {
 func assertConsistent(t *testing.T, db *sql.DB, owner addon.UserID) {
 	t.Helper()
 	ctx := t.Context()
-	s, err := readSync(ctx, db, owner)
+	s, err := readSync(ctx, db, defaultCal(t, db, owner).id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,7 +403,7 @@ func TestSyncTracesAndTokens(t *testing.T) {
 	if _, err := e.put("floating.ics", corpusFile(t, "floating.ics"), addon.SyncPut{}); err != nil {
 		t.Fatal(err)
 	}
-	if n := e.countRows(`SELECT count(*) FROM a_calendar_gone WHERE href = 'floating.ics'`); n != 0 {
+	if n := e.countRows(`SELECT count(*) FROM a_calendar_removed WHERE href = 'floating.ics'`); n != 0 {
 		t.Errorf("a new event at the name left its trace")
 	}
 	if got, _, _ := e.changes(t1); len(got) != 1 || got["floating.ics"] {
@@ -435,7 +435,7 @@ func TestSyncTracesAndTokens(t *testing.T) {
 	if _, _, err := e.changes(t1); err != nil {
 		t.Errorf("a token before any purge = %v", err)
 	}
-	if _, err := e.db.ExecContext(t.Context(), `UPDATE a_calendar_gone SET gone_at = ?`,
+	if _, err := e.db.ExecContext(t.Context(), `UPDATE a_calendar_removed SET gone_at = ?`,
 		e.h.Clock.Add(-91*24*time.Hour).UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +443,7 @@ func TestSyncTracesAndTokens(t *testing.T) {
 		addon.SyncPut{}); err != nil {
 		t.Fatal(err)
 	}
-	if n := e.countRows(`SELECT count(*) FROM a_calendar_gone`); n != 0 {
+	if n := e.countRows(`SELECT count(*) FROM a_calendar_removed`); n != 0 {
 		t.Errorf("%d old traces left", n)
 	}
 	if _, _, err := e.changes(t1); !errors.Is(err, addon.ErrSyncTokenInvalid) {
@@ -581,7 +581,7 @@ func TestMigrationFrom150(t *testing.T) {
 			t.Errorf("event %d: %s %s, want %s", id, uid, href, want)
 		}
 	}
-	list, err := owned(ctx, db, alex)
+	list, err := owned(ctx, db, byOwner, int64(alex))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -630,7 +630,7 @@ func TestQueryTenThousandSeries(t *testing.T) {
 		if err := finishRule(&d); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := writeItem(ctx, tx, e.h, alex, nil, d, writeOpts{}); err != nil {
+		if _, err := writeItem(ctx, tx, e.h, defaultCal(t, tx, alex), nil, d, writeOpts{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -687,7 +687,7 @@ func TestUniqueIndexAnswersAsTheCheck(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = writeItem(t.Context(), tx, e.h, alex, nil, d, writeOpts{href: c.href, text: body})
+		_, err = writeItem(t.Context(), tx, e.h, defaultCal(t, tx, alex), nil, d, writeOpts{href: c.href, text: body})
 		_ = tx.Rollback()
 		if got := syncCode(syncError(err)); !strings.HasPrefix(got, c.want) {
 			t.Errorf("%s = %s, want %s", c.href, got, c.want)

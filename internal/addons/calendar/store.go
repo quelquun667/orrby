@@ -41,6 +41,8 @@ type fields struct {
 type event struct {
 	id    int64
 	owner addon.UserID
+	// calendar is the id of its calendar (1.9.0), whose owner is owner.
+	calendar int64
 	fields
 	repeat           recur.Repeat
 	until            recur.Civil // the last day of a repeating event, or zero
@@ -118,7 +120,7 @@ type exception struct {
 // columns are the columns scanEvent reads, in its order.
 const columns = `id, owner_id, title, place, description, colour, all_day, start_local, end_local, tz,
 	start_at, end_at, repeat, anchor_day, anchor_month, created_at, updated_at, repeat_until, uid, href, revision,
-	rule, rule_foreign, last_end_at, shape, read_tz, ical IS NOT NULL`
+	rule, rule_foreign, last_end_at, shape, read_tz, ical IS NOT NULL, calendar_id`
 
 // scanner is a *sql.Row or *sql.Rows.
 type scanner interface{ Scan(dest ...any) error }
@@ -131,7 +133,7 @@ func scanEvent(s scanner, extra ...any) (event, error) {
 	var lastEnd sql.NullInt64
 	dest := append([]any{&e.id, &owner, &e.title, &e.place, &e.description, &e.colour, &e.allDay, &start, &end,
 		&e.tz, &e.startAt, &e.endAt, &rep, &e.aDay, &e.aMonth, &e.created, &e.updated, &until, &uid, &href,
-		&e.revision, &rule, &e.foreign, &lastEnd, &shape, &e.readTZ, &e.kept}, extra...)
+		&e.revision, &rule, &e.foreign, &lastEnd, &shape, &e.readTZ, &e.kept, &e.calendar}, extra...)
 	if err := s.Scan(dest...); err != nil {
 		return event{}, err
 	}
@@ -201,24 +203,11 @@ func scanException(s scanner) (exception, error) {
 	return x, nil
 }
 
-// ownedEvent reads the event {id} and answers errNotFound unless caller may
-// do action on it, exactly as when it does not exist. The owner is checked
-// before the event is read, so the 404 of another account's event costs
-// what a missing one costs.
-func ownedEvent(ctx context.Context, q querier, caller addon.Account, rawID string, action Action) (event, error) {
+// eventByID reads the event {id}, whoever owns it: the caller then reads
+// the level of its calendar (eventFor). errNotFound when there is none.
+func eventByID(ctx context.Context, q querier, rawID string) (event, error) {
 	id, err := strconv.ParseInt(rawID, 10, 64)
 	if err != nil || id <= 0 {
-		return event{}, errNotFound
-	}
-	var owner int64
-	err = q.QueryRowContext(ctx, `SELECT owner_id FROM a_calendar_events WHERE id = ?`, id).Scan(&owner)
-	if errors.Is(err, sql.ErrNoRows) {
-		return event{}, errNotFound
-	}
-	if err != nil {
-		return event{}, err
-	}
-	if !May(caller, addon.UserID(owner), action) {
 		return event{}, errNotFound
 	}
 	e, err := scanEvent(q.QueryRowContext(ctx, `SELECT `+columns+` FROM a_calendar_events WHERE id = ?`, id))
@@ -333,15 +322,17 @@ func putException(ctx context.Context, q querier, x exception, kept bool) error 
 		start, end = x.start.String(), x.end.String()
 	}
 	_, err := q.ExecContext(ctx, `INSERT INTO a_calendar_exceptions (event_id, owner_id, occurrence, cancelled, title,
-		place, description, colour, text_bytes, all_day, start_local, end_local, tz, start_at, end_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		place, description, colour, text_bytes, all_day, start_local, end_local, tz, start_at, end_at, updated_at,
+		calendar_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+		(SELECT calendar_id FROM a_calendar_events WHERE id = ?))
 		ON CONFLICT (event_id, occurrence) DO UPDATE SET cancelled = excluded.cancelled, title = excluded.title,
 		place = excluded.place, description = excluded.description, colour = excluded.colour,
 		text_bytes = excluded.text_bytes, all_day = excluded.all_day, start_local = excluded.start_local,
 		end_local = excluded.end_local, tz = excluded.tz, start_at = excluded.start_at, end_at = excluded.end_at,
 		updated_at = excluded.updated_at`,
 		x.eventID, int64(x.owner), x.occurrence, x.cancelled, x.title, x.place, x.description, x.colour,
-		bytesOf(x, kept), x.allDay, start, end, x.tz, startAt, endAt, x.updated)
+		bytesOf(x, kept), x.allDay, start, end, x.tz, startAt, endAt, x.updated, x.eventID)
 	return err
 }
 
@@ -378,7 +369,8 @@ var windowExceptionColumns = strings.Replace(exceptionColumns, "description", "'
 // is at most 14 hours from UTC, and the walk of a series starts a day early.
 const keyMargin = 3 * 24 * time.Hour
 
-// window lists the occurrences of owner's events that show in [from, to),
+// window lists the occurrences of the events of the calendars cals (at
+// most maxShown) that show in [from, to),
 // in order, at most limit, and whether there are more. A changed
 // occurrence shows where it was moved to; a deleted one does not show.
 //
@@ -388,14 +380,16 @@ const keyMargin = 3 * 24 * time.Hour
 // cursors are merged by a heap on the order of the answer, and the merge
 // stops at the limit+1-th occurrence; the changed occurrences are read in
 // order of start and no further than needed.
-func window(ctx context.Context, q querier, owner addon.UserID, from, to time.Time, limit int) ([]shown, bool, error) {
+func window(ctx context.Context, q querier, cals []int64, from, to time.Time, limit int) ([]shown, bool, error) {
 	// The single events that meet the window, and every series that starts
-	// before its end (an index range each).
+	// before its end (an index range each), in one query for every
+	// calendar (ten queries cost more).
+	in := idsJSON(cals)
 	rows, err := q.QueryContext(ctx, `SELECT `+windowColumns+` FROM a_calendar_events
-		WHERE owner_id = ? AND repeat = 'none' AND start_at < ? AND end_at >= ?
+		WHERE calendar_id IN (SELECT value FROM json_each(?)) AND repeat = 'none' AND start_at < ? AND end_at >= ?
 		UNION ALL SELECT `+windowColumns+` FROM a_calendar_events
-		WHERE owner_id = ? AND repeat <> 'none' AND start_at < ?`,
-		int64(owner), msOf(to), msOf(from), int64(owner), msOf(to))
+		WHERE calendar_id IN (SELECT value FROM json_each(?)) AND repeat <> 'none' AND start_at < ?`,
+		in, msOf(to), msOf(from), in, msOf(to))
 	if err != nil {
 		return nil, false, err
 	}
@@ -420,7 +414,7 @@ func window(ctx context.Context, q querier, owner addon.UserID, from, to time.Ti
 	if err != nil {
 		return nil, false, err
 	}
-	moved, err := movedInto(ctx, q, owner, from, to, limit)
+	moved, err := movedInto(ctx, q, in, from, to, limit)
 	if err != nil {
 		return nil, false, err
 	}
@@ -430,7 +424,7 @@ func window(ctx context.Context, q querier, owner addon.UserID, from, to time.Ti
 			// A series that starts after the window, with an occurrence
 			// moved into it.
 			got, err := scanEvent(q.QueryRowContext(ctx, `SELECT `+windowColumns+` FROM a_calendar_events
-				WHERE id = ? AND owner_id = ?`, moved[i].e.id, int64(owner)))
+				WHERE id = ? AND calendar_id IN (SELECT value FROM json_each(?))`, moved[i].e.id, in))
 			if err != nil {
 				return nil, false, err
 			}
@@ -496,18 +490,19 @@ func windowKeys(ctx context.Context, q querier, ids []int64, lo, hi time.Time) (
 	return skip, rows.Err()
 }
 
-// movedInto reads the occurrences of owner's series changed on their own
+// movedInto reads the occurrences of the series of the calendars in (a
+// JSON array of ids) changed on their own
 // that meet [from, to), in the order of the answer, at most limit+1: it
 // reads them by start and stops past the start of the limit+1-th, keeping
 // no more than twice that many while a crowd starts at the same moment.
 // The event of each is only its id: window fills it in. One changed, then
 // left past the last day of its series, does not show.
-func movedInto(ctx context.Context, q querier, owner addon.UserID, from, to time.Time, limit int) ([]shown, error) {
+func movedInto(ctx context.Context, q querier, in string, from, to time.Time, limit int) ([]shown, error) {
 	rows, err := q.QueryContext(ctx, `SELECT `+windowExceptionColumns+` FROM a_calendar_exceptions x
-		WHERE owner_id = ? AND start_at < ? AND end_at >= ? AND NOT EXISTS (SELECT 1 FROM a_calendar_events ev
+		WHERE calendar_id IN (SELECT value FROM json_each(?)) AND start_at < ? AND end_at >= ? AND NOT EXISTS (SELECT 1 FROM a_calendar_events ev
 			WHERE ev.id = x.event_id AND ev.repeat <> 'none' AND ev.repeat_until <> ''
 			AND substr(x.occurrence, 1, 10) > ev.repeat_until)
-		ORDER BY start_at`, int64(owner), msOf(to), msOf(from))
+		ORDER BY start_at`, in, msOf(to), msOf(from))
 	if err != nil {
 		return nil, err
 	}
@@ -615,11 +610,12 @@ func compareShown(a, b shown) int {
 // sortShown sorts occurrences in the order of a window.
 func sortShown(list []shown) { slices.SortStableFunc(list, compareShown) }
 
-// linkedEvents lists owner's events among the ids of a JSON array, by start.
-func linkedEvents(ctx context.Context, q querier, owner addon.UserID, ids string, limit int) ([]event, error) {
+// linkedEvents lists the events of the calendars cals among the ids of a
+// JSON array, by start.
+func linkedEvents(ctx context.Context, q querier, cals []int64, ids string, limit int) ([]event, error) {
 	rows, err := q.QueryContext(ctx, `SELECT `+columns+` FROM a_calendar_events
-		WHERE owner_id = ? AND id IN (SELECT value FROM json_each(?)) ORDER BY start_at, id LIMIT ?`,
-		int64(owner), ids, limit)
+		WHERE calendar_id IN (SELECT value FROM json_each(?)) AND id IN (SELECT value FROM json_each(?))
+		ORDER BY start_at, id LIMIT ?`, idsJSON(cals), ids, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -635,12 +631,18 @@ func linkedEvents(ctx context.Context, q querier, owner addon.UserID, ids string
 	return out, rows.Err()
 }
 
-// ownerMatch restricts an FTS5 query to the events of one account and to
+// ownerMatch restricts an FTS5 query to the events of the owners of the
+// calendars a person sees (one of them, or more, as an OR of words) and to
 // the title, the place and the description: the owner is a word of the
-// index (the column owner_id), so the ranking never meets the events of the
-// others, and the words a person types are never looked for in that column.
-func ownerMatch(owner addon.UserID, match string) string {
-	return `{owner_id} : "` + strconv.FormatInt(int64(owner), 10) + `" AND {title place description} : (` + match + `)`
+// index (the column owner_id), so the ranking never meets the events of
+// the others, and the words a person types are never looked for in that
+// column.
+func ownerMatch(owners []addon.UserID, match string) string {
+	words := make([]string, len(owners))
+	for i, o := range owners {
+		words[i] = `"` + strconv.FormatInt(int64(o), 10) + `"`
+	}
+	return `{owner_id} : (` + strings.Join(words, " OR ") + `) AND {title place description} : (` + match + `)`
 }
 
 // hit is one event found by search.
@@ -649,10 +651,11 @@ type hit struct {
 	snippet string
 }
 
-// search runs the text search for viewer, at most limit events.
-func search(ctx context.Context, db querier, viewer addon.UserID, query string, limit int) ([]hit, error) {
+// search runs the text search in the calendars cals, whose owners are
+// owners, at most limit events.
+func search(ctx context.Context, db querier, owners []addon.UserID, cals []int64, query string, limit int) ([]hit, error) {
 	match := matchQuery(query)
-	if match == "" || limit <= 0 {
+	if match == "" || limit <= 0 || len(cals) == 0 {
 		return []hit{}, nil
 	}
 	parts := strings.Split(columns, ",")
@@ -663,9 +666,9 @@ func search(ctx context.Context, db querier, viewer addon.UserID, query string, 
 	rows, err := db.QueryContext(ctx, `
 		SELECT `+cols+`, snippet(a_calendar_search, 2, '', '', '…', 16)
 		FROM a_calendar_search JOIN a_calendar_events e ON e.id = a_calendar_search.rowid
-		WHERE a_calendar_search MATCH ? AND e.owner_id = ?
+		WHERE a_calendar_search MATCH ? AND e.calendar_id IN (SELECT value FROM json_each(?))
 		ORDER BY bm25(a_calendar_search, 10.0, 3.0, 1.0, 0.0), e.id LIMIT ?`,
-		ownerMatch(viewer, match), int64(viewer), limit)
+		ownerMatch(owners, match), idsJSON(cals), limit)
 	if err != nil {
 		return nil, err
 	}

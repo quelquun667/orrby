@@ -17,6 +17,7 @@ import (
 	"github.com/quelquun667/orrby/internal/addon"
 	"github.com/quelquun667/orrby/internal/addon/calobj"
 	"github.com/quelquun667/orrby/internal/addon/recur"
+	"github.com/quelquun667/orrby/internal/addonshare"
 )
 
 // The limits of the API (web/src/lib/addons/calendar/types.ts).
@@ -66,6 +67,17 @@ func (a *Addon) Handler() http.Handler {
 	route("PUT /events/{id}/links/{node}", a.linkRoute)
 	route("DELETE /events/{id}/links/{link}", a.unlinkRoute)
 	route("GET /search", a.searchRoute)
+	route("GET /calendars", a.calendarsRoute)
+	route("POST /calendars", a.createCalendarRoute)
+	route("PATCH /calendars/{cid}", a.updateCalendarRoute)
+	route("DELETE /calendars/{cid}", a.deleteCalendarRoute)
+	route("PUT /calendars/{cid}/view", a.viewRoute)
+	route("GET /calendars/{cid}/shares", a.sharesRoute)
+	route("PUT /calendars/{cid}/shares", a.putSharesRoute)
+	route("GET /calendars/{cid}/shares/preview", a.previewRoute)
+	route("GET /calendars/{cid}/export", a.calendarExportRoute)
+	route("POST /calendars/{cid}/import/merge", a.calendarImportRoute(false))
+	route("POST /calendars/{cid}/import/replace", a.calendarImportRoute(true))
 	route("GET /export", a.exportRoute)
 	route("POST /import/merge", a.importRoute(false))
 	route("POST /import/replace", a.importRoute(true))
@@ -85,18 +97,22 @@ type (
 		ID string `json:"id"`
 		// Occurrence is the key of one occurrence of a repeating event, null
 		// for the event itself or one that does not repeat.
-		Occurrence  *string      `json:"occurrence"`
-		Title       string       `json:"title"`
-		Place       string       `json:"place"`
-		Description *string      `json:"description,omitempty"`
-		Colour      string       `json:"colour"`
-		AllDay      bool         `json:"allDay"`
-		Start       civilJSON    `json:"start"`
-		End         civilJSON    `json:"end"`
-		TZ          string       `json:"tz"`
-		StartAt     string       `json:"startAt"`
-		EndAt       string       `json:"endAt"`
-		Repeat      recur.Repeat `json:"repeat"`
+		Occurrence  *string `json:"occurrence"`
+		Title       string  `json:"title"`
+		Place       string  `json:"place"`
+		Description *string `json:"description,omitempty"`
+		// Colour is null when the event takes its calendar's (1.9.0).
+		Colour *string `json:"colour"`
+		// CalendarID is its calendar; Level what the caller may do there.
+		CalendarID string       `json:"calendarId"`
+		Level      string       `json:"level"`
+		AllDay     bool         `json:"allDay"`
+		Start      civilJSON    `json:"start"`
+		End        civilJSON    `json:"end"`
+		TZ         string       `json:"tz"`
+		StartAt    string       `json:"startAt"`
+		EndAt      string       `json:"endAt"`
+		Repeat     recur.Repeat `json:"repeat"`
 		// Until is the last day of a repeating event, included
 		// ("2026-06-30"), null when it repeats without end.
 		Until   *string `json:"until"`
@@ -142,12 +158,16 @@ func civilOut(c recur.Civil) civilJSON { return civilJSON{Date: c.Date(), Time: 
 // the event itself (key ""), and the description when full.
 func toJSON(e event, f fields, key string, moved, full bool) eventJSON {
 	start, end := f.moments()
-	j := eventJSON{ID: strconv.FormatInt(e.id, 10), Title: f.title, Place: f.place, Colour: f.colour,
+	j := eventJSON{ID: strconv.FormatInt(e.id, 10), Title: f.title, Place: f.place, CalendarID: strconv.FormatInt(e.calendar, 10),
 		AllDay: f.allDay, Start: civilOut(f.start), End: civilOut(f.end), TZ: f.tz,
 		StartAt: stamp(start), EndAt: stamp(end), Repeat: e.repeat, Moved: moved,
 		Created: stamp(time.UnixMilli(e.created)), Updated: stamp(time.UnixMilli(e.updated))}
 	if key != "" {
 		j.Occurrence = &key
+	}
+	if f.colour != "" {
+		c := f.colour
+		j.Colour = &c
 	}
 	if u := untilText(e); u != "" {
 		j.Until = &u
@@ -216,6 +236,7 @@ type errorDetail struct {
 	Message string            `json:"message"`
 	Field   string            `json:"field,omitempty"`
 	Fields  map[string]string `json:"fields,omitempty"`
+	Details map[string]string `json:"details,omitempty"`
 }
 
 func writeError(w http.ResponseWriter, status int, code, message string) {
@@ -233,6 +254,17 @@ func writeFields(w http.ResponseWriter, fields map[string]string) {
 // fail answers the error of a store call: 404 for errNotFound (another
 // account's event included), 500 otherwise, logged.
 func fail(w http.ResponseWriter, h addon.Host, err error) {
+	var ol ownerLimit
+	if errors.As(err, &ol) {
+		code, message := "calendar_too_many", "the owner of this calendar has reached the limit of 10,000 events"
+		if errors.Is(err, errTooMuchText) {
+			code, message = "calendar_too_much_text", "the events of the owner of this calendar have reached the limit of 32 MiB of text"
+		}
+		writeJSON(w, http.StatusConflict, struct {
+			Error errorDetail `json:"error"`
+		}{errorDetail{Code: code, Message: message, Details: map[string]string{"owner": ol.owner}}})
+		return
+	}
 	switch {
 	case errors.Is(err, errNotFound), errors.Is(err, addon.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "not found")
@@ -250,6 +282,20 @@ func fail(w http.ResponseWriter, h addon.Host, err error) {
 		writeError(w, http.StatusInsufficientStorage, "calendar_disk_full", "the server does not have enough free space")
 	case errors.Is(err, addon.ErrStopped):
 		writeError(w, http.StatusServiceUnavailable, "addon_in_error", "the Calendar addon is stopped")
+	case errors.Is(err, errReadOnly):
+		writeError(w, http.StatusForbidden, "calendar_read_only", "this calendar is shared with you to read only")
+	case errors.Is(err, errNotOwner):
+		writeError(w, http.StatusForbidden, "calendar_not_owner", "only the owner of this calendar may do this")
+	case errors.Is(err, errTokenRefused):
+		writeError(w, http.StatusForbidden, "token_not_allowed", "an API token may not do this")
+	case errors.Is(err, errLast):
+		writeError(w, http.StatusConflict, "calendar_last", "your last calendar cannot be deleted")
+	case errors.Is(err, errTooManyCalendars):
+		writeError(w, http.StatusConflict, "calendar_too_many_calendars", "you have reached the limit of 50 calendars")
+	case errors.Is(err, errTooManyShown):
+		writeError(w, http.StatusConflict, "calendar_too_many_shown", "at most 50 calendars show at once")
+	case errors.Is(err, errUIDConflict):
+		writeError(w, http.StatusConflict, "calendar_uid_conflict", "this event is in that calendar already")
 	default:
 		h.Logger().Error("calendar request failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
@@ -279,15 +325,19 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 // input is the body of POST and PATCH /events: every field optional,
 // except the title, start, end and time zone of a new event.
 type input struct {
-	Title       *string       `json:"title"`
-	Place       *string       `json:"place"`
-	Description *string       `json:"description"`
-	Colour      *string       `json:"colour"`
-	AllDay      *bool         `json:"allDay"`
-	Start       *civilJSON    `json:"start"`
-	End         *civilJSON    `json:"end"`
-	TZ          *string       `json:"tz"`
-	Repeat      *recur.Repeat `json:"repeat"`
+	Title       *string `json:"title"`
+	Place       *string `json:"place"`
+	Description *string `json:"description"`
+	// Colour is a name, or null to take the calendar's (1.9.0).
+	Colour json.RawMessage `json:"colour"`
+	// CalendarID is the calendar of a new event (absent: the default one),
+	// or the one an event moves to.
+	CalendarID *string       `json:"calendarId"`
+	AllDay     *bool         `json:"allDay"`
+	Start      *civilJSON    `json:"start"`
+	End        *civilJSON    `json:"end"`
+	TZ         *string       `json:"tz"`
+	Repeat     *recur.Repeat `json:"repeat"`
 	// Until is the last day of a repeating event ("2026-06-30"); "" takes
 	// the end away. Repeat and Until are those of an older page: with Rule
 	// in the same request, 422 rule conflict.
@@ -374,11 +424,15 @@ func (in *input) apply(f *fields, create bool) map[string]string {
 		}
 		f.description = *in.Description
 	}
-	if in.Colour != nil {
-		if !validColour(*in.Colour) {
+	if len(in.Colour) > 0 {
+		var c *string
+		if json.Unmarshal(in.Colour, &c) != nil || (c != nil && !validColour(*c)) {
 			bad["colour"] = "invalid"
 		}
-		f.colour = *in.Colour
+		f.colour = ""
+		if c != nil {
+			f.colour = *c
+		}
 	}
 	if in.AllDay != nil {
 		f.allDay = *in.AllDay
@@ -603,13 +657,13 @@ func current(ctx context.Context, q querier, e event) (state, error) {
 // from the result, which must say what was asked. The text is read and
 // merged in the zone of e (read_tz), as current read it. homeTZ, the
 // browser's zone, becomes the collection's.
-func save(ctx context.Context, tx *sql.Tx, h addon.Host, e *event, cur state, after derived,
+func save(ctx context.Context, tx *sql.Tx, h addon.Host, e *event, c cal, cur state, after derived,
 	homeTZ string) (event, error) {
 	now := h.Now()
 	home := e.readZone()
 	if cur.res == nil {
 		after.updated = msOf(now)
-		return writeItem(ctx, tx, h, e.owner, e, after, writeOpts{ceilings: true, homeTZ: homeTZ})
+		return writeItem(ctx, tx, h, c, e, after, writeOpts{ceilings: true, homeTZ: homeTZ})
 	}
 	res, err := merge(cur.res, cur.d, after, home, now)
 	if err != nil {
@@ -628,7 +682,7 @@ func save(ctx context.Context, tx *sql.Tx, h addon.Host, e *event, cur state, af
 		h.Logger().Error("calendar: a change does not read back from its text", "event", e.id)
 		return event{}, errors.New("calendar: merge diverged")
 	}
-	return writeItem(ctx, tx, h, e.owner, e, d, writeOpts{text: text, ceilings: true, homeTZ: homeTZ})
+	return writeItem(ctx, tx, h, c, e, d, writeOpts{text: text, ceilings: true, homeTZ: homeTZ})
 }
 
 // sameExceptions compares two lists of exceptions in order of key.
@@ -667,7 +721,8 @@ func (a *Addon) createRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		return
 	}
 	now := msOf(h.Now())
-	e := event{owner: caller.ID, fields: fields{colour: Colours[0]}, repeat: recur.Once, created: now, updated: now}
+	// A new event takes its calendar's colour unless one is chosen.
+	e := event{owner: caller.ID, repeat: recur.Once, created: now, updated: now}
 	if bad := in.apply(&e.fields, true); len(bad) > 0 {
 		writeFields(w, bad)
 		return
@@ -677,16 +732,29 @@ func (a *Addon) createRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		failWrite(w, h, err)
 		return
 	}
-	err := inTx(r.Context(), h, func(tx *sql.Tx) error {
+	ctx := r.Context()
+	var l addonshare.Level
+	err := inTx(ctx, h, func(tx *sql.Tx) error {
+		var c cal
 		var err error
-		e, err = writeItem(r.Context(), tx, h, caller.ID, nil, d, writeOpts{ceilings: true, homeTZ: in.homeTZ()})
-		return err
+		if in.CalendarID == nil {
+			c, err = ensureDefault(ctx, tx, caller.ID)
+			l = addonshare.Owner
+		} else {
+			c, l, err = calendarFor(ctx, h, tx, caller.ID, *in.CalendarID, addonshare.Write)
+		}
+		if err != nil {
+			return err
+		}
+		e, err = writeItem(ctx, tx, h, c, nil, d, writeOpts{ceilings: true, homeTZ: in.homeTZ()})
+		return withOwner(ctx, h, caller, c, err)
 	})
 	if err != nil {
 		failWrite(w, h, err)
 		return
 	}
 	out := toJSON(e, e.fields, "", false, true)
+	out.Level = levelName(l)
 	if e.series().repeats() {
 		out.Exceptions = new(int) // a new series has none
 	}
@@ -727,7 +795,7 @@ func occurrenceFields(ctx context.Context, q querier, e event, key string, c rec
 }
 
 func (a *Addon) getRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
-	e, err := ownedEvent(r.Context(), h.DB(), caller, r.PathValue("id"), View)
+	e, _, l, err := eventFor(r.Context(), h, h.DB(), caller, r.PathValue("id"), addonshare.View)
 	if err != nil {
 		fail(w, h, err)
 		return
@@ -746,6 +814,7 @@ func (a *Addon) getRoute(w http.ResponseWriter, r *http.Request, h addon.Host, c
 		}
 		out = toJSON(e, f, key, moved, true)
 	}
+	out.Level = levelName(l)
 	if err := withExceptions(r.Context(), h.DB(), &out, e); err != nil {
 		fail(w, h, err)
 		return
@@ -764,7 +833,7 @@ func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 	ctx := r.Context()
 	var out eventJSON
 	err := inTx(ctx, h, func(tx *sql.Tx) error {
-		e, err := ownedEvent(ctx, tx, caller, r.PathValue("id"), Edit)
+		e, ec, l, err := eventFor(ctx, h, tx, caller, r.PathValue("id"), addonshare.Write)
 		if err != nil {
 			return err
 		}
@@ -772,6 +841,15 @@ func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		if err != nil {
 			return err
 		}
+		if in.CalendarID != nil && *in.CalendarID != ec.objectID() {
+			if key != "" {
+				return fieldErrors{"calendarId": "not_for_one"}
+			}
+			if ec, l, err = moveEvent(ctx, tx, h, caller, &e, ec, *in.CalendarID); err != nil {
+				return err
+			}
+		}
+		defer func() { out.Level = levelName(l) }()
 		cur, err := current(ctx, tx, e)
 		if err != nil {
 			return err
@@ -795,9 +873,9 @@ func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 			}
 			x := exception{occurrence: key, fields: f, updated: msOf(h.Now())}
 			after.xs, after.up = withException(cur.d.xs, x), []exception{x}
-			saved, err := save(ctx, tx, h, &e, cur, after, in.homeTZ())
+			saved, err := save(ctx, tx, h, &e, ec, cur, after, in.homeTZ())
 			if err != nil {
-				return err
+				return withOwner(ctx, h, caller, ec, err)
 			}
 			out = toJSON(saved, f, key, true, true)
 			return withExceptions(ctx, tx, &out, saved)
@@ -814,9 +892,9 @@ func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		if !keepsExceptions(cur.d.series(), after.series()) {
 			after.xs, after.sameXs = nil, false
 		}
-		saved, err := save(ctx, tx, h, &e, cur, after, in.homeTZ())
+		saved, err := save(ctx, tx, h, &e, ec, cur, after, in.homeTZ())
 		if err != nil {
-			return err
+			return withOwner(ctx, h, caller, ec, err)
 		}
 		out = toJSON(saved, saved.fields, "", false, true)
 		return withExceptions(ctx, tx, &out, saved)
@@ -834,7 +912,7 @@ func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 func (a *Addon) deleteRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
 	ctx := r.Context()
 	err := inTx(ctx, h, func(tx *sql.Tx) error {
-		e, err := ownedEvent(ctx, tx, caller, r.PathValue("id"), Delete)
+		e, ec, _, err := eventFor(ctx, h, tx, caller, r.PathValue("id"), addonshare.Write)
 		if err != nil {
 			return err
 		}
@@ -852,8 +930,8 @@ func (a *Addon) deleteRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		x := exception{occurrence: key, cancelled: true, fields: fields{colour: Colours[0]}, updated: msOf(h.Now())}
 		after := cur.d
 		after.xs, after.up = withException(cur.d.xs, x), []exception{x}
-		_, err = save(ctx, tx, h, &e, cur, after, "")
-		return err
+		_, err = save(ctx, tx, h, &e, ec, cur, after, "")
+		return withOwner(ctx, h, caller, ec, err)
 	})
 	if err != nil {
 		failWrite(w, h, err)
@@ -886,7 +964,34 @@ func (a *Addon) windowRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid query")
 		return
 	}
-	list, more, err := window(r.Context(), h.DB(), caller.ID, from, to, limit)
+	var ids []int64
+	if raw := qv.Get("calendars"); raw != "" {
+		parts := strings.Split(raw, ",")
+		if len(parts) > maxShown {
+			writeError(w, http.StatusBadRequest, "bad_request", "invalid query")
+			return
+		}
+		ids = []int64{}
+		for _, p := range parts {
+			id, ok := parseCalendarID(p)
+			if !ok {
+				writeError(w, http.StatusBadRequest, "bad_request", "invalid query")
+				return
+			}
+			ids = append(ids, id)
+		}
+	}
+	seenList, err := a.visible(r.Context(), h, caller.ID)
+	if err != nil {
+		fail(w, h, err)
+		return
+	}
+	shownList := shownIDs(seenList, ids)
+	levels := map[int64]addonshare.Level{}
+	for _, s := range shownList {
+		levels[s.c.id] = s.level
+	}
+	list, more, err := window(r.Context(), h.DB(), calIDs(shownList), from, to, limit)
 	if err != nil {
 		fail(w, h, err)
 		return
@@ -903,11 +1008,13 @@ func (a *Addon) windowRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		f := s.e.fields
 		f.times = s.o.t
 		out.Occurrences[i] = toJSON(s.e, f, key, s.moved, false)
+		out.Occurrences[i].Level = levelName(levels[s.e.calendar])
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
-// linkedRoute serves GET /events?node=&limit=: the caller's events linked
+// linkedRoute serves GET /events?node=&limit=: the events of every
+// calendar the caller sees (Read is enough, hidden ones included) linked
 // to a file or folder they may read (404 otherwise).
 func (a *Addon) linkedRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
 	qv := r.URL.Query()
@@ -922,7 +1029,13 @@ func (a *Addon) linkedRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		fail(w, h, err)
 		return
 	}
-	list, err := linkedEvents(r.Context(), h.DB(), caller.ID, objectIDsJSON(ids), limit)
+	seenList, err := a.visible(r.Context(), h, caller.ID)
+	if err != nil {
+		fail(w, h, err)
+		return
+	}
+	levels := levelsOf(seenList)
+	list, err := linkedEvents(r.Context(), h.DB(), calIDs(seenList), objectIDsJSON(ids), limit)
 	if err != nil {
 		fail(w, h, err)
 		return
@@ -932,12 +1045,13 @@ func (a *Addon) linkedRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 	}{Events: make([]eventJSON, len(list))}
 	for i, e := range list {
 		out.Events[i] = toJSON(e, e.fields, "", false, false)
+		out.Events[i].Level = levelName(levels[e.calendar])
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *Addon) linksRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
-	e, err := ownedEvent(r.Context(), h.DB(), caller, r.PathValue("id"), View)
+	e, _, _, err := eventFor(r.Context(), h, h.DB(), caller, r.PathValue("id"), addonshare.View)
 	if err != nil {
 		fail(w, h, err)
 		return
@@ -961,7 +1075,7 @@ func (a *Addon) linksRoute(w http.ResponseWriter, r *http.Request, h addon.Host,
 }
 
 func (a *Addon) linkRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
-	e, err := ownedEvent(r.Context(), h.DB(), caller, r.PathValue("id"), Link)
+	e, _, _, err := eventFor(r.Context(), h, h.DB(), caller, r.PathValue("id"), addonshare.Link)
 	if err != nil {
 		fail(w, h, err)
 		return
@@ -980,7 +1094,7 @@ func (a *Addon) linkRoute(w http.ResponseWriter, r *http.Request, h addon.Host, 
 }
 
 func (a *Addon) unlinkRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
-	e, err := ownedEvent(r.Context(), h.DB(), caller, r.PathValue("id"), Link)
+	e, _, _, err := eventFor(r.Context(), h, h.DB(), caller, r.PathValue("id"), addonshare.Link)
 	if err != nil {
 		fail(w, h, err)
 		return
@@ -1007,7 +1121,7 @@ func (a *Addon) searchRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid query")
 		return
 	}
-	hits, err := search(r.Context(), h.DB(), caller.ID, q, limit)
+	hits, levels, err := a.searchShown(r.Context(), h, caller.ID, q, limit)
 	if err != nil {
 		fail(w, h, err)
 		return
@@ -1017,6 +1131,124 @@ func (a *Addon) searchRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 	}{Events: make([]eventJSON, len(hits))}
 	for i, x := range hits {
 		out.Events[i] = toJSON(x.e, x.e.fields, "", false, false)
+		out.Events[i].Level = levelName(levels[x.e.calendar])
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// eventFor reads the event {id}, its calendar and caller's level there,
+// and refuses what the level does not allow of act: errNotFound for None,
+// byte for byte as for an event that does not exist (S2), errReadOnly or
+// errNotOwner for a person who sees it (S3).
+func eventFor(ctx context.Context, h addon.Host, q querier, caller addon.Account, rawID string,
+	act addonshare.Action) (event, cal, addonshare.Level, error) {
+	e, err := eventByID(ctx, q, rawID)
+	if err != nil {
+		return event{}, cal{}, addonshare.None, err
+	}
+	c, err := calendarByID(ctx, q, e.calendar)
+	if err != nil {
+		return event{}, cal{}, addonshare.None, err
+	}
+	l, err := levelOf(ctx, h, caller.ID, c)
+	if err != nil {
+		return event{}, cal{}, addonshare.None, err
+	}
+	if err := need(l, act); err != nil {
+		return event{}, cal{}, addonshare.None, err
+	}
+	return e, c, l, nil
+}
+
+// moveEvent moves e from the calendar from to the one raw names, in tx:
+// a calendar of the same owner where caller may change the events (owner's
+// decision, 2026-12-12), else 422 calendarId other_owner. A calendar that
+// has the event's UID already refuses it (409), nothing changed. The event
+// keeps its id and its links; a trace leaves from, and its name is
+// orrby-<id>.ics when to has its own already. The write that follows gives
+// it a revision of to.
+func moveEvent(ctx context.Context, tx *sql.Tx, h addon.Host, caller addon.Account, e *event, from cal,
+	raw string) (cal, addonshare.Level, error) {
+	other := fieldErrors{"calendarId": "other_owner"}
+	id, ok := parseCalendarID(raw)
+	if !ok {
+		return cal{}, addonshare.None, other
+	}
+	to, err := calendarByID(ctx, tx, id)
+	if errors.Is(err, errNotFound) {
+		return cal{}, addonshare.None, other
+	}
+	if err != nil {
+		return cal{}, addonshare.None, err
+	}
+	l, err := levelOf(ctx, h, caller.ID, to)
+	if err != nil {
+		return cal{}, addonshare.None, err
+	}
+	if to.owner != from.owner || !addonshare.Allows(l, addonshare.Write) {
+		return cal{}, addonshare.None, other
+	}
+	var taken bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM a_calendar_events WHERE calendar_id = ? AND uid = ?)`,
+		to.id, e.uid).Scan(&taken); err != nil {
+		return cal{}, addonshare.None, err
+	}
+	if taken {
+		return cal{}, addonshare.None, errUIDConflict
+	}
+	seq, err := bump(ctx, tx, from.id, h.Now())
+	if err != nil {
+		return cal{}, addonshare.None, err
+	}
+	if err := leaveTrace(ctx, tx, from.id, e.href, seq, h.Now()); err != nil {
+		return cal{}, addonshare.None, err
+	}
+	href := e.href
+	if href != "" {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM a_calendar_events WHERE calendar_id = ? AND href = ?)`,
+			to.id, href).Scan(&taken); err != nil {
+			return cal{}, addonshare.None, err
+		}
+		if taken {
+			href = "orrby-" + strconv.FormatInt(e.id, 10) + ".ics"
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM a_calendar_removed WHERE calendar_id = ? AND href = ?`,
+			to.id, href); err != nil {
+			return cal{}, addonshare.None, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE a_calendar_events SET calendar_id = ?, href = nullif(?, '') WHERE id = ?`,
+		to.id, href, e.id); err != nil {
+		return cal{}, addonshare.None, err
+	}
+	e.calendar, e.href = to.id, href
+	return to, l, nil
+}
+
+// levelsOf maps each calendar of list to the person's level.
+func levelsOf(list []seen) map[int64]addonshare.Level {
+	out := make(map[int64]addonshare.Level, len(list))
+	for _, s := range list {
+		out[s.c.id] = s.level
+	}
+	return out
+}
+
+// searchShown runs the text search in the calendars viewer shows (hidden
+// ones left out), with viewer's level on each.
+func (a *Addon) searchShown(ctx context.Context, h addon.Host, viewer addon.UserID, query string,
+	limit int) ([]hit, map[int64]addonshare.Level, error) {
+	list, err := a.visible(ctx, h, viewer)
+	if err != nil {
+		return nil, nil, err
+	}
+	list = shownIDs(list, nil)
+	var owners []addon.UserID
+	for _, s := range list {
+		if !slices.Contains(owners, s.c.owner) {
+			owners = append(owners, s.c.owner)
+		}
+	}
+	hits, err := search(ctx, h.DB(), owners, calIDs(list), query, limit)
+	return hits, levelsOf(list), err
 }

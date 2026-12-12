@@ -38,10 +38,14 @@ const zoneYears = 10
 var colourCSS = map[string]string{"amber": "orange"}
 
 // colourOf is the Orrby colour of a COLOR value: the palette's names, a few
-// near ones, and the first colour for anything else.
+// near ones, "" (the calendar's) for none, and the first colour for
+// anything else.
 func colourOf(v string) string {
 	v = strings.ToLower(strings.TrimSpace(v))
 	switch v {
+	case "":
+		// No COLOR: the calendar's colour (1.9.0).
+		return ""
 	case "orange", "gold", "yellow":
 		return "amber"
 	case "gray", "silver":
@@ -187,7 +191,10 @@ func writeICSFields(w *ical.Writer, f fields) {
 	w.Text("SUMMARY", f.title)
 	w.Text("LOCATION", f.place)
 	w.Text("DESCRIPTION", f.description)
-	w.Line("COLOR", colourOut(f.colour))
+	if f.colour != "" {
+		// "": the calendar's colour (1.9.0).
+		w.Line("COLOR", colourOut(f.colour))
+	}
 }
 
 func writeTimes(w *ical.Writer, t times) {

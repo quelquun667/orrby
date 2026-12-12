@@ -1,5 +1,6 @@
-// Package calendar is the Calendar addon: events private to their author,
-// at a time or over whole days, that may repeat every day, week, month or
+// Package calendar is the Calendar addon: several calendars per account,
+// each shared through the core with accounts and groups, to read or to
+// change (1.9.0), holding events at a time or over whole days, that may repeat every day, week, month or
 // year at the same time on the wall clock, with one occurrence changed or
 // deleted on its own, found by their text, and linked to files and folders
 // without writing a path into them. It is a sync source (addon.SyncSource)
@@ -9,8 +10,9 @@
 //
 // It reaches the core only through addon.Host: its tables are
 // a_calendar_*, created by its own goose migrations, and the links live in
-// the core (Host.Links). Who may do what on an event is the pure function
-// May; the occurrences of a series in a window are the pure method
+// the core (Host.Links). Who may do what on a calendar and its events is
+// the pure function addonshare.Decide, through Host.Shares (calendars.go);
+// the occurrences of a series in a window are the pure method
 // series.expand, on the rules of internal/addon/recur that Reminders uses.
 package calendar
 
@@ -71,6 +73,9 @@ func (a *Addon) Manifest() addon.Manifest {
 			{Name: "a_calendar_search", Module: "fts5"},
 			{Name: "a_calendar_sync"},
 			{Name: "a_calendar_gone"},
+			{Name: "a_calendar_calendars"},
+			{Name: "a_calendar_removed"},
+			{Name: "a_calendar_views"},
 		},
 		Menu: []addon.MenuEntry{
 			{ID: "calendar", LabelKey: "addon_calendar_menu", Path: "/a/calendar", Icon: "calendar-days"},
@@ -156,10 +161,10 @@ func (e event) when() string {
 	return e.start.Date() + " " + e.start.Clock()
 }
 
-// LinkedObjects returns, among objectIDs, the events viewer owns: an event
-// is private to its author (May), which the query applies with its owner
-// filter, so the details panel of a file shared with others lists only the
-// viewer's own events. The detail is the start on the author's wall clock.
+// LinkedObjects returns, among objectIDs, the events of the calendars
+// viewer sees (Read is enough): the details panel of a file shared with
+// others lists nothing of a calendar the viewer does not see. The detail is
+// the start on the author's wall clock.
 func (a *Addon) LinkedObjects(ctx context.Context, viewer addon.UserID, objectIDs []string) (map[string]addon.LinkedObject, error) {
 	h, err := a.h()
 	if err != nil {
@@ -169,27 +174,31 @@ func (a *Addon) LinkedObjects(ctx context.Context, viewer addon.UserID, objectID
 	if len(objectIDs) == 0 {
 		return out, nil
 	}
-	list, err := linkedEvents(ctx, h.DB(), viewer, objectIDsJSON(objectIDs), len(objectIDs))
+	seen, err := a.visible(ctx, h, viewer)
+	if err != nil {
+		return nil, err
+	}
+	list, err := linkedEvents(ctx, h.DB(), calIDs(seen), objectIDsJSON(objectIDs), len(objectIDs))
 	if err != nil {
 		return nil, err
 	}
 	for _, e := range list {
 		out[strconv.FormatInt(e.id, 10)] = addon.LinkedObject{
-			Title: e.title, Detail: e.when(), Path: eventPath(e.id), Mine: true,
+			Title: e.title, Detail: e.when(), Path: eventPath(e.id), Mine: e.owner == viewer,
 		}
 	}
 	return out, nil
 }
 
-// Search finds viewer's events whose title, place or description holds
-// every word of query (each word as a prefix), best first: the "Calendar"
-// group of the palette.
+// Search finds the events of the calendars viewer shows (hidden ones left
+// out) whose title, place or description holds every word of query (each
+// word as a prefix), best first: the "Calendar" group of the palette.
 func (a *Addon) Search(ctx context.Context, viewer addon.UserID, query string, limit int) ([]addon.SearchResult, error) {
 	h, err := a.h()
 	if err != nil {
 		return nil, err
 	}
-	hits, err := search(ctx, h.DB(), viewer, query, limit)
+	hits, _, err := a.searchShown(ctx, h, viewer, query, limit)
 	if err != nil {
 		return nil, err
 	}

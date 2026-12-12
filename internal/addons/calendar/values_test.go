@@ -95,7 +95,7 @@ func TestWindowReadsKeysAroundTheWindowOnly(t *testing.T) {
 	e := newEnv(t)
 	e.create(alex, body("Café", "2026-01-01", "08:00", "2026-01-01", "08:30", "Europe/Paris", "daily", ""))
 	q := &spy{querier: e.db}
-	if _, _, err := window(t.Context(), q, alex, at(t, "2026-03-10T00:00:00Z"), at(t, "2026-03-20T00:00:00Z"), 100); err != nil {
+	if _, _, err := window(t.Context(), q, []int64{defaultCal(t, e.db, alex).id}, at(t, "2026-03-10T00:00:00Z"), at(t, "2026-03-20T00:00:00Z"), 100); err != nil {
 		t.Fatal(err)
 	}
 	if len(q.keyArgs) != 1 {

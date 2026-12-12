@@ -4,41 +4,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/quelquun667/orrby/internal/addon"
 	"github.com/quelquun667/orrby/internal/addon/recur"
 )
-
-// Action is what a person does with an event.
-type Action int
-
-// The actions on an event.
-const (
-	// View reads it, finds it by search or sees it linked to a file.
-	View Action = iota + 1
-	// Edit changes it, all of a series or one occurrence.
-	Edit
-	// Delete deletes it, all of a series or one occurrence.
-	Delete
-	// Link links it to a file or folder, or removes one of its links.
-	Link
-)
-
-// May reports whether caller may do action on an event owned by owner.
-//
-// Each account has its own calendar (owner's decision, 2026-11-20), private
-// as notes and reminders are: only the account that wrote an event may see
-// it, change it, delete it or link it, and being an administrator gives no
-// more. A link to a file that others may read shows them nothing of it. A
-// missing account (id 0) may do nothing, and so may anyone with an action
-// this version does not know. Every route answers 404 when May is false, as
-// for an event that does not exist.
-func May(caller addon.Account, owner addon.UserID, action Action) bool {
-	switch action {
-	case View, Edit, Delete, Link:
-		return caller.ID > 0 && caller.ID == owner
-	}
-	return false
-}
 
 // Colours are the colours an event may take; the web app draws each one
 // from its own palette. The first is the default.
