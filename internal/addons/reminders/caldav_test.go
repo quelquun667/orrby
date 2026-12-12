@@ -264,7 +264,7 @@ func TestMigrationFillsNames(t *testing.T) {
 		t.Errorf("uid and href = %v, want %v", rows, want)
 	}
 	var n int
-	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM a_reminders_sync WHERE length(epoch) = 8`).Scan(&n); err != nil || n != 2 {
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM a_reminders_lists WHERE legacy = 1 AND length(epoch) = 8`).Scan(&n); err != nil || n != 2 {
 		t.Errorf("%d collections (%v), want 2", n, err)
 	}
 	e := envOn(t, db)
@@ -340,7 +340,7 @@ func (e *env) changes(who addon.UserID, token string) (items, gone []string, nex
 
 func (e *env) jsonOf(who addon.UserID, href string) reminderJSON {
 	e.t.Helper()
-	r, err := byHref(e.t.Context(), e.db, who, href)
+	r, err := byHref(e.t.Context(), e.db, legacyID(e.t, e.db, who), href)
 	if err != nil || r == nil {
 		e.t.Fatalf("%s: %v", href, err)
 	}
@@ -453,7 +453,7 @@ func TestChangesAndTraces(t *testing.T) {
 	}
 	e.h.Clock = e.h.Clock.Add(91 * 24 * time.Hour)
 	e.must(alex, http.MethodPatch, "/reminders/"+web.ID, `{"title":"Pain de mie"}`, http.StatusOK, nil)
-	if n := e.countRows(`SELECT count(*) FROM a_reminders_gone`); n != 0 {
+	if n := e.countRows(`SELECT count(*) FROM a_reminders_removed`); n != 0 {
 		t.Errorf("%d traces past 90 days", n)
 	}
 	if _, _, _, err := e.changes(alex, tok1); !errors.Is(err, addon.ErrSyncTokenInvalid) {
@@ -476,7 +476,7 @@ func TestLinksAcrossPutAndDelete(t *testing.T) {
 	var web reminderJSON
 	e.must(alex, http.MethodPost, "/reminders", `{"title":"Relire"}`, http.StatusCreated, &web)
 	e.must(alex, http.MethodPut, "/reminders/"+web.ID+"/links/doc", "", http.StatusNoContent, nil)
-	r, _ := byHref(t.Context(), e.db, alex, web.ID+"@orrby.ics")
+	r, _ := byHref(t.Context(), e.db, legacyID(t, e.db, alex), web.ID+"@orrby.ics")
 	text := bytes.Replace(generate(*r), []byte("SUMMARY:Relire"), []byte("SUMMARY:Relire le plan"), 1)
 	if res := e.mustPut(alex, r.href, text); res.Created {
 		t.Fatal("the PUT created a reminder")
@@ -690,11 +690,12 @@ func TestUniqueIndexAnswersAsTheCheck(t *testing.T) {
 	} {
 		href, want := c.href, c.want
 		d.href, d.uid = c.href, c.uid
+		l := legacyList(t, e.db, alex)
 		tx, err := e.db.BeginTx(t.Context(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = writeItem(t.Context(), tx, e.h, alex, nil, body, d.reminder)
+		_, err = writeItem(t.Context(), tx, e.h, l, nil, body, d.reminder)
 		_ = tx.Rollback()
 		if got := syncCode(syncError(err)); !strings.HasPrefix(got, want) {
 			t.Errorf("%s = %s, want %s", href, got, want)

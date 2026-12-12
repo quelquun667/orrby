@@ -86,8 +86,8 @@ func TestSearchIndexExactAfterDownAndUpAgain(t *testing.T) {
 		}
 	}
 	// Writes after the second Up are indexed.
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO a_reminders_reminders (id, owner_id, title, title_key, note, created_at, updated_at)
-		VALUES (9100, ?, 'Zanzibar', 'zanzibar', '', 0, 0)`, int64(alex)); err != nil {
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO a_reminders_reminders (id, owner_id, title, title_key, note, created_at, updated_at, list_id)
+		VALUES (9100, ?, 'Zanzibar', 'zanzibar', '', 0, 0, ?)`, int64(alex), legacyID(t, db, alex)); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := search(t.Context(), db, alex, "zanz", 10); len(got) != 1 {
@@ -162,8 +162,8 @@ func TestSearchHostileQueriesStayWithinTheOwner(t *testing.T) {
 // row out.
 func TestSearchDropsAStaleRowOfAnotherOwner(t *testing.T) {
 	db := open(t)
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO a_reminders_reminders (id, owner_id, title, title_key, note, created_at, updated_at)
-		VALUES (7001, ?, 'Secret', 'secret', 'licorne', 0, 0)`, int64(camille)); err != nil {
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO a_reminders_reminders (id, owner_id, title, title_key, note, created_at, updated_at, list_id)
+		VALUES (7001, ?, 'Secret', 'secret', 'licorne', 0, 0, ?)`, int64(camille), legacyID(t, db, camille)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO a_reminders_search (rowid, title, note, owner_id) VALUES (7001, 'Secret', 'licorne', ?)`, int64(alex)); err != nil {
