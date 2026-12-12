@@ -30,7 +30,7 @@ export interface SharesResponse {
 	entries: ShareEntryView[];
 	people?: number;
 }
-/** GET .../shares/preview?user=&group=: the same count for a draft; administrators only (404 for anyone else, so the app never calls it). */
+/** GET .../shares/preview?user=<id>&group=<id> (each repeated, level=read|edit optional, read by default): the same count for a draft; administrators only (404 for anyone else, so the app never calls it). */
 export interface SharesPreview {
 	people: number;
 }
@@ -48,7 +48,7 @@ export const MAX_SHARE_ENTRIES = 200;
  */
 export type ShareValidationField = 'entries' | 'users' | 'groups';
 
-/** The query of GET .../shares/preview: the ids of a draft, one parameter each. */
+/** The query of GET .../shares/preview: the ids of a draft, one parameter each; no level, since the count is the same at read and edit. */
 export function previewQuery(user: number[], group: number[]): string {
 	const params = new URLSearchParams();
 	for (const id of user) params.append('user', String(id));

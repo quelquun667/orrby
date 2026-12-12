@@ -906,9 +906,10 @@ func shareFields(err error) error {
 // noRoute is the answer of a route that does not exist.
 func noRoute(w http.ResponseWriter) { writeError(w, http.StatusNotFound, "not_found", "no such route") }
 
-// previewRoute serves GET .../shares/preview?user=&group=: the count of
-// the people of a draft, for an administrator only; anyone else meets a
-// route that does not exist (S9).
+// previewRoute serves GET .../shares/preview?user=&group=&level=: the
+// count of the people of a draft (user and group repeated, level read or
+// edit, read when absent; the same form as the Reminders'), for an
+// administrator only; anyone else meets a route that does not exist (S9).
 func (a *Addon) previewRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
 	if caller.ByToken {
 		fail(w, h, errTokenRefused)
