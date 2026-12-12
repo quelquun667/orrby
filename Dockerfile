@@ -82,6 +82,9 @@ COPY --from=rootfs /layer/ /
 # this mode and owner when Docker first creates it; a bind mount keeps the
 # host folder's own. Both folders are made in the rootfs stage.
 COPY --from=build /out/orrby /usr/local/bin/orrby
+# The notices of the third-party material Orrby ships (the list of the most
+# used passwords).
+COPY NOTICE.md /usr/share/doc/orrby/NOTICE.md
 USER orrby:orrby
 WORKDIR /data
 ENV ORRBY_PORT=8080

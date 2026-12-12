@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	adminPassword = "admin-password-1"
+	adminPassword = "owner-pass-first-1"
 	userPassword  = "user-password-1"
 	testOrigin    = "http://example.com" // httptest requests have Host example.com
 )

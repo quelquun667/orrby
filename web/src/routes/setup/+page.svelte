@@ -137,6 +137,9 @@
 		submitError = null;
 	}
 
+	/** Set when a refusal of the server sends the wizard back to a step: the focus goes to the refused field. */
+	let focusInvalidOnStep = false;
+
 	function focusFirstInvalid() {
 		queueMicrotask(() =>
 			container?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid]')?.focus()
@@ -265,8 +268,14 @@
 				serverErrors = error.fields;
 				for (const field of Object.keys(error.fields)) touch(field);
 				const index = firstStepWithErrors(error.fields);
-				if (index !== null) goTo(index);
-				else submitError = m.err_generic();
+				if (index === null) submitError = m.err_generic();
+				else if (index === step) focusFirstInvalid();
+				else {
+					// Back to the step of the refused field (a password among the
+					// most used is only known here), with the focus in that field.
+					focusInvalidOnStep = true;
+					goTo(index);
+				}
 			} else if (error instanceof ApiError && error.code === 'storage_test_failed') {
 				// Nothing was created: show what the test found, and the way back to the step.
 				submitFindings = error.findings ?? [];
@@ -421,9 +430,14 @@
 		void step;
 		void codeOk;
 		void flow;
+		const invalid = focusInvalidOnStep;
+		focusInvalidOnStep = false;
 		if (done) readyHeading?.focus();
 		else
 			(
+				(invalid
+					? container?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid]')
+					: null) ??
 				container?.querySelector<HTMLElement>('[data-autofocus]') ??
 				container?.querySelector<HTMLElement>('#step-title')
 			)?.focus({ preventScroll: true });

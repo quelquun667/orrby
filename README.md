@@ -4,7 +4,7 @@ Lightweight self-hosted cloud: what most people use in Nextcloud, for a fraction
 
 https://github.com/user-attachments/assets/65468474-8a11-4220-a125-022d77e51f47
 
-**v1.7.0**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); from 1.7, an administrator chooses who can use each component (Notes, Calendar, Reminders and the others), by group or by person. [What changed](CHANGELOG.md) · [Upgrade from 1.6.0](docs/upgrade.md#from-160-to-170)
+**v1.7.1**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); 1.7.1 refuses the most used passwords for new account passwords, asks Replace, Keep both or Skip when a move meets a name already there, and uploads folders of small files faster, with the time left and Cancel all. [What changed](CHANGELOG.md) · [Upgrade from 1.7.0](docs/upgrade.md#from-170-to-171)
 
 ## What it does
 

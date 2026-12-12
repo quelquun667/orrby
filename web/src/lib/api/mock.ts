@@ -12,8 +12,9 @@
  */
 import { mockTasks } from './mock-tasks.ts';
 import { MockLinks, linkPermissionOf, type LinkCaller } from './mock-links.ts';
-import { normalizeSetupCode, validatePassword, validateUsername } from '#lib/auth/rules.ts';
+import { accountRule, normalizeSetupCode, validateUsername } from '#lib/auth/rules.ts';
 import { addressInvalid, normalizeAddress } from '#lib/admin/address.ts';
+import { mockAccountPassword } from './mock-passwords.ts';
 import { ApiError } from './client.ts';
 import { withConfirmDemo, type ConfirmDemo } from './mock-confirm.ts';
 import { mockDirectory } from './mock-directory.ts';
@@ -1096,7 +1097,11 @@ export function createMockApi(options: MockOptions = {}): Api {
 			const fields: FieldErrors = {};
 			const usernameError = validateUsername(request.admin?.username ?? '');
 			if (usernameError) fields['admin.username'] = usernameError;
-			const passwordError = validatePassword(request.admin?.password ?? '');
+			const passwordError = mockAccountPassword(
+				accountRule(),
+				request.admin?.password ?? '',
+				request.admin?.username ?? ''
+			);
 			if (passwordError) fields['admin.password'] = passwordError;
 			if (!request.audience) fields['audience'] = 'required';
 			else if (request.audience !== 'personal' && request.audience !== 'team') {
@@ -1331,7 +1336,11 @@ export function createMockApi(options: MockOptions = {}): Api {
 			if (usernameError) fields.username = usernameError;
 			else if (state.users.some((u) => u.username === request.username))
 				fields.username = 'taken';
-			const passwordError = validatePassword(request.password ?? '');
+			const passwordError = mockAccountPassword(
+				accountRule(),
+				request.password ?? '',
+				request.username ?? ''
+			);
 			if (passwordError) fields.password = passwordError;
 			if (Object.keys(fields).length > 0) throw validation(fields);
 			const user = newUser(state, {
@@ -1361,7 +1370,7 @@ export function createMockApi(options: MockOptions = {}): Api {
 				throw new ApiError(403, 'forbidden', 'Change your own password from Account');
 			}
 			if (request.password !== undefined) {
-				const error = validatePassword(request.password);
+				const error = mockAccountPassword(accountRule(), request.password, user.username);
 				if (error) throw validation({ password: error });
 				user.password = request.password;
 			}

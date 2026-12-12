@@ -14,13 +14,14 @@ import (
 // once by #271.
 
 // checkUserPassword gives the field code of a password an administrator
-// sets ("" when it follows the accounts' rule), before any transaction.
-func checkUserPassword(ctx context.Context, q *store.Queries, password string) (string, error) {
+// sets for the account username ("" when it follows the accounts' rule:
+// auth.CheckAccountPassword), before any transaction.
+func checkUserPassword(ctx context.Context, q *store.Queries, password, username string) (string, error) {
 	rules, err := passwordRules(ctx, q)
 	if err != nil {
 		return "", err
 	}
-	return auth.CheckPassword(rules.Accounts, password), nil
+	return auth.CheckAccountPassword(rules.Accounts, password, username), nil
 }
 
 // applyUserPassword runs in the transaction of a reset, after the new hash

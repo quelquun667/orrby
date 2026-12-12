@@ -41,6 +41,16 @@ export type FieldCode =
 	 * letter, a lower-case letter, a digit and a special character.
 	 */
 	| 'weak'
+	/**
+	 * An account's password (setup, a new user, a reset, one's own change):
+	 * it holds the username (`has_username`), it has fewer than 5 different
+	 * characters (`repetitive`), or it is one of the most used passwords
+	 * (`common`, checked by the server only). In this order, after the codes
+	 * of the rule (auth.CheckAccountPassword).
+	 */
+	| 'has_username'
+	| 'repetitive'
+	| 'common'
 	| 'taken'
 	/**
 	 * `name` in a mounted space that does not show hidden files: a name

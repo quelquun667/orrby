@@ -132,6 +132,20 @@ generate new recovery codes (**My account** > **Two-step sign-in** >
 **Make new recovery codes**), which cancels the old ones, and turn it off and on
 again for anyone who had turned it off on purpose.
 
+## The password of an account
+
+Wherever an account's password is set (the setup wizard, a new user and a reset on the **Users** page, a change in **My account**), it follows the [password rules](teams.md#password-rules) of the accounts, and Orrby also refuses:
+
+- a password that contains the username, in upper or lower case: "The password must not contain the username." A username of 3 characters counts like any other (as in Active Directory): the account `eve` cannot have `never-forever-42`, which holds "eve", (a username has at least 3 characters);
+- a password with fewer than 5 different characters (`aaaaaaaaaa`, `abababababab`): "Use at least 5 different characters.";
+- one of the most used passwords, compared in lower case (`azertyuiop`, `motdepasse`, `1234567890`): "This password is one of the most used. Choose another one."
+
+The three refusals look at the password as you see it: spaces at either end and invisible characters (zero-width spaces and joiners, the byte order mark and the like: the Unicode "format" characters) do not count, so `azertyuiop ` and `azerty` + an invisible character + `uiop` are refused as `azertyuiop` is. The password saved is still the one you typed.
+
+The list of the most used passwords holds only passwords of 8 characters or more (a shorter one is already refused by the length rule): the entries of 8 characters or more of the 100,000 most used passwords published by the UK's National Cyber Security Centre (from SecLists) and of the 20,000 most used French passwords (Richelieu): 48,540 passwords, built into Orrby, so nothing is sent anywhere to check a password. `NOTICE.md` gives the sources, their licenses and how to build the list again. The browser checks the first two refusals as you type; the list is checked by the server when you save.
+
+A password already set keeps working: Orrby does not ask anyone to change a password because of these refusals, and does not mark it at sign-in. Share link passwords keep their own rule. Tests: `TestCheckAccountPassword`, `TestAccountPasswordSetupRefusesWeak`, `TestAccountPasswordAdminRefusesWeak`, `TestAccountPasswordOwnChangeRefusesWeak` and `TestAccountPasswordAlreadySetKeepsWorking`.
+
 ## Change your password
 
 **My account** > **Password**: type the current password, then the new one twice. Your other sessions and all your API tokens stop working; the session you are using goes on ([Password rules](teams.md#password-rules) says what a password needs). The change counts as a confirmation for this session: see [Confirm it is you](#confirm-it-is-you).
