@@ -818,6 +818,11 @@ func (r *Registry) eraseLocked(ctx context.Context, e *entry, m addon.Manifest) 
 	if _, err := tx.ExecContext(ctx, `DELETE FROM addon_access WHERE addon_id = ?`, e.id); err != nil {
 		return fmt.Errorf("delete the access rule: %w", err)
 	}
+	// What it shared (1.9.0) goes with its data: a component added again
+	// shares nothing. A removal that keeps the data keeps the shares.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM addon_shares WHERE addon_id = ?`, e.id); err != nil {
+		return fmt.Errorf("delete the shares: %w", err)
+	}
 	// The row holds the addon's settings: they go with it.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM addons WHERE id = ?`, e.id); err != nil {
 		return fmt.Errorf("delete the addon's row: %w", err)

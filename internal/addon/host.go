@@ -357,6 +357,12 @@ type Host interface {
 	// allows it to (ldap, sso, ntfsimport); any other addon gets
 	// ErrNoDirectory.
 	Directory() (Directory, error)
+	// Shares is the core's table of what a person shares of the addon's
+	// objects (1.9.0), granted only to an addon whose Manifest declares
+	// CapShares and whose id the core allows it to (SharesAllowed: calendar,
+	// reminders); any other addon gets ErrNoShares, a stopped one
+	// ErrStopped.
+	Shares() (Shares, error)
 	// CalendarSync returns the sync sources of the addons that run now, in
 	// their registration order (#68): granted only to an addon whose
 	// Manifest declares CapCalendarSync and whose id the core allows it to

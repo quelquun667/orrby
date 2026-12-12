@@ -122,6 +122,15 @@ const (
 	// "group" with group; old and new "allowed" or null).
 	AddonAccess Action = "addon.access"
 
+	// ShareUpdate: an entry of the share of a calendar or a list changed
+	// (1.9.0; target the component). One line per entry: details target
+	// (the object's id, never its name), kind "user" with member or "group"
+	// with group, old and new "read", "edit" or null.
+	ShareUpdate Action = "share.update"
+	// ShareForget: a shared calendar or list was deleted (target the
+	// component; details target, count: its entries).
+	ShareForget Action = "share.forget"
+
 	// The directory (#303): a role of administrator the sync gave or took
 	// (details none), a conflict an administrator chose to ignore, a sync
 	// the brake held (details reason, count) and one an administrator
@@ -198,6 +207,7 @@ var Actions = []Action{
 	SettingUpdate, FileTypeAdd, FileTypeRemove, SettingSetup,
 	StorageUpdate, MountAdd, MountUpdate, MountRemove,
 	AddonAdd, AddonRemove, AddonUpdate, AddonAccess,
+	ShareUpdate, ShareForget,
 	DirectoryAdminGranted, DirectoryAdminRevoked, DirectoryConflictIgnored, DirectorySyncHeld, DirectorySyncForced,
 	DirectoryConflictLinked, DirectorySyncRun,
 	DirectoryRightsImported,
@@ -451,6 +461,16 @@ func Check(ev Event) error {
 		}
 		return nil
 	}
+	if (hasOld || hasNew) && ev.Action == ShareUpdate {
+		// The two sides of an entry of a share (1.9.0): a level or none,
+		// never a value someone typed.
+		for _, k := range []string{"old", "new"} {
+			if !shareSide(ev.Details[k]) {
+				return fmt.Errorf("%w: %q of %s is not a level of a share", ErrDetailValue, k, ShareUpdate)
+			}
+		}
+		return nil
+	}
 	if hasOld || hasNew {
 		setting, ok := ev.Details["setting"].(string)
 		switch {
@@ -478,6 +498,18 @@ func accessSide(v any) bool {
 // accessAllowed is the side of an addon.access line where the account or
 // group is in the rule (#78).
 const accessAllowed = "allowed"
+
+// shareSide reports whether v may be the old or new side of a share.update
+// line: absent or null (no entry), "read" or "edit". Pure.
+func shareSide(v any) bool {
+	switch v := v.(type) {
+	case nil:
+		return true
+	case string:
+		return v == "read" || v == "edit"
+	}
+	return false
+}
 
 // Clean returns the row Record writes for a checked event: names cut to the
 // column limits (on a character boundary), the actor's name emptied when

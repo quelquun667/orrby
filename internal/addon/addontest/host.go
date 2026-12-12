@@ -113,6 +113,17 @@ type Host struct {
 	// GenerationErr, when set, is returned instead.
 	Generation    string
 	GenerationErr error
+	// Shares (1.9.0): Groups maps an account to its groups; GroupNames
+	// names the groups that exist; DisabledAccounts are accounts turned
+	// off; SharesRows are the shares kept, by object id; ShareJournal the
+	// lines Set and ForgetIn wrote. NoShares makes Shares answer
+	// addon.ErrNoShares even for calendar and reminders.
+	Groups           map[addon.UserID][]int64
+	GroupNames       map[int64]string
+	DisabledAccounts map[addon.UserID]bool
+	SharesRows       map[string]ShareRow
+	ShareJournal     []ShareLine
+	NoShares         bool
 
 	clockMu  sync.Mutex
 	mu       sync.Mutex
