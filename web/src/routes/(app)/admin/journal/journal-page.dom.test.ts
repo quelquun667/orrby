@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '#lib/api/index.ts';
 import { mockAudit } from '#lib/api/mock-teams/audit.ts';
 import type { AuditApi } from '#lib/api/teams/audit.ts';
-import type { User } from '#lib/api/types.ts';
+import type { AuditEvent, User } from '#lib/api/types.ts';
 import { session } from '#lib/auth/session.svelte.ts';
 import { pending } from '#lib/forms/pending.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
@@ -104,5 +104,36 @@ describe('Journal page, the retention', () => {
 		expect(retention().value).toBe('90');
 		expect(alert()).toBeNull();
 		expect(pending.count).toBe(0);
+	});
+});
+
+describe('Journal page, backups without a passphrase', () => {
+	const line = (id: number, details: AuditEvent['details']): AuditEvent => ({
+		id,
+		at: '2026-11-25T10:00:00Z',
+		actor: { id: 1, name: 'admin' },
+		action: 'backup.download',
+		target: null,
+		space: null,
+		ip: '192.0.2.1',
+		details
+	});
+
+	it('draws in the colour of a warning the line of a backup made without a passphrase, and only it', async () => {
+		vi.spyOn(api.teams.audit, 'list').mockResolvedValue({
+			events: [
+				line(2, { bytes: 2048, protection: 'none' }),
+				line(1, { bytes: 2048, protection: 'passphrase' })
+			],
+			nextBefore: null
+		} as never);
+		mounted.push(mount(JournalPage, { target: document.body }));
+		await settle();
+		const warned = document.querySelectorAll('[data-journal-warn]');
+		expect(warned).toHaveLength(1);
+		expect(warned[0].textContent).toContain(
+			m.backup_no_passphrase_journal({}, { locale: 'fr' })
+		);
+		expect(warned[0].className).toContain('text-warning');
 	});
 });

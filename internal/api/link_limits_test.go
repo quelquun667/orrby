@@ -93,7 +93,7 @@ func TestSSOStartsOfOneHostKeepOthers(t *testing.T) {
 			AMR: []string{"mfa"}}, nil
 	}
 	e, _ := newDirEnv(t, f)
-	e.srv.baseURL = "https://orrby.example"
+	e.useBaseURL("https://orrby.example")
 	start := func(remote string) *http.Cookie {
 		t.Helper()
 		rec := e.do(http.MethodGet, "/api/v1/auth/sso/start?return=/", nil, withRemote(remote))

@@ -56,6 +56,8 @@ export function withConfirmDemo(
 		updateUser: guarded(api.updateUser),
 		deleteUser: guarded(api.deleteUser),
 		saveAddonSettings: guarded(api.saveAddonSettings),
+		// 1.8: Orrby's address changes the origin the server accepts.
+		setBaseUrl: guarded(api.setBaseUrl),
 		// 1.4: the server backup asks a confirmation for what it writes and downloads.
 		serverBackup: {
 			...api.serverBackup,

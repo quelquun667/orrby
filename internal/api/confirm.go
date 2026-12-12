@@ -77,6 +77,9 @@ var confirmedRoutes = map[string]bool{
 	// a copy now.
 	"PUT /admin/backup/offsite":      true,
 	"POST /admin/backup/offsite/run": true,
+	// Orrby's address (#95): it decides which pages may write, and whether
+	// cookies are Secure.
+	"PUT /admin/base-url": true,
 }
 
 // confirmedAddonSettings are the addons whose settings decide who signs
@@ -438,8 +441,10 @@ func (s *Server) startSSOConfirm(w http.ResponseWriter, r *http.Request) {
 		writeRateLimited(w, wait)
 		return
 	}
-	if !strings.HasPrefix(s.baseURL, "https://") && !strings.HasPrefix(s.baseURL, "http://") {
-		writeError(w, http.StatusServiceUnavailable, "sso_needs_base_url", "Single sign-on needs ORRBY_BASE_URL.")
+	redirect := s.ssoRedirectURL()
+	if redirect == "" {
+		writeError(w, http.StatusServiceUnavailable, "sso_needs_base_url",
+			"Single sign-on needs Orrby's address (Administration > Security, or ORRBY_BASE_URL).")
 		return
 	}
 	if _, linked, err := identityOf(ctx, s.q, user.ID, issuer); err != nil {
@@ -465,7 +470,7 @@ func (s *Server) startSSOConfirm(w http.ResponseWriter, r *http.Request) {
 	// A new sign-in at the provider (prompt=login, max_age=0), as for a
 	// link: a session the provider already holds proves nothing now.
 	authURL, err := el.Begin(ctx, addon.LoginStart{State: state, Nonce: nonce,
-		Challenge: base64.RawURLEncoding.EncodeToString(sum[:]), RedirectURL: s.ssoRedirectURL(), ForceLogin: true})
+		Challenge: base64.RawURLEncoding.EncodeToString(sum[:]), RedirectURL: redirect, ForceLogin: true})
 	if err != nil {
 		s.logger.WarnContext(ctx, "sso confirm start failed", "reason", addon.SSORefusalOf(err))
 		writeDirectoryUnavailable(w)
@@ -473,7 +478,8 @@ func (s *Server) startSSOConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := s.ssoPending.Put(key, limitNet(client), directory.Pending{State: state, Nonce: nonce, Verifier: verifier,
 		Issuer: issuer, Return: req.Return, LinkUser: user.ID, LinkSession: directory.SessionPrint(sess.tokenHash),
-		LinkStamp: directory.CredentialStamp(user.PasswordHash.String), LinkStart: s.now(), Confirm: true})
+		LinkStamp: directory.CredentialStamp(user.PasswordHash.String), LinkStart: s.now(), Confirm: true,
+		RedirectURL: redirect})
 	if err != nil {
 		s.internalError(w, r, err)
 		return

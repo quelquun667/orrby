@@ -5,7 +5,7 @@
  * field fails there. The routes:
  *
  *  GET  /admin/backup                    state          (administrators)
- *  POST /admin/backup                    downloadUrl    (a form, `passphrase`; a recent confirmation)
+ *  POST /admin/backup                    downloadUrl    (a form, `passphrase` or `no_passphrase=1`; a recent confirmation)
  *  PUT  /admin/backup/schedule           saveSchedule   (a recent confirmation)
  *  POST /admin/backup/run                run            (202; a recent confirmation)
  *  GET  /admin/backup/archives/{name}    archiveUrl     (a recent confirmation)
@@ -80,6 +80,8 @@ export interface BackupSchedule {
 	/** 1 to 90. */
 	keep: number;
 	passphrase_set: boolean;
+	/** 1.8 (#94): the backups of the folder are written without a passphrase. */
+	no_passphrase: boolean;
 }
 
 export type BackupFolderProblem = '' | 'missing' | 'not_writable';
@@ -91,10 +93,22 @@ export interface BackupFolder {
 	problem: BackupFolderProblem;
 }
 
+/**
+ * How an archive of the folder is protected, read from its header by the
+ * server: `none` is the file without a passphrase (the key in the clear),
+ * `unknown` a header that cannot be read.
+ */
+export type BackupProtection = 'passphrase' | 'none' | 'unknown';
+
 export interface BackupArchive {
 	name: string;
 	size: number;
 	created_at: string;
+	/**
+	 * Always sent by the server (1.8); optional here so the fixtures and the
+	 * bucket's listing, which the server does not read, still type (absent: not known).
+	 */
+	protection?: BackupProtection;
 }
 
 /* ---- The off-site copy ---- */
@@ -201,7 +215,13 @@ export interface BackupState {
 	offsite?: OffsiteState;
 }
 
-/** PUT /admin/backup/schedule. `passphrase` only to set or replace it. */
+/**
+ * PUT /admin/backup/schedule. `passphrase` only to set or replace it.
+ * `no_passphrase` (1.8, #94): without a passphrase; absent is `false`. It
+ * erases the saved passphrase, and it cannot go with `passphrase` (400
+ * `bad_request`). Going back to a passphrase needs a new one (400
+ * `passphrase_required`).
+ */
 export interface ScheduleRequest {
 	enabled: boolean;
 	frequency: BackupFrequency;
@@ -209,6 +229,7 @@ export interface ScheduleRequest {
 	time: string;
 	keep: number;
 	passphrase?: string;
+	no_passphrase?: boolean;
 }
 
 /**
@@ -272,6 +293,11 @@ export interface RestoreState {
 	/** null for an upload from a file, or a finished one. */
 	download?: RestoreDownload | null;
 	job: RestoreJob | null;
+	/**
+	 * ORRBY_BASE_URL is set on the server, so a restore keeps no address of
+	 * its own. The page reads it from the manifest (RestoreManifestResponse).
+	 */
+	base_url_from_env?: boolean;
 }
 
 /**
@@ -324,7 +350,15 @@ export type RestoreSource = { folder: string } | { upload: string };
 /** POST /setup/restore/manifest and POST /setup/restore. */
 export interface RestoreRequest {
 	source: RestoreSource;
+	/** "" for the first look at an archive: one without a passphrase opens, the others answer `backup_passphrase_needed`. */
 	passphrase: string;
+	/**
+	 * POST /setup/restore only (1.8): the address to keep in `base_url`,
+	 * when the person chose the one of the page rather than the backup's.
+	 * Absent: the backup's address is kept. 400 `validation` (`field: baseUrl`)
+	 * when it is not an address; ignored when ORRBY_BASE_URL is set.
+	 */
+	baseUrl?: string;
 }
 
 export interface BackupStorageInfo {
@@ -353,6 +387,10 @@ export interface BackupManifest {
 	database_bytes: number;
 	mounts: BackupManifestMount[];
 	components: string[];
+	/** 1.8: how the archive is protected (an archive of 1.4 to 1.7 reads as `passphrase`). */
+	protection: 'passphrase' | 'none';
+	/** 1.8: Orrby's address on the server that made it; "" when it had none. */
+	base_url: string;
 }
 
 /** A mounted space of the archive: `present` is false when the folder is not on this machine. */
@@ -364,9 +402,16 @@ export interface RestoreMount {
 
 /** 200 of POST /setup/restore/manifest. */
 export interface RestoreManifestResponse {
+	/** 1.8: how the archive is protected, the same as `manifest.protection`. */
+	protection: 'passphrase' | 'none';
 	manifest: BackupManifest;
 	mounts: RestoreMount[];
 	will_migrate: boolean;
+	/**
+	 * 1.8: `ORRBY_BASE_URL` is set on this server, so it wins over the address
+	 * of the backup: the restore does not ask which one to keep.
+	 */
+	base_url_from_env?: boolean;
 }
 
 export interface ServerBackupApi {

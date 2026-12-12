@@ -165,12 +165,13 @@ func isHTTPS(r *http.Request, trusted []netip.Prefix) bool {
 }
 
 // strictTransport sends Strict-Transport-Security when the request came over
-// https (see isHTTPS) or the base URL is https, so browsers keep to https.
-func strictTransport(baseURL string, trusted []netip.Prefix) func(http.Handler) http.Handler {
-	baseHTTPS := strings.HasPrefix(baseURL, "https://")
+// https (see isHTTPS) or the address in effect, base(), is https, so
+// browsers keep to https. base is read on each request (#95): the address
+// may change while Orrby runs.
+func strictTransport(base func() string, trusted []netip.Prefix) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if baseHTTPS || isHTTPS(r, trusted) {
+			if strings.HasPrefix(base(), "https://") || isHTTPS(r, trusted) {
 				w.Header().Set("Strict-Transport-Security", "max-age=31536000")
 			}
 			next.ServeHTTP(w, r)
@@ -189,10 +190,10 @@ func isTrusted(a netip.Addr, trusted []netip.Prefix) bool {
 
 // originAllowed reports whether an unsafe request comes from the app itself:
 // its Origin (or, only when Origin is absent, its Referer) must be an http(s)
-// URL on baseURL's origin when baseURL is set, and the Host header is then
-// ignored (a client chooses it). Without baseURL, it must be on the request's
-// host. A request with neither Origin nor Referer is refused.
-func originAllowed(origin, referer, host, baseURL string) bool {
+// URL on base's origin when base (Orrby's address) is set, and the Host
+// header is then ignored (a client chooses it). Without base, it must be on
+// the request's host. A request with neither Origin nor Referer is refused.
+func originAllowed(origin, referer, host, base string) bool {
 	src := origin
 	if src == "" {
 		src = referer
@@ -204,8 +205,8 @@ func originAllowed(origin, referer, host, baseURL string) bool {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
 		return false
 	}
-	if baseURL != "" {
-		b, err := url.Parse(baseURL)
+	if base != "" {
+		b, err := url.Parse(base)
 		if err != nil || !strings.EqualFold(u.Host, b.Host) {
 			return false
 		}
@@ -217,8 +218,8 @@ func originAllowed(origin, referer, host, baseURL string) bool {
 }
 
 // SameOrigin reports whether r comes from Orrby's own pages, by the rule
-// of checkOrigin: its Origin on ORRBY_BASE_URL's origin when it is set,
-// otherwise on the request's host. That host is the one a proxy forwarded
+// of checkOrigin: its Origin on the origin of Orrby's address in effect when
+// there is one (#95), otherwise on the request's host. That host is the one a proxy forwarded
 // (X-Forwarded-Host) only when the peer is one of ORRBY_TRUSTED_PROXIES:
 // anyone else can send that header. The addons check a WebSocket upgrade
 // with it (Host.SameOrigin): an upgrade is a GET, which checkOrigin lets
@@ -231,22 +232,24 @@ func (s *Server) SameOrigin(r *http.Request) bool {
 			host = strings.TrimSpace(host)
 		}
 	}
-	return originAllowed(r.Header.Get("Origin"), "", host, s.baseURL)
+	return originAllowed(r.Header.Get("Origin"), "", host, s.baseURL())
 }
 
 // checkOrigin refuses cross-site unsafe requests (CSRF) with 403 forbidden.
 // Each refusal goes to warn, which logs one a minute at most (a nil warn
 // logs nothing): behind a proxy that does not pass Host, every sign-in is
 // refused this way, and the log is the only place that can say why. The
-// answer itself never changes.
-func checkOrigin(baseURL string, warn *originWarner) func(http.Handler) http.Handler {
+// answer itself never changes. base is Orrby's address in effect, read on
+// each unsafe request (#95): a change applies without a restart.
+func checkOrigin(base func() string, warn *originWarner) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.Method {
 			case http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace:
 			default:
-				if !originAllowed(r.Header.Get("Origin"), r.Header.Get("Referer"), r.Host, baseURL) {
-					warn.refused(r)
+				b := base()
+				if !originAllowed(r.Header.Get("Origin"), r.Header.Get("Referer"), r.Host, b) {
+					warn.refused(r, b != "")
 					// reason tells this refusal from any other 403 forbidden: the
 					// code and the message stay as they were (#90).
 					writeErrorBody(w, http.StatusForbidden, errorDetail{Code: "forbidden",
@@ -293,18 +296,17 @@ func originWarnStep(st originWarnState, now time.Time) (next originWarnState, lo
 }
 
 // originWarner logs the refusals of checkOrigin, one every originWarnEvery
-// at most. now is the server's clock; baseURLSet, whether ORRBY_BASE_URL is
-// set.
+// at most. now is the server's clock.
 type originWarner struct {
-	logger     *slog.Logger
-	now        func() time.Time
-	baseURLSet bool
+	logger *slog.Logger
+	now    func() time.Time
 
 	mu sync.Mutex
 	st originWarnState
 }
 
-func (o *originWarner) refused(r *http.Request) {
+// refused logs a refusal of r; baseSet, whether Orrby had an address then.
+func (o *originWarner) refused(r *http.Request, baseSet bool) {
 	if o == nil || o.logger == nil {
 		return
 	}
@@ -322,7 +324,7 @@ func (o *originWarner) refused(r *http.Request) {
 		"proxy pass the Host header unchanged",
 		slog.String("origin", requestOrigin(r.Header.Get("Origin"), r.Header.Get("Referer"))),
 		slog.String("host", clipLog(r.Host)),
-		slog.Bool("base_url_set", o.baseURLSet),
+		slog.Bool("base_url_set", baseSet),
 		slog.Int("suppressed", suppressed),
 		slog.String("path", redactPath(r.URL.Path)))
 }

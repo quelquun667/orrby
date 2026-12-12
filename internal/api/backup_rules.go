@@ -45,6 +45,10 @@ type backupSchedule struct {
 	Weekday   int    `json:"weekday"`
 	Time      string `json:"time"`
 	Keep      int    `json:"keep"`
+	// NoPassphrase: the backups to the folder are written without a
+	// passphrase (agecrypt's orrby-open). Absent from an older client's
+	// request: false, so the schedule falls back to "with a passphrase".
+	NoPassphrase bool `json:"no_passphrase"`
 }
 
 // defaultBackupSchedule is the schedule before any is saved.
@@ -56,6 +60,32 @@ var (
 	errBackupInvalidSchedule = &apiError{status: http.StatusBadRequest, code: "invalid_schedule",
 		message: "The frequency is daily or weekly, the day from 0 (Sunday) to 6, the time HH:MM."}
 )
+
+// errBackupPassphraseAndNone: a passphrase sent with no_passphrase.
+var errBackupPassphraseAndNone = &apiError{status: http.StatusBadRequest, code: "bad_request",
+	message: "Send a passphrase or no_passphrase, not both."}
+
+// backupSchedulePlan decides PUT /admin/backup/schedule's passphrase (R6),
+// given the saved schedule old, the request and whether a passphrase is
+// saved (passSet: false when the vault is locked and nothing can be read).
+// removePass: the saved passphrase goes, in the request's transaction; it
+// is also true when old still had a passphrase and passSet is unknown (a
+// locked vault), so that the caller refuses rather than keep one. Refusals,
+// in this order: a passphrase with no_passphrase (400 bad_request); turned
+// on with a passphrase and none saved nor sent (passphrase_required). Pure.
+func backupSchedulePlan(old backupSchedule, req backupScheduleRequest, passSet bool) (removePass bool, err *apiError) {
+	newPass := req.Passphrase != nil && *req.Passphrase != ""
+	if req.NoPassphrase {
+		if newPass {
+			return false, errBackupPassphraseAndNone
+		}
+		return passSet || !old.NoPassphrase, nil
+	}
+	if req.Enabled && !passSet && !newPass {
+		return false, errBackupPassphraseRequired
+	}
+	return false, nil
+}
 
 // validateBackupSchedule returns errBackupInvalidKeep or
 // errBackupInvalidSchedule, or nil. Pure.

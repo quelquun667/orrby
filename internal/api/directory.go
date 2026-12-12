@@ -351,7 +351,8 @@ func (s *Server) ssoStart(w http.ResponseWriter, r *http.Request) {
 		ssoFail(w, r, "busy")
 		return
 	}
-	if !strings.HasPrefix(s.baseURL, "https://") && !strings.HasPrefix(s.baseURL, "http://") {
+	redirect := s.ssoRedirectURL()
+	if redirect == "" {
 		s.logger.WarnContext(r.Context(), "sso sign-in start failed", "reason", "sso_needs_base_url")
 		ssoFail(w, r, "config")
 		return
@@ -375,14 +376,14 @@ func (s *Server) ssoStart(w http.ResponseWriter, r *http.Request) {
 	// table of sign-ins in flight.
 	sum := sha256.Sum256([]byte(verifier))
 	authURL, err := el.Begin(r.Context(), addon.LoginStart{State: state, Nonce: nonce,
-		Challenge: base64.RawURLEncoding.EncodeToString(sum[:]), RedirectURL: s.ssoRedirectURL()})
+		Challenge: base64.RawURLEncoding.EncodeToString(sum[:]), RedirectURL: redirect})
 	if err != nil {
 		s.logger.WarnContext(r.Context(), "sso sign-in start failed", "reason", addon.SSORefusalOf(err))
 		ssoFail(w, r, "unavailable")
 		return
 	}
 	id, err := s.ssoPending.Put(key, limitNet(client), directory.Pending{State: state, Nonce: nonce, Verifier: verifier, Issuer: issuer,
-		Return: directory.SafeReturn(r.URL.Query().Get("return"))})
+		Return: directory.SafeReturn(r.URL.Query().Get("return")), RedirectURL: redirect})
 	if err != nil {
 		s.logger.ErrorContext(r.Context(), "sso sign-in start failed", "error", err.Error())
 		ssoFail(w, r, "failed")
@@ -407,12 +408,24 @@ func (s *Server) ssoInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, directory.PublicSSOOf(s.externalLogin()))
 }
 
-func (s *Server) ssoRedirectURL() string { return strings.TrimRight(s.baseURL, "/") + ssoCallback }
+// ssoRedirectURL is the address the provider sends the browser back to, from
+// Orrby's address in effect (read once), never from Host; "" without an
+// http(s) address: single sign-on then cannot start. A sign-in keeps it
+// (directory.Pending.RedirectURL) and ends with it, even if the address
+// changed meanwhile: the provider asks for the same one (#95).
+func (s *Server) ssoRedirectURL() string {
+	base := s.baseURL()
+	if !strings.HasPrefix(base, "https://") && !strings.HasPrefix(base, "http://") {
+		return ""
+	}
+	return strings.TrimRight(base, "/") + ssoCallback
+}
 
 // ssoFail sends the browser back to the sign-in page with a reason the page
 // shows: "failed" for every refusal (it tells nothing about the account),
 // "unavailable" when the provider did not answer, "busy"; at the start
-// also "off" (no single sign-on) and "config" (ORRBY_BASE_URL unset).
+// also "off" (no single sign-on) and "config" (no address of Orrby, neither
+// saved in Administration > Security nor ORRBY_BASE_URL).
 func ssoFail(w http.ResponseWriter, r *http.Request, reason string) {
 	http.Redirect(w, r, "/login?sso="+reason, http.StatusFound)
 }
@@ -458,8 +471,9 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	// The address of the start, never the one in effect now (#95).
 	id, err := el.Finish(ctx, addon.LoginFinish{Code: qs.Get("code"), Verifier: p.Verifier, Nonce: p.Nonce,
-		RedirectURL: s.ssoRedirectURL()})
+		RedirectURL: p.RedirectURL})
 	if err != nil {
 		s.ssoRefused(r, addon.SSORefusalOf(err), err, nil)
 		if !errors.Is(err, addon.ErrDirectoryUnavailable) {

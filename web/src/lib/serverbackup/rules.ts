@@ -1,4 +1,4 @@
-import { passphraseLength } from '#lib/account/data/rules.ts';
+import { canExportProtected, passphraseLength } from '#lib/account/data/rules.ts';
 import * as m from '#lib/paraglide/messages.js';
 import type {
 	BackupFrequency,
@@ -40,6 +40,8 @@ export function restoreErrorText(code: string): string {
 	switch (code) {
 		case 'backup_passphrase_wrong':
 			return m.restore_err_wrong_passphrase();
+		case 'backup_passphrase_needed':
+			return m.restore_no_passphrase_err_needed();
 		case 'backup_invalid':
 			return m.restore_err_invalid();
 		case 'backup_too_new':
@@ -109,6 +111,8 @@ export interface ScheduleDraft {
 	keep: string;
 	/** A new passphrase, or empty to keep the one saved. */
 	passphrase: string;
+	/** 1.8 (#94): the backups are written without a passphrase. */
+	noPassphrase: boolean;
 }
 
 export function draftOf(schedule: BackupSchedule): ScheduleDraft {
@@ -118,7 +122,8 @@ export function draftOf(schedule: BackupSchedule): ScheduleDraft {
 		weekday: schedule.weekday,
 		time: schedule.time,
 		keep: String(schedule.keep),
-		passphrase: ''
+		passphrase: '',
+		noPassphrase: schedule.no_passphrase === true
 	};
 }
 
@@ -131,7 +136,9 @@ export function scheduleChanges(draft: ScheduleDraft, saved: BackupSchedule): nu
 	if (draft.frequency === 'weekly' && draft.weekday !== saved.weekday) count++;
 	if (draft.time !== saved.time) count++;
 	if (draft.keep.trim() !== String(saved.keep)) count++;
-	if (draft.passphrase !== '') count++;
+	if (draft.noPassphrase !== (saved.no_passphrase === true)) count++;
+	// What is typed in the passphrase field only counts while it is the one that will be sent.
+	if (!draft.noPassphrase && draft.passphrase !== '') count++;
 	return count;
 }
 
@@ -147,6 +154,8 @@ export function validateSchedule(
 		problems.keep = 'keep';
 	}
 	if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.time)) problems.time = 'time';
+	// Without a passphrase, the field is not sent: nothing to check in it.
+	if (draft.noPassphrase) return problems;
 	if (draft.passphrase !== '' && passphraseLength(draft.passphrase) < 12) {
 		problems.passphrase = 'too_short';
 	} else if (draft.enabled && !saved.passphrase_set && draft.passphrase === '') {
@@ -158,7 +167,24 @@ export function validateSchedule(
 export const keepInRange = (keep: number): boolean =>
 	Number.isInteger(keep) && keep >= 1 && keep <= 90;
 
-/** The body of PUT /admin/backup/schedule: the passphrase only when a new one was typed. */
+/**
+ * "Back up now" is ready: the box "without a passphrase" is ticked (the
+ * fields are then not read), or the passphrase is typed twice. The box
+ * alone is enough, and the passphrase alone too: neither is a default.
+ */
+export function backupNowReady(
+	passphrase: string,
+	confirmation: string,
+	noPassphrase: boolean
+): boolean {
+	return noPassphrase || canExportProtected(passphrase, confirmation);
+}
+
+/**
+ * The body of PUT /admin/backup/schedule: the passphrase only when a new one
+ * was typed, and never together with `no_passphrase` (the server refuses
+ * both: 400). `no_passphrase` is only sent when it is on: absent means off.
+ */
 export function scheduleRequest(draft: ScheduleDraft): ScheduleRequest {
 	const request: ScheduleRequest = {
 		enabled: draft.enabled,
@@ -167,7 +193,8 @@ export function scheduleRequest(draft: ScheduleDraft): ScheduleRequest {
 		time: draft.time,
 		keep: Number(draft.keep.trim())
 	};
-	if (draft.passphrase !== '') request.passphrase = draft.passphrase;
+	if (draft.noPassphrase) request.no_passphrase = true;
+	else if (draft.passphrase !== '') request.passphrase = draft.passphrase;
 	return request;
 }
 

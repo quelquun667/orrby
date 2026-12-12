@@ -29,10 +29,11 @@ import (
 const hostPrefix = "__Host-"
 
 // secureCookies reports whether the cookies of r are set Secure: over https
-// (TLS, or a trusted TLS proxy, see isHTTPS) or with an https base URL; not
-// for a plain-HTTP LAN install, where browsers would drop them.
+// (TLS, or a trusted TLS proxy, see isHTTPS) or when Orrby's address in
+// effect is https (#95: read on each request); not for a plain-HTTP LAN
+// install, where browsers would drop them.
 func (s *Server) secureCookies(r *http.Request) bool {
-	return isHTTPS(r, s.trusted) || strings.HasPrefix(s.baseURL, "https://")
+	return isHTTPS(r, s.trusted) || strings.HasPrefix(s.baseURL(), "https://")
 }
 
 // cookieName is the name of cookie name: under the __Host- prefix when

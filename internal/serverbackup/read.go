@@ -71,6 +71,7 @@ func (t *trap) Read(p []byte) (int, error) {
 type archive struct {
 	src     *trap
 	tr      *tar.Reader
+	kind    agecrypt.Kind // the protection, read from the age header
 	m       Manifest
 	objects int64
 	bytes   int64
@@ -78,12 +79,18 @@ type archive struct {
 	closing End
 }
 
+// openArchive opens the age file r, whatever its protection: passphrase is
+// ignored for a backup without one (agecrypt.DecryptAny).
 func openArchive(ctx context.Context, r io.Reader, passphrase string) (*archive, error) {
-	plain, err := agecrypt.DecryptContext(ctx, r, passphrase)
+	plain, kind, err := agecrypt.DecryptAny(ctx, r, passphrase)
 	switch {
 	case err == nil:
 	case errors.Is(err, agecrypt.ErrWrongPassphrase):
 		return nil, ErrPassphrase
+	case errors.Is(err, agecrypt.ErrPassphraseNeeded):
+		return nil, ErrPassphraseNeeded
+	case errors.Is(err, agecrypt.ErrUnknownKind):
+		return nil, fmt.Errorf("%w: %w", ErrTooNew, err)
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
@@ -92,7 +99,56 @@ func openArchive(ctx context.Context, r io.Reader, passphrase string) (*archive,
 		return nil, fmt.Errorf("%w: %w", ErrNotBackup, err)
 	}
 	src := &trap{r: plain}
-	return &archive{src: src, tr: tar.NewReader(src)}, nil
+	return &archive{src: src, tr: tar.NewReader(src), kind: kind}, nil
+}
+
+// protectionOf says the protection of an archive whose header is of kind k
+// and whose manifest is m. The header is the truth: a manifest without the
+// field (Orrby 1.4.0 to 1.7.0) is one with a passphrase, and a manifest that
+// says otherwise than the header is ErrNotBackup. Pure.
+func protectionOf(m Manifest, k agecrypt.Kind) (string, error) {
+	var want string
+	switch k {
+	case agecrypt.KindPassphrase:
+		want = ProtectionPassphrase
+	case agecrypt.KindOpen:
+		want = ProtectionNone
+	default:
+		return "", notBackup("unknown protection")
+	}
+	got := m.Protection
+	if got == "" {
+		got = ProtectionPassphrase
+	}
+	if got != want {
+		return "", notBackup("the manifest says protection %q, the file is %q", m.Protection, want)
+	}
+	return want, nil
+}
+
+// Protection reads the protection of an archive from its age header alone
+// (at most 4 KiB, no key derived, the MAC not checked): ProtectionPassphrase
+// or ProtectionNone; ErrTooNew for a protection of a newer Orrby;
+// ErrIncomplete for a file cut inside its header; ErrNotBackup otherwise.
+// For a list of archives: only reading the archive proves it whole.
+func Protection(r io.Reader) (string, error) {
+	kind, err := agecrypt.HeaderKind(r)
+	switch {
+	case err == nil:
+	case errors.Is(err, agecrypt.ErrUnknownKind):
+		return "", fmt.Errorf("%w: %w", ErrTooNew, err)
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		return "", fmt.Errorf("%w: %w", ErrIncomplete, err)
+	default:
+		return "", fmt.Errorf("%w: %w", ErrNotBackup, err)
+	}
+	switch kind {
+	case agecrypt.KindPassphrase:
+		return ProtectionPassphrase, nil
+	case agecrypt.KindOpen:
+		return ProtectionNone, nil
+	}
+	return "", notBackup("unknown protection")
 }
 
 // fail says what an error met while reading means.
@@ -173,6 +229,9 @@ func (a *archive) manifest(ctx context.Context) (Manifest, error) {
 	}
 	if m.Components == nil {
 		m.Components = []string{}
+	}
+	if m.Protection, err = protectionOf(m, a.kind); err != nil {
+		return Manifest{}, err
 	}
 	a.m = m
 	return m, nil
@@ -299,7 +358,9 @@ func (a *archive) end(ctx context.Context, h *tar.Header) error {
 }
 
 // ReadManifest opens the archive with passphrase and returns its manifest,
-// reading nothing past it.
+// reading nothing past it. For a backup without a passphrase, passphrase is
+// ignored; for one with a passphrase, "" is ErrPassphraseNeeded. Check and
+// Restore do the same.
 func ReadManifest(ctx context.Context, r io.Reader, passphrase string) (Manifest, error) {
 	a, err := openArchive(ctx, r, passphrase)
 	if err != nil {

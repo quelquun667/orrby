@@ -23,6 +23,11 @@ class PendingChanges {
 	#source = $state.raw<PendingSource | null>(null);
 	/** A save is running. */
 	saving = $state(false);
+	/**
+	 * A save is running but waits for the person (a confirmation window is
+	 * open): nothing goes to the server yet, so the bar shows no wheel.
+	 */
+	askingPerson = $state(false);
 	/** Goes up each time something asks the save bar to draw the eye (see `nudge`). */
 	nudges = $state(0);
 	/** From the top of the save bar to the bottom of the window, in px; 0 while it is not shown. The toasts sit above it. */
@@ -47,6 +52,7 @@ class PendingChanges {
 			if (this.#source === source) {
 				this.#source = null;
 				this.saving = false;
+				this.askingPerson = false;
 			}
 		};
 	}
@@ -60,6 +66,7 @@ class PendingChanges {
 			await source.save();
 		} finally {
 			this.saving = false;
+			this.askingPerson = false;
 		}
 		return afterSave(source.count) === 'leave';
 	}

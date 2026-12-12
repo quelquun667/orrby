@@ -144,6 +144,18 @@ export function onPasswordChangeRequired(handler: () => void): void {
 	passwordChangeRequired = handler;
 }
 
+let originRefused: () => void = () => {};
+
+/**
+ * Called when a change (a request other than GET) is refused for coming from
+ * another address than the one Orrby is set to (403 `forbidden`, reason
+ * `cross_origin`, #90 and #95). The session store reads `/auth/me` again, so
+ * that the banner of the app tells which address to open.
+ */
+export function onOriginRefused(handler: () => void): void {
+	originRefused = handler;
+}
+
 let addonNotFound: () => void = () => {};
 
 /**
@@ -294,6 +306,13 @@ export function createHttpApi(
 		if (!response.ok) {
 			const error = await parseError(response, `${base}${path}`);
 			if (error.code === 'password_change_required') passwordChangeRequired();
+			if (
+				method !== 'GET' &&
+				error.status === 403 &&
+				error.code === 'forbidden' &&
+				error.details?.reason === 'cross_origin'
+			)
+				originRefused();
 			throw error;
 		}
 		return (await bodyOf(response)) as T;
@@ -341,6 +360,7 @@ export function createHttpApi(
 		adminAbout: () => request('GET', '/admin/about'),
 		adminSettings: () => request('GET', '/admin/settings'),
 		updateAdminSettings: (body) => request('PATCH', '/admin/settings', body),
+		setBaseUrl: (body) => request('PUT', '/admin/base-url', body),
 		adminStorage: () => request('GET', '/admin/storage'),
 		saveS3Keys: (body) => request('PUT', '/admin/storage/s3/keys', body),
 		resetVault: (body) => request('POST', '/admin/storage/vault/reset', body),

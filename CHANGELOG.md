@@ -10,6 +10,11 @@ published.
 
 ## [Unreleased]
 
+### New
+
+- **A server backup without a passphrase.** A passphrase is still advised, but **Back up without a passphrase** (and `orrby backup --no-passphrase`) writes a file you can restore without remembering anything. It holds the database and `secret.key` in the clear, so anyone who gets it reads everything: the page, the list of backups and the Journal say so. The restore wizard skips the passphrase step for such a file. In the automatic backup, choosing it erases the saved passphrase; a client of an older version that saves the schedule without the new field goes back to a passphrase. An Orrby older than 1.8.0 cannot read such a file (it calls it damaged): restore it with 1.8.0 or later.
+- **Orrby's address in Administration.** Administration > Security now has **Orrby's address**: the address you open Orrby at, which single sign-on, secure cookies and share links need. It used to be set only with `ORRBY_BASE_URL`, which still wins when set. A change takes effect at once, after a confirmation that says who may have to sign in again. If the address is wrong, `orrby admin reset-address` on the server clears it. A restored backup keeps its address, unless the restore wizard is told to use the page's. Share links already sent keep the address they were sent with, and the return address of single sign-on has to be changed at the provider by hand.
+
 ## [1.7.1] - 2026-12-11
 
 New account passwords are checked against the most used ones, a move onto

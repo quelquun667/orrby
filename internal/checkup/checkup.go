@@ -168,7 +168,7 @@ type DiskUsage struct {
 type Input struct {
 	DataDir       string // ORRBY_DATA_DIR
 	SecretKeyPath string // <data dir>/secret.key
-	BaseURL       string // ORRBY_BASE_URL, "" if unset
+	BaseURL       string // Orrby's address in effect (ORRBY_BASE_URL, else the saved one), "" if none
 	// TrustedProxies is ORRBY_TRUSTED_PROXIES.
 	TrustedProxies []netip.Prefix
 	// UntrustedProxy is the peer outside TrustedProxies that sent the most

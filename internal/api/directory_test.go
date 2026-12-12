@@ -199,7 +199,7 @@ func TestSSOSignIn(t *testing.T) {
 			AMR: []string{"mfa"}}, nil
 	}
 	e, _ := newDirEnv(t, f)
-	e.srv.baseURL = "https://orrby.example"
+	e.useBaseURL("https://orrby.example")
 	c := ssoStartFor(t, e, "//evil.example")
 	if f.started.RedirectURL != "https://orrby.example/api/v1/auth/sso/callback" || f.started.Challenge == "" || f.started.Nonce == "" {
 		t.Fatalf("Begin got %+v", f.started)
@@ -237,7 +237,7 @@ func TestSSORefusals(t *testing.T) {
 		return addon.Identity{Issuer: "https://idp.example", Subject: "sub-2", Nonce: n, Username: username, Allowed: true}, nil
 	}
 	e, _ := newDirEnv(t, f)
-	e.srv.baseURL = "https://orrby.example"
+	e.useBaseURL("https://orrby.example")
 	try := func() string {
 		c := ssoStartFor(t, e, "/files")
 		rec := e.do(http.MethodGet, "/api/v1/auth/sso/callback?code=c&state="+url.QueryEscape(f.started.State), nil, withCookie(c))

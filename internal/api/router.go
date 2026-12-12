@@ -25,15 +25,17 @@ func NewRouter(logger *slog.Logger, frontend fs.FS) http.Handler {
 }
 
 func newRouter(logger *slog.Logger, frontend fs.FS, s *Server) http.Handler {
-	baseURL := ""
+	// #95: Orrby's address is read on each request, never copied here: it
+	// changes while Orrby runs (base_url.go).
+	base := func() string { return "" }
 	var trusted []netip.Prefix
 	if s != nil {
-		baseURL, trusted = s.baseURL, s.trusted
+		base, trusted = s.baseURL, s.trusted
 	}
 
 	// #90: the refusals of checkOrigin, logged one a minute at most for the
 	// whole server, on its clock.
-	warn := &originWarner{logger: logger, now: time.Now, baseURLSet: baseURL != ""}
+	warn := &originWarner{logger: logger, now: time.Now}
 	if s != nil {
 		warn.now = func() time.Time { return s.now() }
 	}
@@ -43,7 +45,7 @@ func newRouter(logger *slog.Logger, frontend fs.FS, s *Server) http.Handler {
 	r.Use(requestLogger(logger))
 	r.Use(recoverer(logger))
 	r.Use(securityHeaders)
-	r.Use(strictTransport(baseURL, trusted))
+	r.Use(strictTransport(base, trusted))
 
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -53,7 +55,7 @@ func newRouter(logger *slog.Logger, frontend fs.FS, s *Server) http.Handler {
 	r.Route("/api", func(r chi.Router) {
 		// #276: the first checks of an API token, before the same-origin
 		// check of cookie sessions, which a bearer token skips.
-		r.Use(apiAuthorization(baseURL, warn))
+		r.Use(apiAuthorization(base, warn))
 		// Unknown API routes answer in JSON, never with the app shell.
 		r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 			writeError(w, http.StatusNotFound, "not_found", "No such API endpoint.")
@@ -123,8 +125,8 @@ func wellKnownCalDAV(added bool) (status int, location string) {
 // skips checkOrigin, and only it; any other Authorization (Basic
 // included), 401. Without an Authorization header, checkOrigin as before.
 // The token itself is read by loadSession (loadAPIToken).
-func apiAuthorization(baseURL string, warn *originWarner) func(http.Handler) http.Handler {
-	origin := checkOrigin(baseURL, warn)
+func apiAuthorization(base func() string, warn *originWarner) func(http.Handler) http.Handler {
+	origin := checkOrigin(base, warn)
 	return func(next http.Handler) http.Handler {
 		checked := origin(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

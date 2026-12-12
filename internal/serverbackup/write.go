@@ -38,6 +38,10 @@ const (
 	maxEnd      = 1 << 20
 )
 
+// baseURLSetting is the key of the settings table that holds the address of
+// Orrby saved in Administration, copied to Manifest.BaseURL.
+const baseURLSetting = "base_url"
+
 // statBatch is how many objects Write measures at once before the archive
 // starts: on S3 each one is a request, and a large server has many.
 const statBatch = 16
@@ -166,6 +170,9 @@ func manifestOf(ctx context.Context, conn *sql.DB, path string) (Manifest, error
 		}
 		return v, err
 	}
+	if m.BaseURL, err = setting(baseURLSetting); err != nil {
+		return Manifest{}, fmt.Errorf("read the address: %w", err)
+	}
 	kind, err := setting(storage.SettingKind)
 	if err != nil {
 		return Manifest{}, fmt.Errorf("read the storage settings: %w", err)
@@ -274,11 +281,29 @@ func measure(ctx context.Context, conn *sql.DB, st storage.Storage, m *Manifest)
 // Write writes the backup of src into dst, encrypted with passphrase, and
 // returns its manifest and closing record. An object the copy names that the
 // storage does not have is listed in End.Missing, not an error. progress may
-// be nil. On an error, what was written to dst is not a usable backup.
+// be nil. On an error, what was written to dst is not a usable backup. An
+// empty passphrase is ErrPassphraseTooShort, never a backup without one:
+// that is WriteOpen, a separate call.
 func Write(ctx context.Context, dst io.Writer, passphrase string, src Source, progress func(Progress)) (Manifest, End, error) {
 	if err := CheckPassphrase(passphrase); err != nil {
 		return Manifest{}, End{}, err
 	}
+	return write(ctx, dst, src, progress, ProtectionPassphrase, func(w io.Writer) (io.WriteCloser, error) {
+		return agecrypt.Encrypt(w, passphrase)
+	})
+}
+
+// WriteOpen is Write without a passphrase (owner's decision, 2026-12-11): an
+// age file whose key is in its header (agecrypt.EncryptOpen). Anyone with the
+// file reads it; a changed or cut byte is still found before it is used. It
+// never waits for a key derivation.
+func WriteOpen(ctx context.Context, dst io.Writer, src Source, progress func(Progress)) (Manifest, End, error) {
+	return write(ctx, dst, src, progress, ProtectionNone, agecrypt.EncryptOpen)
+}
+
+func write(ctx context.Context, dst io.Writer, src Source, progress func(Progress),
+	protection string, encrypt func(io.Writer) (io.WriteCloser, error),
+) (Manifest, End, error) {
 	if len(src.SecretKey) == 0 || len(src.SecretKey) > maxKey {
 		return Manifest{}, End{}, errors.New("serverbackup: the secret key is empty or too large")
 	}
@@ -305,6 +330,7 @@ func Write(ctx context.Context, dst io.Writer, passphrase string, src Source, pr
 		return Manifest{}, End{}, fmt.Errorf("serverbackup: read the copy: %w", err)
 	}
 	m.OrrbyVersion = src.OrrbyVersion
+	m.Protection = protection
 	m.CreatedAt = now().UTC().Truncate(time.Second)
 	if err := measure(ctx, conn, src.Storage, &m); err != nil {
 		return Manifest{}, End{}, fmt.Errorf("serverbackup: %w", err)
@@ -312,7 +338,7 @@ func Write(ctx context.Context, dst io.Writer, passphrase string, src Source, pr
 	p.ObjectsTotal, p.BytesTotal = m.Objects, m.DatabaseBytes+m.ObjectBytes
 	progress(p)
 
-	enc, err := agecrypt.Encrypt(dst, passphrase)
+	enc, err := encrypt(dst)
 	if err != nil {
 		return Manifest{}, End{}, fmt.Errorf("serverbackup: encrypt: %w", err)
 	}

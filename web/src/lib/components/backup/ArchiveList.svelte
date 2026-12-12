@@ -16,6 +16,8 @@
 	 */
 	let { archives }: { archives: BackupArchive[] } = $props();
 
+	const anyOpen = $derived(archives.some((archive) => archive.protection === 'none'));
+
 	const locale = getLocale();
 	let busy = $state<string | null>(null);
 	let failed = $state(false);
@@ -61,6 +63,21 @@
 							{formatExactDate(new Date(archive.created_at), locale)} ·
 							{formatBytes(archive.size, locale)}
 						</p>
+						{#if archive.protection === 'none'}
+							<p
+								class="mt-1 inline-block rounded-full bg-warning-soft px-2 py-0.5 text-sm font-semibold text-warning"
+								data-backup-archive-protection="none"
+							>
+								{m.backup_no_passphrase_label()}
+							</p>
+						{:else if archive.protection === 'unknown'}
+							<p
+								class="mt-1 inline-block rounded-full bg-secondary px-2 py-0.5 text-sm font-semibold text-muted-foreground"
+								data-backup-archive-protection="unknown"
+							>
+								{m.backup_no_passphrase_unreadable()}
+							</p>
+						{/if}
 					</div>
 					<Button
 						type="button"
@@ -78,6 +95,11 @@
 				</li>
 			{/each}
 		</ul>
+	{/if}
+	{#if anyOpen}
+		<p class="max-w-3xl text-sm text-muted-foreground" data-backup-archives-open-note>
+			{m.backup_no_passphrase_archives_note()}
+		</p>
 	{/if}
 	<div role="status">
 		{#if failed}

@@ -252,7 +252,7 @@ func TestSSOUnlinkNeedsTheCode(t *testing.T) {
 		return addon.Identity{Issuer: linkIssuer, Subject: "sub-1", Nonce: l.Nonce, Allowed: true, Username: "lou"}, nil
 	}}
 	e.srv.dirAddons = f
-	e.srv.baseURL = "https://orrby.example"
+	e.useBaseURL("https://orrby.example")
 	// Over https the session cookie is __Host- (#329).
 	*c = http.Cookie{Name: hostPrefix + c.Name, Value: c.Value} //nolint:gosec // a request cookie
 	secret, _ := e.enable(c)

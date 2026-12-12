@@ -3,9 +3,12 @@
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import FileUpIcon from '@lucide/svelte/icons/file-up';
+	import MinusIcon from '@lucide/svelte/icons/minus';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { api, ApiError, MOCK_API } from '#lib/api/index.ts';
+	import { RESET_COMMAND, RESET_COMMAND_DOCKER } from '#lib/admin/address.ts';
+	import CommandBlock from '#lib/components/app/CommandBlock.svelte';
 	import Field from '#lib/components/auth/Field.svelte';
 	import ProgressPanel from '#lib/components/backup/ProgressPanel.svelte';
 	import RestoreConfirmDialog from '#lib/components/setup/RestoreConfirmDialog.svelte';
@@ -16,9 +19,12 @@
 	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
 	import {
+		addressChoice,
 		bucketView,
 		JOB_POLL_MS,
+		restoreBaseUrl,
 		resumable,
+		skipsPassphrase,
 		sourceOf,
 		startRestoreUpload,
 		waitForServer,
@@ -42,6 +48,13 @@
 	 * (the end screen is never skipped). A failed job says why in words and
 	 * offers to try again or to go back to the choice. Nothing is kept of the
 	 * passphrase after it is sent.
+	 *
+	 * 1.8 (#94): the archive is first read with an empty passphrase. One made
+	 * without a passphrase opens: the passphrase step is skipped and the
+	 * summary says so. Any other answers `backup_passphrase_needed` and the
+	 * step is asked as before. When the backup keeps an address that is not
+	 * the page's, the summary asks which to keep (the backup's by default);
+	 * the choice goes with the restore request, `baseUrl`.
 	 */
 	let {
 		run,
@@ -90,6 +103,10 @@
 	let summary = $state<RestoreManifestResponse | null>(null);
 	let job = $state<RestoreJob | null>(null);
 	let confirmOpen = $state(false);
+	/** The archive opened without a passphrase: the step was skipped, Back leads to the choice. */
+	let openArchive = $state(false);
+	/** Which address the restore keeps, when it asks (1.8, Q3). */
+	let addressPick = $state<'keep' | 'page'>('keep');
 	let waiting = $state<'waiting' | 'ready' | 'timeout'>('waiting');
 	let container = $state<HTMLElement>();
 	let alive = true;
@@ -107,6 +124,18 @@
 	const bucket = $derived(bucketView(info));
 	const bucketRunning = $derived(bucket.kind === 'running');
 	const pickedName = $derived(pick?.kind === 'folder' ? pick.name : (pick?.name ?? ''));
+	/** The question of the address: the backup keeps one that is not the page's. */
+	const address = $derived(
+		summary && summary.base_url_from_env !== true
+			? addressChoice(summary.manifest.base_url, location.origin)
+			: null
+	);
+	/** `ORRBY_BASE_URL` is set on the server: it wins, so nothing is asked. */
+	const addressFromEnv = $derived(summary?.base_url_from_env === true);
+
+	/** The passphrase step of an archive without one is never shown: it is "not needed", not done. */
+	const skipped = (index: number) =>
+		openArchive && STAGES[index] === 'passphrase' && index < stageIndex;
 
 	/** Focus goes to the first control of the stage, or to its title. */
 	async function focusStage() {
@@ -153,7 +182,8 @@
 			go('passphrase');
 			return;
 		}
-		await readSummary();
+		await continueFromSource();
+		if (stage === 'passphrase') await readSummary();
 	}
 
 	onMount(() => {
@@ -232,21 +262,28 @@
 
 	/* ---- The summary ---- */
 
-	/** Reads the archive's summary with the passphrase; the refusals of the contract are said in words. */
-	async function readSummary() {
-		if (!pick) return;
-		if (passphrase === '') {
-			problem = m.restore_passphrase_empty();
-			return;
-		}
+	/**
+	 * Reads the archive's summary with the passphrase; the refusals of the
+	 * contract are said in words. Returns `needed` when the archive has a
+	 * passphrase and none was given (the first look, with an empty one).
+	 */
+	async function loadSummary(given: string): Promise<'ok' | 'needed' | 'failed'> {
+		if (!pick) return 'failed';
 		busy = true;
 		problem = null;
 		try {
-			const request = { source: sourceOf(pick), passphrase };
-			summary = await run((code) => api.serverBackup.restoreManifest(code, request));
+			const request = { source: sourceOf(pick), passphrase: given };
+			const answer = await run((code) => api.serverBackup.restoreManifest(code, request));
+			// Only the server's word `none` skips the step: the answer of an older server (no field) asks it.
+			if (given === '' && !skipsPassphrase(answer)) return 'needed';
+			summary = answer;
+			openArchive = skipsPassphrase(answer);
+			addressPick = 'keep';
 			go('summary');
+			return 'ok';
 		} catch (error) {
 			if (error instanceof ApiError) {
+				if (error.code === 'backup_passphrase_needed') return 'needed';
 				// A code already handled by the wizard (a lost code) leaves the screen as it is.
 				if (
 					error.code !== 'setup_code_invalid' &&
@@ -257,9 +294,28 @@
 					if (error.code === 'backup_not_found') void load();
 				}
 			} else problem = m.restore_err_generic();
+			return 'failed';
 		} finally {
 			busy = false;
 		}
+	}
+
+	/** The source is chosen: look at the archive without a passphrase first, and ask for one only if it has one. */
+	async function continueFromSource() {
+		openArchive = false;
+		passphrase = '';
+		const result = await loadSummary('');
+		if (result === 'needed') go('passphrase');
+	}
+
+	/** The passphrase step: read the archive with what was typed. */
+	async function readSummary() {
+		if (!pick) return;
+		if (passphrase === '') {
+			problem = m.restore_passphrase_empty();
+			return;
+		}
+		await loadSummary(passphrase);
 	}
 
 	async function start() {
@@ -267,7 +323,11 @@
 		busy = true;
 		problem = null;
 		try {
-			const request = { source: sourceOf(pick), passphrase };
+			const request = {
+				source: sourceOf(pick),
+				passphrase,
+				...restoreBaseUrl(address, addressPick)
+			};
 			await run((code) => api.serverBackup.restoreStart(code, request));
 			// The passphrase has done its work: it is not kept.
 			passphrase = '';
@@ -403,14 +463,21 @@
 					<span
 						class={[
 							'grid size-7 shrink-0 place-items-center rounded-full text-sm font-bold',
-							index < stageIndex && 'bg-primary text-primary-foreground',
+							index < stageIndex &&
+								!skipped(index) &&
+								'bg-primary text-primary-foreground',
+							index < stageIndex &&
+								skipped(index) &&
+								'bg-secondary text-muted-foreground ring-1 ring-border-strong',
 							index === stageIndex &&
 								'bg-primary-soft text-primary-ink ring-2 ring-primary',
 							index > stageIndex &&
 								'bg-secondary text-muted-foreground ring-1 ring-border-strong'
 						]}
 					>
-						{#if index < stageIndex}
+						{#if index < stageIndex && skipped(index)}
+							<MinusIcon class="size-4" aria-hidden="true" />
+						{:else if index < stageIndex}
 							<CheckIcon class="size-4" aria-hidden="true" />
 						{:else}
 							{index + 1}
@@ -426,6 +493,14 @@
 					>
 						{label()}
 					</span>
+					{#if skipped(index)}
+						<span
+							class="text-sm whitespace-nowrap text-muted-foreground not-md:sr-only"
+							data-step-skipped
+						>
+							{m.restore_step_not_needed()}
+						</span>
+					{/if}
 				</li>
 			{/each}
 		</ol>
@@ -583,12 +658,23 @@
 				}}
 			/>
 		{/if}
+		{#if problem}
+			<p
+				role="alert"
+				class="mt-4 flex items-start gap-2 rounded-lg bg-destructive-soft p-3 text-destructive"
+				data-restore-problem
+			>
+				<CircleAlertIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+				<span>{problem}</span>
+			</p>
+		{/if}
 		<div class="mt-8 flex items-center justify-between gap-3">
 			<Button type="button" variant="ghost" onclick={onback}>{m.action_back()}</Button>
 			<Button
 				type="button"
 				disabled={pick === null || uploading !== null || bucketRunning}
-				onclick={() => go('passphrase')}
+				loading={busy}
+				onclick={continueFromSource}
 				data-restore-continue
 			>
 				{m.action_continue()}
@@ -681,6 +767,76 @@
 				<p class="mt-2 text-sm text-muted-foreground">{m.restore_summary_note()}</p>
 			</section>
 		{/if}
+		{#if openArchive}
+			<p
+				class="mt-4 flex items-start gap-2 rounded-lg bg-warning-soft p-3 text-sm"
+				data-restore-open-archive
+			>
+				<CircleAlertIcon class="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+				<span>{m.restore_no_passphrase_done()}</span>
+			</p>
+		{/if}
+		{#if addressFromEnv}
+			<p class="mt-4 rounded-lg bg-secondary p-3 text-sm" data-restore-address-env>
+				{m.restore_address_env({ address: location.origin })}
+			</p>
+		{/if}
+		{#if address}
+			<fieldset
+				class="mt-4 flex min-w-0 flex-col gap-2 rounded-lg border border-border p-3"
+				data-restore-address
+			>
+				<legend class="px-1 font-semibold">{m.restore_address_title()}</legend>
+				<p class="text-sm text-muted-foreground">
+					{m.restore_address_text({ backup: address.backup, page: address.page })}
+				</p>
+				<label
+					class="flex cursor-pointer items-start gap-3 rounded-lg border border-border-strong p-3 has-checked:border-primary has-checked:bg-primary-soft"
+				>
+					<input
+						type="radio"
+						name="restore-address"
+						class="mt-1 size-4 accent-primary"
+						value="keep"
+						checked={addressPick === 'keep'}
+						onchange={() => (addressPick = 'keep')}
+						aria-describedby="restore-address-keep-hint"
+						data-restore-address-keep
+					/>
+					<span class="min-w-0 font-semibold [overflow-wrap:anywhere]">
+						{m.restore_address_keep({ address: address.backup })}
+					</span>
+				</label>
+				<div
+					id="restore-address-keep-hint"
+					class="flex min-w-0 flex-col gap-2 text-sm"
+					data-restore-address-hint
+				>
+					<p class="text-muted-foreground">{m.restore_address_keep_hint()}</p>
+					<CommandBlock command={RESET_COMMAND} label={m.admin_address_copy_command()} />
+					<CommandBlock
+						command={RESET_COMMAND_DOCKER}
+						label={m.admin_address_copy_docker()}
+					/>
+				</div>
+				<label
+					class="flex cursor-pointer items-start gap-3 rounded-lg border border-border-strong p-3 has-checked:border-primary has-checked:bg-primary-soft"
+				>
+					<input
+						type="radio"
+						name="restore-address"
+						class="mt-1 size-4 accent-primary"
+						value="page"
+						checked={addressPick === 'page'}
+						onchange={() => (addressPick = 'page')}
+						data-restore-address-page
+					/>
+					<span class="min-w-0 font-semibold [overflow-wrap:anywhere]">
+						{m.restore_address_use({ address: address.page })}
+					</span>
+				</label>
+			</fieldset>
+		{/if}
 		{#if summary.will_migrate}
 			<p class="mt-4 rounded-lg bg-secondary p-3 text-sm" data-restore-migrate>
 				{m.restore_summary_migrate()}
@@ -697,7 +853,11 @@
 			</p>
 		{/if}
 		<div class="mt-8 flex items-center justify-between gap-3">
-			<Button type="button" variant="ghost" onclick={() => go('passphrase')}>
+			<Button
+				type="button"
+				variant="ghost"
+				onclick={() => go(openArchive ? 'source' : 'passphrase')}
+			>
 				{m.action_back()}
 			</Button>
 			<Button type="button" onclick={() => (confirmOpen = true)} data-restore-run>
@@ -764,7 +924,8 @@
 					type="button"
 					onclick={() => {
 						job = null;
-						go('passphrase');
+						// An archive without a passphrase has nothing to type again: back to its summary.
+						go(openArchive && summary ? 'summary' : 'passphrase');
 					}}
 					data-restore-retry
 				>
