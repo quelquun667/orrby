@@ -2,13 +2,14 @@
 
 Last checked: 2026-12-07, on a binary built from the source of this change (`make build`, version `v1.5.0-55-g95e06b79`, schema 39, local storage, a new database, Alex as a user, the components Calendar, Reminders and **Calendar sync (CalDAV)** added), with `curl` 8, vdirsyncer 0.21.0 and the Python library `caldav` 1.6.0. Tried: discovery, sign-in with a token, the account's password refused, a read-only token, sending, reading back and deleting an event, `calendar-query`, `sync-collection`, every refusal and limit of this page (1,300 requests in a minute, 201 properties, 1,001 addresses, 17 filters, a date of 1899, a second UID, 1 MiB + 1, `Depth: infinity`, `MKCALENDAR`), the library's discovery, search by UID and `todo.complete`, vdirsyncer in both directions with its configuration below, `orrby sync renew`, and the log line of a database put back. **Not tried: Apple (iPhone, iPad, Mac), Thunderbird, DAVx⁵ and GNOME**: the machine of the trial has no screen and no phone. What this page says of them is read from their documentation and from files that imitate what they write, and each of them says so below. `sync-collection` with `Depth: 1` and the library's `objects_by_sync_token` were tried on a binary rebuilt from the branch a little later (`v1.5.0-63-g2a05ab54`). A reverse proxy in front was tried on 2026-12-07 with the nginx and Caddy examples of [Installation](installation.md#behind-a-reverse-proxy), in front of the 1.6.0 image ([below](#behind-a-reverse-proxy)). The figures of 10,000 series come from the trial of the same day on the same build, and a file of 10,000 weekly events.
 
+The calendars and lists of 1.9.0 (several per person, and shared ones: [below](#several-calendars-and-lists-and-shared-ones)) were checked on 2026-12-12 by the tests of the component only, with a source that imitates the Calendar and the Reminders: **not yet on a binary, and on no device**.
+
 With the **Calendar sync (CalDAV)** component, the events of your **Calendar** and the things to do of your **Reminders** open in the calendar and tasks apps of your phone and computer, and what you change there shows in Orrby, and the other way round. An administrator adds it once in **Administration** > **Components** (or `orrby install caldav`), and it needs the Calendar, the Reminders or both. Each person then finds the address and the steps in **My account**, in the block **Sync your calendar**, next to their API tokens.
 
 ## What it does, and what it does not
 
-- Each account has **one calendar** (the events of the Calendar, named "Calendar" or "Calendrier") and **one list of reminders** (named "Reminders" or "Rappels"). A phone cannot create another one: `MKCALENDAR` is refused (`405`), and Apple then says it cannot create a calendar on this account.
+- Each of your **calendars** and each of your **lists of reminders** is a calendar on your devices, and so is each one **shared with you**, unless you hid it in the web ([below](#several-calendars-and-lists-and-shared-ones)). A phone cannot create one: `MKCALENDAR` is refused (`405`), and Apple then says it cannot create a calendar on this account. You make them, and share them, in the web.
 - It is **not** a place to invite people: it does not send or answer invitations (no iTIP, no `METHOD`), and it has **no CardDAV** (no contacts).
-- It does **not** share a calendar with another account: you only ever see your own, as in the web app.
 - A device **reads and writes** an event or a reminder, and Orrby keeps what it wrote: see [What Orrby keeps](#what-orrby-keeps).
 - It holds no memory and runs no task while nobody syncs, and it has no table of its own: what it serves lives in the tables of the Calendar and the Reminders. Removing it (with its data kept, or erased: there is nothing to erase) changes nothing in them; the devices get `404`, and adding it again gives the same ETags. Removing the Calendar while the Reminders stay removes the calendar from the devices, which do not touch Orrby; adding it again later makes them load it again, empty if its data was erased.
 
@@ -17,9 +18,9 @@ With the **Calendar sync (CalDAV)** component, the events of your **Calendar** a
 - **Address**: `https://<your Orrby>/api/v1/addons/caldav/`. Apple, DAVx⁵ and Thunderbird also find it from the host name alone, because Orrby answers `/.well-known/caldav` with a redirect (`301`) to it. Without the component, both answer `404`.
 - **User name**: your Orrby user name.
 - **Password**: a personal API token (**My account** > **API tokens**), never your account's password, which is refused (`401`). [API tokens](teams.md#api-tokens) says what a token can and cannot do. A token with the access **Read only** gives a **read-only calendar**: the devices can read and search, and any write (`PUT`, `DELETE`, `PROPPATCH`) answers `403 token_read_only`, "This API token can only read." Orrby tells the devices it holds no write right, which Apple and Thunderbird use to grey the calendar out (not tried). Revoking the token, or changing your password, ends the sync at the next request (`401`).
-- Nobody sees another account's calendar: an address with another account's number answers `404`, never `403`.
+- Nobody sees another account's calendar unless it is shared with them: an address with another account's number answers `404`, never `403`, and a calendar shared with you is served under **your** address.
 
-The addresses below it are `…/principals/<id>/` (you), `…/calendars/<id>/` (the home of your calendars), `…/calendars/<id>/events/` and `…/calendars/<id>/reminders/`, where `<id>` is your account's number (it does not change when your name does). A client finds them on its own from the address above.
+The addresses below it are `…/principals/<id>/` (you), `…/calendars/<id>/` (the home of your calendars), `…/calendars/<id>/events/` and `…/calendars/<id>/reminders/` (the calendar and the list you had before 1.9.0), `…/calendars/<id>/e-<number>/` (any other calendar, yours or shared with you) and `…/calendars/<id>/t-<number>/` (any other list), where `<id>` is your account's number (it does not change when your name does). A client finds them on its own from the address above.
 
 ## Clients
 
@@ -234,6 +235,8 @@ A refusal comes with its RFC 4791 precondition (`D:error` XML body with an `O:co
 | --- | --- | --- |
 | `401` | | the account's password, a cookie or a Bearer token instead of the token, or a user name that is not the token's |
 | `403` | `token_read_only` | a write with a read-only token (the usual JSON body) |
+| `403` | `caldav_read_only` | a write to a calendar or a list shared with you to **read** only, with the RFC 3744 precondition `D:need-privileges` naming what is missing: `bind` (a new element), `write-content` (an element that exists), `unbind` (a deletion) |
+| `403` | `caldav_not_owner` | a name set by a device on a calendar shared with you, when its sharing changed during the request |
 | `403` | `caldav_invalid_data`, `caldav_invalid_object` | not iCalendar; or more than one `VCALENDAR`, a `METHOD`, several UIDs or none, no main component (only changed occurrences: a single-date invitation), more than 1,000 changed occurrences or 20 `VTIMEZONE` |
 | `403` | `caldav_wrong_component`, `caldav_wrong_type` | a `VEVENT` sent to the reminders, a `VTODO` to the calendar; a `Content-Type` that is not `text/calendar` |
 | `403` | `caldav_uid_conflict`, `caldav_uid_changed` | the UID is already on another element (the answer names it); a `PUT` that would change an element's UID |
@@ -247,6 +250,20 @@ A refusal comes with its RFC 4791 precondition (`D:error` XML body with an `O:co
 | `507` | `calendar_too_many`, `reminders_too_many`, `calendar_too_much_text`, `reminders_too_much_text`, `calendar_disk_full`, `reminders_disk_full` | the ceilings of the [Calendar](addons.md#calendar) and the [Reminders](addons.md#reminders), or a full disk |
 
 An event refused by a device stays on the device, with the error: nothing is lost without being said.
+
+## Several calendars and lists, and shared ones
+
+Since 1.9.0 each person may have several calendars and several lists of reminders, and share each one with people or groups, to **read** or to **edit** ([Calendar](addons.md#calendar)). Each is a calendar of its own on the devices.
+
+- **What a device already synced sees**: it keeps its calendar and its list as they were, at the same addresses (`events/`, `reminders/`), with the same tokens and the same ETags: nothing is loaded again. The new calendars, yours or shared, appear next to them: in Apple's apps at the next refresh of the account; in DAVx⁵ after "Refresh the list", then their box ticked; in Thunderbird one by one, each added by hand ("New calendar" > "On the network" lists them).
+- **The order**: your calendars first (the one of before 1.9.0 first), then those shared with you, by their owner's name; then your lists, then the lists shared with you. At most 100 calendars and 100 lists, of which 50 of your own; beyond, the last shared ones are left out.
+- **The name** of a shared calendar says whose it is: "Family (sam)". A calendar never named shows "Calendar" or "Calendrier", in the language of the person who looks.
+- **Read**: the device can read, search and sync; Orrby tells it that it holds only the right to read, which Apple and Thunderbird use to grey the calendar out (not tried), and a write answers `403 caldav_read_only` with `D:need-privileges`. The level is checked before Orrby reads what was sent, so a refusal says nothing of the text.
+- **Edit**: the device writes as in its owner's calendar, within its **owner's** ceilings (`507 calendar_too_many` names them). It cannot rename the calendar.
+- **Colour and order** set on a device for a shared calendar are yours alone: they go to your view of it, and the owner's stay as they are. A name set on a device is refused (`403` in the answer, the other properties of the same request `424`, nothing kept): only the owner names a calendar. Orrby does not announce the right to change properties on a shared calendar; a device that sets a colour anyway gets it.
+- **No button on the device shares a calendar**: sharing, changing a level and hiding a shared calendar are done in the web. A shared calendar that you hide, or that stops being shared with you, or whose component is closed to you, answers `404` at the next request and leaves the list of your calendars: the device removes it, with the changes it had not sent.
+- **Moving an event from one calendar to another on Apple's apps** is a `PUT` into the new calendar and a `DELETE` from the old one: the event gets a new number in Orrby, and its links to files stay on the old one, which is deleted. Move an event in the web to keep its links.
+- **Not tried**: all of the above on a binary, and on Apple, Thunderbird, DAVx⁵ and GNOME; whether they show a calendar without `D:owner` (a shared one) well.
 
 ## Limits
 
