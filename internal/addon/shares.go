@@ -49,7 +49,10 @@ var (
 // ShareUnknown names the field of an unknown principal ("users", "groups").
 type ShareUnknown struct{ Field string }
 
+// Error names the field of the unknown principal.
 func (e *ShareUnknown) Error() string { return "addon: unknown " + e.Field }
+
+// Unwrap is ErrShareUnknown.
 func (e *ShareUnknown) Unwrap() error { return ErrShareUnknown }
 
 // Shares is the core's table addon_shares, bound to the addon's id.

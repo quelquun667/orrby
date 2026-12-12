@@ -13,7 +13,9 @@ const module = "github.com/quelquun667/orrby"
 
 // allowedCore says whether an addon package may depend on the in-module
 // package dep: only internal/addon (the contract), internal/access (pure
-// access rules) and the addon packages themselves. Everything else of the
+// access rules), internal/addonshare and internal/addonaccess (pure rules of
+// a share and of who may use a component, 1.9.0: addon.ShareView carries
+// addonshare.Entry) and the addon packages themselves. Everything else of the
 // core, listed anywhere or not, is reached through addon.Host. It is an allow
 // list so that a new core package is closed to addons without anyone
 // remembering to add it to a list of forbidden ones.
@@ -21,7 +23,8 @@ func allowedCore(dep string) bool {
 	switch {
 	case !strings.HasPrefix(dep, module+"/"):
 		return true // standard library and third-party modules
-	case dep == module+"/internal/addon" || dep == module+"/internal/access":
+	case dep == module+"/internal/addon" || dep == module+"/internal/access",
+		dep == module+"/internal/addonshare" || dep == module+"/internal/addonaccess":
 		return true
 	}
 	return strings.HasPrefix(dep, module+"/internal/addon/") || strings.HasPrefix(dep, module+"/internal/addons/")

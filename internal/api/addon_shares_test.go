@@ -386,3 +386,59 @@ func TestSharesDeletes(t *testing.T) {
 		t.Fatalf("after a new group took id 9: %q", got)
 	}
 }
+
+// TestMayPickPrincipals is the table of who may pick people (1.9.0):
+// any of an administrator, a "Full control" entry, or a person who may
+// share a calendar or a list.
+func TestMayPickPrincipals(t *testing.T) {
+	for i := range 8 {
+		admin, full, share := i&4 != 0, i&2 != 0, i&1 != 0
+		if got, want := mayPickPrincipals(admin, full, share), i != 0; got != want {
+			t.Errorf("mayPickPrincipals(%v, %v, %v) = %v, want %v", admin, full, share, got, want)
+		}
+	}
+}
+
+// /principals is open to a person who may use Calendar or Reminders,
+// running (1.9.0, question 1, option A); closed to tokens as before.
+func TestListPrincipalsToShare(t *testing.T) {
+	states := map[string]AddonState{"calendar": AddonRunning, "reminders": AddonRunning}
+	e := newEnv(t, func(o *Options) { o.Addons = fakeAddons{states: states} })
+	admin := e.setupAdmin()
+	sam := e.createUser(admin, "sam", false)
+	samC := sessionCookieOf(t, e.login("sam", userPassword, false))
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := e.db.ExecContext(t.Context(), q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	list := func() *http.Response {
+		return e.do(http.MethodGet, "/api/v1/principals?q=", nil, withCookie(samC)).Result()
+	}
+	want := func(name string, code int) {
+		t.Helper()
+		if got := list().StatusCode; got != code {
+			t.Errorf("%s: %d, want %d", name, got, code)
+		}
+	}
+	want("Calendar and Reminders open to sam", http.StatusOK)
+	exec(`INSERT INTO addon_access (addon_id, updated_at) VALUES ('calendar', 1)`)
+	want("Calendar closed to sam, Reminders open", http.StatusOK)
+	exec(`INSERT INTO addon_access (addon_id, updated_at) VALUES ('reminders', 1)`)
+	wantError(t, e.do(http.MethodGet, "/api/v1/principals?q=", nil, withCookie(samC)), http.StatusForbidden, "forbidden")
+	if rec := e.do(http.MethodGet, "/api/v1/principals?q=", nil, withCookie(samC)); !strings.Contains(rec.Body.String(), "You cannot pick people.") {
+		t.Errorf("the refusal: %s", rec.Body)
+	}
+	exec(`INSERT INTO addon_access_entries (addon_id, principal_type, principal_id) VALUES ('calendar', 'user', ?)`, sam)
+	want("Calendar open to sam again", http.StatusOK)
+	states["calendar"] = AddonAbsent
+	want("Calendar removed, Reminders closed", http.StatusForbidden)
+	states["calendar"] = AddonInError
+	want("Calendar in error", http.StatusForbidden)
+	states["calendar"] = AddonRunning
+	want("Calendar running again", http.StatusOK)
+	// A token never lists people, even of a person who may share.
+	tok := e.newToken(samC, "read_write")
+	wantError(t, e.do(http.MethodGet, "/api/v1/principals?q=", nil, bearer(tok.Secret)), http.StatusForbidden, "token_not_allowed")
+}

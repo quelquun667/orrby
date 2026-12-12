@@ -357,7 +357,7 @@ export function mockAccess(context: MockTeamsContext): AccessApi {
 				throw new ApiError(
 					403,
 					'forbidden',
-					'You need full control on a folder to pick people.'
+					'You cannot pick people.'
 				);
 			}
 			if ([...q].length > 64) {

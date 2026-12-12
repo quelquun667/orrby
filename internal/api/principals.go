@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"unicode/utf8"
 
@@ -22,11 +23,39 @@ type principalsResponse struct {
 }
 
 // mayPickPrincipals is who may list people and groups: an administrator
-// (by session: a token never reaches this route), or a person with "Full
+// (by session: a token never reaches this route), a person with "Full
 // control" through an entry somewhere, who needs to name people in a
-// Permissions window. Pure.
-func mayPickPrincipals(isAdmin, hasFullEntry bool) bool {
-	return isAdmin || hasFullEntry
+// Permissions window, or a person who may use Calendar or Reminders, to
+// share a calendar or a list (1.9.0, owner's decision on question 1,
+// option A, 2026-12-12). Pure.
+func mayPickPrincipals(isAdmin, hasFullEntry, mayShare bool) bool {
+	return isAdmin || hasFullEntry || mayShare
+}
+
+// sharingAddons are the components whose objects a person shares (1.9.0):
+// a person who may use one of them, running, may pick people.
+var sharingAddons = []string{"calendar", "reminders"}
+
+// mayShare reports whether u may share a calendar or a list: Calendar or
+// Reminders added and running, and open to u (#78). An error is returned,
+// never "allowed".
+func (s *Server) mayShare(ctx context.Context, userID int64) (bool, error) {
+	if s.addons == nil {
+		return false, nil
+	}
+	for _, id := range sharingAddons {
+		if _, state := s.addons.Route(id); state != AddonRunning {
+			continue
+		}
+		ok, err := s.AddonAllowed(ctx, userID, id)
+		if err != nil {
+			return false, err
+		}
+		if ok {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // pickPrincipals keeps at most max principals, groups first, each list
@@ -55,7 +84,7 @@ func (s *Server) listPrincipals(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	u := currentSession(r).user
-	hasFull := false
+	hasFull, share := false, false
 	if !u.IsAdmin {
 		var err error
 		if hasFull, err = s.q.HasFullEntry(ctx, u.ID); err != nil {
@@ -63,8 +92,15 @@ func (s *Server) listPrincipals(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !mayPickPrincipals(u.IsAdmin, hasFull) {
-		writeError(w, http.StatusForbidden, "forbidden", "You need full control on a folder to pick people.")
+	if !u.IsAdmin && !hasFull {
+		var err error
+		if share, err = s.mayShare(ctx, u.ID); err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+	}
+	if !mayPickPrincipals(u.IsAdmin, hasFull, share) {
+		writeError(w, http.StatusForbidden, "forbidden", "You cannot pick people.")
 		return
 	}
 	q := r.URL.Query().Get("q")
