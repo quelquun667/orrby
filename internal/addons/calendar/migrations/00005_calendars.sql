@@ -149,8 +149,9 @@ DELETE FROM a_calendar_sync;
 
 -- +goose Down
 -- Only for the tests: the events of the calendars other than legacy are
--- lost (a person goes back through the copy of the database made before
--- the migration, #29).
+-- lost, and an account whose legacy calendar was deleted loses all its
+-- events and its sync state (a person goes back through the copy of the
+-- database made before the migration, #29).
 INSERT INTO a_calendar_sync (owner_id, epoch, seq, floor, home_tz, name, colour, ordering)
     SELECT owner_id, epoch, seq, floor, home_tz, name, dav_colour, ordering FROM a_calendar_calendars WHERE legacy = 1;
 INSERT INTO a_calendar_gone (owner_id, href, seq, gone_at)

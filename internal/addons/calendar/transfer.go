@@ -32,7 +32,7 @@ const (
 // with its uid and its exceptions, by start.
 func owned(ctx context.Context, q querier, by string, id int64) ([]exported, error) {
 	rows, err := q.QueryContext(ctx, `SELECT `+columns+`, coalesce(uid, '') FROM a_calendar_events
-		WHERE `+by+` = ? ORDER BY start_at, id`, id)
+		WHERE `+by+` = ? ORDER BY start_at, uid, id`, id)
 	if err != nil {
 		return nil, err
 	}

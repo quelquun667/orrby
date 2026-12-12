@@ -11,7 +11,13 @@ import { errorMessage } from './errors.ts';
 async function conflict(details?: unknown): Promise<unknown> {
 	return parseError(
 		new Response(
-			JSON.stringify({ error: { code: 'calendar_too_many', message: 'x', ...(details === undefined ? {} : { details }) } }),
+			JSON.stringify({
+				error: {
+					code: 'calendar_too_many',
+					message: 'x',
+					...(details === undefined ? {} : { details })
+				}
+			}),
 			{ status: 409 }
 		)
 	);
