@@ -905,10 +905,14 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 			written, err = r.writeAlone(ctx, stager, i, name)
 			return err
 		})
+		if replaced && (err != nil || !written) {
+			// Nothing took the name of the item there, already in the trash
+			// on the disk and in the index: it comes back to its place, on
+			// both together (#110).
+			r.unreplace(ctx, sp.ID, top.there)
+			used[top.src.Node.Name] = true
+		}
 		if err != nil {
-			if replaced {
-				r.s.untrashMounted(ctx, r.s.q, top.there)
-			}
 			return err
 		}
 		stages[i] = nil
@@ -934,6 +938,22 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// unreplace puts back in its place the item there of the mounted space
+// spaceID, which a "replace" sent to the trash in a transaction already
+// committed, once the copy did not take its name (a failed placement, or a
+// source gone meanwhile): the index and the disk together, the disk last,
+// as for an upload (unreplaceMounted). When it cannot, the item stays in
+// the trash on both sides, and the log says so.
+func (r *copyRun) unreplace(ctx context.Context, spaceID int64, there nodeAccess) {
+	ms, err := r.s.openMount(spaceID)
+	if err != nil {
+		r.s.logger.ErrorContext(ctx, "mounted space: the replaced file stays in the trash",
+			slog.String("node", there.Node.ID), slog.String("error", err.Error()))
+		return
+	}
+	r.s.unreplaceMounted(ctx, r.user, ms, dirRef(there.Parent.Folder), there.Node.ID)
 }
 
 // copyReserved reports whether name may not be written in a mounted space
