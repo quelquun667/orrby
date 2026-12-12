@@ -92,7 +92,7 @@ func TestWindowAllDayFirstCut(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	api.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet,
-		"/occurrences?from=2026-11-03T00:00:00Z&to=2026-11-05T00:00:00Z&limit=1", nil))
+		"/occurrences?from=2026-11-02T00:00:00Z&to=2026-11-05T00:00:00Z&limit=1", nil))
 	body := rec.Body.String()
 	if rec.Code != http.StatusOK || !strings.Contains(body, `"B all day"`) || strings.Contains(body, `"A timed"`) {
 		t.Fatalf("window of one = %d %.600s", rec.Code, body)
