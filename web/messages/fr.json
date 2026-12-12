@@ -3518,7 +3518,7 @@
 	"journal_addon_access_user_added": "{actor} a ouvert le composant {target} à {who}",
 	"journal_addon_access_user_removed": "{actor} a fermé le composant {target} à {who}",
 	"journal_area_share": "Partages",
-	"journal_share_update": "{actor} a changé le partage d'un élément de {addon}",
+	"journal_share_update": "{actor} a changé le partage d’un élément de {addon}",
 	"journal_share_forget": "{actor} a effacé un élément partagé de {addon} ({count} entrées)",
 	"journal_share_group": "Groupe {name}",
 	"journal_share_level_read": "lecture",

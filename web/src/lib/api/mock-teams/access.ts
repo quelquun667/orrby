@@ -354,11 +354,7 @@ export function mockAccess(context: MockTeamsContext): AccessApi {
 				n.entries.some((e) => e.level === 'full' && matches(me, e))
 			);
 			if (!me.isAdmin && !hasFull) {
-				throw new ApiError(
-					403,
-					'forbidden',
-					'You cannot pick people.'
-				);
+				throw new ApiError(403, 'forbidden', 'You cannot pick people.');
 			}
 			if ([...q].length > 64) {
 				throw new ApiError(422, 'validation', 'The search is too long.', {
