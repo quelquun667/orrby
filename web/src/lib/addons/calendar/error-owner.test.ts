@@ -32,4 +32,12 @@ describe('the owner of a full calendar, read from the error details', () => {
 		expect(errorMessage(await conflict({ owner: '' }))).toBe(m.calendar_limit_count());
 		expect(errorMessage(await conflict({ owner: 7 }))).toBe(m.calendar_limit_count());
 	});
+
+	it('keeps no owner in the details of the error when it is empty or not a name', async () => {
+		expect(((await conflict({ owner: '' })) as { details?: unknown }).details).toBeUndefined();
+		expect(((await conflict({ owner: 7 })) as { details?: unknown }).details).toBeUndefined();
+		expect(((await conflict({ owner: 'Alex' })) as { details?: unknown }).details).toEqual({
+			owner: 'Alex'
+		});
+	});
 });
