@@ -96,8 +96,7 @@
 						'[data-slot="dialog-content"][data-state="open"]'
 					);
 					const at = document.activeElement;
-					if (box && (at === box || at?.getAttribute('data-slot') === 'dialog-close'))
-						search?.focus();
+					if (box && (at === box || !(at instanceof HTMLInputElement))) search?.focus();
 				});
 			},
 			() => {
@@ -191,15 +190,26 @@
 		open = false;
 	}
 
-	/** Every way of closing (the cross, Escape, a click outside) goes through here. */
-	function openChange(next: boolean) {
-		if (next) {
-			open = true;
-			return;
-		}
+	/**
+	 * Every way of closing (the cross, Escape, a click outside) goes through here
+	 * when there is a draft: it is not closed, the three-button window asks.
+	 */
+	function requestClose() {
 		if (busy) return;
 		if (dirty) leaving = true;
 		else open = false;
+	}
+
+	function onEscape(event: KeyboardEvent) {
+		if (!dirty && !busy) return;
+		event.preventDefault();
+		if (dirty && !busy) leaving = true;
+	}
+
+	function onOutside(event: Event) {
+		if (!dirty && !busy) return;
+		event.preventDefault();
+		if (dirty && !busy && !leaving) leaving = true;
 	}
 
 	/** Staying: the focus goes back to the field of people, not to the box behind. */
@@ -214,12 +224,24 @@
 	const owner = $derived(session.user?.id);
 </script>
 
-<Dialog.Root {open} onOpenChange={openChange}>
+<Dialog.Root bind:open>
 	<Dialog.Content
 		onOpenAutoFocus={focusFirstControl}
+		onEscapeKeydown={onEscape}
+		onInteractOutside={onOutside}
+		showCloseButton={false}
 		class="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-lg"
-		data-slot="share-access-dialog"
+		data-dialog="share-access"
 	>
+		<button
+			type="button"
+			data-slot="dialog-close"
+			class="absolute end-3 top-3 grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:size-11 [&_svg]:pointer-events-none [&_svg]:size-4"
+			onclick={requestClose}
+		>
+			<XIcon aria-hidden="true" />
+			<span class="sr-only">{m.action_close()}</span>
+		</button>
 		<Dialog.Header>
 			<Dialog.Title>{m.share_title({ name })}</Dialog.Title>
 			<Dialog.Description>{m.share_help()}</Dialog.Description>
@@ -340,10 +362,12 @@
 	</Dialog.Content>
 </Dialog.Root>
 
-<Dialog.Root open={leaving} onOpenChange={(next) => !next && !busy && (leaving = false)}>
+<Dialog.Root bind:open={leaving}>
 	<Dialog.Content
 		showCloseButton={false}
-		data-slot="share-leave-guard"
+		onEscapeKeydown={(event) => busy && event.preventDefault()}
+		onInteractOutside={(event) => busy && event.preventDefault()}
+		data-dialog="share-leave-guard"
 		onCloseAutoFocus={afterGuard}
 		onOpenAutoFocus={(event) => {
 			event.preventDefault();
