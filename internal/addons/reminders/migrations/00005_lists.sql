@@ -101,6 +101,10 @@ DELETE FROM a_reminders_gone;
 DELETE FROM a_reminders_sync;
 
 -- +goose Down
+-- Only for the tests: the reminders of the lists other than legacy are lost,
+-- and an account whose legacy list was deleted loses all its reminders and
+-- its sync state (a person goes back through the copy of the database made
+-- before the migration, #29).
 INSERT INTO a_reminders_sync (owner_id, epoch, seq, floor, home_tz, name, colour, ordering)
     SELECT owner_id, epoch, seq, floor, home_tz, name, dav_colour, ordering FROM a_reminders_lists WHERE legacy = 1;
 INSERT INTO a_reminders_gone (owner_id, href, seq, gone_at)
