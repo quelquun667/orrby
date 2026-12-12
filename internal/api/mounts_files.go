@@ -525,20 +525,22 @@ func (s *Server) untrashBackMounted(ctx context.Context, ms space.Space, na node
 
 // restoreMounted brings a trashed node of a mounted space back into the
 // folder fa under a free name, and moves its batch's paths. Run before the
-// batch is cleared. It returns the name used.
-func (s *Server) restoreMounted(ctx context.Context, q *store.Queries, fa folderAccess, n store.Node, target string) (string, error) {
+// batch is cleared. It returns the name used, and what sends the item back
+// to its place in .trash: it runs that itself when its own step fails, and
+// the caller when the transaction does not commit (#112).
+func (s *Server) restoreMounted(ctx context.Context, q *store.Queries, fa folderAccess, n store.Node, target string) (string, func(context.Context), error) {
 	if !n.TrashRelPath.Valid {
 		// Trashed with its folder, but recorded nowhere in .trash: nothing
 		// on the disk to bring back.
-		return "", errNodeNotFound
+		return "", nil, errNodeNotFound
 	}
 	ms, err := s.mountFor(fa.Space, fa.Level, access.Modify)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	used, err := usedNames(ctx, q, n.SpaceID, target)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	trashed := space.Ref{Path: n.TrashRelPath.String, Dir: n.IsDir}
 	var ref space.Ref
@@ -547,15 +549,32 @@ func (s *Server) restoreMounted(ctx context.Context, q *store.Queries, fa folder
 		return err
 	})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
+	back := func(ctx context.Context) { _ = s.retrashBackMounted(ctx, ms, n.ID, ref, trashed) }
 	_, err = q.RestoreMountedPaths(ctx, store.RestoreMountedPathsParams{
 		NewRel: sql.NullString{String: ref.Path, Valid: true}, OldRel: n.RelPath.String,
 		SpaceID: n.SpaceID, TrashBatch: n.TrashBatch})
 	if err != nil {
-		return "", fmt.Errorf("restore the paths of %s: %w", n.ID, err)
+		back(ctx)
+		return "", nil, fmt.Errorf("restore the paths of %s: %w", n.ID, err)
 	}
-	return name, nil
+	return name, back, nil
+}
+
+// retrashBackMounted sends an item restoreMounted brought back on the disk
+// to its place in .trash, the index having kept it there. When the disk
+// refuses, it stays restored: the log says where it is and where the index
+// has it (the next scan indexes it again, and the trash entry cannot be
+// restored). It tells whether the item is back in .trash.
+func (s *Server) retrashBackMounted(ctx context.Context, ms space.Space, id string, ref, trashed space.Ref) bool {
+	if err := ms.Retrash(ctx, ref, trashed); err != nil {
+		s.logger.ErrorContext(ctx, "mounted space: a restore the index did not record stays on the disk",
+			slog.String("node", id), slog.String("on_disk", ref.Path),
+			slog.String("in_index", trashed.Path), slog.String("error", err.Error()))
+		return false
+	}
+	return true
 }
 
 // purge is a delete for good left to do once its transaction is committed.
@@ -852,7 +871,10 @@ func (s *Server) unreplaceMounted(ctx context.Context, user store.User, ms space
 	// A cleanup of a failed write: it runs even when the request's session
 	// ended meanwhile, and the disk and the index move together (#352).
 	ctx = inflight.Cleanup(ctx)
+	var onDisk *space.Ref // where the disk put it back
+	var trashed space.Ref
 	err := s.withTx(ctx, func(q *store.Queries) error {
+		onDisk = nil
 		n, err := q.GetNode(ctx, id)
 		if err != nil {
 			return fmt.Errorf("get node %s: %w", id, err)
@@ -896,15 +918,24 @@ func (s *Server) unreplaceMounted(ctx context.Context, user store.User, ms space
 			return err
 		}
 		// The disk last: when it refuses, the transaction undoes the rest.
-		if _, err := ms.Restore(ctx, space.Ref{Path: n.TrashRelPath.String, Dir: n.IsDir}, dir, n.Name); err != nil {
+		trashed = space.Ref{Path: n.TrashRelPath.String, Dir: n.IsDir}
+		ref, err := ms.Restore(ctx, trashed, dir, n.Name)
+		if err != nil {
 			return diskError("restore from the trash", err)
 		}
+		onDisk = &ref
 		return nil
 	})
-	if err != nil {
-		s.logger.ErrorContext(ctx, "mounted space: the replaced file stays in the trash",
-			slog.String("node", id), slog.String("error", err.Error()))
+	if err == nil {
+		return
 	}
+	// The disk moved and the commit failed: the file goes back to the trash
+	// the index keeps it in (#112). When the disk refuses, that is logged.
+	if onDisk != nil && !s.retrashBackMounted(ctx, ms, id, *onDisk, trashed) {
+		return
+	}
+	s.logger.ErrorContext(ctx, "mounted space: the replaced file stays in the trash",
+		slog.String("node", id), slog.String("error", err.Error()))
 }
 
 // skipUnwritable turns the refusals of a mounted space that cannot be

@@ -162,6 +162,10 @@ type Space interface {
 	Trash(ctx context.Context, ref Ref, batch string) (Ref, error)
 	// Restore brings a trashed item back to dir under name.
 	Restore(ctx context.Context, trashed Ref, dir Ref, name string) (Ref, error)
+	// Retrash undoes a Restore whose index change did not commit: it moves
+	// the item at ref back to the very place trashed it came from, without
+	// replacing anything. A managed space has nothing to do.
+	Retrash(ctx context.Context, ref Ref, trashed Ref) error
 	// Delete removes an item for good (a folder with what is inside).
 	// Deleting what is already gone is not an error.
 	Delete(ctx context.Context, ref Ref) error

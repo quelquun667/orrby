@@ -1029,10 +1029,12 @@ func (s *Server) restoreNode(w http.ResponseWriter, r *http.Request) {
 	u := currentSession(r).user
 	var out nodeJSON
 	var kept int
+	var back func(context.Context)
 	// Not cancelled with the request: in a mounted space the disk may have
 	// changed already, and the index must follow it (context.WithoutCancel).
 	err := s.withTx(context.WithoutCancel(r.Context()), func(q *store.Queries) error {
 		ctx := context.WithoutCancel(r.Context())
+		back = nil
 		item, err := accessTrashItem(ctx, q, u, chi.URLParam(r, "id"))
 		if err != nil {
 			return err
@@ -1078,7 +1080,7 @@ func (s *Server) restoreNode(w http.ResponseWriter, r *http.Request) {
 		below = slices.DeleteFunc(below, func(id string) bool { _, ok := refused[id]; return ok })
 		kept = len(refused)
 		if isMounted(fa.Space) {
-			if name, err = s.restoreMounted(ctx, q, fa, n, target); err != nil {
+			if name, back, err = s.restoreMounted(ctx, q, fa, n, target); err != nil {
 				return err
 			}
 		}
@@ -1102,6 +1104,9 @@ func (s *Server) restoreNode(w http.ResponseWriter, r *http.Request) {
 		out, err = nodeWithCount(ctx, q, fa, restored)
 		return err
 	})
+	if err != nil && back != nil {
+		back(context.WithoutCancel(r.Context())) // the restore did not commit (#112)
+	}
 	if err == nil {
 		err = s.markLinked(r.Context(), u.ID, []*nodeJSON{&out})
 	}
