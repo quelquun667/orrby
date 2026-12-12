@@ -144,6 +144,9 @@ export type ReminderListName = 'todo' | 'today' | 'scheduled' | 'done';
  */
 /** The error codes of 1.9.0 (the lists and their shares). */
 export type ListsErrorCode =
+	/** 409, in someone else's list: its owner's limit, named in `details.owner` (ErrorDetails). */
+	| 'reminders_too_many'
+	| 'reminders_too_much_text'
 	| 'reminders_not_owner'
 	| 'reminders_read_only'
 	| 'reminders_too_many_lists'

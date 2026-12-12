@@ -12,8 +12,8 @@ export function errorMessage(error: unknown): string | null {
 	switch (error.code) {
 		case 'calendar_too_many': {
 			// In someone else's calendar the owner pays: the owner's name comes with the error.
-			const owner = (error.details as { owner?: unknown } | undefined)?.owner;
-			return typeof owner === 'string' && owner !== ''
+			const owner = error.details?.owner;
+			return owner !== undefined && owner !== ''
 				? m.calendars_full_owner({ owner })
 				: m.calendar_limit_count();
 		}

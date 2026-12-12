@@ -11,8 +11,8 @@ export function errorMessage(error: unknown): string | null {
 	if (!(error instanceof ApiError)) return null;
 	switch (error.code) {
 		case 'reminders_too_many': {
-			const owner = (error.details as { owner?: unknown } | undefined)?.owner;
-			return typeof owner === 'string' && owner !== ''
+			const owner = error.details?.owner;
+			return owner !== undefined && owner !== ''
 				? m.calendars_full_owner({ owner })
 				: m.reminders_limit_count();
 		}

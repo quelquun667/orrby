@@ -78,6 +78,12 @@ export interface ErrorDetails {
 	unit?: string;
 	existing?: number;
 	adding?: number;
+	/**
+	 * Only with `calendar_too_many`, `calendar_too_much_text`, `reminders_too_many` and
+	 * `reminders_too_much_text` met in someone else's calendar or list (1.9.0): the owner
+	 * who pays, sent in the error's `details`.
+	 */
+	owner?: string;
 }
 
 /** The numbers and the reason of an error body, or undefined when it has none. */
@@ -88,6 +94,11 @@ function errorDetails(error: Record<string, unknown>): ErrorDetails | undefined 
 	}
 	for (const key of ['reason', 'unit'] as const) {
 		if (typeof error[key] === 'string') details[key] = error[key];
+	}
+	const nested = error.details;
+	if (typeof nested === 'object' && nested !== null) {
+		const owner = (nested as Record<string, unknown>).owner;
+		if (typeof owner === 'string' && owner !== '') details.owner = owner;
 	}
 	return Object.keys(details).length > 0 ? details : undefined;
 }

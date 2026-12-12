@@ -95,6 +95,9 @@ export type Colour = 'teal' | 'blue' | 'green' | 'amber' | 'red' | 'violet' | 'g
 
 /** The error codes of 1.9.0 (the calendars and their shares). */
 export type CalendarsErrorCode =
+	/** 409, in someone else's calendar: its owner's limit, named in `details.owner` (ErrorDetails). */
+	| 'calendar_too_many'
+	| 'calendar_too_much_text'
 	| 'calendar_not_owner'
 	| 'calendar_read_only'
 	| 'calendar_too_many_calendars'
