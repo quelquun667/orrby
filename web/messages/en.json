@@ -4826,5 +4826,125 @@
 	"task_files_copy_quoted": "“{name}”",
 	"task_files_copy_cancelled_none": "Cancelled, nothing was copied",
 	"copy_err_quota": "This copy would go over the space’s quota. Free some room, then try again.",
-	"copy_err_disk_full": "There is not enough room left on the server’s disk."
+	"copy_err_disk_full": "There is not enough room left on the server’s disk.",
+	"calendars_mine": "My calendars",
+	"calendars_shared": "Shared with me",
+	"calendars_new": "New calendar",
+	"calendars_default_name": "Calendar",
+	"calendars_max": "50 calendars at most",
+	"calendars_shown_max": "50 calendars shown at most",
+	"calendars_menu_colour": "Colour",
+	"calendars_menu_rename": "Rename",
+	"calendars_menu_share": "Share",
+	"calendars_menu_export": "Export",
+	"calendars_menu_delete": "Delete",
+	"calendars_menu_hide": "Hide",
+	"calendars_show": "Show {name}",
+	"calendars_field": "Calendar",
+	"calendars_read_only": "Read only: shared by {owner}",
+	"calendars_delete_shared": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "“{name}” is shared with {countText} person. It will be deleted for them too.",
+				"countPlural=other": "“{name}” is shared with {countText} people. It will be deleted for them too."
+			}
+		}
+	],
+	"calendars_last": "This is your only calendar: it cannot be deleted.",
+	"calendars_full_owner": "{owner}'s calendar is full.",
+	"calendars_drawer": "Calendars",
+	"calendars_colour_calendar": "The calendar's colour",
+	"calendars_colour_for_me": "Colour (for me)",
+	"calendars_name_label": "Name",
+	"calendars_rename_title": "Rename “{name}”",
+	"calendars_load_failed": "The calendars could not be loaded.",
+	"calendars_action_failed": "The change could not be made.",
+	"calendars_export_failed": "The export failed.",
+	"calendars_deleted": "Calendar deleted",
+	"calendars_owner_line": "{owner}",
+	"lists_mine": "My lists",
+	"lists_shared": "Shared with me",
+	"lists_new": "New list",
+	"lists_default_name": "Reminders",
+	"lists_max": "50 lists at most",
+	"lists_shown_max": "50 lists shown at most",
+	"lists_field": "List",
+	"lists_read_only": "Read only: shared by {owner}",
+	"lists_delete_shared": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "“{name}” is shared with {countText} person. It will be deleted for them too.",
+				"countPlural=other": "“{name}” is shared with {countText} people. It will be deleted for them too."
+			}
+		}
+	],
+	"lists_last": "This is your only list: it cannot be deleted.",
+	"lists_drawer": "Lists",
+	"lists_all": "All lists",
+	"lists_load_failed": "The lists could not be loaded.",
+	"lists_deleted": "List deleted",
+	"share_add": "Add a person or a group",
+	"share_level_read": "Read",
+	"share_level_edit": "Edit",
+	"share_level_label": "Access of {name}",
+	"share_remove": "Remove {name}",
+	"share_disabled": "Disabled",
+	"share_directory_missing": "Missing from the directory",
+	"share_people": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} person has access",
+				"countPlural=other": "{countText} people have access"
+			}
+		}
+	],
+	"share_nobody": "Nobody but you has access",
+	"share_max": "200 people and groups at most. Use a group.",
+	"share_unknown": "This person or group no longer exists.",
+	"share_not_owner": "Only the owner can share.",
+	"share_help": "People you add see it in Orrby and on their devices. With Edit, they can also add, change and delete.",
+	"share_entries_none": "Not shared with anyone yet.",
+	"share_loading": "Loading the sharing…",
+	"share_load_failed": "The sharing could not be loaded.",
+	"share_save_failed": "The sharing could not be saved.",
+	"share_invalid": "The sharing is not valid.",
+	"share_list_label": "Who has access",
+	"users_delete_shares": [
+		{
+			"declarations": [
+				"input objects",
+				"input people",
+				"local objectsPlural = objects: plural",
+				"local objectsText = objects: number"
+			],
+			"selectors": ["objectsPlural"],
+			"match": {
+				"objectsPlural=one": "{name} shares one calendar or list with {people} people: it will be deleted for them too.",
+				"objectsPlural=other": "{name} shares {objectsText} calendars or lists with {people} people: they will be deleted for them too."
+			}
+		}
+	],
+	"collection_menu": "Options for {name}",
+	"collection_delete_title": "Delete “{name}”?",
+	"calendars_delete_plain": "The calendar and its events will be deleted.",
+	"lists_delete_plain": "The list and its reminders will be deleted.",
+	"calendars_colour_label": "Colour of {name}"
 }

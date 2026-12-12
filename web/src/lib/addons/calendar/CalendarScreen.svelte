@@ -5,22 +5,26 @@
 	import MapPinIcon from '@lucide/svelte/icons/map-pin';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import RepeatIcon from '@lucide/svelte/icons/repeat';
+	import CalendarsIcon from '@lucide/svelte/icons/calendar-days';
 	import { onDestroy, untrack } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { goto, pushState, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Sheet from '#lib/components/ui/sheet/index.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
+	import { colourOf, hexOf, shownIds } from '../shared/collections.ts';
 	import ExportButton from '../shared/ExportButton.svelte';
 	import ExportHelp from '../shared/ExportHelp.svelte';
+	import CalendarsColumn from './CalendarsColumn.svelte';
 	import EventDialog from './EventDialog.svelte';
 	import { realFiles, type CalendarFiles } from './files-port.ts';
 	import { calendarApi } from './index.ts';
-	import type { CalendarApi, CalendarEvent } from './types';
+	import type { CalendarApi, CalendarEvent, CalendarInfo } from './types';
 	import {
 		byDay,
-		COLOURS,
 		daysOf,
 		LIST_DAYS,
 		localDate,
@@ -40,6 +44,11 @@
 	 * the week, or the list of what is coming, with "Today" and the arrows to
 	 * page. A phone starts on the list. Clicking an event opens its box; a day
 	 * of the month opens its week.
+	 *
+	 * Since 1.9.0 a column at the left lists the calendars (a drawer on a phone):
+	 * mine and the ones shared with me, each shown or hidden by its box. The
+	 * events asked for are those of the calendars shown, each in the colour of
+	 * its calendar for the person unless it has its own.
 	 *
 	 * The view and the day are in the address (`?view=week&date=2026-11-23`): the
 	 * arrows and "Today" replace the entry of the history, a change of view adds
@@ -75,10 +84,19 @@
 	let anchor = $state(named.anchor);
 	let items = $state.raw<CalendarEvent[]>([]);
 	let more = $state(false);
+	let calendars = $state.raw<CalendarInfo[]>([]);
+	let calendarsKnown = false;
+	let drawer = $state(false);
 	let phase = $state<'loading' | 'ready' | 'failed'>('loading');
 	let dialogOpen = $state(false);
 	let target = $state<DialogTarget>({ kind: 'new', day: opening });
 	let turn = 0;
+
+	// The column sits at the left of a wide window; a narrow one opens it as a drawer.
+	const wide: { current: boolean } =
+		typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+			? new MediaQuery('min-width: 1024px', true)
+			: { current: true };
 
 	const today = $derived(localDate(now()));
 	const days = $derived(daysOf(view, anchor));
@@ -88,7 +106,18 @@
 		const mine = ++turn;
 		const { from, to } = windowOf(days);
 		try {
-			const answer = await api.occurrences(from, to);
+			if (!calendarsKnown) {
+				const answer = await api.calendars();
+				if (mine !== turn) return;
+				calendars = answer.calendars;
+				calendarsKnown = true;
+			}
+			const shown = shownIds(calendars);
+			// No calendar shown: nothing to ask for (an empty list would ask for them all).
+			const answer =
+				shown.length === 0
+					? { occurrences: [], more: false }
+					: await api.occurrences(from, to, shown);
 			if (mine !== turn) return;
 			items = answer.occurrences;
 			more = answer.more;
@@ -103,6 +132,12 @@
 		untrack(() => void load());
 	});
 	onDestroy(() => turn++);
+
+	/** A calendar was changed, shown, hidden or deleted: both the column and the events read again. */
+	function reload() {
+		calendarsKnown = false;
+		void load();
+	}
 
 	// An event named by the address (a link or a search) opens in its box.
 	$effect(() => {
@@ -188,8 +223,14 @@
 			: d === firstDay(o)
 				? `${localTime(new Date(o.startAt))} – ${localTime(new Date(o.endAt))}`
 				: m.calendar_continued();
+	/** The colour of an event: its own, else its calendar's for the person. */
+	const hexFor = (o: CalendarEvent) => {
+		if (o.colour) return hexOf(o.colour);
+		const calendar = calendars.find((c) => c.id === o.calendarId);
+		return hexOf(calendar ? colourOf(calendar) : 'teal');
+	};
 	const chip = (o: CalendarEvent) =>
-		`border-color: ${COLOURS[o.colour]}; background: color-mix(in srgb, ${COLOURS[o.colour]} 14%, transparent)`;
+		`border-color: ${hexFor(o)}; background: color-mix(in srgb, ${hexFor(o)} 14%, transparent)`;
 
 	const VIEWS: { id: View; label: () => string }[] = [
 		{ id: 'month', label: m.calendar_view_month },
@@ -243,6 +284,12 @@
 				</button>
 			{/each}
 		</div>
+		{#if !wide.current}
+			<Button variant="secondary" size="sm" onclick={() => (drawer = true)}>
+				<CalendarsIcon aria-hidden="true" />
+				<span>{m.calendars_drawer()}</span>
+			</Button>
+		{/if}
 		<ExportButton addon="calendar" helpId="calendar-export-help" />
 		<Button size="sm" onclick={() => create(anchor < today ? today : anchor)}>
 			<PlusIcon aria-hidden="true" />
@@ -251,211 +298,246 @@
 	</header>
 	<ExportHelp id="calendar-export-help" class="border-b px-3 py-1" />
 
-	<div class="min-h-0 flex-1 overflow-y-auto">
-		{#if phase === 'loading'}
-			<p role="status" class="p-4 text-sm text-muted-foreground">{m.calendar_loading()}</p>
-		{:else if phase === 'failed'}
-			<div class="grid place-items-center gap-2 p-4 text-center">
-				<p role="alert" class="text-sm text-destructive">{m.calendar_load_failed()}</p>
-				<Button variant="secondary" onclick={() => load()}>{m.action_retry()}</Button>
-			</div>
-		{:else if view === 'list'}
-			<div class="mx-auto grid max-w-3xl gap-4 p-3" data-slot="calendar-list">
-				{#if listDays.length === 0}
-					<p class="p-4 text-sm text-muted-foreground">
-						{m.calendar_list_empty({ days: LIST_DAYS })}
-					</p>
-				{/if}
-				{#each listDays as d (d)}
-					<section aria-label={dayLabel(d)}>
-						<h2
-							class="mb-1 text-sm font-semibold first-letter:uppercase {d === today
-								? 'text-primary-ink'
-								: 'text-muted-foreground'}"
-						>
-							{d === today ? `${m.calendar_today()} · ` : ''}{dayLabel(d)}
-						</h2>
-						<ul class="grid gap-1">
-							{#each perDay.get(d) ?? [] as o (o.id + (o.occurrence ?? ''))}
-								<li>
-									<button
-										type="button"
-										class="flex w-full items-start gap-3 rounded-md border-s-4 px-3 py-2 text-start hover:brightness-95 pointer-coarse:py-3"
-										style={chip(o)}
-										onclick={() => openEvent(o)}
-									>
-										<span
-											class="w-24 shrink-0 text-sm text-muted-foreground tabular-nums"
+	<div class="flex min-h-0 flex-1">
+		{#if wide.current}
+			<aside
+				class="w-60 shrink-0 overflow-y-auto border-e"
+				aria-label={m.calendars_drawer()}
+				data-slot="calendars-aside"
+			>
+				<CalendarsColumn items={calendars} {api} onreload={reload} />
+			</aside>
+		{/if}
+		<div class="min-h-0 min-w-0 flex-1 overflow-y-auto">
+			{#if phase === 'loading'}
+				<p role="status" class="p-4 text-sm text-muted-foreground">
+					{m.calendar_loading()}
+				</p>
+			{:else if phase === 'failed'}
+				<div class="grid place-items-center gap-2 p-4 text-center">
+					<p role="alert" class="text-sm text-destructive">{m.calendar_load_failed()}</p>
+					<Button variant="secondary" onclick={() => load()}>{m.action_retry()}</Button>
+				</div>
+			{:else if view === 'list'}
+				<div class="mx-auto grid max-w-3xl gap-4 p-3" data-slot="calendar-list">
+					{#if listDays.length === 0}
+						<p class="p-4 text-sm text-muted-foreground">
+							{m.calendar_list_empty({ days: LIST_DAYS })}
+						</p>
+					{/if}
+					{#each listDays as d (d)}
+						<section aria-label={dayLabel(d)}>
+							<h2
+								class="mb-1 text-sm font-semibold first-letter:uppercase {d ===
+								today
+									? 'text-primary-ink'
+									: 'text-muted-foreground'}"
+							>
+								{d === today ? `${m.calendar_today()} · ` : ''}{dayLabel(d)}
+							</h2>
+							<ul class="grid gap-1">
+								{#each perDay.get(d) ?? [] as o (o.id + (o.occurrence ?? ''))}
+									<li>
+										<button
+											type="button"
+											class="flex w-full items-start gap-3 rounded-md border-s-4 px-3 py-2 text-start hover:brightness-95 pointer-coarse:py-3"
+											style={chip(o)}
+											onclick={() => openEvent(o)}
 										>
-											{rangeLabel(o, d)}
-										</span>
-										<span class="min-w-0 flex-1">
-											<span class="flex items-center gap-1 font-medium">
-												<span class="truncate">
-													{shownTitle(o, m.device_untitled())}
+											<span
+												class="w-24 shrink-0 text-sm text-muted-foreground tabular-nums"
+											>
+												{rangeLabel(o, d)}
+											</span>
+											<span class="min-w-0 flex-1">
+												<span class="flex items-center gap-1 font-medium">
+													<span class="truncate">
+														{shownTitle(o, m.device_untitled())}
+													</span>
+													{#if o.repeat !== 'none'}
+														<RepeatIcon
+															class="size-3.5 shrink-0 text-muted-foreground"
+															aria-label={m.calendar_repeating()}
+														/>
+													{/if}
 												</span>
-												{#if o.repeat !== 'none'}
-													<RepeatIcon
-														class="size-3.5 shrink-0 text-muted-foreground"
-														aria-label={m.calendar_repeating()}
-													/>
+												{#if o.place}
+													<span
+														class="flex items-center gap-1 truncate text-xs text-muted-foreground"
+													>
+														<MapPinIcon
+															class="size-3"
+															aria-hidden="true"
+														/>{o.place}
+													</span>
 												{/if}
 											</span>
-											{#if o.place}
-												<span
-													class="flex items-center gap-1 truncate text-xs text-muted-foreground"
-												>
-													<MapPinIcon
-														class="size-3"
-														aria-hidden="true"
-													/>{o.place}
-												</span>
-											{/if}
-										</span>
-									</button>
-								</li>
-							{/each}
-						</ul>
-					</section>
-				{/each}
-			</div>
-		{:else}
-			<div
-				class="grid min-h-full grid-cols-7 {view === 'month'
-					? 'grid-rows-[auto_repeat(6,minmax(5.5rem,1fr))] max-md:grid-rows-[auto_repeat(6,minmax(3.25rem,1fr))]'
-					: 'grid-rows-[auto_1fr] max-md:grid-cols-1 max-md:grid-rows-none'}"
-				data-slot="calendar-{view}"
-			>
-				{#each weekdayNames as w, i (i)}
-					<div
-						class="border-b px-2 py-1 text-xs font-semibold text-muted-foreground uppercase {view ===
-						'week'
-							? 'max-md:hidden'
-							: ''}"
-					>
-						{w}
-					</div>
-				{/each}
-				{#each days as d (d)}
-					{@const list = perDay.get(d) ?? []}
-					{@const outside = view === 'month' && d.slice(0, 7) !== anchor.slice(0, 7)}
-					{@const cap = view === 'month' ? 3 : 50}
-					<div
-						role="group"
-						aria-label={fullDay(d)}
-						aria-current={d === today ? 'date' : undefined}
-						class="relative flex min-w-0 flex-col gap-0.5 border-e border-b p-1 {outside
-							? 'bg-muted/40 text-muted-foreground'
-							: ''} {view === 'week' ? 'min-h-40' : ''}"
-						data-day={d}
-					>
-						<div class="flex items-center gap-1">
-							<button
-								type="button"
-								class="grid h-7 min-w-7 place-items-center rounded-full px-1 text-sm tabular-nums hover:bg-accent {d ===
-								today
-									? 'bg-primary font-bold text-primary-foreground hover:bg-primary'
-									: ''} {view === 'month' ? 'max-md:hidden' : ''}"
-								aria-label={m.calendar_new_on({ day: dayLabel(d) })}
-								onclick={() => create(d)}
-							>
-								{Number(d.slice(8))}
-							</button>
-							{#if view === 'month'}
-								<!-- A phone: the number is text, the whole cell opens the week. -->
-								<span
-									class="grid h-6 min-w-6 place-items-center rounded-full px-1 text-xs tabular-nums md:hidden {d ===
-									today
-										? 'bg-primary font-bold text-primary-foreground'
-										: ''}"
-									aria-hidden="true"
-								>
-									{Number(d.slice(8))}
-								</span>
-							{/if}
-							{#if view === 'week'}
-								<span
-									class="text-xs text-muted-foreground first-letter:uppercase md:hidden"
-								>
-									{dayLabel(d)}
-								</span>
-							{/if}
-						</div>
-						{#if view === 'month'}
-							<button
-								type="button"
-								class="absolute inset-0 rounded-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none md:hidden"
-								data-slot="day-open"
-								aria-label={m.calendar_day_open({
-									day: fullDay(d),
-									count: list.length
-								})}
-								onclick={() => go('week', d, 'push')}
-							></button>
-							<div
-								class="flex flex-wrap items-center gap-0.5 px-0.5 md:hidden"
-								data-slot="day-dots"
-								aria-hidden="true"
-							>
-								{#each list.slice(0, 4) as o (o.id + (o.occurrence ?? ''))}
-									<span
-										class="size-1.5 rounded-full"
-										style="background: {COLOURS[o.colour]}"
-									></span>
+										</button>
+									</li>
 								{/each}
-								{#if list.length > 4}
-									<span class="text-[10px] leading-none text-muted-foreground">
-										+{list.length - 4}
-									</span>
-								{/if}
-							</div>
-						{/if}
+							</ul>
+						</section>
+					{/each}
+				</div>
+			{:else}
+				<div
+					class="grid min-h-full grid-cols-7 {view === 'month'
+						? 'grid-rows-[auto_repeat(6,minmax(5.5rem,1fr))] max-md:grid-rows-[auto_repeat(6,minmax(3.25rem,1fr))]'
+						: 'grid-rows-[auto_1fr] max-md:grid-cols-1 max-md:grid-rows-none'}"
+					data-slot="calendar-{view}"
+				>
+					{#each weekdayNames as w, i (i)}
 						<div
-							class="flex min-w-0 flex-col gap-0.5 {view === 'month'
+							class="border-b px-2 py-1 text-xs font-semibold text-muted-foreground uppercase {view ===
+							'week'
 								? 'max-md:hidden'
 								: ''}"
 						>
-							{#each list.slice(0, cap) as o (o.id + (o.occurrence ?? ''))}
+							{w}
+						</div>
+					{/each}
+					{#each days as d (d)}
+						{@const list = perDay.get(d) ?? []}
+						{@const outside = view === 'month' && d.slice(0, 7) !== anchor.slice(0, 7)}
+						{@const cap = view === 'month' ? 3 : 50}
+						<div
+							role="group"
+							aria-label={fullDay(d)}
+							aria-current={d === today ? 'date' : undefined}
+							class="relative flex min-w-0 flex-col gap-0.5 border-e border-b p-1 {outside
+								? 'bg-muted/40 text-muted-foreground'
+								: ''} {view === 'week' ? 'min-h-40' : ''}"
+							data-day={d}
+						>
+							<div class="flex items-center gap-1">
 								<button
 									type="button"
-									class="rounded flex min-w-0 items-center gap-1 border-s-[3px] px-1 py-0.5 text-start text-xs hover:brightness-95 pointer-coarse:py-1.5"
-									style={chip(o)}
-									title={`${rangeLabel(o, d)} · ${shownTitle(o, m.device_untitled())}`}
-									aria-label={m.calendar_event_label({
-										title: shownTitle(o, m.device_untitled()),
-										day: fullDay(d),
-										time: rangeLabel(o, d)
-									})}
-									onclick={() => openEvent(o)}
+									class="grid h-7 min-w-7 place-items-center rounded-full px-1 text-sm tabular-nums hover:bg-accent {d ===
+									today
+										? 'bg-primary font-bold text-primary-foreground hover:bg-primary'
+										: ''} {view === 'month' ? 'max-md:hidden' : ''}"
+									aria-label={m.calendar_new_on({ day: dayLabel(d) })}
+									onclick={() => create(d)}
 								>
-									{#if !o.allDay}
-										<span class="shrink-0 text-muted-foreground tabular-nums">
-											{timeLabel(o, d)}
+									{Number(d.slice(8))}
+								</button>
+								{#if view === 'month'}
+									<!-- A phone: the number is text, the whole cell opens the week. -->
+									<span
+										class="grid h-6 min-w-6 place-items-center rounded-full px-1 text-xs tabular-nums md:hidden {d ===
+										today
+											? 'bg-primary font-bold text-primary-foreground'
+											: ''}"
+										aria-hidden="true"
+									>
+										{Number(d.slice(8))}
+									</span>
+								{/if}
+								{#if view === 'week'}
+									<span
+										class="text-xs text-muted-foreground first-letter:uppercase md:hidden"
+									>
+										{dayLabel(d)}
+									</span>
+								{/if}
+							</div>
+							{#if view === 'month'}
+								<button
+									type="button"
+									class="absolute inset-0 rounded-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none md:hidden"
+									data-slot="day-open"
+									aria-label={m.calendar_day_open({
+										day: fullDay(d),
+										count: list.length
+									})}
+									onclick={() => go('week', d, 'push')}
+								></button>
+								<div
+									class="flex flex-wrap items-center gap-0.5 px-0.5 md:hidden"
+									data-slot="day-dots"
+									aria-hidden="true"
+								>
+									{#each list.slice(0, 4) as o (o.id + (o.occurrence ?? ''))}
+										<span
+											class="size-1.5 rounded-full"
+											style="background: {hexFor(o)}"
+										></span>
+									{/each}
+									{#if list.length > 4}
+										<span
+											class="text-[10px] leading-none text-muted-foreground"
+										>
+											+{list.length - 4}
 										</span>
 									{/if}
-									<span class="truncate font-medium">
-										{shownTitle(o, m.device_untitled())}
-									</span>
-								</button>
-							{/each}
-							{#if list.length > cap}
-								<button
-									type="button"
-									class="px-1 text-start text-xs text-muted-foreground hover:underline"
-									onclick={() => go('week', d, 'push')}
-								>
-									{m.calendar_more_on_day({ count: list.length - cap })}
-								</button>
+								</div>
 							{/if}
+							<div
+								class="flex min-w-0 flex-col gap-0.5 {view === 'month'
+									? 'max-md:hidden'
+									: ''}"
+							>
+								{#each list.slice(0, cap) as o (o.id + (o.occurrence ?? ''))}
+									<button
+										type="button"
+										class="rounded flex min-w-0 items-center gap-1 border-s-[3px] px-1 py-0.5 text-start text-xs hover:brightness-95 pointer-coarse:py-1.5"
+										style={chip(o)}
+										title={`${rangeLabel(o, d)} · ${shownTitle(o, m.device_untitled())}`}
+										aria-label={m.calendar_event_label({
+											title: shownTitle(o, m.device_untitled()),
+											day: fullDay(d),
+											time: rangeLabel(o, d)
+										})}
+										onclick={() => openEvent(o)}
+									>
+										{#if !o.allDay}
+											<span
+												class="shrink-0 text-muted-foreground tabular-nums"
+											>
+												{timeLabel(o, d)}
+											</span>
+										{/if}
+										<span class="truncate font-medium">
+											{shownTitle(o, m.device_untitled())}
+										</span>
+									</button>
+								{/each}
+								{#if list.length > cap}
+									<button
+										type="button"
+										class="px-1 text-start text-xs text-muted-foreground hover:underline"
+										onclick={() => go('week', d, 'push')}
+									>
+										{m.calendar_more_on_day({ count: list.length - cap })}
+									</button>
+								{/if}
+							</div>
 						</div>
-					</div>
-				{/each}
-			</div>
-		{/if}
-		{#if more}
-			<p class="p-2 text-xs text-muted-foreground">{m.calendar_more()}</p>
-		{/if}
+					{/each}
+				</div>
+			{/if}
+			{#if more}
+				<p class="p-2 text-xs text-muted-foreground">{m.calendar_more()}</p>
+			{/if}
+		</div>
 	</div>
 </div>
 
-<EventDialog bind:open={dialogOpen} {target} {api} {files} {now} onchanged={() => load()} />
+{#if !wide.current}
+	<Sheet.Root bind:open={drawer}>
+		<Sheet.Content side="left" data-slot="calendars-drawer">
+			<Sheet.Title class="sr-only">{m.calendars_drawer()}</Sheet.Title>
+			<CalendarsColumn items={calendars} {api} onreload={reload} />
+		</Sheet.Content>
+	</Sheet.Root>
+{/if}
+
+<EventDialog
+	bind:open={dialogOpen}
+	{target}
+	{api}
+	{files}
+	{now}
+	{calendars}
+	onchanged={() => load()}
+/>

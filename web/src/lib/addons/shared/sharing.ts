@@ -47,3 +47,12 @@ export const MAX_SHARE_ENTRIES = 200;
  * `invalid`, `self`), `users` (`unknown`), `groups` (`unknown`).
  */
 export type ShareValidationField = 'entries' | 'users' | 'groups';
+
+/** The query of GET .../shares/preview: the ids of a draft, one parameter each. */
+export function previewQuery(user: number[], group: number[]): string {
+	const params = new URLSearchParams();
+	for (const id of user) params.append('user', String(id));
+	for (const id of group) params.append('group', String(id));
+	const text = params.toString();
+	return text ? `?${text}` : '';
+}

@@ -3,24 +3,35 @@
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import RepeatIcon from '@lucide/svelte/icons/repeat';
+	import ListsIcon from '@lucide/svelte/icons/list';
 	import { onDestroy, onMount } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { toast } from 'svelte-sonner';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { refreshBadges } from '#lib/addons/badges.svelte.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Sheet from '#lib/components/ui/sheet/index.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
+	import { shownIds } from '../shared/collections.ts';
 	import ExportButton from '../shared/ExportButton.svelte';
 	import ExportHelp from '../shared/ExportHelp.svelte';
 	import { errorMessage } from './errors.ts';
 	import { realFiles, type RemindersFiles } from './files-port.ts';
 	import { remindersApi } from './index.ts';
+	import ListsColumn from './ListsColumn.svelte';
 	import NewReminderDialog from './NewReminderDialog.svelte';
 	import ReminderDetail from './ReminderDetail.svelte';
-	import type { Reminder, ReminderListName, RemindersApi, ReminderSummary } from './types';
+	import type {
+		Reminder,
+		ReminderListInfo,
+		ReminderListName,
+		RemindersApi,
+		ReminderSummary
+	} from './types';
 	import {
 		browserZone,
 		endOfDay,
@@ -36,6 +47,10 @@
 	 * `/a/reminders/<id>`: the lists (To do, Today, Scheduled, Done) and the
 	 * reminders on the left, the open reminder on the right; on a phone one of
 	 * the two fills the screen. The open reminder is the address.
+	 *
+	 * Since 1.9.0 a column of lists (mine and shared with me, shown or hidden by
+	 * a box) sits at the left of a wide window, or opens as a drawer; clicking a
+	 * list shows only its reminders, and the four views above gather the lists shown.
 	 *
 	 * Keyboard: Tab reaches the lists, the search, the sort and the rows;
 	 * in the rows ArrowUp and ArrowDown move between reminders, Home and End
@@ -75,6 +90,15 @@
 	let phase = $state<'loading' | 'ready' | 'failed'>('loading');
 	let counts = $state.raw<ReminderSummary | null>(null);
 	let creating = $state(false);
+	let lists = $state.raw<ReminderListInfo[]>([]);
+	let listsKnown = false;
+	/** The one list the person looks at; null: every list shown. */
+	let activeList = $state<string | null>(null);
+	let drawer = $state(false);
+	const wide: { current: boolean } =
+		typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+			? new MediaQuery('min-width: 1024px', true)
+			: { current: true };
 	let turn = 0;
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let rowsEl = $state<HTMLElement | null>(null);
@@ -84,9 +108,26 @@
 		const until = endOfDay(now());
 		try {
 			const q = query.trim();
-			const answer = q
-				? await api.searchReminders(q.slice(0, 200), 100)
-				: await api.listReminders({ list, sort: list === 'done' ? 'done' : sort, until });
+			if (!listsKnown) {
+				const known = await api.lists();
+				if (mine !== turn) return;
+				lists = known.lists;
+				listsKnown = true;
+				// The list looked at was deleted or is gone: back to every list shown.
+				if (activeList !== null && !lists.some((l) => l.id === activeList))
+					activeList = null;
+			}
+			const answer =
+				shownIds(lists).length === 0
+					? { reminders: [], more: false }
+					: q
+						? await api.searchReminders(q.slice(0, 200), 100)
+						: await api.listReminders({
+								list,
+								sort: list === 'done' ? 'done' : sort,
+								until,
+								...(activeList !== null ? { listId: activeList } : {})
+							});
 			if (mine !== turn) return;
 			items = answer.reminders;
 			more = answer.more;
@@ -107,6 +148,18 @@
 		turn++;
 		if (timer !== null) clearTimeout(timer);
 	});
+
+	/** A list was changed, shown, hidden or deleted: the column and the reminders read again. */
+	function reload() {
+		listsKnown = false;
+		void load();
+	}
+
+	function pickList(id: string | null) {
+		activeList = id;
+		drawer = false;
+		void load();
+	}
 
 	function choose(next: ReminderListName) {
 		list = next;
@@ -190,6 +243,21 @@
 </svelte:head>
 
 <div class="flex min-h-0 min-w-0 flex-1" data-slot="reminders">
+	{#if wide.current}
+		<aside
+			class="w-56 shrink-0 overflow-y-auto border-e max-md:hidden"
+			aria-label={m.lists_drawer()}
+			data-slot="lists-aside"
+		>
+			<ListsColumn
+				items={lists}
+				{api}
+				selected={activeList}
+				onselect={pickList}
+				onreload={reload}
+			/>
+		</aside>
+	{/if}
 	<aside
 		class="flex min-h-0 w-full flex-col md:w-96 md:shrink-0 md:border-e {selectedId
 			? 'max-md:hidden'
@@ -199,6 +267,12 @@
 		<div class="grid gap-2 border-b p-3">
 			<div class="flex items-center gap-2">
 				<h1 class="flex-1 text-lg font-bold">{m.reminders_title()}</h1>
+				{#if !wide.current}
+					<Button variant="secondary" size="sm" onclick={() => (drawer = true)}>
+						<ListsIcon aria-hidden="true" />
+						<span class="max-sm:sr-only">{m.lists_drawer()}</span>
+					</Button>
+				{/if}
 				<ExportButton addon="reminders" helpId="reminders-export-help" />
 				<Button size="sm" onclick={() => (creating = true)}>
 					<PlusIcon aria-hidden="true" />
@@ -385,6 +459,7 @@
 					{api}
 					{files}
 					{now}
+					{lists}
 					onchanged={() => load()}
 					onclose={() => navigate('')}
 				/>
@@ -397,10 +472,27 @@
 	</section>
 </div>
 
+{#if !wide.current}
+	<Sheet.Root bind:open={drawer}>
+		<Sheet.Content side="left" data-slot="lists-drawer">
+			<Sheet.Title class="sr-only">{m.lists_drawer()}</Sheet.Title>
+			<ListsColumn
+				items={lists}
+				{api}
+				selected={activeList}
+				onselect={pickList}
+				onreload={reload}
+			/>
+		</Sheet.Content>
+	</Sheet.Root>
+{/if}
+
 <NewReminderDialog
 	bind:open={creating}
 	{api}
 	{now}
+	{lists}
+	preferredList={activeList}
 	oncreated={(r) => {
 		void load();
 		navigate(r.id);

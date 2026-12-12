@@ -10,8 +10,18 @@ import { ruleFieldsMessage } from '../shared/repeat.ts';
 export function errorMessage(error: unknown): string | null {
 	if (!(error instanceof ApiError)) return null;
 	switch (error.code) {
-		case 'reminders_too_many':
-			return m.reminders_limit_count();
+		case 'reminders_too_many': {
+			const owner = (error.details as { owner?: unknown } | undefined)?.owner;
+			return typeof owner === 'string' && owner !== ''
+				? m.calendars_full_owner({ owner })
+				: m.reminders_limit_count();
+		}
+		case 'reminders_too_many_lists':
+			return m.lists_max();
+		case 'reminders_list_last':
+			return m.lists_last();
+		case 'reminders_too_many_shown':
+			return m.lists_shown_max();
 		case 'reminders_too_much_text':
 			return m.reminders_limit_text();
 		case 'reminders_disk_full':
@@ -29,6 +39,19 @@ export function errorMessage(error: unknown): string | null {
 			if (fields.repeat === 'needs_date') return m.reminders_error_needs_date();
 			return ruleFieldsMessage(fields) ?? m.reminders_error_invalid();
 		}
+		default:
+			return null;
+	}
+}
+
+/** The words for an error of the column of lists (ceilings, the last list), or null. */
+export function listErrorText(error: unknown): string | null {
+	if (!(error instanceof ApiError)) return null;
+	switch (error.code) {
+		case 'reminders_too_many_lists':
+		case 'reminders_list_last':
+		case 'reminders_too_many_shown':
+			return errorMessage(error);
 		default:
 			return null;
 	}

@@ -52,7 +52,8 @@
 					? await api.listReminders({ list: 'todo', sort: 'due', limit: 50 })
 					: await api.searchReminders(q.trim().slice(0, 200), 30);
 			if (mine !== turn) return;
-			rows = answer.reminders;
+			// Only the owner's reminders can be linked (1.9.0): one of a shared list is refused.
+			rows = answer.reminders.filter((r) => r.level === 'owner');
 			phase = 'ready';
 		} catch {
 			if (mine === turn) phase = 'failed';

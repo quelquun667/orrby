@@ -449,6 +449,7 @@ export function createHttpApi(
 				`/admin/addons/${encodeURIComponent(id)}/access/preview?${accessQuery(body)}`
 			),
 		userAddons: (userId) => request('GET', `/admin/users/${userId}/addons`),
+		userShares: (userId) => request('GET', `/admin/users/${userId}/shares`),
 		search: (q, { signal, ...options } = {}) =>
 			request('GET', `/search${query({ q, ...options })}`, undefined, {}, signal),
 		listFavorites: () => request('GET', '/favorites'),
