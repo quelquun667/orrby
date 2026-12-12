@@ -24,9 +24,9 @@ func Token(kind, gen, epoch string, seq int64) string {
 	return tokenPrefix + kind + ":" + gen + "." + epoch + ":" + strconv.FormatInt(seq, 10)
 }
 
-// ParseToken reads a token Token wrote, and only that form: a kind of
-// lower-case letters, gen and epoch of 8 hexadecimal digits, a seq without
-// sign or leading zero.
+// ParseToken reads a token Token wrote, and only that form: a collection
+// key (collectionWord: "events", "reminders", "e-<id>", "t-<id>"), gen and
+// epoch of 8 hexadecimal digits, a seq without sign or leading zero.
 func ParseToken(tok string) (kind, gen, epoch string, seq int64, ok bool) {
 	if len(tok) > 128 || !strings.HasPrefix(tok, tokenPrefix) {
 		return "", "", "", 0, false
@@ -34,7 +34,7 @@ func ParseToken(tok string) (kind, gen, epoch string, seq int64, ok bool) {
 	kind, rest, ok1 := strings.Cut(tok[len(tokenPrefix):], ":")
 	ge, s, ok2 := strings.Cut(rest, ":")
 	gen, epoch, ok3 := strings.Cut(ge, ".")
-	if !ok1 || !ok2 || !ok3 || !lowerWord(kind) || !hex8(gen) || !hex8(epoch) {
+	if !ok1 || !ok2 || !ok3 || !collectionWord(kind) || !hex8(gen) || !hex8(epoch) {
 		return "", "", "", 0, false
 	}
 	n, err := strconv.ParseInt(s, 10, 64)
@@ -44,12 +44,16 @@ func ParseToken(tok string) (kind, gen, epoch string, seq int64, ok bool) {
 	return kind, gen, epoch, n, true
 }
 
-func lowerWord(s string) bool {
-	if s == "" || len(s) > 32 {
+// collectionWord is the key of a collection in a token: a lower-case
+// letter, then 0 to 31 of a-z, 0-9 and "-" (1.9.0: "e-123" next to
+// "events"). The tokens of before, "events" and "reminders", stay valid.
+func collectionWord(s string) bool {
+	if s == "" || len(s) > 32 || s[0] < 'a' || s[0] > 'z' {
 		return false
 	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < 'a' || s[i] > 'z' {
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
 			return false
 		}
 	}
