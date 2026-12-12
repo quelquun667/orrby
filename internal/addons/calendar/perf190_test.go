@@ -184,3 +184,28 @@ func TestWindowSameAnswer(t *testing.T) {
 		}
 	}
 }
+
+// TestWindowAllDayFirst: in the merge of the series, an occurrence over
+// the whole day comes before a timed one that starts at the same moment,
+// whatever their titles.
+func TestWindowAllDayFirst(t *testing.T) {
+	api, db := seedWindow(t, windowSeed{cals: 1, perCal: 1})
+	day := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO a_calendar_events (id, owner_id, calendar_id, title, title_key,
+			colour, text_bytes, all_day, start_local, end_local, tz, start_at, end_at, repeat, anchor_day, anchor_month,
+			created_at, updated_at)
+		SELECT 900001, 2, id, 'A timed', 'a timed', 'teal', 7, 0, '2026-11-02T00:00', '2026-11-02T01:00', 'UTC', ?, ?,
+			'daily', 2, 11, 0, 0 FROM a_calendar_calendars
+		UNION ALL SELECT 900002, 2, id, 'B all day', 'b all day', 'teal', 9, 1, '2026-11-02T00:00', '2026-11-03T00:00', 'UTC',
+			?, ?, 'daily', 2, 11, 0, 0 FROM a_calendar_calendars`,
+		day.UnixMilli(), day.Add(time.Hour).UnixMilli(), day.UnixMilli(), day.Add(24*time.Hour).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	api.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+		"/occurrences?from=2026-11-03T00:00:00Z&to=2026-11-05T00:00:00Z&limit=10", nil))
+	b, a := strings.Index(rec.Body.String(), `"B all day"`), strings.Index(rec.Body.String(), `"A timed"`)
+	if rec.Code != http.StatusOK || b < 0 || a < 0 || b > a {
+		t.Fatalf("window = %d %.600s", rec.Code, rec.Body)
+	}
+}
