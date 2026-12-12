@@ -130,7 +130,7 @@ describe('no request before Save', () => {
 		button(dialog, m.action_save())!.click();
 		await settle();
 		expect(ops.save).toHaveBeenCalledTimes(1);
-		expect(ops.save.mock.calls[0][0]).toEqual({
+		expect(vi.mocked(ops.save).mock.calls[0][0]).toEqual({
 			entries: [
 				{ kind: 'user', id: 3, level: 'read' },
 				{ kind: 'user', id: 9, level: 'read' }
