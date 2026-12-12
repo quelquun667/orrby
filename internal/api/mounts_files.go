@@ -421,10 +421,15 @@ func (s *Server) mkdirMounted(ctx context.Context, q *store.Queries, fa folderAc
 // placeMounted renames or moves a node of a mounted space on the disk, then
 // gives it and everything under it their new paths in the index. to is the
 // folder it ends in.
-func (s *Server) placeMounted(ctx context.Context, q *store.Queries, na nodeAccess, to folderAccess, name string, moved bool) error {
+//
+// The disk does not roll back with the transaction (#105): placeMounted
+// returns what moves the item back, for the caller to run when the
+// transaction does not commit. When the index refuses here, it moves the
+// item back itself before it returns the error.
+func (s *Server) placeMounted(ctx context.Context, q *store.Queries, na nodeAccess, to folderAccess, name string, moved bool) (func(context.Context), error) {
 	ms, err := s.checkPlaceMounted(ctx, q, na, to, name)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var ref space.Ref
 	if moved {
@@ -433,14 +438,30 @@ func (s *Server) placeMounted(ctx context.Context, q *store.Queries, na nodeAcce
 		ref, err = ms.Rename(ctx, nodeRef(na.Node), name)
 	}
 	if err != nil {
-		return diskError("move on the disk", err)
+		return nil, diskError("move on the disk", err)
 	}
+	back := func(ctx context.Context) { s.placeBackMounted(ctx, ms, na, ref) }
 	_, err = q.MoveMountedPaths(ctx, store.MoveMountedPathsParams{
 		NewRel: sql.NullString{String: ref.Path, Valid: true}, OldRel: na.Node.RelPath.String, SpaceID: na.Node.SpaceID})
 	if err != nil {
-		return fmt.Errorf("move the paths under %s: %w", na.Node.ID, err)
+		back(ctx)
+		return nil, fmt.Errorf("move the paths under %s: %w", na.Node.ID, err)
 	}
-	return nil
+	return back, nil
+}
+
+// placeBackMounted moves back on the disk an item placeMounted put at ref,
+// once the index has not followed (#105): to the folder it was in, under its
+// name, which the index still gives it. Like every move on the disk it
+// replaces nothing. When it fails, the log says where the item is now and
+// where the index has it; the next scan of the space finds it at its new
+// place.
+func (s *Server) placeBackMounted(ctx context.Context, ms space.Space, na nodeAccess, ref space.Ref) {
+	if _, err := ms.Move(ctx, ref, dirRef(na.Parent.Folder), na.Node.Name); err != nil {
+		s.logger.ErrorContext(ctx, "mounted space: a move the index did not record stays on the disk",
+			slog.String("node", na.Node.ID), slog.String("on_disk", ref.Path),
+			slog.String("in_index", na.Node.RelPath.String), slog.String("error", err.Error()))
+	}
 }
 
 // checkPlaceMounted checks, before anything moves, what placeMounted would
@@ -463,22 +484,43 @@ func (s *Server) checkPlaceMounted(ctx context.Context, q *store.Queries, na nod
 
 // trashMounted moves a node of a mounted space into its .trash folder, and
 // records where the batch now sits. Run after setDeletedAt stamped batch.
-func (s *Server) trashMounted(ctx context.Context, q *store.Queries, na nodeAccess, batch string) error {
+//
+// The disk does not roll back with the transaction (#105, #111):
+// trashMounted returns what brings the item back from .trash, for the
+// caller to run when the transaction does not commit. When the index
+// refuses here, it brings the item back itself before it returns the error.
+func (s *Server) trashMounted(ctx context.Context, q *store.Queries, na nodeAccess, batch string) (func(context.Context), error) {
 	ms, err := s.mountFor(na.Parent.Space, na.Level, access.Modify)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ref, err := ms.Trash(ctx, nodeRef(na.Node), batch)
 	if err != nil {
-		return diskError("move to the trash", err)
+		return nil, diskError("move to the trash", err)
 	}
+	back := func(ctx context.Context) { s.untrashBackMounted(ctx, ms, na, ref) }
 	_, err = q.TrashMountedPaths(ctx, store.TrashMountedPathsParams{
 		TrashRel: sql.NullString{String: ref.Path, Valid: true}, OldRel: na.Node.RelPath.String,
 		SpaceID: na.Node.SpaceID, TrashBatch: sql.NullString{String: batch, Valid: true}})
 	if err != nil {
-		return fmt.Errorf("record the trash paths of %s: %w", na.Node.ID, err)
+		back(ctx)
+		return nil, fmt.Errorf("record the trash paths of %s: %w", na.Node.ID, err)
 	}
-	return nil
+	return back, nil
+}
+
+// untrashBackMounted brings back from .trash on the disk an item
+// trashMounted put at trashed, once the index has not followed: to the
+// folder it was in, under its name, which the index still gives it. Like
+// every move on the disk it replaces nothing. When it fails, the log says
+// where the item is now and where the index has it; the next scan of the
+// space, which does not look into .trash, forgets it.
+func (s *Server) untrashBackMounted(ctx context.Context, ms space.Space, na nodeAccess, trashed space.Ref) {
+	if _, err := ms.Restore(ctx, trashed, dirRef(na.Parent.Folder), na.Node.Name); err != nil {
+		s.logger.ErrorContext(ctx, "mounted space: a trash the index did not record stays on the disk",
+			slog.String("node", na.Node.ID), slog.String("on_disk", trashed.Path),
+			slog.String("in_index", na.Node.RelPath.String), slog.String("error", err.Error()))
+	}
 }
 
 // restoreMounted brings a trashed node of a mounted space back into the
@@ -763,7 +805,9 @@ func (s *Server) replaceMounted(ctx context.Context, user store.User, ms space.S
 	}
 	ctx = context.WithoutCancel(ctx) // the disk and the index move together
 	replaced := ""
+	var back func(context.Context) // brings the old file back when the trash does not commit
 	err := s.withTx(ctx, func(q *store.Queries) error {
+		replaced, back = "", nil
 		na, mode, err := replaceFor(ctx, q, user, target)
 		if err != nil || mode == replaceNothing {
 			return err
@@ -775,12 +819,15 @@ func (s *Server) replaceMounted(ctx context.Context, user store.User, ms space.S
 		if err != nil {
 			return err
 		}
-		if err := s.trashMounted(ctx, q, na, batch); err != nil {
+		if back, err = s.trashMounted(ctx, q, na, batch); err != nil {
 			return err
 		}
 		replaced = na.Node.ID
 		return recordEvent(ctx, q, nodeEvent{Node: na.Node, Type: "delete", UserID: user.ID, At: now})
 	})
+	if err != nil && back != nil {
+		back(ctx)
+	}
 	if err != nil || replaced == "" {
 		return ref, written, "", err
 	}

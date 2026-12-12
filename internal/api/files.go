@@ -709,11 +709,15 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 	// space whose disk refused it and kept the replaced item in its trash).
 	replaced := false
 	var failed error
+	// In a mounted space the disk does not roll back with the transaction
+	// (#105): back moves the item back, untrash brings back the item a
+	// "replace" sent to .trash, in that order, when it does not commit.
+	var back, untrash func(context.Context)
 	// Not cancelled with the request: in a mounted space the disk may have
 	// changed already, and the index must follow it (context.WithoutCancel).
 	err := s.withTx(context.WithoutCancel(r.Context()), func(q *store.Queries) error {
 		ctx := context.WithoutCancel(r.Context())
-		replaced, failed = false, nil
+		replaced, failed, back, untrash = false, nil, nil, nil
 		na, err := accessNode(ctx, q, u, chi.URLParam(r, "id"))
 		if err != nil {
 			return err
@@ -787,19 +791,23 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if there != nil {
-				if err := s.trashLive(ctx, q, *there, u.ID, now); err != nil {
+				if untrash, err = s.trashLive(ctx, q, *there, u.ID, now); err != nil {
 					return err
 				}
 				replaced = true
 			}
 			if mounted {
-				if err := s.placeMounted(ctx, q, na, in, name, moved); err != nil {
+				if back, err = s.placeMounted(ctx, q, na, in, name, moved); err != nil {
+					// Nothing moved on the disk (placeMounted moved it back);
+					// untrashMounted brings the replaced item back now.
 					if there != nil && !s.untrashMounted(ctx, q, *there) {
 						// The replaced item stays in the trash, on the disk
-						// as in the index; the move does not happen.
+						// as in the index; the move does not happen. untrash
+						// stays: it tries again if this does not commit.
 						failed = err
 						return nil
 					}
+					untrash = nil
 					return err
 				}
 			}
@@ -826,6 +834,15 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 		out, err = nodeWithCount(ctx, q, in, n)
 		return err
 	})
+	if err != nil {
+		ctx := context.WithoutCancel(r.Context())
+		if back != nil {
+			back(ctx)
+		}
+		if untrash != nil {
+			untrash(ctx)
+		}
+	}
 	if err == nil && replaced {
 		s.storageMemo.forget(u.ID) // after the commit, as trashNode does
 	}
@@ -873,10 +890,14 @@ func checkTarget(ctx context.Context, q *store.Queries, u store.User, n store.No
 
 func (s *Server) trashNode(w http.ResponseWriter, r *http.Request) {
 	u := currentSession(r).user
+	// In a mounted space the disk does not roll back with the transaction
+	// (#111): back brings the item back from .trash when it does not commit.
+	var back func(context.Context)
 	// Not cancelled with the request: in a mounted space the disk may have
 	// changed already, and the index must follow it (context.WithoutCancel).
 	err := s.withTx(context.WithoutCancel(r.Context()), func(q *store.Queries) error {
 		ctx := context.WithoutCancel(r.Context())
+		back = nil
 		na, err := accessNode(ctx, q, u, chi.URLParam(r, "id"))
 		if err != nil {
 			return err
@@ -884,9 +905,13 @@ func (s *Server) trashNode(w http.ResponseWriter, r *http.Request) {
 		if err := canChangeNode(na); err != nil {
 			return err
 		}
-		return s.trashLive(ctx, q, na, u.ID, s.now())
+		back, err = s.trashLive(ctx, q, na, u.ID, s.now())
+		return err
 	})
 	if err != nil {
+		if back != nil {
+			back(context.WithoutCancel(r.Context()))
+		}
 		s.writeTxError(w, r, err)
 		return
 	}
@@ -897,11 +922,15 @@ func (s *Server) trashNode(w http.ResponseWriter, r *http.Request) {
 // trashLive puts a live node and every live node under it in the trash as
 // one batch, in the caller's transaction, once liveSubtree has checked that
 // the caller may change each of them: DELETE /nodes/{id}, and "replace" in a
-// move (replaceTarget). The caller checked canChangeNode.
-func (s *Server) trashLive(ctx context.Context, q *store.Queries, na nodeAccess, userID int64, now time.Time) error {
+// move (replaceTarget) or a copy. The caller checked canChangeNode.
+//
+// In a mounted space it returns what brings the item back from .trash on
+// the disk, for the caller to run when its transaction does not commit
+// (#111); when a step of its own fails after the disk, it runs it itself.
+func (s *Server) trashLive(ctx context.Context, q *store.Queries, na nodeAccess, userID int64, now time.Time) (func(context.Context), error) {
 	sub, _, err := liveSubtree(ctx, q, na)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ids := make([]string, len(sub))
 	for i, n := range sub {
@@ -911,14 +940,21 @@ func (s *Server) trashLive(ctx context.Context, q *store.Queries, na nodeAccess,
 	err = setDeletedAt(ctx, q, ids, sql.NullInt64{Int64: now.Unix(), Valid: true},
 		sql.NullString{String: batch, Valid: true})
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var back func(context.Context)
 	if isMounted(na.Parent.Space) {
-		if err := s.trashMounted(ctx, q, na, batch); err != nil {
-			return err
+		if back, err = s.trashMounted(ctx, q, na, batch); err != nil {
+			return nil, err
 		}
 	}
-	return recordEvent(ctx, q, nodeEvent{Node: na.Node, Type: "delete", UserID: userID, At: now})
+	if err := recordEvent(ctx, q, nodeEvent{Node: na.Node, Type: "delete", UserID: userID, At: now}); err != nil {
+		if back != nil {
+			back(ctx)
+		}
+		return nil, err
+	}
+	return back, nil
 }
 
 // liveSubtree returns a live node and the live nodes under it, parents

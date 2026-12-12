@@ -547,7 +547,7 @@ func (r *copyRun) commit(ctx context.Context, tx *sql.Tx, q *store.Queries, part
 			// A replace made now, in the last transaction (never before:
 			// a copy cancelled or failed leaves the item there).
 			if top.choice == moveReplace && last {
-				replaced, err := r.replace(ctx, q, u, fa, top, now)
+				replaced, _, err := r.replace(ctx, q, u, fa, top, now) // managed: no disk to bring back
 				if err != nil {
 					return res, err
 				}
@@ -642,7 +642,7 @@ func (r *copyRun) replaceLate(ctx context.Context, tx *sql.Tx, q *store.Queries,
 		if _, fresh := res.made[i]; fresh {
 			continue // made in this transaction: replaced already
 		}
-		replaced, err := r.replace(ctx, q, u, fa, top, now)
+		replaced, _, err := r.replace(ctx, q, u, fa, top, now) // managed: no disk to bring back
 		if err != nil || !replaced {
 			return err
 		}
@@ -662,19 +662,24 @@ func (r *copyRun) replaceLate(ctx context.Context, tx *sql.Tx, q *store.Queries,
 
 // replace puts in the trash the item a "replace" takes the place of, read
 // again now: when the name is free or another item holds it, nothing is
-// trashed (the copy keeps a free name).
-func (r *copyRun) replace(ctx context.Context, q *store.Queries, u store.User, fa folderAccess, top *copyTop, now time.Time) (bool, error) {
+// trashed (the copy keeps a free name). In a mounted space it also returns
+// what brings the item back from .trash on the disk, for the caller to run
+// when the transaction does not commit (trashLive).
+func (r *copyRun) replace(ctx context.Context, q *store.Queries, u store.User, fa folderAccess, top *copyTop,
+	now time.Time,
+) (bool, func(context.Context), error) {
 	there, ok, err := takenBy(ctx, q, fa, top.src.Node.Name)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if !ok || there.Node.ID != top.there.Node.ID {
-		return false, nil
+		return false, nil, nil
 	}
 	if err := canChangeNode(there); err != nil {
-		return false, err
+		return false, nil, err
 	}
-	return true, r.s.trashLive(ctx, q, there, u.ID, now)
+	back, err := r.s.trashLive(ctx, q, there, u.ID, now)
+	return err == nil, back, err
 }
 
 // nullUser is a user id for a nullable column.
@@ -874,12 +879,16 @@ func (r *copyRun) toMounted(ctx context.Context) error {
 		}
 		replaced := false
 		if top.choice == moveReplace {
+			var back func(context.Context)
 			err := r.s.withTx(ctx, func(q *store.Queries) error {
 				var e error
-				replaced, e = r.replace(ctx, q, r.user, r.plan.target, top, r.s.now())
+				replaced, back, e = r.replace(ctx, q, r.user, r.plan.target, top, r.s.now())
 				return e
 			})
 			if err != nil {
+				if back != nil {
+					back(context.WithoutCancel(ctx)) // the trash did not commit (#111)
+				}
 				return err
 			}
 			if replaced {
