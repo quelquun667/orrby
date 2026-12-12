@@ -15,6 +15,8 @@ function reminder(id: string, due: Date | null, done = false): Reminder {
 		repeat: 'none',
 		done,
 		doneAt: null,
+		listId: 'l1',
+		level: 'owner',
 		created: now.toISOString(),
 		updated: now.toISOString()
 	};
