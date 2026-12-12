@@ -122,10 +122,10 @@ func TestParsePath(t *testing.T) {
 		"/calendars/7/events/A b.ics": {kind: targetItem, owner: 7, key: "events", name: "A b.ics"},
 		"/calendars/7/events/x":       {kind: targetItem, owner: 7, key: "events", name: "x"},
 		// 1.9.0: every other calendar and list, one's own or shared.
-		"/calendars/7/e-1/":                  {kind: targetCollection, owner: 7, key: "e-1"},
-		"/calendars/7/t-9007199254740991":    {kind: targetCollection, owner: 7, key: "t-9007199254740991"},
-		"/calendars/7/e-123/a.ics":           {kind: targetItem, owner: 7, key: "e-123", name: "a.ics"},
-		"/principals/9007199254740991/":      {kind: targetPrincipal, owner: 9007199254740991},
+		"/calendars/7/e-1/":               {kind: targetCollection, owner: 7, key: "e-1"},
+		"/calendars/7/t-9007199254740991": {kind: targetCollection, owner: 7, key: "t-9007199254740991"},
+		"/calendars/7/e-123/a.ics":        {kind: targetItem, owner: 7, key: "e-123", name: "a.ics"},
+		"/principals/9007199254740991/":   {kind: targetPrincipal, owner: 9007199254740991},
 	} {
 		if got, err := parsePath(p); err != nil || got != want {
 			t.Errorf("parsePath(%q) = %+v %v, want %+v", p, got, err, want)

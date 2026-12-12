@@ -26,7 +26,6 @@ import (
 	"time"
 
 	"github.com/quelquun667/orrby/internal/addon"
-	"github.com/quelquun667/orrby/internal/addon/calobj"
 	"github.com/quelquun667/orrby/internal/addonshare"
 )
 
@@ -175,8 +174,8 @@ type call struct {
 	// read it (opened).
 	col    addon.SyncCollection
 	opened bool
-	w   http.ResponseWriter
-	r   *http.Request
+	w      http.ResponseWriter
+	r      *http.Request
 }
 
 // key names the target's collection to its source: the path's segment,
@@ -336,9 +335,15 @@ func oneAddress(key string, col addon.SyncCollection) bool {
 	if key == string(addon.SyncEvents) || key == string(addon.SyncReminders) || col.Level != addonshare.Owner {
 		return true
 	}
-	k, _, _, _, ok := calobj.ParseToken(col.Token)
-	return !ok || (k != string(addon.SyncEvents) && k != string(addon.SyncReminders))
+	// The token's key, read without the rest: a source's generation and
+	// epoch are its own business.
+	rest, _ := strings.CutPrefix(col.Token, tokenPrefix)
+	k, _, _ := strings.Cut(rest, ":")
+	return k != string(addon.SyncEvents) && k != string(addon.SyncReminders)
 }
+
+// tokenPrefix starts every sync token (calobj.Token).
+const tokenPrefix = "urn:orrby:sync:" //nolint:gosec // G101: a URN, not a secret
 
 // fail answers err, a refusal or an error of a source, unless the answer
 // already started: then the connection is cut, so that a client never takes
