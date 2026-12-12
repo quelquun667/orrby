@@ -4,7 +4,7 @@ Lightweight self-hosted cloud: what most people use in Nextcloud, for a fraction
 
 https://github.com/user-attachments/assets/65468474-8a11-4220-a125-022d77e51f47
 
-**v1.7.1**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); 1.7.1 refuses the most used passwords for new account passwords, asks Replace, Keep both or Skip when a move meets a name already there, and uploads folders of small files faster, with the time left and Cancel all. [What changed](CHANGELOG.md) · [Upgrade from 1.7.0](docs/upgrade.md#from-170-to-171)
+**v1.8.0**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); 1.8.0 copies, cuts and pastes files and folders in the explorer (keys, right click, long press on a phone), lets you back up the server without a passphrase, and sets Orrby's address in Administration > Security. [What changed](CHANGELOG.md) · [Upgrade from 1.7.1](docs/upgrade.md#from-171-to-180)
 
 ## What it does
 
