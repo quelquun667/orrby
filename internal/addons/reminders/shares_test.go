@@ -504,6 +504,36 @@ func TestSummaryShared(t *testing.T) {
 	}
 }
 
+// TestSummaryOfOneList: with listId the counts are of that list alone, as
+// the listing; a list the caller does not see answers as one that does not
+// exist.
+func TestSummaryOfOneList(t *testing.T) {
+	e := newEnv(t)
+	past := `"due":{"date":"2026-11-16","time":"08:00","tz":"UTC"}`
+	e.must(alex, http.MethodPost, "/reminders", `{"title":"a",`+past+`}`, http.StatusCreated, nil)
+	e.must(alex, http.MethodPost, "/reminders", `{"title":"b"}`, http.StatusCreated, nil)
+	club := e.newList(camille, "Club")
+	e.must(camille, http.MethodPost, "/reminders", `{"title":"c","listId":"`+club.ID+`",`+past+`}`, http.StatusCreated, nil)
+	e.share(club.ID, camille, user(alex, addonshare.Read))
+	get := func(target string) summary {
+		var s summary
+		e.must(alex, http.MethodGet, target, "", http.StatusOK, &s)
+		return s
+	}
+	if s := get("/summary"); s.Todo != 3 || s.Overdue != 2 {
+		t.Errorf("all = %+v", s)
+	}
+	if s := get("/summary?listId=" + club.ID); s.Todo != 1 || s.Overdue != 1 {
+		t.Errorf("club = %+v", s)
+	}
+	if s := get("/summary?listId=" + e.legacyInfo(alex).ID); s.Todo != 2 || s.Overdue != 1 {
+		t.Errorf("own = %+v", s)
+	}
+	hidden := e.newList(camille, "Hidden")
+	e.must(alex, http.MethodGet, "/summary?listId="+hidden.ID, "", http.StatusNotFound, nil)
+	e.must(alex, http.MethodGet, "/summary?listId=9007199254740990", "", http.StatusNotFound, nil)
+}
+
 // TestSharesPeople: the count of the people of a share goes to an
 // administrator only (S9); anyone else never gets it, and their preview is
 // a route that does not exist. The entries are checked.

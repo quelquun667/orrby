@@ -54,7 +54,7 @@ export function createRemindersApi(
 		linkReminder: (r, nodeId) => request('PUT', `/reminders/${id(r)}/links/${id(nodeId)}`),
 		unlinkReminder: (r, linkId) => request('DELETE', `/reminders/${id(r)}/links/${id(linkId)}`),
 		searchReminders: (q, limit) => request('GET', `/search${query({ q, limit })}`),
-		summary: (until) => request('GET', `/summary${query({ until })}`),
+		summary: (until, listId) => request('GET', `/summary${query({ until, listId })}`),
 		lists: () => request('GET', '/lists'),
 		createList: (input) => request('POST', '/lists', input),
 		updateList: (l, input) => request('PATCH', `/lists/${id(l)}`, input),

@@ -137,7 +137,7 @@
 			if (mine === turn) phase = 'failed';
 		}
 		try {
-			counts = await api.summary(until);
+			counts = await api.summary(until, activeList ?? undefined);
 		} catch {
 			// The counts are a help: the list stands without them.
 		}

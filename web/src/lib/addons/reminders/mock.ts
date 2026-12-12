@@ -387,10 +387,13 @@ export function createMockRemindersApi(options: MockOptions = {}): RemindersApi 
 			});
 			return { reminders: hits.slice(0, limit).map((r) => out(r, false)), more: false };
 		},
-		async summary(until) {
+		async summary(until, listId) {
 			const t = now().getTime();
 			const end = until ? Date.parse(until) : t;
-			const shown = rows.filter(inShownLists);
+			if (listId !== undefined) store.visible(listId);
+			const shown = rows.filter((r) =>
+				listId !== undefined ? r.listId === listId : inShownLists(r)
+			);
 			const open = shown.filter((r) => !r.done);
 			const due = (r: Row) => (r.dueAt === null ? null : Date.parse(r.dueAt));
 			return {

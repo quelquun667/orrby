@@ -106,6 +106,21 @@ describe('the column of lists', () => {
 		expect(titles().sort()).toEqual(['Appeler', 'Pain']);
 	});
 
+	it('counts the list looked at, and every list again with "All lists"', async () => {
+		await show();
+		const todo = () => document.querySelector('[data-list="todo"] span')!.textContent!.trim();
+		expect(todo()).toBe('2');
+		const spy = vi.spyOn(api, 'summary');
+		nameButton('l2').click();
+		await settle(5);
+		expect(spy.mock.calls.at(-1)![1]).toBe('l2');
+		expect(todo()).toBe('1');
+		buttonNamed(document.body, m.lists_all())!.click();
+		await settle(5);
+		expect(spy.mock.calls.at(-1)![1]).toBeUndefined();
+		expect(todo()).toBe('2');
+	});
+
 	it('drops the reminders of a list hidden with its box, at once', async () => {
 		await show();
 		row('l2').querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();

@@ -977,21 +977,35 @@ func (a *Addon) listRoute(w http.ResponseWriter, r *http.Request, h addon.Host, 
 	writeJSON(w, http.StatusOK, out)
 }
 
-// summaryRoute serves GET /summary?until=: the counts of the lists and of
-// the overdue reminders (the sidebar badge).
+// summaryRoute serves GET /summary?until=&listId=: the counts of the lists
+// and of the overdue reminders (the sidebar badge), over one list the caller
+// sees (listId, as the listing), else over every list they see and do not
+// hide.
 func (a *Addon) summaryRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
 	now := h.Now()
-	until, ok := untilParam(r.URL.Query().Get("until"), now)
+	qv := r.URL.Query()
+	until, ok := untilParam(qv.Get("until"), now)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid query")
 		return
 	}
-	vs, err := visibleLists(r.Context(), h, caller.ID)
-	if err != nil {
-		fail(w, h, err)
-		return
+	var sc scope
+	if raw := qv.Get("listId"); raw != "" {
+		one, lv, err := listFor(r.Context(), h.DB(), h, caller.ID, raw, addonshare.View)
+		if err != nil {
+			fail(w, h, err)
+			return
+		}
+		sc = scopeOf([]seen{{list: one, level: lv}})
+	} else {
+		vs, err := visibleLists(r.Context(), h, caller.ID)
+		if err != nil {
+			fail(w, h, err)
+			return
+		}
+		sc = scopeOf(shown(vs))
 	}
-	s, err := summarize(r.Context(), h.DB(), scopeOf(shown(vs)).ids, msOf(now), until)
+	s, err := summarize(r.Context(), h.DB(), sc.ids, msOf(now), until)
 	if err != nil {
 		fail(w, h, err)
 		return

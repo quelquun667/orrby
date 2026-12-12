@@ -49,7 +49,7 @@ import type {
  *  PUT    /reminders/{id}/links/{node} linkReminder     204 (404 when the caller may not read the node)
  *  DELETE /reminders/{id}/links/{link} unlinkReminder   204
  *  GET    /search?q=&limit=            searchReminders  ReminderList (each with an excerpt around the match)
- *  GET    /summary?until=              summary          ReminderSummary
+ *  GET    /summary?until=&listId=      summary          ReminderSummary (one list with listId, 1.9.0)
  *
  * From 1.9.0 (the lists of reminders, shared as the Calendar's calendars;
  * `lid` a list's id; the views `todo`, `today`, `scheduled`, `done` keep the
@@ -204,7 +204,8 @@ export interface ReminderList {
 	more: boolean;
 }
 
-/** GET /summary?until=: `overdue` is due now or before, not done (the sidebar badge). */
+/** GET /summary?until=&listId=: `overdue` is due now or before, not done (the sidebar badge).
+ * With listId, the counts are of that list alone (404 for a list the caller does not see). */
 export interface ReminderSummary {
 	overdue: number;
 	today: number;
@@ -236,7 +237,7 @@ export interface RemindersApi {
 	linkReminder(id: ReminderId, nodeId: string): Promise<void>;
 	unlinkReminder(id: ReminderId, linkId: number): Promise<void>;
 	searchReminders(q: string, limit?: number): Promise<ReminderList>;
-	summary(until?: string): Promise<ReminderSummary>;
+	summary(until?: string, listId?: string): Promise<ReminderSummary>;
 	/** 1.9.0: the lists of the caller, and everything done to them. */
 	lists(): Promise<ListsResponse>;
 	createList(input: ListInput): Promise<ReminderListInfo>;
