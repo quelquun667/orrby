@@ -10,17 +10,25 @@ published.
 
 ## [Unreleased]
 
-### Added
+## [1.9.0] - 2026-12-13
+
+Several calendars and lists of reminders for each person, shared with others
+to read or to edit, in Orrby and on synced devices. This version migrates: the
+schema goes from 40 to 41, and Calendar and Reminders from 0.2.0 to 0.3.0,
+after a copy of the database; going back to 1.8.0 needs that copy ([Upgrade
+from 1.8.0](docs/upgrade.md#from-180-to-190)).
+
+### New
 
 - **Several calendars and several lists of reminders, shared.** Each person can
-  make up to 50 calendars and 50 lists, name them, give them a colour, and
-  share each with chosen people or groups, to read or to edit. Everyone hides
-  or recolours a shared calendar for themselves. Shared calendars and lists
-  also show on phones and computers that sync through CalDAV, and a device
-  that may only read cannot change them. The calendar and the list everyone
-  already had stay, with everything in them. An administrator who deletes an
-  account is told how many calendars and lists it shares, and with how many
-  people, before confirming.
+  make up to 50 calendars and 50 lists, with a name and a colour, and share
+  each with people or groups, to read or to edit. Each person can hide or
+  recolour a calendar shared with them. Shared calendars and lists also show
+  on phones and computers that sync through CalDAV; a device that may only
+  read cannot change them. The calendar and the list everyone already had
+  stay, with everything in them, and devices reload nothing. Before deleting
+  an account, an administrator is told how many calendars and lists it
+  shares, and with how many people.
 - **Your data archive has one file per calendar and per list.** "Export all my
   data" now writes `calendar/` and `reminders/`; an archive made by 1.8.0 is
   still read, and an import can bring each calendar back by itself, merging or
@@ -1019,7 +1027,8 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/quelquun667/orrby/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/quelquun667/orrby/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/quelquun667/orrby/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/quelquun667/orrby/compare/v1.6.0...v1.7.0
