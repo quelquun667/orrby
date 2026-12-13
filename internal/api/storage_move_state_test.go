@@ -29,8 +29,8 @@ func TestMoveBeforeSwitch(t *testing.T) {
 	e.exec(`DROP TABLE storage_move_problems`)
 	e.exec(`DROP TABLE storage_move_keys`)
 	e.exec(`DROP TABLE storage_move`)
-	if _, ok, err := e.srv.moveBeforeSwitch(ctx); ok || err == nil {
-		t.Errorf("a database error: %v, %v; want the error", ok, err)
+	if _, ok, err := e.srv.moveBeforeSwitch(ctx); !ok || err == nil {
+		t.Errorf("a database error: %v, %v; want the error, and ok true (as if a move were open)", ok, err)
 	}
 
 	// The signatures the WRITES work of 1.10.0 fills (provisional bodies):

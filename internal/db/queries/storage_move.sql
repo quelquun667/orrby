@@ -47,7 +47,7 @@ UPDATE storage_move SET old_erased_keys = old_erased_keys + ?, updated_at = ? WH
 
 -- name: ResetStorageMoveOldErased :exec
 -- Entering the erase (first time or after a restart): it starts again from
--- the top of the list, so the count starts again from 0 (A13).
+-- the top of the list, so the count starts again from 0.
 UPDATE storage_move SET old_erased_keys = 0, updated_at = ? WHERE id = ?;
 
 -- name: ForgetOpenStorageMoves :execrows
@@ -101,7 +101,7 @@ WHERE storage_move_keys.move_id = sqlc.arg(move_id) AND storage_move_keys.object
 -- name: StorageMoveMissingNodes :many
 SELECT n.object_key AS object_key, n.size AS size, coalesce(n.sha256, '') AS sha256
 FROM nodes n
-WHERE n.object_key IS NOT NULL AND n.object_key > sqlc.arg(after)
+WHERE n.object_key IS NOT NULL AND n.object_key > CAST(sqlc.arg(after) AS TEXT)
   AND NOT EXISTS (SELECT 1 FROM storage_move_keys m
                   WHERE m.move_id = sqlc.arg(move_id) AND m.object_key = n.object_key)
   AND NOT EXISTS (SELECT 1 FROM storage_move_problems p
@@ -124,7 +124,7 @@ ORDER BY t.object_key LIMIT sqlc.arg(limit);
 -- size -1: no event of the key knows it (the CAST gives sqlc an int64).
 SELECT e.object_key AS object_key, CAST(coalesce(max(e.size), -1) AS INTEGER) AS size
 FROM node_events e
-WHERE e.object_key IS NOT NULL AND e.object_key > sqlc.arg(after)
+WHERE e.object_key IS NOT NULL AND e.object_key > CAST(sqlc.arg(after) AS TEXT)
   AND NOT EXISTS (SELECT 1 FROM storage_move_keys m
                   WHERE m.move_id = sqlc.arg(move_id) AND m.object_key = e.object_key)
   AND NOT EXISTS (SELECT 1 FROM storage_move_problems p
@@ -158,8 +158,8 @@ ORDER BY a.object_key LIMIT sqlc.arg(limit);
 -- The keys announced before their object exists (upload_intents) or about
 -- to be deleted (pending_blob_deletes): read in every pass, first in the
 -- last pass under the freeze, and again in the switch transaction. A
--- compound SELECT rather than the contract's derived table q, which sqlc
--- cannot read: the same rows.
+-- compound SELECT rather than a derived table, which sqlc cannot read: the
+-- same rows.
 SELECT q.object_key AS object_key FROM upload_intents q
 WHERE q.object_key > sqlc.arg(after) AND q.object_key NOT LIKE 'mthumbs/%'
   AND NOT EXISTS (SELECT 1 FROM storage_move_keys m

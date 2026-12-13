@@ -55,7 +55,7 @@ const (
 	ActCancelled   Action = "cancelled"    // the engine: the target is cleaned
 	ActEraseOld    Action = "erase_old"    // admin
 	ActOldErased   Action = "old_erased"   // the engine
-	ActEraseFailed Action = "erase_failed" // the engine: the erase stopped (error, or a check of A1 failed)
+	ActEraseFailed Action = "erase_failed" // the engine: the erase stopped (error, or a listing check failed)
 	ActForget      Action = "forget"       // a restore (any open state), or admin "forget the old storage" (switched)
 	ActRestarted   Action = "restarted"    // the engine at start, for the state read
 )
@@ -94,11 +94,11 @@ var transitions = map[step]State{
 	{CatchingUp, ActCancel}:    Cancelling,
 
 	// Every way out of freezing but restarted thaws the gate and gives the
-	// heavy job's place back (the engine's part, A11 and B2).
+	// heavy job's place back (the engine's part).
 	{Freezing, ActUnfreeze}: CatchingUp,
 	{Freezing, ActSwitch}:   Switched,
 	{Freezing, ActProblems}: AwaitingApproval,
-	{Freezing, ActPause}:    Paused, // the engine only: the vault locked at the switch (A12)
+	{Freezing, ActPause}:    Paused, // the engine only: the vault locked at the switch
 	{Freezing, ActFail}:     Failed,
 	{Freezing, ActCancel}:   Cancelling,
 	// A stop during the freeze: before the commit, the source is in use.
@@ -177,7 +177,7 @@ const (
 	RefuseTooLarge          Refusal = "object_too_large"
 
 	// The erase of the old storage (EraseOldVerdict, and the engine's checks
-	// before the first Delete: A1, A7). RefuseUnavailable and
+	// before the first Delete: the listing of the old storage, its test Stat). RefuseUnavailable and
 	// RefuseBackupRunning above serve there too.
 	RefuseBadState          Refusal = "move_bad_state"
 	RefuseOldIsCurrent      Refusal = "old_is_current"
@@ -201,6 +201,40 @@ func same(a, b Target) bool {
 		return false
 	}
 	return a.Kind != "s3" || (a.Endpoint == b.Endpoint && a.Bucket == b.Bucket && a.Prefix == b.Prefix)
+}
+
+// spaces are the white spaces strings.TrimSpace removes (unicode.IsSpace).
+var spaces = []string{" ", "\t", "\n", "\v", "\f", "\r", "\u0085", "\u00a0", "\u1680",
+	"\u2000", "\u2001", "\u2002", "\u2003", "\u2004", "\u2005", "\u2006", "\u2007", "\u2008",
+	"\u2009", "\u200a", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000"}
+
+// trimBoth removes from both ends of s every leading and trailing string of
+// the set.
+func trimBoth(s string, set []string) string {
+	for again := true; again; {
+		again = false
+		for _, w := range set {
+			for len(s) >= len(w) && s[:len(w)] == w {
+				s, again = s[len(w):], true
+			}
+			for len(s) >= len(w) && s[len(s)-len(w):] == w {
+				s, again = s[:len(s)-len(w)], true
+			}
+		}
+	}
+	return s
+}
+
+// normalizePrefix is storage.NormalizePrefix's rule, written again here as
+// this file imports no package of Orrby: the white space and the "/" are
+// removed at both ends, then one "/" ends a prefix that is not empty. Two
+// prefixes are compared only once normalized: "a" and "/a/" are the same.
+func normalizePrefix(p string) string {
+	p = trimBoth(trimBoth(p, spaces), []string{"/"})
+	if p == "" {
+		return ""
+	}
+	return p + "/"
 }
 
 // prefixesOverlap reports whether the objects under the normalized prefixes
@@ -233,7 +267,7 @@ type Facts struct {
 	// TargetEmpty: the target's List found no object (the marker counts);
 	// for a target that is the erased old storage of an earlier move of
 	// this database: no object the database names, no foreign marker,
-	// nothing changed after that move's ended_at (A5).
+	// nothing changed after that move's ended_at.
 	TargetEmpty     bool
 	FreeBytes       int64 // the target disk's free bytes (local target), -1 otherwise
 	NeedBytes       int64 // NeedSpace's answer (local target)
@@ -241,9 +275,14 @@ type Facts struct {
 	TargetMaxObject int64 // storage.S3MaxObjectSize for S3, 0 (none) for local
 }
 
-// CanStart says whether a move may start: the first refusal of the
-// contract's table, in its order, or RefuseNone.
+// CanStart says whether a move may start: the first refusal of the table
+// of refusals (the order of the cases below), or RefuseNone. The prefixes
+// are normalized first (normalizePrefix), so that "a/" and "/a/" are the
+// same storage.
 func CanStart(f Facts) Refusal {
+	f.Source.Prefix = normalizePrefix(f.Source.Prefix)
+	f.Target.Prefix = normalizePrefix(f.Target.Prefix)
+	f.Offsite.Prefix = normalizePrefix(f.Offsite.Prefix)
 	switch {
 	case Open(f.OpenMove) && BeforeSwitch(f.OpenMove):
 		return RefuseMoveRunning
@@ -430,7 +469,7 @@ const (
 
 // ProblemVerdict says what to do with an object that could not be copied.
 // A source missing or different is never tried again: it will not change.
-// A problem of the target is never accepted (R6).
+// A problem of the target is never accepted: the move would lose a file.
 func ProblemVerdict(p ProblemFacts) Verdict {
 	switch p.Kind {
 	case ProblemDiskFull:
@@ -462,16 +501,18 @@ const approvalMargin = 10
 
 // NeedApproval: the source problems ask for the administrator's approval
 // (again): some are listed and none were approved, or more than 10 came
-// after the approval (A3).
+// after the approval.
 func NeedApproval(count, accepted int64) bool {
 	return count > 0 && (accepted == 0 || count > accepted+approvalMargin)
 }
 
 // EraseOldVerdict: may the erase of the old storage start now (before
-// old_deleting; the listing checks of A1 come after, in the engine). The
+// old_deleting; the listing checks come after, in the engine). The
 // old storage may be the only copy left: nothing is erased while the
-// current one is not ready, nor when it is the current one (écart 10).
+// current one is not ready, nor when it is the current one.
 func EraseOldVerdict(s State, old, current Target, currentReady, backupRunning bool) Refusal {
+	old.Prefix = normalizePrefix(old.Prefix)
+	current.Prefix = normalizePrefix(current.Prefix)
 	switch {
 	case s != Switched:
 		return RefuseBadState

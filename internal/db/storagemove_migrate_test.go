@@ -151,12 +151,13 @@ func TestStorageMoveMigration(t *testing.T) {
 
 	// 4. Each StorageMoveMissing* gives its keys once, never a mounted
 	// thumbnail; a key listed as a problem leaves them all; once copied,
-	// none gives anything.
+	// none gives anything. The first page is asked with the zero value of
+	// After, for all of them.
 	const page = 1000
 	missing := func() map[string][]string {
 		t.Helper()
 		got := map[string][]string{}
-		ns, err := q.StorageMoveMissingNodes(ctx, store.StorageMoveMissingNodesParams{After: sql.NullString{Valid: true}, MoveID: move, Limit: page})
+		ns, err := q.StorageMoveMissingNodes(ctx, store.StorageMoveMissingNodesParams{MoveID: move, Limit: page})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -166,7 +167,7 @@ func TestStorageMoveMigration(t *testing.T) {
 		if got["thumbnails"], err = q.StorageMoveMissingThumbnails(ctx, store.StorageMoveMissingThumbnailsParams{MoveID: move, Limit: page}); err != nil {
 			t.Fatal(err)
 		}
-		es, err := q.StorageMoveMissingNodeEvents(ctx, store.StorageMoveMissingNodeEventsParams{After: sql.NullString{Valid: true}, MoveID: move, Limit: page})
+		es, err := q.StorageMoveMissingNodeEvents(ctx, store.StorageMoveMissingNodeEventsParams{MoveID: move, Limit: page})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -208,6 +209,26 @@ func TestStorageMoveMigration(t *testing.T) {
 	if got := missing(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("missing keys:\n%v\nwant\n%v", got, want)
 	}
+	// A key whose events all have a NULL size comes with the size -1.
+	kn := smKey(12)
+	mustExec(t, db, `INSERT INTO node_events (node_id, space_id, type, object_key, size) VALUES ('n2', 1, 'update', '`+kn+`', NULL)`)
+	nulls, err := q.StorageMoveMissingNodeEvents(ctx, store.StorageMoveMissingNodeEventsParams{MoveID: move, Limit: page})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seenNull bool
+	for _, r := range nulls {
+		if r.ObjectKey.String == kn {
+			seenNull = true
+			if r.Size != -1 {
+				t.Errorf("event size of %s = %d, want -1", kn, r.Size)
+			}
+		}
+	}
+	if !seenNull {
+		t.Errorf("the key %s with no known size is not listed: %+v", kn, nulls)
+	}
+	mustExec(t, db, `DELETE FROM node_events WHERE object_key = '`+kn+`'`)
 	all := []string{k1, k2, k3, e1, h1, h2, a1, u1, p1, t1}
 	for _, k := range all {
 		if n, err := q.InsertStorageMoveProblem(ctx, store.InsertStorageMoveProblemParams{MoveID: move, ObjectKey: k, Kind: "source_missing", Now: 1}); err != nil || n != 1 {
@@ -272,6 +293,25 @@ func TestStorageMoveMigration(t *testing.T) {
 	if ps, err := q.ListStorageMoveProblems(ctx, store.ListStorageMoveProblemsParams{MoveID: move, Limit: 5}); err != nil || len(ps) != 5 || ps[0].NodeName != "" {
 		t.Errorf("ListStorageMoveProblems = %+v, %v", ps, err)
 	}
+	// The name of what holds the key: a node, a thumbnail's node, a version's
+	// node, an add-on; '' for a key nothing holds.
+	for _, k := range []string{k1, t1, h1, h2, a1} {
+		mustExec(t, db, `INSERT INTO storage_move_problems (move_id, object_key, kind, found_at) VALUES (`+fmt.Sprint(move)+`, '`+k+`', 'source_missing', 1)`)
+	}
+	named, err := q.ListStorageMoveProblems(ctx, store.ListStorageMoveProblemsParams{MoveID: move, Limit: 2000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	holders := map[string]string{}
+	for _, r := range named {
+		holders[r.ObjectKey] = r.NodeName + "|" + r.ThumbOf + "|" + r.VersionOf + "|" + r.AddonID
+	}
+	for k, wantHolder := range map[string]string{k1: "a.txt|||", t1: "|a.txt||", h1: "||a.txt|", h2: "|||", a1: "|||notes"} {
+		if holders[k] != wantHolder {
+			t.Errorf("ListStorageMoveProblems holder of %s = %q, want %q", k, holders[k], wantHolder)
+		}
+	}
+	mustExec(t, db, `DELETE FROM storage_move_problems WHERE object_key IN ('`+strings.Join([]string{k1, t1, h1, h2, a1}, "','")+`')`)
 	for range 3 {
 		if err := q.AddStorageMoveProblem(ctx, store.AddStorageMoveProblemParams{UpdatedAt: 3, ID: move}); err != nil {
 			t.Fatal(err)

@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// TestNext checks every line of the contract's table, then that every
+// TestNext checks every line of the table of transitions, then that every
 // other pair of the 12 states and 17 actions is refused.
 func TestNext(t *testing.T) {
 	open := []State{Copying, Paused, CatchingUp, Freezing, AwaitingApproval, Failed, Cancelling, Switched, OldDeleting}
@@ -178,6 +178,21 @@ func TestCanStart(t *testing.T) {
 		}, RefuseNone},
 		{"S3 same bucket a/ and b/", func(f *Facts) { f.Source = bucket("b", "a/"); f.Target = bucket("b", "b/") }, RefuseNone},
 		{"S3 same bucket ab/ and a/", func(f *Facts) { f.Source = bucket("b", "ab/"); f.Target = bucket("b", "a/") }, RefuseNone},
+		// The prefixes are compared once normalized.
+		{"6 a/ and /a/", func(f *Facts) { f.Source = bucket("b", "a/"); f.Target = bucket("b", "/a/") }, RefuseSameStorage},
+		{"6 a/ and a", func(f *Facts) { f.Source = bucket("b", "a/"); f.Target = bucket("b", "a") }, RefuseSameStorage},
+		{"6 a/ and ' a/'", func(f *Facts) { f.Source = bucket("b", "a/"); f.Target = bucket("b", " a/") }, RefuseSameStorage},
+		{"6 a/ and //a//", func(f *Facts) { f.Source = bucket("b", "a/"); f.Target = bucket("b", "//a//") }, RefuseSameStorage},
+		{"7 a lone slash", func(f *Facts) { f.Target.Prefix = "/" }, RefusePrefixMissing},
+		{"7 spaces and slashes", func(f *Facts) { f.Target.Prefix = " / " }, RefusePrefixMissing},
+		{"8 /a/ over a/b/", func(f *Facts) { f.Source = bucket("b", "a/b/"); f.Target = bucket("b", "/a/") }, RefusePrefixOverlap},
+		{"8 source / over a", func(f *Facts) { f.Source = bucket("b", "/"); f.Target = bucket("b", "a") }, RefusePrefixOverlap},
+		{"8 a under ' a/b'", func(f *Facts) { f.Source = bucket("b", " a/b"); f.Target = bucket("b", "a") }, RefusePrefixOverlap},
+		{"S3 same bucket a and ab", func(f *Facts) { f.Source = bucket("b", "a"); f.Target = bucket("b", "ab") }, RefuseNone},
+		{"S3 same bucket orrby and orrby-old/", func(f *Facts) { f.Source = bucket("b", "orrby"); f.Target = bucket("b", "orrby-old/") }, RefuseNone},
+		{"9 offsite / over the target", func(f *Facts) { f.OffsiteOn = true; f.Offsite = bucket("orrby-files", "/") }, RefuseOffsite},
+		{"9 offsite orrby under the target", func(f *Facts) { f.OffsiteOn = true; f.Offsite = bucket("orrby-files", "/orrby/backups") }, RefuseOffsite},
+		{"9 offsite orrby-old/ beside the target", func(f *Facts) { f.OffsiteOn = true; f.Offsite = bucket("orrby-files", "orrby-old") }, RefuseNone},
 	}
 	for _, c := range cases {
 		f := goodFacts()
@@ -312,6 +327,11 @@ func TestEraseOldVerdict(t *testing.T) {
 		{Switched, cur, cur, true, false, RefuseOldIsCurrent},
 		{Switched, local, local, true, false, RefuseOldIsCurrent},
 		{Switched, bucket("orrby-files", "old/"), cur, true, false, RefuseNone},
+		// The prefixes are compared once normalized.
+		{Switched, cur, bucket("orrby-files", "/orrby/"), true, false, RefuseOldIsCurrent},
+		{Switched, bucket("orrby-files", " orrby"), cur, true, false, RefuseOldIsCurrent},
+		{Switched, bucket("orrby-files", "//orrby//"), bucket("orrby-files", "orrby"), true, false, RefuseOldIsCurrent},
+		{Switched, bucket("orrby-files", "orrby"), bucket("orrby-files", "orrby-old/"), true, false, RefuseNone},
 		// The order.
 		{Switched, cur, cur, false, false, RefuseUnavailable},
 		{Paused, cur, cur, false, true, RefuseBadState},

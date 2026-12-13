@@ -414,7 +414,7 @@ type ResetStorageMoveOldErasedParams struct {
 }
 
 // Entering the erase (first time or after a restart): it starts again from
-// the top of the list, so the count starts again from 0 (A13).
+// the top of the list, so the count starts again from 0.
 func (q *Queries) ResetStorageMoveOldErased(ctx context.Context, arg ResetStorageMoveOldErasedParams) error {
 	_, err := q.db.ExecContext(ctx, resetStorageMoveOldErased, arg.UpdatedAt, arg.ID)
 	return err
@@ -680,7 +680,7 @@ func (q *Queries) StorageMoveMissingHistoryBlobs(ctx context.Context, arg Storag
 const storageMoveMissingNodeEvents = `-- name: StorageMoveMissingNodeEvents :many
 SELECT e.object_key AS object_key, CAST(coalesce(max(e.size), -1) AS INTEGER) AS size
 FROM node_events e
-WHERE e.object_key IS NOT NULL AND e.object_key > ?1
+WHERE e.object_key IS NOT NULL AND e.object_key > CAST(?1 AS TEXT)
   AND NOT EXISTS (SELECT 1 FROM storage_move_keys m
                   WHERE m.move_id = ?2 AND m.object_key = e.object_key)
   AND NOT EXISTS (SELECT 1 FROM storage_move_problems p
@@ -690,7 +690,7 @@ ORDER BY e.object_key LIMIT ?3
 `
 
 type StorageMoveMissingNodeEventsParams struct {
-	After  sql.NullString
+	After  string
 	MoveID int64
 	Limit  int64
 }
@@ -728,7 +728,7 @@ const storageMoveMissingNodes = `-- name: StorageMoveMissingNodes :many
 
 SELECT n.object_key AS object_key, n.size AS size, coalesce(n.sha256, '') AS sha256
 FROM nodes n
-WHERE n.object_key IS NOT NULL AND n.object_key > ?1
+WHERE n.object_key IS NOT NULL AND n.object_key > CAST(?1 AS TEXT)
   AND NOT EXISTS (SELECT 1 FROM storage_move_keys m
                   WHERE m.move_id = ?2 AND m.object_key = n.object_key)
   AND NOT EXISTS (SELECT 1 FROM storage_move_problems p
@@ -737,7 +737,7 @@ ORDER BY n.object_key LIMIT ?3
 `
 
 type StorageMoveMissingNodesParams struct {
-	After  sql.NullString
+	After  string
 	MoveID int64
 	Limit  int64
 }
@@ -800,8 +800,8 @@ type StorageMoveMissingQueuedParams struct {
 // The keys announced before their object exists (upload_intents) or about
 // to be deleted (pending_blob_deletes): read in every pass, first in the
 // last pass under the freeze, and again in the switch transaction. A
-// compound SELECT rather than the contract's derived table q, which sqlc
-// cannot read: the same rows.
+// compound SELECT rather than a derived table, which sqlc cannot read: the
+// same rows.
 func (q *Queries) StorageMoveMissingQueued(ctx context.Context, arg StorageMoveMissingQueuedParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, storageMoveMissingQueued, arg.Limit, arg.After, arg.MoveID)
 	if err != nil {
