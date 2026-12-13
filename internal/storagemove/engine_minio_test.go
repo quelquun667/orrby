@@ -47,7 +47,14 @@ func minioFor(t *testing.T) minioSide {
 
 func (m minioSide) bucket(t *testing.T) string {
 	t.Helper()
-	b := "moteur1100-" + uuid.NewString()[:8]
+	return m.bucketNamed(t, "moteur1100-")
+}
+
+// bucketNamed makes a bucket named prefix + 8 characters, removed with its
+// objects at the test's end.
+func (m minioSide) bucketNamed(t *testing.T, prefix string) string {
+	t.Helper()
+	b := prefix + uuid.NewString()[:8]
 	if err := m.admin.MakeBucket(t.Context(), b, minio.MakeBucketOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -227,5 +234,35 @@ func TestMoveEraseOldS3NoPrefix(t *testing.T) {
 	}
 	if left != 10 || v.moveKeys(mv.ID) != 10 {
 		t.Fatalf("%d objects left, %d keys kept", left, v.moveKeys(mv.ID))
+	}
+}
+
+// TestMoveCancelAfterStopLeavesS3TargetEmpty: the cases of
+// TestMoveCancelAfterStopLeavesTargetEmpty with a MinIO target, whose
+// Delete heeds its context (a Local's does not): the copy a stop cut after
+// it landed is removed with a context the stop did not end, and the bucket
+// is empty after the cancel, listed in full.
+func TestMoveCancelAfterStopLeavesS3TargetEmpty(t *testing.T) {
+	m := minioFor(t)
+	for _, mode := range []string{"noted", "cut"} {
+		t.Run(mode, func(t *testing.T) {
+			b := m.bucketNamed(t, "fine1100-")
+			dst := m.loc(b, "orrby/")
+			tgt, err := storage.NewS3(dst.s3Config(secrets.NewValue(m.access), secrets.NewValue(m.secret)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			v := newEnv(t, nil, storage.Status{})
+			cancelAfterStop(t, v, mode, tgt, func() { m.startS3(t, v, dst) }, func() []string {
+				var keys []string
+				for o := range m.admin.ListObjects(context.Background(), b, minio.ListObjectsOptions{Recursive: true}) {
+					if o.Err != nil {
+						t.Fatal(o.Err)
+					}
+					keys = append(keys, o.Key)
+				}
+				return keys
+			})
+		})
 	}
 }
