@@ -80,7 +80,7 @@ func validateSetup(req setupRequest, mountsDir, dataDir string) (map[string]stri
 		if in == nil {
 			in = &s3Input{}
 		}
-		for k, v := range in.config().Validate() {
+		for k, v := range in.config().ValidateNewStorage() {
 			fields["storage.s3."+k] = v
 		}
 	case "":
@@ -354,7 +354,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	var s3cfg storage.S3Config
 	if req.Storage.Backend == storage.KindS3 && len(fields) == 0 {
 		var s3fields map[string]string
-		s3cfg, s3fields = s.s3Config(r.Context(), req.Storage.S3, "storage.s3.")
+		s3cfg, s3fields = s.newStorageS3Config(r.Context(), req.Storage.S3, "storage.s3.")
 		maps.Copy(fields, s3fields)
 	}
 	if len(fields) > 0 {

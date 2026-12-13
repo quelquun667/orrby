@@ -299,7 +299,7 @@ func (s *Server) validMoveTarget(ctx context.Context, in moveTargetInput) (moveT
 	default:
 		return moveTarget{}, map[string]string{"target.backend": "invalid"}
 	}
-	cfg, fields := s.s3Config(ctx, in.S3, "target.s3.")
+	cfg, fields := s.newStorageS3Config(ctx, in.S3, "target.s3.")
 	if cfg.Prefix == "" {
 		fields["target.s3.prefix"] = "required"
 	}
@@ -372,6 +372,18 @@ func (s *Server) probeMoveTarget(ctx context.Context, mt moveTarget) (moveProbe,
 	foreign := false
 	lctx, cancel := context.WithTimeout(ctx, storageTestTimeout)
 	defer cancel()
+	if mt.cfg != nil {
+		marked, err := s.parentMarked(lctx, *mt.cfg, token)
+		if err != nil {
+			// A marker that cannot be read is a target that cannot be judged.
+			p.reached = false
+			return p, nil
+		}
+		if marked {
+			p.ownOld = own
+			return p, nil
+		}
+	}
 	err = ls.List(lctx, func(o storage.Listed) error {
 		if !own {
 			foreign = true
@@ -414,6 +426,33 @@ func (s *Server) probeMoveTarget(ctx context.Context, mt moveTarget) (moveProbe,
 }
 
 var errStopListing = errors.New("stop listing")
+
+// parentMarked reports another installation's sweep marker at a prefix
+// above the target's, up to the root of the bucket: the target lives inside
+// that installation, which may take our objects for its own (A5, B-1 of the
+// 1.10.0 review). A marker with our token is ours: our current storage
+// there is refused by same_storage or prefix_overlap (an alias address
+// escapes them, but the prefix rule leaves no key between the two levels),
+// and an erased old storage of ours is no longer swept. It reads one object
+// per level, at most one per segment of the prefix.
+func (s *Server) parentMarked(ctx context.Context, cfg storage.S3Config, token string) (bool, error) {
+	for _, parent := range storage.ParentPrefixes(cfg.Prefix) {
+		c := cfg
+		c.Prefix = parent
+		st, err := s.newS3(c)
+		if err != nil {
+			return false, err
+		}
+		mark, err := readSweepMarker(ctx, st)
+		if err != nil {
+			return false, err
+		}
+		if mark != "" && mark != token {
+			return true, nil
+		}
+	}
+	return false, nil
+}
 
 // erasedOldOf reports whether t is the old storage an earlier move of this
 // database erased (StorageMoveErasedSources), with when that move ended.

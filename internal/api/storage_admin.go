@@ -430,13 +430,33 @@ func (s *Server) endpointAllowed(ctx context.Context, endpoint string) bool {
 
 // s3Config validates an S3 input and returns its config, or the field
 // errors named prefix + field ("s3.bucket", "storage.s3.bucket").
+// It applies Validate alone: the rule for a bucket saved before 1.10.0 (a
+// restore reads the archives where an older copy put them).
 func (s *Server) s3Config(ctx context.Context, in *s3Input, prefix string) (storage.S3Config, map[string]string) {
+	return s.checkS3Config(ctx, in, prefix, storage.S3Config.Validate)
+}
+
+// newS3Config is s3Config for a backup copy's bucket typed now
+// (storage.S3Config.ValidateNew).
+func (s *Server) newS3Config(ctx context.Context, in *s3Input, prefix string) (storage.S3Config, map[string]string) {
+	return s.checkS3Config(ctx, in, prefix, storage.S3Config.ValidateNew)
+}
+
+// newStorageS3Config is s3Config for the bucket that will keep the files,
+// typed now: the setup's storage or a move's target
+// (storage.S3Config.ValidateNewStorage). An installation saved before with
+// a prefix this refuses keeps starting: NewS3 applies Validate alone.
+func (s *Server) newStorageS3Config(ctx context.Context, in *s3Input, prefix string) (storage.S3Config, map[string]string) {
+	return s.checkS3Config(ctx, in, prefix, storage.S3Config.ValidateNewStorage)
+}
+
+func (s *Server) checkS3Config(ctx context.Context, in *s3Input, prefix string, validate func(storage.S3Config) map[string]string) (storage.S3Config, map[string]string) {
 	if in == nil {
 		in = &s3Input{}
 	}
 	cfg := in.config()
 	fields := map[string]string{}
-	for k, v := range cfg.Validate() {
+	for k, v := range validate(cfg) {
 		fields[prefix+k] = v
 	}
 	if _, bad := fields[prefix+"endpoint"]; !bad && !s.endpointAllowed(ctx, cfg.Endpoint) {
@@ -479,7 +499,7 @@ func (s *Server) setupTestStorage(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	cfg, fields := s.s3Config(r.Context(), &req.S3, "s3.")
+	cfg, fields := s.newStorageS3Config(r.Context(), &req.S3, "s3.")
 	if len(fields) > 0 {
 		writeValidation(w, "Some S3 settings are invalid.", fields)
 		return
@@ -593,7 +613,7 @@ func (s *Server) setupCheckup(w http.ResponseWriter, r *http.Request) {
 	case storage.KindLocal:
 		s.runCheckup(w, r, st, nil, req.Mounts...)
 	case storage.KindS3:
-		cfg, fields := s.s3Config(r.Context(), req.S3, "s3.")
+		cfg, fields := s.newStorageS3Config(r.Context(), req.S3, "s3.")
 		if len(fields) > 0 {
 			writeValidation(w, "Some S3 settings are invalid.", fields)
 			return

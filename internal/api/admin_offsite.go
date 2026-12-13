@@ -117,7 +117,7 @@ func (s *Server) adminOffsiteSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	access, secret := req.S3.AccessKey, req.S3.SecretKey
-	cfg, fields := s.s3Config(ctx, &req.S3, "s3.")
+	cfg, fields := s.newS3Config(ctx, &req.S3, "s3.")
 	// The keys are judged below (kept, or to type again).
 	delete(fields, "s3.accessKey")
 	delete(fields, "s3.secretKey")
