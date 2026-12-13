@@ -236,11 +236,12 @@ func (e *Engine) switchTx(ctx context.Context, r *run, m store.StorageMove, thaw
 	q := e.h.Queries().WithTx(tx)
 	// The check that nothing is missing (B1): no commit of another can come
 	// in any more.
-	if missing, err := e.missingInTx(ctx, q, r); err != nil || missing {
+	if list, err := e.missingInTx(ctx, q, r); err != nil || list != "" {
 		if err != nil {
 			e.log().Warn("storage move: the check of the switch", "err", err)
 			return switchFailed
 		}
+		e.log().Info("storage move: a key not copied came under the freeze; one more pass", "list", list)
 		return switchMissing
 	}
 	before, err := readS3Location(ctx, q, currentS3Settings)
@@ -321,17 +322,18 @@ func (e *Engine) switchTx(ctx context.Context, r *run, m store.StorageMove, thaw
 	return switchDone
 }
 
-// missingInTx is the check of step 5: the first key a Missing* query still
-// finds, the announced keys first. A key ValidKey refuses, or an announced
-// key this freeze's last pass found absent from the source (nothing can
-// write it under the freeze), is passed over.
-func (e *Engine) missingInTx(ctx context.Context, q *store.Queries, r *run) (bool, error) {
+// missingInTx is the check of step 5: the list of the first key a Missing*
+// query still finds ("" for none), the announced keys first. A key
+// ValidKey refuses, or an announced key this freeze's last pass found
+// absent from the source (nothing can write it under the freeze), is
+// passed over.
+func (e *Engine) missingInTx(ctx context.Context, q *store.Queries, r *run) (string, error) {
 	for _, l := range lists {
 		after := ""
 		for {
 			items, err := l.fetch(ctx, q, r.move, after, 1)
 			if err != nil {
-				return false, err
+				return "", err
 			}
 			if len(items) == 0 {
 				break
@@ -340,11 +342,43 @@ func (e *Engine) missingInTx(ctx context.Context, q *store.Queries, r *run) (boo
 			r.mu.Lock()
 			absent := r.absent[k]
 			r.mu.Unlock()
+			if storage.ValidKey(k) && !absent && items[0].queued {
+				// Announced after the last pass read the announced keys: an
+				// upload's finish names its key before it writes, and its
+				// write waits for the gate. Its object is not on the source,
+				// and nothing can write it there under the freeze: after the
+				// switch the write goes to the new storage, after a thaw
+				// without a switch to the source, where the next pass finds
+				// it. Without this, each upload begun during the freeze made
+				// it fail (C2b of the 1.10.0 trial: 10 freezes given up in
+				// 14 s under an upload every 500 ms).
+				if absent, err = announcedAbsent(ctx, r, k); err != nil {
+					return "", err
+				}
+			}
 			if storage.ValidKey(k) && !absent {
-				return true, nil
+				return l.name, nil
 			}
 			after = k
 		}
+	}
+	return "", nil
+}
+
+// announcedAbsent tells whether an announced key has no object on the
+// source (r.source, the storage in use until the switch), and notes it with
+// those the last pass found absent. An object that is there is a key to
+// copy; an error of the source fails this switch (counted, never a loss).
+func announcedAbsent(ctx context.Context, r *run, key string) (bool, error) {
+	_, err := r.source.Stat(ctx, key)
+	switch {
+	case errors.Is(err, storage.ErrNotFound):
+		r.mu.Lock()
+		r.absent[key] = true
+		r.mu.Unlock()
+		return true, nil
+	case err != nil:
+		return false, err
 	}
 	return false, nil
 }

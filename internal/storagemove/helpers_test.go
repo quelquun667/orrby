@@ -37,15 +37,21 @@ type fakeHost struct {
 	slots   chan struct{}
 	free    atomic.Int64
 	holds   atomic.Int64 // heavy slots taken
+	logger  *slog.Logger // nil: nothing logged
 	mu      sync.Mutex
 	events  []audit.Event
 }
 
-func (h *fakeHost) DB() *sql.DB                     { return h.db }
-func (h *fakeHost) Queries() *store.Queries         { return h.q }
-func (h *fakeHost) Holder() *storage.Holder         { return h.holder }
-func (h *fakeHost) Vault() *secrets.Store           { return h.vault.Load() }
-func (h *fakeHost) Logger() *slog.Logger            { return slog.New(slog.DiscardHandler) }
+func (h *fakeHost) DB() *sql.DB             { return h.db }
+func (h *fakeHost) Queries() *store.Queries { return h.q }
+func (h *fakeHost) Holder() *storage.Holder { return h.holder }
+func (h *fakeHost) Vault() *secrets.Store   { return h.vault.Load() }
+func (h *fakeHost) Logger() *slog.Logger {
+	if h.logger != nil {
+		return h.logger
+	}
+	return slog.New(slog.DiscardHandler)
+}
 func (h *fakeHost) Now() time.Time                  { return time.Now() }
 func (h *fakeHost) BackupRunning() bool             { return false }
 func (h *fakeHost) ReservedBytes() int64            { return 0 }
