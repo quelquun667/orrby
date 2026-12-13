@@ -4,7 +4,7 @@ Last checked: 2026-12-13, with Docker Compose and the `deploy/docker-compose.yml
 
 ## From 1.9.0 to 1.10.0
 
-Last checked: 2026-12-13, from the code and its tests (the migration `00042_storage_move.sql` and its test, the storage move and its routes); this update was not run on the published images.
+Last checked: 2026-12-13, without Docker, with the published binary of 1.9.0 (linux amd64) replaced by a binary built from the branch of this version, on the same data folder: the copy of the database before the migration was made (`orrby-41-to-42-<date>.db`, schema 41 to 42) and every file read the same, on the local disk; the files were then moved to an S3 storage (MinIO). Before the old storage was erased, 1.9.0 was put back with that copy: it read every file of before the update from the local disk, held its sweep and erased nothing, on the disk or in the bucket; then 1.10.0 was started again on its own database, and every file read the same. The published images were not tried.
 
 You can now change the storage after the installation ([Change storage](files.md#change-storage)). **This update migrates**, and only adds: the schema goes from 41 to 42 (the tables of the storage move, no existing table is rewritten). Orrby takes a copy of the database first, as for any migration (`database copied before migrating` in the log, in `/data/backups`). The components do not change.
 

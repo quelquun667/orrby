@@ -387,7 +387,7 @@ If the bucket was used by the old server, which may still run, objects that the 
 
 ### Restore to the local disk instead
 
-Since 1.10.0, when the bucket an archive names does not answer (or no longer exists), the wizard stops with `The backup's S3 bucket does not answer. Check the network and the rights, then try again.` and offers **Restore to the local disk instead**. It writes the files of the archive to the disk of the new server, and Orrby then uses the local storage (through the API: `storageFallback` set to `local`, only for the archive of a server that used S3; any other value is refused with `400`). The disk needs room for all the files: the wizard checks it first. The settings and keys of the S3 storage the backup named are not kept. To go back to S3 later, use [Change storage](files.md#change-storage).
+Since 1.10.0, when the bucket an archive names does not answer (or no longer exists), the wizard stops with `The backup's S3 bucket does not answer. Check the network and the rights, then try again.` and offers **Restore to the local disk instead** (through the API, `POST /api/v1/setup/restore` answers `202`, then the restore fails with the code `restore_storage_unreachable`, read by `GET /api/v1/setup/restore`; nothing was put in place). It writes the files of the archive to the disk of the new server, and Orrby then uses the local storage (through the API: `storageFallback` set to `local`, only for the archive of a server that used S3; any other value is refused with `400`). The disk needs room for all the files: the wizard checks it first. The settings and keys of the S3 storage the backup named are not kept. To go back to S3 later, use [Change storage](files.md#change-storage).
 
 ### Back up and a change of storage
 
