@@ -242,6 +242,9 @@ func normalizePrefix(p string) string {
 // every other). storage.PrefixesOverlap's rule, written again here as this
 // file imports no package of Orrby.
 func prefixesOverlap(a, b string) bool {
+	// Normalized here too, with their final "/": "orrby" and "orrby2" are
+	// two storages, "a/" and "a/b/" one inside the other (D-6).
+	a, b = normalizePrefix(a), normalizePrefix(b)
 	return hasPrefix(a, b) || hasPrefix(b, a)
 }
 
