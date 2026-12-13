@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '#lib/api/client.ts';
 import type { StorageMoveState } from '#lib/api/types.ts';
+import * as m from '#lib/paraglide/messages.js';
 import { check, move, old, S3 } from '#lib/components/storage/move/move-fixtures.ts';
 import {
 	controlsOf,
@@ -10,6 +11,7 @@ import {
 	failedText,
 	errorText,
 	moveBannerText,
+	oldReasonText,
 	percentDone,
 	prefixMissing,
 	progressText,
@@ -202,5 +204,70 @@ describe('the texts seen on the captures (1.10.0)', () => {
 	});
 	it('words source_refused, a reason of the engine', () => {
 		expect(reasonText(move({ state: 'failed', reason: 'source_refused' }))).not.toBe('');
+	});
+});
+
+describe('the refusal of the erase when the old storage is the current one', () => {
+	it('has its own words, not the generic message', () => {
+		const text = errorText(new ApiError(409, 'old_is_current', 'x'));
+		expect(text).toMatch(/old storage is the one Orrby uses/);
+		expect(text).not.toMatch(/Something went wrong/);
+	});
+});
+
+describe('every state of a move', () => {
+	// A new state added to the type breaks this table at compile time.
+	const ALL: Record<StorageMoveState, true> = {
+		copying: true,
+		paused: true,
+		catching_up: true,
+		freezing: true,
+		awaiting_approval: true,
+		failed: true,
+		cancelling: true,
+		cancelled: true,
+		switched: true,
+		old_deleting: true,
+		old_deleted: true,
+		old_forgotten: true
+	};
+	const everyState = Object.keys(ALL) as StorageMoveState[];
+
+	it.each(everyState)('%s has its own text, or is never shown by the progress view', (state) => {
+		const view = viewOf(move({ state }), null);
+		// The progress view prints stateText: a state without a text would read "Copying".
+		const ownText = state === 'copying' || stateText(state) !== stateText('copying');
+		// The other views (card, problems, result) do not print the state.
+		const shownElsewhere = ['card', 'problems', 'result'].includes(view);
+		expect(view === 'progress' ? ownText : shownElsewhere).toBe(true);
+	});
+
+	it('never shows a state after the switch in the progress view', () => {
+		for (const state of [
+			'cancelled',
+			'switched',
+			'old_deleting',
+			'old_deleted',
+			'old_forgotten'
+		] as const) {
+			expect(viewOf(move({ state }), null)).not.toBe('progress');
+			expect(viewOf(move({ state }), old())).not.toBe('progress');
+		}
+	});
+});
+
+describe('the words of the checks after a move', () => {
+	it('says what an old storage in use means, and the way out', () => {
+		const text = oldReasonText(move({ state: 'switched', reason: 'old_in_use' }));
+		expect(text).toMatch(/Something wrote to the old storage after the switch/);
+		expect(text).toMatch(/another Orrby installation, or another application/);
+		expect(text).toMatch(/Forget the old storage/);
+	});
+
+	it('says what the problems of the switch really are, and the margin', () => {
+		const text = m.move_problems_text({ count: 3 });
+		expect(text).toMatch(/missing from the old storage stay missing/);
+		expect(text).toMatch(/copied as they are/);
+		expect(text).toMatch(/Up to 10 more problems/);
 	});
 });

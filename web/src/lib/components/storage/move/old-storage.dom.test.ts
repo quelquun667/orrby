@@ -65,6 +65,9 @@ describe('erase asks', () => {
 		expect(dialogText()).toContain(
 			m.move_old_erase_text({ where: 'Local storage', objects: 48213 })
 		);
+		// A copy of Orrby restored elsewhere on this old storage stops working.
+		expect(dialogText()).toContain(m.move_old_erase_restored());
+		expect(dialogText()).toMatch(/restored elsewhere .* will stop working/);
 		click(button(m.move_old_erase_button()));
 		await settle();
 		expect(actions.onerase).toHaveBeenCalledOnce();

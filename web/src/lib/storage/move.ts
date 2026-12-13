@@ -339,6 +339,8 @@ export function errorText(error: unknown, current?: Pick<AdminStorage, 'state'> 
 			return m.move_old_refusal_storage_unavailable();
 		case 'old_unreachable':
 			return m.move_old_refusal_old_unreachable();
+		case 'old_is_current':
+			return m.move_refusal_old_is_current();
 		case 'move_refused': {
 			const refusal = error.details?.refusal as StorageMoveRefusal | undefined;
 			return refusal && refusal in REFUSALS ? refusalText(refusal, current) : m.err_generic();

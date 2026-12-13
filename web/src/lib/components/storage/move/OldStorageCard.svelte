@@ -87,7 +87,7 @@
 <ConfirmDialog
 	bind:open={eraseOpen}
 	title={m.move_old_erase_title()}
-	description={m.move_old_erase_text({ where, objects: old.objects })}
+	description={`${m.move_old_erase_text({ where, objects: old.objects })} ${m.move_old_erase_restored()}`}
 	confirmLabel={m.move_old_erase_button()}
 	onconfirm={onerase}
 />

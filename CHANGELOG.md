@@ -14,6 +14,7 @@ published.
 
 - Change the storage after setup, from the local disk to S3, back, or to another S3, while Orrby keeps running (Administration > Storage). A new S3 storage needs a folder in the bucket. Writes wait at the switch, usually a few seconds; reads never wait. The old storage is kept until you erase it or forget it ([Change storage](docs/files.md#change-storage)).
 - `orrby storage status` and `orrby storage cancel`.
+- The band shown to administrators asks the server once when the app opens, then every minute only while a change of storage is open or the reminder of the old storage is due. A change started from another browser shows at the next load of the page.
 
 ### Changed
 
