@@ -161,6 +161,15 @@ type uploadState struct {
 	netTimeout time.Duration
 }
 
+// reservedBytes is the room the unfinished uploads have reserved, which a
+// local target of a storage move must hold too (storagemove.NeedSpace).
+//
+// Provisional body (0) laid by the move's core so that the API compiles
+// against it; the WRITES work of 1.10.0 fills it.
+func (u *uploadState) reservedBytes() int64 {
+	return 0
+}
+
 func (u *uploadState) idle() time.Duration {
 	if u.finishIdle > 0 {
 		return u.finishIdle

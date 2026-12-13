@@ -316,6 +316,14 @@ export type ServerErrorCode =
 	| 'quota_exceeded'
 	| 'disk_full'
 	| 'storage_unavailable'
+	// 1.10.0, the move of the storage.
+	| 'storage_move_running'
+	| 'move_refused'
+	| 'move_history_cap'
+	| 'move_bad_state'
+	| 'move_problems_changed'
+	| 'old_is_current'
+	| 'old_unreachable'
 	| 'space_offline'
 	| 'mount_read_only_fs'
 	| 'mount_unsafe_fs'
@@ -1402,10 +1410,137 @@ export interface AdminS3 {
 	secretKeySet: boolean;
 }
 
+/** 1.10.0: moving the managed storage. */
+export type StorageMoveState =
+	| 'copying'
+	| 'paused'
+	| 'catching_up'
+	| 'freezing'
+	| 'awaiting_approval'
+	| 'failed'
+	| 'cancelling'
+	| 'cancelled'
+	| 'switched'
+	| 'old_deleting'
+	| 'old_deleted'
+	| 'old_forgotten';
+
+export type StorageMoveRefusal =
+	| 'storage_unavailable'
+	| 'vault_locked'
+	| 'backup_running'
+	| 'move_running'
+	| 'old_storage_kept'
+	| 'same_storage'
+	| 'prefix_required'
+	| 'prefix_overlap'
+	| 'offsite_overlaps'
+	| 'target_unreachable'
+	| 'target_not_empty'
+	| 'no_space'
+	| 'object_too_large';
+
+export type StorageMoveReason =
+	| ''
+	| 'admin'
+	| 'outage'
+	| 'disk_full'
+	| 'no_space'
+	| 'freeze_timeout'
+	| 'vault_locked'
+	| 'target_refused'
+	| 'target_mismatch'
+	| 'erase_failed'
+	| 'current_incomplete'
+	| 'old_in_use';
+
+/** Where a storage is: never a key. */
+export interface StorageSide {
+	backend: StorageBackend;
+	/** S3 only. */
+	s3?: { endpoint: string; region: string; bucket: string; prefix: string; pathStyle: boolean };
+}
+
+export interface StorageMove {
+	id: number;
+	state: StorageMoveState;
+	source: StorageSide;
+	target: StorageSide;
+	startedAt: string;
+	switchedAt?: string;
+	endedAt?: string;
+	totalObjects: number;
+	totalBytes: number;
+	doneObjects: number;
+	doneBytes: number;
+	/** Bytes per second over the last minute; absent until known. */
+	bytesPerSec?: number;
+	/** Seconds left; absent until known. */
+	secondsLeft?: number;
+	reason: StorageMoveReason;
+	/** The object a failure names: its file name when Orrby knows it. */
+	reasonName?: string;
+	problems: number;
+	/** The number approved; 0 before any approval. */
+	problemsAccepted: number;
+}
+
+export interface OldStorage {
+	side: StorageSide;
+	objects: number;
+	bytes: number;
+	keptSince: string;
+	/** Past 30 days (and 30 days after "remind me later"). */
+	remind: boolean;
+	erasedObjects: number;
+}
+
+/** GET /admin/storage/move: the last move (null without any), and the old storage kept. */
+export interface StorageMoveResponse {
+	move: StorageMove | null;
+	old: OldStorage | null;
+}
+
+/** POST /admin/storage/move/check. The keys are never sent back. */
+export interface StorageMoveTarget {
+	target: { backend: StorageBackend; s3?: S3Config };
+}
+
+export interface StorageMoveCheck {
+	refusal: StorageMoveRefusal | '';
+	findings: CheckFinding[];
+	estimate: {
+		objects: number;
+		bytes: number;
+		bytesPerSec?: number;
+		seconds?: number;
+		freeBytes?: number;
+		needBytes?: number;
+	};
+	historyCap?: { from: number; to: number; prunedBytes: number };
+	lastBackupAt?: string;
+	tooLarge?: { name: string; size: number };
+	/** Objects of a target that was this database's erased old storage, which nothing names. */
+	orphans?: number;
+}
+
+/** POST /admin/storage/move. */
+export interface StorageMoveStart extends StorageMoveTarget {
+	acceptHistoryCap: boolean;
+}
+
+export interface StorageMoveProblem {
+	kind: 'source_missing' | 'source_mismatch';
+	/** What holds the object: a file, an old version, a thumbnail, a component's object. */
+	what: 'file' | 'version' | 'thumbnail' | 'addon' | 'unknown';
+	name: string;
+}
+
 /**
- * GET /admin/storage (admins). Local and S3 cannot be switched after setup
- * in v0.1; only the S3 keys can be entered again. Mounted folders join this
- * answer in phase 3bis.
+ * GET /admin/storage (admins). Since 1.10.0 the storage can be moved after
+ * setup (local to S3, S3 to local, S3 to another S3): see `move` and `old`;
+ * the S3 keys can also be entered again. Mounted folders join this answer
+ * in phase 3bis.
  */
 export interface AdminStorage {
 	backend: StorageBackend;
@@ -1421,6 +1556,10 @@ export interface AdminStorage {
 	availableMounts: Mount[];
 	/** The last sweep of the stored objects nothing names; absent until the first, an hour after the start. */
 	orphanSweep?: OrphanSweep;
+	/** 1.10.0: the last move of the storage (null without any). The server sends it from 1.10.0. */
+	move?: StorageMove | null;
+	/** 1.10.0: the old storage a move keeps until it is erased or forgotten. */
+	old?: OldStorage | null;
 }
 
 /** One sweep of the stored objects nothing names (once a day). */
@@ -4876,7 +5015,16 @@ export type AuditAction =
 	| 'backup.archive_download'
 	| 'backup.restore'
 	| 'backup.offsite_settings'
-	| 'backup.offsite_copy';
+	| 'backup.offsite_copy'
+	| 'storage.move_started'
+	| 'storage.move_paused'
+	| 'storage.move_resumed'
+	| 'storage.move_problems_approved'
+	| 'storage.move_cancelled'
+	| 'storage.move_failed'
+	| 'storage.move_switched'
+	| 'storage.old_erased'
+	| 'storage.old_forgotten';
 
 /** The "Kind of action" filter: the part of the action before the dot. */
 /** GET /admin/users/{id}/shares (1.9.0, administrators): what the account shares before it is deleted, the calendars and lists, and the distinct enabled accounts they reach, the account left out. */
@@ -5010,7 +5158,14 @@ export type AuditDetailKey =
 	| 'protection'
 	| 'unprotected'
 	| 'no_passphrase'
-	| 'passphrase_removed';
+	| 'passphrase_removed'
+	| 'from'
+	| 'to'
+	| 'toBucket'
+	| 'by'
+	| 'key'
+	| 'seconds'
+	| 'problems';
 
 export interface AuditResponse {
 	events: AuditEvent[];

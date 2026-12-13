@@ -53,6 +53,17 @@ func (s *Server) historyDefaultCap(ctx context.Context) int64 {
 	return history.DefaultUnquotedMax(false, total)
 }
 
+// historyCapFor is the default cap of the old versions a storage of kind
+// (storage.KindLocal or storage.KindS3) would give, for the confirmation of
+// a storage move (1.10.0).
+//
+// Provisional body (0) laid by the move's core so that the API compiles
+// against it; the WRITES work of 1.10.0 fills it.
+func (s *Server) historyCapFor(ctx context.Context, kind string) int64 {
+	_, _ = ctx, kind
+	return 0
+}
+
 // forgetOwnedHistory forgets, inside the transaction that deletes the
 // account, the followed spaces of the account: from the commit on, nothing
 // records them (the triggers need the row), and a refused or failed
