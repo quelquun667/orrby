@@ -7,6 +7,7 @@ import {
 	controlsOf,
 	durationText,
 	emptyS3,
+	eraseConfirmText,
 	eraseProgressText,
 	failedText,
 	errorText,
@@ -197,6 +198,12 @@ describe('the texts seen on the captures (1.10.0)', () => {
 	it('separates the thousands of the erase counter', () => {
 		expect(eraseProgressText(14700, 48213, 'fr')).toMatch(/^14\s700 \/ 48\s213 /);
 		expect(eraseProgressText(14700, 48213, 'en')).toMatch(/^14,700 \/ 48,213 /);
+	});
+	it('separates the thousands in the erase dialog, and names the old storage', () => {
+		expect(eraseConfirmText('Local storage', 48213, 'fr')).toMatch(/ 48\s213 /);
+		expect(eraseConfirmText('Local storage', 48213, 'en')).toMatch(
+			/the old storage \(Local storage\) the 48,213 files/
+		);
 	});
 	it('puts a no-break space before the unit in French', () => {
 		expect(durationText(1080, 'fr')).toBe('18\u00a0min');

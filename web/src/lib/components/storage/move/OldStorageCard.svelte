@@ -7,7 +7,12 @@
 	import { formatBytes, formatExactDate } from '#lib/i18n/format.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
-	import { eraseProgressText, oldReasonText, whereText } from '#lib/storage/move.ts';
+	import {
+		eraseConfirmText,
+		eraseProgressText,
+		oldReasonText,
+		whereText
+	} from '#lib/storage/move.ts';
 
 	/*
 	 * The storage Orrby left behind: where it is, how much it holds, since
@@ -87,7 +92,7 @@
 <ConfirmDialog
 	bind:open={eraseOpen}
 	title={m.move_old_erase_title()}
-	description={`${m.move_old_erase_text({ where, objects: old.objects })} ${m.move_old_erase_restored()}`}
+	description={`${eraseConfirmText(where, old.objects, locale)} ${m.move_old_erase_restored()}`}
 	confirmLabel={m.move_old_erase_button()}
 	onconfirm={onerase}
 />
