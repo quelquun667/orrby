@@ -220,6 +220,11 @@ func (s *Server) sweepOrphans(ctx context.Context) orphanStats {
 		st.Held = held
 		return st
 	}
+	lastMove, err := s.lastStorageMoveID(ctx)
+	if err != nil {
+		st.Held = fmt.Sprintf("the storage move could not be read, nothing deleted: %v", err)
+		return st
+	}
 	stores := s.sweepStores()
 	var found []orphan
 	marked := -1
@@ -272,8 +277,15 @@ func (s *Server) sweepOrphans(ctx context.Context) orphanStats {
 	}
 	// A storage move begun during the listing: held as well, before the
 	// marker changes (the move writes the current token on its target).
+	// One that began and switched while the tour listed holds too: the
+	// store listed is then its old storage, and rolling the marker there
+	// would leave the new one with a token the database no longer has.
 	if held := s.sweepHeldByMove(ctx); held != "" {
 		st.Held = held
+		return st
+	}
+	if id, err := s.lastStorageMoveID(ctx); err != nil || id != lastMove {
+		st.Held = "a storage move began during the sweep: nothing deleted"
 		return st
 	}
 	// Right before the deletes: a tour held above changes no token.
@@ -474,6 +486,14 @@ func (s *Server) sweepHeldByMove(ctx context.Context) string {
 		return "a storage move is running: nothing deleted until it switches"
 	}
 	return ""
+}
+
+// lastStorageMoveID is the id of the latest storage move, 0 when there is
+// none: a tour reads it before and after its listing.
+func (s *Server) lastStorageMoveID(ctx context.Context) (int64, error) {
+	var id int64
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM storage_move`).Scan(&id)
+	return id, err
 }
 
 func (s *Server) sweepSetting(ctx context.Context, key string) (string, error) {

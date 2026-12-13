@@ -255,6 +255,22 @@ func TestSweepHeldDuringMove(t *testing.T) {
 		t.Errorf("the sweep token rolled although a move began: %q, was %q", now, tok)
 	}
 
+	// A move begun and switched while the tour lists (CVF1100, F2): held
+	// before the marker rolls, the token and the orphan kept.
+	e.exec(`UPDATE storage_move SET state = 'old_forgotten', ended_at = 4`)
+	e.st.end = func() error {
+		openMove(t, e.exec, "switched", "local")
+		return nil
+	}
+	if st := e.srv.sweepOrphans(ctx); !strings.Contains(st.Held, "storage move began during the sweep") || st.Deleted != 0 {
+		t.Errorf("move switched during the listing: held %q, deleted %d", st.Held, st.Deleted)
+	}
+	e.st.end = nil
+	e.wantKept(old2)
+	if now, _ := e.srv.sweepSetting(ctx, sweepTokenSetting); now != tok {
+		t.Errorf("the sweep token rolled although a move switched during the listing: %q, was %q", now, tok)
+	}
+
 	// The move cannot be read: held.
 	dropMoveTables(e.exec)
 	// The administration page tells the reason: the move could not be read.
