@@ -351,6 +351,17 @@ type Server struct {
 	// storageMu orders the changes of the storage keys and the vault reset.
 	// It is never held during an S3 test.
 	storageMu sync.Mutex
+	// mover is the engine of the storage move (storage_move.go); nil: the
+	// move's routes answer 503 and its loop only waits.
+	mover storageMover
+	// moveThroughput measures the rate of an S3 target for the move's
+	// check (storage.ProbeThroughput); nil: no rate.
+	moveThroughput func(ctx context.Context, cfg storage.S3Config, size int64) (float64, error)
+	// testHookMoveJudged runs between the start's judgement without a lock
+	// and the one under storageMu; testHookHistoryCap replaces the cap of
+	// the old versions of a storage kind (tests).
+	testHookMoveJudged func()
+	testHookHistoryCap func(kind string) int64
 	// proxyPeers counts the peers outside ORRBY_TRUSTED_PROXIES that sent
 	// proxy headers (proxy.trusted in the checkup).
 	proxyPeers proxyPeers
@@ -682,6 +693,8 @@ func (s *Server) routes(r chi.Router) {
 		r.Get("/storage", s.adminStorage)
 		r.Put("/storage/s3/keys", s.adminS3Keys)
 		r.Post("/storage/vault/reset", s.adminVaultReset)
+		// 1.10.0: the move of the storage (storage_move_routes.go).
+		s.storageMoveRoutes(r)
 		s.mountRoutes(r)
 		r.Get("/addons", s.listAddons)
 		r.Get("/addons/{id}/impact", s.addonImpact)

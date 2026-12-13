@@ -126,6 +126,11 @@ func (s *Server) ResetSecrets(ctx context.Context, actor string) (string, error)
 	}
 	s.storageMu.Lock()
 	defer s.storageMu.Unlock()
+	// 1.10.0: not during a storage move before its switch, nor while an
+	// old S3 storage is kept (R7): ErrStorageMoveRunning for the command.
+	if err := s.storageChangeRefusal(ctx, true); err != nil {
+		return "", errors.Join(ErrStorageMoveRunning, err)
+	}
 	backups := filepath.Join(s.dataDir, "backups")
 	backup, err := db.BackupBefore(ctx, s.db, backups, vaultResetCopy, s.now(), s.logger)
 	if err != nil {

@@ -61,6 +61,11 @@ const (
 	// address refuses every write. It never touches ORRBY_BASE_URL. The
 	// answer's Old is the address cleared, Env ORRBY_BASE_URL.
 	OpAddressReset = "address_reset"
+	// OpStorageStatus asks the storage move's state (`orrby storage
+	// status`), OpStorageCancel cancels it (`orrby storage cancel`,
+	// 1.10.0). The answer's Storage is the state after the request.
+	OpStorageStatus = "storage_status"
+	OpStorageCancel = "storage_cancel"
 )
 
 // The codes of an answer's error.
@@ -173,7 +178,9 @@ type Response struct {
 	Progress       *serverbackup.Progress `json:"progress,omitempty"`
 	BackupManifest *serverbackup.Manifest `json:"backupManifest,omitempty"`
 	BackupEnd      *serverbackup.End      `json:"backupEnd,omitempty"`
-	Error          *Error                 `json:"error,omitempty"`
+	// Storage answers OpStorageStatus and OpStorageCancel.
+	Storage *api.StorageMoveStatus `json:"storage,omitempty"`
+	Error   *Error                 `json:"error,omitempty"`
 }
 
 // Error is a refused or failed request.

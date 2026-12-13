@@ -175,13 +175,7 @@ var unconfirmedWrites = map[string]string{ //nolint:gosec // route names and rea
 // confirmedRoutes names before the router has them: the move's core lays
 // the confirmation, the API work adds the routes and empties this list (a
 // route of it that the router has fails below).
-var movePendingRoutes = map[string]bool{
-	"POST /admin/storage/move":         true,
-	"POST /admin/storage/move/cancel":  true,
-	"POST /admin/storage/move/approve": true,
-	"POST /admin/storage/old/erase":    true,
-	"POST /admin/storage/old/forget":   true,
-}
+var movePendingRoutes = map[string]bool{}
 
 func TestConfirmCoversTheRouter(t *testing.T) {
 	e := newEnv(t)

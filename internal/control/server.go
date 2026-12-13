@@ -245,6 +245,8 @@ func (s *Server) do(actor string, req Request) Response {
 		return s.resetTwoFactor(ctx, actor, req)
 	case OpPasswordReset, OpSecretsReset, OpSyncRenew, OpAddressReset:
 		return s.resetAccess(ctx, actor, req)
+	case OpStorageStatus, OpStorageCancel:
+		return s.storageOp(ctx, actor, req)
 	case OpInstall:
 		if len(req.Config) > 0 {
 			if e := s.checkConfig(req); e != nil {
@@ -341,6 +343,10 @@ func (s *Server) resetAccess(ctx context.Context, actor string, req Request) Res
 			return Response{Error: &Error{Code: CodeBadRequest, Message: "secrets reset is not available"}}
 		}
 		backup, err := rs.ResetSecrets(ctx, actor)
+		if errors.Is(err, api.ErrStorageMoveRunning) {
+			return Response{Error: &Error{Code: CodeStorageMoveRunning,
+				Message: "a storage move is running, or an old S3 storage is kept: nothing was erased"}}
+		}
 		if err != nil {
 			s.o.Logger.Error("control socket: secrets reset", "by", actor, "error", err.Error())
 			return Response{Error: &Error{Code: CodeInternal, Message: "the reset failed (see the server log)"}, Backup: backup}

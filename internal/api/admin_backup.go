@@ -37,6 +37,9 @@ const (
 	backupWriteWait = 5 * time.Minute
 	// backupLoopTick is how often the automatic backup looks at the clock.
 	backupLoopTick = 30 * time.Second
+	// backupMoveDelay is how long the automatic backup waits when a
+	// storage move keeps it from starting.
+	backupMoveDelay = time.Hour
 )
 
 func (s *Server) adminBackupRoutes(r chi.Router) {
@@ -309,9 +312,9 @@ func (s *Server) adminBackupDownload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ctx := r.Context()
-	job, ok := s.backups.start(backupKindDownload, s.now())
-	if !ok {
-		s.writeTxError(w, r, errBackupRunning)
+	job, err := s.backups.start(backupKindDownload, s.now(), s.moveBlocksBackup)
+	if err != nil {
+		s.writeTxError(w, r, err)
 		return
 	}
 	defer s.backups.finish(job)
@@ -529,8 +532,8 @@ func (s *Server) adminBackupRun(w http.ResponseWriter, r *http.Request) {
 		s.writeTxError(w, r, errBackupFolderUnusable)
 		return
 	}
-	if !s.startFolderBackup(false) {
-		s.writeTxError(w, r, errBackupRunning)
+	if err := s.startFolderBackup(false); err != nil {
+		s.writeTxError(w, r, err)
 		return
 	}
 	out, err := s.backupState(ctx)
@@ -541,17 +544,22 @@ func (s *Server) adminBackupRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, out)
 }
 
-// startFolderBackup starts a backup to the folder in the background: false
-// when one is already running or the server is closing.
-func (s *Server) startFolderBackup(auto bool) bool {
-	job, ok := s.backups.start(backupKindFolder, s.now())
-	if !ok {
-		return false
+// errServerClosing: the server is stopping, nothing new starts.
+var errServerClosing = &apiError{status: http.StatusServiceUnavailable, code: "unavailable", message: "Orrby is stopping."}
+
+// startFolderBackup starts a backup to the folder in the background:
+// errBackupRunning when one is already running, errStorageMoveRunning
+// during a storage move before its switch, errServerClosing when the
+// server is closing.
+func (s *Server) startFolderBackup(auto bool) error {
+	job, err := s.backups.start(backupKindFolder, s.now(), s.moveBlocksBackup)
+	if err != nil {
+		return err
 	}
 	ctx, leave, ok := s.life.enter()
 	if !ok {
 		s.backups.finish(job)
-		return false
+		return errServerClosing
 	}
 	go func() {
 		defer leave()
@@ -564,7 +572,7 @@ func (s *Server) startFolderBackup(auto bool) bool {
 			s.askOffsite(ctx, offsiteAfterBackup)
 		}
 	}()
-	return true
+	return nil
 }
 
 // GET /admin/backup/archives/{name}: a file of the backup folder.
@@ -652,9 +660,15 @@ func (s *Server) ServerBackupLoop(ctx context.Context) {
 		if !sched.Enabled || next.IsZero() || now.Before(next) {
 			continue
 		}
-		// Another backup running: tried again at the next tick.
-		if s.startFolderBackup(true) {
+		// Another backup running: tried again at the next tick. A storage
+		// move before its switch: an hour later (R7).
+		switch err := s.startFolderBackup(true); {
+		case err == nil:
 			next = nextBackupAt(sched, now, time.Local)
+		case errors.Is(err, errStorageMoveRunning):
+			next = now.Add(backupMoveDelay)
+			s.logger.WarnContext(ctx, "automatic backup: a storage move is running, tried again in an hour",
+				slog.Time("next", next))
 		}
 	}
 }
