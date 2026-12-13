@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/quelquun667/orrby/internal/audit"
 	"github.com/quelquun667/orrby/internal/db/store"
@@ -233,7 +232,12 @@ func (e *Engine) eraseOld(ctx context.Context, m store.StorageMove) {
 		if name == MarkerKey && ourMarker || name == m.FenceName {
 			return false
 		}
-		return !info.ModTime.Before(fence.ModTime)
+		if info.ModTime.Before(fence.ModTime) {
+			return false
+		}
+		e.log().Warn("storage move: an object of the old storage is as recent as its fence",
+			"name", name, "modTime", info.ModTime, "fence", fence.ModTime)
+		return true
 	}
 	perKey := true
 	changed := false
@@ -352,18 +356,20 @@ func (e *Engine) eraseOld(ctx context.Context, m store.StorageMove) {
 		e.eraseStopped(ctx, m.ID, "erase_failed", "", err)
 		return
 	}
-	if err := e.closeOld(ctx, m.ID, OldDeleting, OldDeleted); err != nil {
+	// The fence last, by its name, after every key and the marker, and
+	// before the close: old_deleted means the old storage holds nothing of
+	// the move any more. A fence that does not go stops the erase, and the
+	// next try finds it. A close that fails after it (or a stop of Orrby
+	// right then) leaves a row whose next try finds no fence and refuses
+	// (old_in_use): nothing of the move is left there to lose, and « Forget »
+	// closes it.
+	if err := fencer.DeleteFence(ctx, m.FenceName); err != nil {
 		e.eraseStopped(ctx, m.ID, "erase_failed", "", err)
 		return
 	}
-	// The fence last, by its name, once the move is closed: a fence deleted
-	// before a close that fails would make the next try refuse for good. A
-	// fence this Delete misses stays as one small object that is no key.
-	// A stop of Orrby at this point still lets it go.
-	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-	defer cancel()
-	if err := fencer.DeleteFence(dctx, m.FenceName); err != nil {
-		e.log().Warn("storage move: delete the fence from the old storage", "name", m.FenceName, "err", err)
+	if err := e.closeOld(ctx, m.ID, OldDeleting, OldDeleted); err != nil {
+		e.eraseStopped(ctx, m.ID, "erase_failed", "", err)
+		return
 	}
 	e.audit(ctx, 0, audit.StorageOldErased, map[string]any{"kind": oldLoc.Kind, "objects": count.Objects})
 	e.log().Info("storage move: the old storage is erased", "objects", count.Objects)
