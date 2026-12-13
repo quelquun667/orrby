@@ -688,29 +688,6 @@
 				<span>{problem}</span>
 			</p>
 		{/if}
-		{#if canFallBack && problemCode === 'restore_storage_unreachable'}
-			<div class="mt-3 flex flex-col items-start gap-2 text-sm" data-restore-fallback-box>
-				<p>{m.restore_fallback_text()}</p>
-				<Button
-					type="button"
-					variant="secondary"
-					onclick={() => {
-						fallback = true;
-						problem = null;
-						problemCode = '';
-						confirmOpen = true;
-					}}
-					data-restore-fallback
-				>
-					{m.restore_fallback_local()}
-				</Button>
-			</div>
-		{/if}
-		{#if fallback}
-			<p class="mt-3 rounded-lg bg-secondary p-3 text-sm" data-restore-fallback-note>
-				{m.restore_summary_storage_local()}
-			</p>
-		{/if}
 		<div class="mt-8 flex items-center justify-between gap-3">
 			<Button type="button" variant="ghost" onclick={onback}>{m.action_back()}</Button>
 			<Button
@@ -893,6 +870,29 @@
 			>
 				<CircleAlertIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
 				<span>{problem}</span>
+			</p>
+		{/if}
+		{#if canFallBack && problemCode === 'restore_storage_unreachable'}
+			<div class="mt-3 flex flex-col items-start gap-2 text-sm" data-restore-fallback-box>
+				<p>{m.restore_fallback_text()}</p>
+				<Button
+					type="button"
+					variant="secondary"
+					onclick={() => {
+						fallback = true;
+						problem = null;
+						problemCode = '';
+						confirmOpen = true;
+					}}
+					data-restore-fallback
+				>
+					{m.restore_fallback_local()}
+				</Button>
+			</div>
+		{/if}
+		{#if fallback}
+			<p class="mt-3 rounded-lg bg-secondary p-3 text-sm" data-restore-fallback-note>
+				{m.restore_summary_storage_local()}
 			</p>
 		{/if}
 		<div class="mt-8 flex items-center justify-between gap-3">
