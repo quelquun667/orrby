@@ -420,8 +420,17 @@ func (e *Engine) verifyListing(ctx context.Context, r *run) (int, error) {
 }
 
 // dropKey forgets a key the target does not hold whole: copied again by the
-// next pass, failed at the third time.
+// next pass, failed at the third time. The object goes from the target
+// first, then the row: a cancel between dropKey and the copy again erases
+// only what storage_move_keys names, and the target is left empty (R2). A
+// removal that fails keeps the row. Only before the switch, where the target
+// holds only the move's copies and the source keeps every object: its two
+// callers are verifyListing (state copying) and verifyFrozen (state
+// freezing, before the switch's transaction).
 func (e *Engine) dropKey(ctx context.Context, r *run, key string, size int64) error {
+	if err := r.target.Delete(ctx, key); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		return err
+	}
 	if err := e.h.Queries().DeleteStorageMoveKey(ctx, store.DeleteStorageMoveKeyParams{MoveID: r.move, ObjectKey: key}); err != nil {
 		return err
 	}
@@ -433,6 +442,9 @@ func (e *Engine) dropKey(ctx context.Context, r *run, key string, size int64) er
 	r.mu.Unlock()
 	if ProblemVerdict(ProblemFacts{Side: SideTarget, Kind: ProblemMismatch, Attempts: n}) == VerdictFail {
 		r.setFail(key, "target_mismatch")
+	}
+	if e.hooks.afterDropKey != nil {
+		e.hooks.afterDropKey(key)
 	}
 	return nil
 }
