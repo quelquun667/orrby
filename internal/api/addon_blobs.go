@@ -82,7 +82,17 @@ func (s *Server) AddonBlobPut(ctx context.Context, addonID, key string, ownerID 
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("addon object: read: %w", err)
 	}
-	st := s.currentStorage()
+	// The write goes through the Holder's gate: during the freeze of a
+	// storage move it waits here, then writes to (and measures the disk of)
+	// the storage the switch set; the freeze waits for a Put already
+	// running. The key is announced in upload_intents before the object
+	// (beginStoring), so the move's last pass copies it before the commit
+	// names it in addon_blobs.
+	st, endWrite, err := s.beginWrite(ctx)
+	if err != nil {
+		return fmt.Errorf("addon object: %w", err)
+	}
+	defer endWrite() // idempotent: released after the Put, or on a refusal
 	_, local := st.(storage.Adopter)
 	objectKey := uuid.NewString()
 	release, err := s.reserveAddonPut(ctx, objectKey, ownerID, size, local)
@@ -97,6 +107,9 @@ func (s *Server) AddonBlobPut(ctx context.Context, addonID, key string, ownerID 
 	h := sha256.New()
 	body := &exactReader{r: r, left: size}
 	n, err := st.Put(ctx, objectKey, io.TeeReader(body, h))
+	// The gate covers the call to the storage only, never the transaction
+	// below (a freeze would wait for SQLite).
+	endWrite()
 	switch {
 	case err != nil && errors.Is(err, ErrBlobSize):
 	case err != nil:

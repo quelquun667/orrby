@@ -244,7 +244,7 @@ func (s *Server) beforeDropCreate(ev tusd.HookEvent, link *linkView, slot *creat
 		if err := s.storageServes(); err != nil {
 			return refuse(err)
 		}
-		if m, ok := s.currentStorage().(maxObjectSizer); ok && ev.Upload.Size > m.MaxObjectSize() {
+		if s.objectTooLarge(ctx, ev.Upload.Size) {
 			return refuse(errTooLarge)
 		}
 	}

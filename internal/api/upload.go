@@ -17,6 +17,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"math"
 	"mime"
 	"net/http"
 	"net/url"
@@ -161,13 +162,26 @@ type uploadState struct {
 	netTimeout time.Duration
 }
 
-// reservedBytes is the room the unfinished uploads have reserved, which a
-// local target of a storage move must hold too (storagemove.NeedSpace).
+// reservedBytes is the room the writes in progress have reserved, which a
+// local target of a storage move must hold too (storagemove.NeedSpace):
+// what the unfinished uploads may still receive (owedBytes), the derived
+// files being written, the addon objects being written, and the copies
+// being made, local or not: whatever reaches the storage before the switch
+// is copied to the target afterwards, so a copy to an S3 source counts too.
+// Counting more than needed pauses a move for want of room; counting less
+// would fill the target's disk.
 //
-// Provisional body (0) laid by the move's core so that the API compiles
-// against it; the WRITES work of 1.10.0 fills it.
+// The index of the unfinished uploads is counted as it is in memory: not
+// loaded yet, no upload began since the start, and an upload left from
+// before it loads the index when it resumes, before its first byte.
 func (u *uploadState) reservedBytes() int64 {
-	return 0
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	owed := owedBytes(u.pending, time.Now()) + u.derivedOwedLocked() + u.addonOwedLocked()
+	for _, c := range u.copies {
+		owed += uint64(max(c.bytes, 0)) //nolint:gosec // positive
+	}
+	return int64(min(owed, math.MaxInt64)) //nolint:gosec // G115: bounded just before
 }
 
 func (u *uploadState) idle() time.Duration {
@@ -958,7 +972,7 @@ func (s *Server) beforeUploadCreate(ev tusd.HookEvent) (tusd.HTTPResponse, tusd.
 		if err := s.storageServes(); err != nil {
 			return tusd.HTTPResponse{}, tusd.FileInfoChanges{}, s.hookError(ctx, err)
 		}
-		if m, ok := s.currentStorage().(maxObjectSizer); ok && !ev.Upload.SizeIsDeferred && ev.Upload.Size > m.MaxObjectSize() {
+		if !ev.Upload.SizeIsDeferred && s.objectTooLarge(ctx, ev.Upload.Size) {
 			return tusd.HTTPResponse{}, tusd.FileInfoChanges{}, s.hookError(ctx, errTooLarge)
 		}
 	}
@@ -2057,8 +2071,18 @@ func isBusy(err error) bool {
 // Put (S3), cancelled when the storage reads nothing of it for
 // uploadFinishIdle (errTransferStalled, which wraps storage.ErrUnavailable:
 // the upload is kept), or after uploadFinishCap.
+//
+// The write goes through the Holder's gate (beginWrite): during the freeze
+// of a storage move it waits, then goes to the storage the switch set; the
+// freeze waits for a transfer already running. The commit that names the
+// key comes after the release: the move's last pass copies the keys
+// announced in upload_intents (beginStoring, before this call).
 func (s *Server) transferFile(ctx context.Context, key, path, uploadID string) (int64, error) {
-	st := s.currentStorage()
+	st, release, err := s.beginWrite(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer release()
 	if a, ok := st.(storage.Adopter); ok {
 		actx, cancel := context.WithTimeout(ctx, uploadFinishTimeout)
 		defer cancel()
@@ -2415,7 +2439,43 @@ type staleAborter interface {
 	AbortStale(ctx context.Context, olderThan time.Duration) (int, error)
 }
 
+// beginWrite lets one write of the managed storage begin through the
+// Holder's gate (storage.Holder.BeginWrite): it waits while a storage move
+// freezes the writes, then returns the storage to write to and release, to
+// call once the write is over. Between the two, the caller writes only to
+// the returned storage, never through s.storage (it would wait for itself
+// during a freeze). A server whose storage is not a Holder (tests) writes
+// to it directly.
+//
+// Every write that captured the storage itself goes through here
+// (transferFile, AddonBlobPut, rollSweepMarker); currentStorage is never
+// followed by a write (TestCurrentStorageReadOnly).
+func (s *Server) beginWrite(ctx context.Context) (storage.Storage, func(), error) {
+	if h, ok := s.storage.(*storage.Holder); ok {
+		return h.BeginWrite(ctx)
+	}
+	return s.storage, func() {}, nil
+}
+
+// objectTooLarge reports whether an object of size bytes is over the
+// largest object of the managed storage (S3), or, while a storage move to
+// S3 has not switched, over the target's (storage.S3MaxObjectSize): the
+// move copies every object there, and one the target cannot hold would
+// stop it (1.10.0). An error reading the move counts as a move to S3, the
+// closed answer. The database is read only for a size the target refuses.
+func (s *Server) objectTooLarge(ctx context.Context, size int64) bool {
+	if m, ok := s.currentStorage().(maxObjectSizer); ok && size > m.MaxObjectSize() {
+		return true
+	}
+	if size <= storage.S3MaxObjectSize {
+		return false
+	}
+	m, open, err := s.moveBeforeSwitch(ctx)
+	return open && (err != nil || m.TargetKind == storage.KindS3)
+}
+
 // currentStorage is the storage behind the holder, if there is one.
+// Reads only (Open, Stat, its type): a write takes the gate (beginWrite).
 func (s *Server) currentStorage() storage.Storage {
 	if h, ok := s.storage.(*storage.Holder); ok {
 		cur, _ := h.Current()
