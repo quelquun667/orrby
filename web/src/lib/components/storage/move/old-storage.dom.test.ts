@@ -1,0 +1,99 @@
+import { flushSync, mount, unmount } from 'svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { OldStorage, StorageMove } from '#lib/api/types.ts';
+import * as m from '#lib/paraglide/messages.js';
+import OldStorageCard from './OldStorageCard.svelte';
+import { button, click, move, old, settle } from './move-fixtures.ts';
+
+/*
+ * The storage Orrby left behind: what it says, and that erasing it or
+ * forgetting it asks first (the password may come on top of that).
+ */
+let mounted: object[] = [];
+afterEach(() => {
+	for (const component of mounted) void unmount(component);
+	mounted = [];
+	document.body.innerHTML = '';
+});
+
+function show(oldOver: Partial<OldStorage> = {}, last: StorageMove | null = null) {
+	const actions = { onerase: vi.fn(), onforget: vi.fn(), onremind: vi.fn() };
+	mounted.push(
+		mount(OldStorageCard, {
+			target: document.body,
+			props: { old: old(oldOver), move: last, ...actions }
+		})
+	);
+	flushSync();
+	return actions;
+}
+
+const dialogText = () => document.querySelector('[data-slot="dialog-content"]')?.textContent ?? '';
+
+describe('what it says', () => {
+	it('names the storage, its size and the date, and warns about going back', () => {
+		show();
+		const text = document.body.textContent ?? '';
+		expect(text).toMatch(/Old storage: Local storage, 112\sGB, kept since /);
+		expect(text).toContain(m.move_old_warning());
+	});
+
+	it('says why an erase stopped, and the file that is missing', () => {
+		show({}, move({ state: 'switched', reason: 'current_incomplete', reasonName: 'a.pdf' }));
+		expect(document.body.textContent).toContain(
+			m.move_reason_current_incomplete({ name: 'a.pdf' })
+		);
+	});
+
+	it('shows only the progress while the erase runs', () => {
+		show({ erasedObjects: 14700 }, move({ state: 'old_deleting' }));
+		expect(document.querySelector('[data-testid="old-erase-progress"]')?.textContent).toBe(
+			m.move_old_erase_progress({ done: 14700, total: 48213 })
+		);
+		expect(button(m.move_old_erase())).toBeUndefined();
+		expect(button(m.move_old_forget())).toBeUndefined();
+	});
+});
+
+describe('erase asks', () => {
+	it('asks first, says what is erased, and erases on the second answer only', async () => {
+		const actions = show();
+		click(button(m.move_old_erase()));
+		await settle();
+		expect(actions.onerase).not.toHaveBeenCalled();
+		expect(dialogText()).toContain(m.move_old_erase_title());
+		expect(dialogText()).toContain(
+			m.move_old_erase_text({ where: 'Local storage', objects: 48213 })
+		);
+		click(button(m.move_old_erase_button()));
+		await settle();
+		expect(actions.onerase).toHaveBeenCalledOnce();
+	});
+});
+
+describe('forget asks', () => {
+	it('asks first and says the files stay and must be emptied by hand', async () => {
+		const actions = show();
+		click(button(m.move_old_forget()));
+		await settle();
+		expect(actions.onforget).not.toHaveBeenCalled();
+		expect(dialogText()).toContain('empty that storage by hand');
+		click(button(m.move_old_forget_button()));
+		await settle();
+		expect(actions.onforget).toHaveBeenCalledOnce();
+		expect(actions.onerase).not.toHaveBeenCalled();
+	});
+});
+
+describe('remind me', () => {
+	it('is offered only after the 30 days', () => {
+		show();
+		expect(button(m.move_old_remind_later())).toBeUndefined();
+	});
+
+	it('asks again later when it is offered', () => {
+		const actions = show({ remind: true });
+		click(button(m.move_old_remind_later()));
+		expect(actions.onremind).toHaveBeenCalledOnce();
+	});
+});

@@ -1556,10 +1556,10 @@ export interface AdminStorage {
 	availableMounts: Mount[];
 	/** The last sweep of the stored objects nothing names; absent until the first, an hour after the start. */
 	orphanSweep?: OrphanSweep;
-	/** 1.10.0: the last move of the storage (null without any). The server sends it from 1.10.0. */
-	move?: StorageMove | null;
+	/** 1.10.0: the last move of the storage (null without any). */
+	move: StorageMove | null;
 	/** 1.10.0: the old storage a move keeps until it is erased or forgotten. */
-	old?: OldStorage | null;
+	old: OldStorage | null;
 }
 
 /** One sweep of the stored objects nothing names (once a day). */
@@ -5282,6 +5282,13 @@ export interface AdminOverview {
  *  GET    /admin/storage       adminStorage    (admin only)
  *  PUT    /admin/storage/s3/keys saveS3Keys    (admin only; 409 vault_locked, backend_locked)
  *  POST   /admin/storage/vault/reset resetVault (admin only; 409 vault_changed)
+ *  GET    /admin/storage/move  storageMove     (1.10.0, admin only; the move and the old storage)
+ *  POST   /admin/storage/move/check checkStorageMove (admin only; 422 validation)
+ *  POST   /admin/storage/move  startStorageMove (202, admin only, confirmed; 409 storage_move_running, 422 move_refused)
+ *  POST   /admin/storage/move/{pause,resume,retry} (admin only; 409 move_bad_state)
+ *  POST   /admin/storage/move/{cancel,approve} (admin only, confirmed)
+ *  GET    /admin/storage/move/problems storageMoveProblems (admin only; 100 per page)
+ *  POST   /admin/storage/old/{erase,forget} (admin only, confirmed), /old/remind-later
  *  POST   /admin/storage/mounts addMount       (201, admin only; 422 path, name, access.<i>.*)
  *  PATCH  /admin/storage/mounts/{id} updateMount (admin only)
  *  DELETE /admin/storage/mounts/{id} removeMount (204, admin only; 409 mount_confirm)
@@ -5428,6 +5435,21 @@ export interface Api {
 	adminStorage(): Promise<AdminStorage>;
 	saveS3Keys(request: S3KeysRequest): Promise<S3KeysResponse>;
 	resetVault(request: VaultResetRequest): Promise<AdminStorage>;
+	/** 1.10.0: moving the managed storage (admin only; see `StorageMove`). */
+	storageMove(): Promise<StorageMoveResponse>;
+	checkStorageMove(request: StorageMoveTarget): Promise<StorageMoveCheck>;
+	startStorageMove(request: StorageMoveStart): Promise<{ move: StorageMove }>;
+	pauseStorageMove(): Promise<{ move: StorageMove }>;
+	resumeStorageMove(): Promise<{ move: StorageMove }>;
+	retryStorageMove(): Promise<{ move: StorageMove }>;
+	cancelStorageMove(): Promise<{ move: StorageMove }>;
+	approveStorageMove(problems: number): Promise<{ move: StorageMove }>;
+	storageMoveProblems(
+		cursor?: string
+	): Promise<{ problems: StorageMoveProblem[]; next?: string }>;
+	eraseOldStorage(): Promise<{ move: StorageMove }>;
+	forgetOldStorage(): Promise<StorageMoveResponse>;
+	remindOldStorageLater(): Promise<{ old: OldStorage | null }>;
 	addMount(request: AddMountRequest): Promise<MountResponse>;
 	updateMount(id: number, request: UpdateMountRequest): Promise<MountResponse>;
 	removeMount(id: number, request: RemoveMountRequest): Promise<void>;

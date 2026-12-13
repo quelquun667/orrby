@@ -23,6 +23,7 @@
 	import Field from '#lib/components/auth/Field.svelte';
 	import CheckupPanel from '#lib/components/storage/CheckupPanel.svelte';
 	import CheckupList from '#lib/components/storage/CheckupList.svelte';
+	import MoveSection from '#lib/components/storage/move/MoveSection.svelte';
 	import MountsSection from '#lib/components/storage/MountsSection.svelte';
 	import VaultResetDialog from '#lib/components/storage/VaultResetDialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -56,8 +57,9 @@
 	 * Administration > Storage: the storage chosen at setup, its state, where
 	 * the data lives, the S3 keys ("•••• saved · Replace", through the "Save"
 	 * bar and the leave dialog like the Users page), the "Vault locked"
-	 * banner with its reset, and the checkup. Local and S3 cannot be switched
-	 * after setup in v0.1, and the S3 settings are read only. The mounted
+	 * banner with its reset, and the checkup. The S3 settings are read only here;
+	 * the storage itself is moved (local to S3, back, or to another S3) from
+	 * the card "Change storage", an action that does not use the "Save" bar. The mounted
 	 * folders (existing folders shown as they are) are listed, added, changed,
 	 * scanned again and removed here; like the keys they go through the "Save"
 	 * bar, one call per change.
@@ -553,6 +555,14 @@
 				{/if}
 			</section>
 		{/if}
+
+		<MoveSection
+			{storage}
+			onchanged={() => {
+				void refresh();
+				void runCheckup();
+			}}
+		/>
 
 		<MountsSection
 			mounts={storage.mounts}

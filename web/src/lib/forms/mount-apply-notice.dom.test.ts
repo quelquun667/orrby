@@ -41,6 +41,8 @@ const storage: AdminStorage = {
 		}
 	],
 	availableMounts: [],
+	move: null,
+	old: null,
 	vault: {
 		locked: false,
 		reason: '',
