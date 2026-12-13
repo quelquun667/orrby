@@ -192,6 +192,8 @@ type hooks struct {
 	lastPassQuery func(list string) error // after each list of the last pass
 	beforeCommit  func(tx *sql.Tx) error
 	target        storage.Storage // replaces the target built from the row
+	old           storage.Storage // replaces the old storage built from the settings
+	oldRoot       string          // the folder of the old local storage, with old
 }
 
 // Engine copies the managed storage to another one, freezes the writes a

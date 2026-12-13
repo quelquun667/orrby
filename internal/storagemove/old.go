@@ -37,6 +37,9 @@ func (e *Engine) oldStorage(ctx context.Context) (storage.Storage, error) {
 	if err != nil {
 		return nil, err
 	}
+	if e.hooks.old != nil {
+		return e.hooks.old, nil
+	}
 	switch loc.Kind {
 	case storage.KindLocal:
 		return storage.NewLocal(e.localRoot())
@@ -274,7 +277,11 @@ func (e *Engine) eraseOld(ctx context.Context, m store.StorageMove) {
 		return
 	}
 	if oldLoc.Kind == storage.KindLocal {
-		removeEmptyDirs(e.localRoot())
+		root := e.localRoot()
+		if e.hooks.old != nil {
+			root = e.hooks.oldRoot
+		}
+		removeEmptyDirs(root)
 	}
 	count, err := q.CountStorageMoveKeys(ctx, m.ID)
 	if err != nil {
