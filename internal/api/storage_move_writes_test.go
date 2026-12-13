@@ -257,8 +257,9 @@ func TestSweepHeldDuringMove(t *testing.T) {
 
 	// The move cannot be read: held.
 	dropMoveTables(e.exec)
-	if st := e.srv.sweepOrphans(ctx); !strings.Contains(st.Held, "storage move") || st.Deleted != 0 {
-		t.Errorf("unreadable move: held %q, deleted %d", st.Held, st.Deleted)
+	// The administration page tells the reason: the move could not be read.
+	if st := e.srv.sweepOrphans(ctx); !strings.Contains(st.Held, "storage move could not be read") || st.Deleted != 0 {
+		t.Errorf("unreadable move: held %q, deleted %d; want held as unreadable", st.Held, st.Deleted)
 	}
 	e.wantKept(old2)
 }
