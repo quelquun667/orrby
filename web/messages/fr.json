@@ -537,6 +537,7 @@
 	"move_reason_vault_locked": "Le coffre est verrouillé : les clés S3 ne se lisent plus.",
 	"move_reason_target_refused": "Le nouveau stockage a refusé une écriture.",
 	"move_reason_target_mismatch": "Un fichier copié ne correspond pas à l’original.",
+	"move_reason_source_refused": "Le stockage actuel a refusé trois fois la lecture d’un fichier.",
 	"move_reason_failed_name": "Fichier concerné : {name}.",
 	"move_reason_current_incomplete": "Le fichier {name} manque sur le stockage actuel : l’ancien n’est pas effacé.",
 	"move_reason_old_in_use": "Une autre installation écrit dans l’ancien stockage : il n’est pas effacé.",

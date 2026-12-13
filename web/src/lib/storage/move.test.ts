@@ -6,11 +6,14 @@ import {
 	controlsOf,
 	durationText,
 	emptyS3,
+	eraseProgressText,
+	failedText,
 	errorText,
 	moveBannerText,
 	percentDone,
 	prefixMissing,
 	progressText,
+	reasonText,
 	refusalText,
 	startBody,
 	stateText,
@@ -176,5 +179,25 @@ describe('banner text', () => {
 		expect(moveBannerText(null, old(), 'en')).toBeNull();
 		expect(moveBannerText(move({ state: 'failed' }), null, 'en')).toBeNull();
 		expect(moveBannerText(move({ state: 'switched' }), null, 'en')).toBeNull();
+	});
+});
+
+describe('the texts seen on the captures (1.10.0)', () => {
+	it('words a failure with the reason in lower case and a single period', () => {
+		const text = failedText(move({ state: 'failed', reason: 'target_refused', reasonName: 'clip.mov' }), 'en');
+		expect(text).not.toMatch(/\.\./);
+		expect(text).toMatch(/failed: [a-z]/);
+		expect(text).toContain('clip.mov. Orrby');
+	});
+	it('separates the thousands of the erase counter', () => {
+		expect(eraseProgressText(14700, 48213, 'fr')).toMatch(/^14\s700 \/ 48\s213 /);
+		expect(eraseProgressText(14700, 48213, 'en')).toMatch(/^14,700 \/ 48,213 /);
+	});
+	it('puts a no-break space before the unit in French', () => {
+		expect(durationText(1080, 'fr')).toBe('18\u00a0min');
+		expect(durationText(7500, 'fr')).toBe('2\u00a0h 5\u00a0min');
+	});
+	it('words source_refused, a reason of the engine', () => {
+		expect(reasonText(move({ state: 'failed', reason: 'source_refused' }))).not.toBe('');
 	});
 });

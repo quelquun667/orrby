@@ -65,6 +65,12 @@ var (
 	ErrOldUnreachable  = errors.New("storagemove: the old storage does not answer")            // old_unreachable
 )
 
+// Reasons are the words storage_move.reason takes: why a move is paused or
+// failed, or why an erase stopped ("" for none). The web's StorageMoveReason
+// is the same list (TestReasonsMatchWeb).
+var Reasons = []string{"", "admin", "outage", "disk_full", "no_space", "freeze_timeout", "vault_locked",
+	"target_refused", "target_mismatch", "source_refused", "erase_failed", "current_incomplete", "old_in_use"}
+
 // RefusedError is EraseOld refused by EraseOldVerdict.
 type RefusedError struct{ Refusal Refusal }
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHttpApi, onConfirmRequired } from './client.ts';
-import type { ConfirmHow } from './types.ts';
+import type { ApiErrorBody, ConfirmHow } from './types.ts';
 
 /*
  * The client's routes for moving the storage (1.10.0): the verb, the path
@@ -159,5 +159,24 @@ describe('confirm_required on a storage move', () => {
 			.startStorageMove({ target: { backend: 'local' }, acceptHistoryCap: false })
 			.catch((error: unknown) => error);
 		expect(failure).toMatchObject({ code: 'move_refused', details: { refusal: 'no_space' } });
+	});
+
+	it('reads details.refusal and details.name as the server sends them', async () => {
+		// The exact body of internal/api (TestMoveRefusedBodyShape writes the same bytes).
+		const body: ApiErrorBody = {
+			error: {
+				code: 'move_refused',
+				message: 'The storage cannot be moved there: object_too_large.',
+				details: { refusal: 'object_too_large', name: 'film.mkv' }
+			}
+		};
+		const { fetchFn } = scripted(json(body, 422));
+		const failure = await createHttpApi(fetchFn)
+			.startStorageMove({ target: { backend: 'local' }, acceptHistoryCap: false })
+			.catch((error: unknown) => error);
+		expect(failure).toMatchObject({
+			code: 'move_refused',
+			details: { refusal: 'object_too_large', name: 'film.mkv' }
+		});
 	});
 });

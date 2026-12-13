@@ -94,6 +94,19 @@ func TestMoveAbortStaleAgeMatchesUploads(t *testing.T) {
 	}
 }
 
+// The body of a start refused by object_too_large, byte for byte as the web
+// reads it (web/src/lib/api/move-api.test.ts holds the same body).
+func TestMoveRefusedBodyShape(t *testing.T) {
+	e := newEnv(t)
+	rec := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/admin/storage/move", nil)
+	e.srv.writeMoveError(rec, r, &moveRefusedError{refusal: storagemove.RefuseTooLarge, name: "film.mkv"})
+	want := `{"error":{"code":"move_refused","message":"The storage cannot be moved there: object_too_large.","details":{"refusal":"object_too_large","name":"film.mkv"}}}`
+	if rec.Code != http.StatusUnprocessableEntity || strings.TrimSpace(rec.Body.String()) != want {
+		t.Fatalf("%d %s, want 422 %s", rec.Code, rec.Body.String(), want)
+	}
+}
+
 // The engine finds storageMu through moveHost: the switch's transaction
 // runs under the lock of the S3 keys and of the vault's reset.
 func TestMoveHostLocksStorage(t *testing.T) {

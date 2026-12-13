@@ -113,8 +113,12 @@ function number(locale: Locale, options: Intl.NumberFormatOptions = {}): Intl.Nu
 
 /** "18 min", "2 h 5 min": minutes under an hour and a half, hours and minutes above. Never "0 min". */
 export function durationText(seconds: number, locale: Locale): string {
-	const unit = (value: number, name: 'minute' | 'hour') =>
-		number(locale, { style: 'unit', unit: name, unitDisplay: 'narrow' }).format(value);
+	// Narrow units print "18min" and "2h" in French: French puts a no-break space before
+	// the unit ("18 min", "2 h"); English keeps "18m".
+	const unit = (value: number, name: 'minute' | 'hour') => {
+		const text = number(locale, { style: 'unit', unit: name, unitDisplay: 'narrow' }).format(value);
+		return locale === 'fr' ? text.replace(/(\d)\s*(?=[^\d\s])/u, '$1 ') : text;
+	};
 	const total = Math.max(60, Math.round(seconds / 60) * 60);
 	if (total < 5400) return unit(total / 60, 'minute');
 	const hours = Math.floor(total / 3600);
@@ -152,7 +156,8 @@ const REASONS: Record<string, () => string> = {
 	freeze_timeout: m.move_reason_freeze_timeout,
 	vault_locked: m.move_reason_vault_locked,
 	target_refused: m.move_reason_target_refused,
-	target_mismatch: m.move_reason_target_mismatch
+	target_mismatch: m.move_reason_target_mismatch,
+	source_refused: m.move_reason_source_refused
 };
 
 /** Why a move is paused or failed, in a sentence; empty when the server gave no reason. */
@@ -162,6 +167,21 @@ export function reasonText(move: StorageMove): string {
 	return move.reasonName
 		? `${text} ${m.move_reason_failed_name({ name: move.reasonName })}`
 		: text;
+}
+
+/**
+ * "Le changement de stockage a échoué : le nouveau stockage a refusé une écriture. Fichier
+ * concerné : film.mov. Orrby…": the reason after the colon starts in lower case, and its own
+ * final period is dropped, as the sentence puts one after it.
+ */
+export function failedText(move: StorageMove, locale: Locale): string {
+	const reason = (reasonText(move) || m.err_generic()).replace(/\.\s*$/, '');
+	return m.move_failed({ reason: reason.charAt(0).toLocaleLowerCase(locale) + reason.slice(1) });
+}
+
+/** "14 700 / 48 213": the objects of the old storage erased so far, with the locale's separators. */
+export function eraseProgressText(erased: number, total: number, locale: Locale): string {
+	return m.move_old_erase_progress({ done: number(locale).format(erased), total: number(locale).format(total) });
 }
 
 /** Why an erase of the old storage stopped (the move is back to `switched` with a reason). */

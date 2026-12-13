@@ -550,6 +550,12 @@ export interface ApiErrorBody {
 		unit?: string;
 		existing?: number;
 		adding?: number;
+		/**
+		 * 1.10, with `move_refused`: `refusal`, the rule of `CanStart` that refused the move, and
+		 * `name`, the file too large with `object_too_large`. 1.9, `owner` with the limits of someone
+		 * else's calendar or list. The server's common path for an error with details.
+		 */
+		details?: { refusal?: StorageMoveRefusal; name?: string; owner?: string };
 	};
 }
 
@@ -1450,6 +1456,7 @@ export type StorageMoveReason =
 	| 'vault_locked'
 	| 'target_refused'
 	| 'target_mismatch'
+	| 'source_refused'
 	| 'erase_failed'
 	| 'current_incomplete'
 	| 'old_in_use';

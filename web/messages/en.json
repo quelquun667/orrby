@@ -529,6 +529,7 @@
 	"move_reason_vault_locked": "The vault is locked: the S3 keys cannot be read.",
 	"move_reason_target_refused": "The new storage refused a write.",
 	"move_reason_target_mismatch": "A copied file does not match the original.",
+	"move_reason_source_refused": "The current storage refused to read a file three times.",
 	"move_reason_failed_name": "File concerned: {name}.",
 	"move_reason_current_incomplete": "The file {name} is missing from the current storage: the old one is not erased.",
 	"move_reason_old_in_use": "Another installation writes to the old storage: it is not erased.",

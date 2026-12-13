@@ -86,6 +86,8 @@ export interface ErrorDetails {
 	owner?: string;
 	/** Only with `move_refused` (1.10.0): which rule refused the storage move (`StorageMoveRefusal`). */
 	refusal?: string;
+	/** Only with `move_refused` `object_too_large` (1.10.0): the file too large for the new storage. */
+	name?: string;
 }
 
 /** The numbers and the reason of an error body, or undefined when it has none. */
@@ -103,6 +105,8 @@ function errorDetails(error: Record<string, unknown>): ErrorDetails | undefined 
 		if (typeof owner === 'string' && owner !== '') details.owner = owner;
 		const refusal = (nested as Record<string, unknown>).refusal;
 		if (typeof refusal === 'string' && refusal !== '') details.refusal = refusal;
+		const name = (nested as Record<string, unknown>).name;
+		if (typeof name === 'string' && name !== '') details.name = name;
 	}
 	return Object.keys(details).length > 0 ? details : undefined;
 }

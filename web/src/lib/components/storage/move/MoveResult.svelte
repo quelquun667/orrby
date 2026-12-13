@@ -5,7 +5,8 @@
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as m from '#lib/paraglide/messages.js';
-	import { reasonText, whereText } from '#lib/storage/move.ts';
+	import { getLocale } from '#lib/i18n/locale.ts';
+	import { failedText, whereText } from '#lib/storage/move.ts';
 
 	/*
 	 * How a move ended while the page is open: the new storage in use (with
@@ -38,7 +39,7 @@
 		>
 			<CircleAlertIcon class="mt-0.5 size-5 shrink-0 text-destructive" aria-hidden="true" />
 			<div class="min-w-0 flex-1">
-				<p>{m.move_failed({ reason: reasonText(move) || m.err_generic() })}</p>
+				<p>{failedText(move, getLocale())}</p>
 				<div class="mt-3 flex flex-wrap gap-2">
 					<Button disabled={busy} onclick={() => onretry()}>{m.action_retry()}</Button>
 					<Button variant="ghost" disabled={busy} onclick={() => (cancelOpen = true)}>

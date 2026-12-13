@@ -7,7 +7,7 @@
 	import { formatBytes, formatExactDate } from '#lib/i18n/format.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
-	import { oldReasonText, whereText } from '#lib/storage/move.ts';
+	import { eraseProgressText, oldReasonText, whereText } from '#lib/storage/move.ts';
 
 	/*
 	 * The storage Orrby left behind: where it is, how much it holds, since
@@ -58,7 +58,7 @@
 		</p>
 		{#if erasing}
 			<p role="status" data-testid="old-erase-progress">
-				{m.move_old_erase_progress({ done: old.erasedObjects, total: old.objects })}
+				{eraseProgressText(old.erasedObjects, old.objects, locale)}
 			</p>
 		{:else}
 			{#if why}
