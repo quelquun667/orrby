@@ -485,7 +485,7 @@ func TestAuditStorageMoveNoSecret(t *testing.T) {
 	e, admin, _, _ := newMoveEnv(t)
 	wantStatus(t, e.do(http.MethodPost, "/api/v1/admin/storage/move", s3MoveBody("orrby/secret-prefix/", true), withCookie(admin)), http.StatusAccepted)
 	var details string
-	if err := e.db.QueryRow(`SELECT details FROM audit_log WHERE action = 'storage.move_started'`).Scan(&details); err != nil {
+	if err := e.db.QueryRowContext(t.Context(), `SELECT details FROM audit_log WHERE action = 'storage.move_started'`).Scan(&details); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{`"from":"local"`, `"to":"s3"`, `"toBucket":"orrby-files"`, `"objects":`, `"bytes":`} {
@@ -616,7 +616,7 @@ func TestRestoreFallbackLocal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
-	if _, err := conn.Exec(`INSERT INTO secrets (name, value) VALUES ('s3.default.access_key', x'00')`); err != nil {
+	if _, err := conn.ExecContext(t.Context(), `INSERT INTO secrets (name, value) VALUES ('s3.default.access_key', x'00')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := markRestoredDB(t.Context(), path, restorePrep{localFallback: true, now: 5}); err != nil {
@@ -624,11 +624,11 @@ func TestRestoreFallbackLocal(t *testing.T) {
 	}
 	var kind string
 	var s3Settings, s3Secrets int
-	if err := conn.QueryRow(`SELECT value FROM settings WHERE key = 'storage_backend'`).Scan(&kind); err != nil || kind != storage.KindLocal {
+	if err := conn.QueryRowContext(t.Context(), `SELECT value FROM settings WHERE key = 'storage_backend'`).Scan(&kind); err != nil || kind != storage.KindLocal {
 		t.Errorf("storage_backend = %q %v", kind, err)
 	}
-	_ = conn.QueryRow(`SELECT count(*) FROM settings WHERE key LIKE 'storage.s3.%'`).Scan(&s3Settings)
-	_ = conn.QueryRow(`SELECT count(*) FROM secrets WHERE name LIKE 's3.default.%'`).Scan(&s3Secrets)
+	_ = conn.QueryRowContext(t.Context(), `SELECT count(*) FROM settings WHERE key LIKE 'storage.s3.%'`).Scan(&s3Settings)
+	_ = conn.QueryRowContext(t.Context(), `SELECT count(*) FROM secrets WHERE name LIKE 's3.default.%'`).Scan(&s3Secrets)
 	if s3Settings != 0 || s3Secrets != 0 {
 		t.Errorf("S3 left: %d settings, %d secrets", s3Settings, s3Secrets)
 	}
@@ -653,7 +653,7 @@ func TestRestoreForgetsMove(t *testing.T) {
 		`INSERT INTO storage_move_keys (move_id, object_key, size) VALUES (1, '33333333-3333-4333-8333-333333333333', 1)`,
 		`INSERT INTO storage_move_problems (move_id, object_key, kind, found_at) VALUES (1, '33333333-3333-4333-8333-333333333334', 'source_missing', 1)`,
 	} {
-		if _, err := conn.Exec(q); err != nil {
+		if _, err := conn.ExecContext(t.Context(), q); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -663,12 +663,12 @@ func TestRestoreForgetsMove(t *testing.T) {
 	var state string
 	var ended sql.NullInt64
 	var keys, problems, old int
-	if err := conn.QueryRow(`SELECT state, ended_at FROM storage_move`).Scan(&state, &ended); err != nil || state != "old_forgotten" || ended.Int64 != 9 {
+	if err := conn.QueryRowContext(t.Context(), `SELECT state, ended_at FROM storage_move`).Scan(&state, &ended); err != nil || state != "old_forgotten" || ended.Int64 != 9 {
 		t.Errorf("move = %s %v %v", state, ended, err)
 	}
-	_ = conn.QueryRow(`SELECT count(*) FROM storage_move_keys`).Scan(&keys)
-	_ = conn.QueryRow(`SELECT count(*) FROM storage_move_problems`).Scan(&problems)
-	_ = conn.QueryRow(`SELECT count(*) FROM settings WHERE key LIKE 'storage.old.%'`).Scan(&old)
+	_ = conn.QueryRowContext(t.Context(), `SELECT count(*) FROM storage_move_keys`).Scan(&keys)
+	_ = conn.QueryRowContext(t.Context(), `SELECT count(*) FROM storage_move_problems`).Scan(&problems)
+	_ = conn.QueryRowContext(t.Context(), `SELECT count(*) FROM settings WHERE key LIKE 'storage.old.%'`).Scan(&old)
 	if keys != 0 || problems != 0 || old != 0 {
 		t.Errorf("left: %d keys, %d problems, %d settings", keys, problems, old)
 	}
@@ -685,7 +685,7 @@ func TestRestoreOldArchiveNoMoveTable(t *testing.T) {
 		}
 		for _, q := range []string{`DROP TABLE storage_move_problems`, `DROP TABLE storage_move_keys`,
 			`DROP TRIGGER storage_move_closed_final`, `DROP TRIGGER storage_move_one_open`, `DROP TABLE storage_move`} {
-			if _, err := conn.Exec(q); err != nil {
+			if _, err := conn.ExecContext(t.Context(), q); err != nil {
 				t.Fatal(err)
 			}
 		}

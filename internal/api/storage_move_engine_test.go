@@ -99,7 +99,7 @@ func TestMoveAbortStaleAgeMatchesUploads(t *testing.T) {
 func TestMoveRefusedBodyShape(t *testing.T) {
 	e := newEnv(t)
 	rec := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/admin/storage/move", nil)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/admin/storage/move", nil)
 	e.srv.writeMoveError(rec, r, &moveRefusedError{refusal: storagemove.RefuseTooLarge, name: "film.mkv"})
 	want := `{"error":{"code":"move_refused","message":"The storage cannot be moved there: object_too_large.","details":{"refusal":"object_too_large","name":"film.mkv"}}}`
 	if rec.Code != http.StatusUnprocessableEntity || strings.TrimSpace(rec.Body.String()) != want {
@@ -152,7 +152,7 @@ func TestSweepMarkerUnderFreeze(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the marker is not on the target: %v", err)
 	}
-	defer obj.Close()
+	defer func() { _ = obj.Close() }()
 	if b, _ := io.ReadAll(obj); string(b) != "token-of-this-database" {
 		t.Fatalf("marker = %q", b)
 	}
@@ -175,7 +175,7 @@ func TestStorageMoveRealEngineRoutes(t *testing.T) {
 		t.Fatalf("%d storage.move_started lines, want 1", n)
 	}
 	var details string
-	if err := e.db.QueryRow(`SELECT details FROM audit_log WHERE action = 'storage.move_started'`).Scan(&details); err != nil {
+	if err := e.db.QueryRowContext(t.Context(), `SELECT details FROM audit_log WHERE action = 'storage.move_started'`).Scan(&details); err != nil {
 		t.Fatal(err)
 	}
 	for _, secret := range []string{moveEndpoint, "192.168", "orrby/", moveAccess, moveSecret} {
@@ -185,7 +185,7 @@ func TestStorageMoveRealEngineRoutes(t *testing.T) {
 	}
 	// The region and the path style reach the engine (S3Keys): its row has them.
 	var kind, doc string
-	if err := e.db.QueryRow(`SELECT target_kind, target_json FROM storage_move`).Scan(&kind, &doc); err != nil {
+	if err := e.db.QueryRowContext(t.Context(), `SELECT target_kind, target_json FROM storage_move`).Scan(&kind, &doc); err != nil {
 		t.Fatal(err)
 	}
 	if loc, err := storagemove.ParseLocation(kind, doc); err != nil || loc.Region != "us-east-1" || !loc.PathStyle ||
@@ -285,7 +285,7 @@ func TestStorageMoveEngineMinIO(t *testing.T) {
 	e.srv.mover = newEngineMover(e.srv)
 	e.srv.moveThroughput = storage.ProbeThroughput // as NewServer sets it
 	var spaceID int64
-	if err := e.db.QueryRow(`SELECT id FROM spaces ORDER BY id LIMIT 1`).Scan(&spaceID); err != nil {
+	if err := e.db.QueryRowContext(t.Context(), `SELECT id FROM spaces ORDER BY id LIMIT 1`).Scan(&spaceID); err != nil {
 		t.Fatal(err)
 	}
 	content := "the content that moves twice"
