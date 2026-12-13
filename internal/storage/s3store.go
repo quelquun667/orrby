@@ -231,21 +231,30 @@ func (s *S3) MaxObjectSize() int64 { return S3MaxObjectSize }
 // again, even when ctx is done), so nothing is left half sent; parts left by
 // a crash are aborted by AbortStale.
 func (s *S3) Put(ctx context.Context, key string, r io.Reader) (int64, error) {
+	rep, _ := r.(SendReporter)
+	r, size := readerSize(r)
+	return s.putObject(ctx, key, r, size, false, rep)
+}
+
+// putObject is the body of Put and PutChecked: size -1 is unknown; md5
+// asks minio-go for the Content-MD5 of each part (the move of the storage
+// only: with it, a file loses the parallel send by ReadAt). It goes through
+// the field s.put, which the tests replace.
+func (s *S3) putObject(ctx context.Context, key string, r io.Reader, size int64, md5 bool, rep SendReporter) (int64, error) {
 	name, err := s.name(key)
 	if err != nil {
 		return 0, err
 	}
-	rep, _ := r.(SendReporter)
-	r, size := readerSize(r)
 	if size > S3MaxObjectSize {
 		return 0, fmt.Errorf("storage: s3 put %s: %d bytes: %w", key, size, ErrTooLarge)
 	}
 	s.markSending(name, 1)
 	defer s.markSending(name, -1)
 	opts := minio.PutObjectOptions{
-		ContentType: "application/octet-stream",
-		PartSize:    s3PartSizeFor(size),
-		NumThreads:  s3PutThreads,
+		ContentType:    "application/octet-stream",
+		PartSize:       s3PartSizeFor(size),
+		NumThreads:     s3PutThreads,
+		SendContentMd5: md5,
 	}
 	if rep != nil {
 		opts.Progress = sentHook{rep}
