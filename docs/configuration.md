@@ -154,6 +154,20 @@ The jobs that read a whole file and use a lot of processor and memory wait for a
 
 Version 0.1 made up to two previews at once on a machine with more than two cores; `ORRBY_HEAVY_JOBS=2` gives that back.
 
+Since 1.10.0 the [change of storage](files.md#change-storage) uses the same slots. It takes one **for each batch** of objects (256 objects or 1 GiB, whichever comes first) and gives it back between two batches, so the previews go on during a long copy. A file of more than 1 GiB is a batch of its own: with the default `1`, no preview is made while it is copied. On a server with big files, set `ORRBY_HEAVY_JOBS=2` before a change of storage. The few seconds of the switch itself take a slot too, and keep it until the writes start again.
+
+## Storage
+
+Where the files are kept (the local disk, or an S3 bucket) is chosen at the setup and **can be changed afterwards**, in Administration > Storage ([Change storage](files.md#change-storage)). It is not an environment variable: it is kept in the database, in the settings below, which you do not edit by hand.
+
+- `storage_backend`: `local` or `s3`.
+- `storage.s3.endpoint`, `storage.s3.region`, `storage.s3.bucket`, `storage.s3.prefix` and `storage.s3.path_style`: the S3 bucket in use.
+- `storage.old.kind` and `storage.old.s3.*` (the same five): the storage kept after a change, until you erase it or forget it.
+
+The S3 access keys are not settings: they are kept encrypted in the vault, as the secrets `s3.default.*` (the storage in use), `s3.target.*` (the new storage, from the start of a change until its switch) and `s3.old.*` (the old S3 storage, while it is kept). Only these names are public; no screen, log or answer of Orrby gives the keys. A new S3 storage needs a **folder** in the bucket (the prefix, for example `orrby/`): Orrby lists the folder to check that it is empty and to clean it, which it cannot do for a whole bucket.
+
+While a change of storage runs, the S3 keys cannot be changed and the vault cannot be reset (`409`, `storage_move_running`). The vault cannot be reset either while an old S3 storage is kept: the vault holds its keys.
+
 ## 3D files
 
 Last checked: 2026-12-06, read from the code of `main` (the 3D preview, #57) and its tests; the viewer was not opened in a browser for this page.

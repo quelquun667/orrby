@@ -59,6 +59,51 @@ In a folder where you may only drop files ([Drop only](teams.md#permissions-per-
 
 A mounted space gets each copied folder whole, in one step, on the disk. With S3, the service copies the objects itself (a large object is composed server-side) and Orrby downloads nothing. If the storage goes away in the middle of a copy, the task fails once the storage client has given up its own retries; what the copy had already written is deleted 5 minutes later, or at the next start of Orrby.
 
+## Change storage
+
+Since 1.10.0 an administrator can move all the files of the server to another storage after the installation, in **Administration** > **Storage** > **Change storage…**: from the local disk to S3, from S3 back to the local disk, or from one S3 to another one. Orrby keeps working during the copy. The spaces mounted from a folder of the machine do not move, nor their thumbnails.
+
+**Which choices appear.** **Local storage** appears only when Orrby uses S3: from the local disk to the local disk is refused (`same_storage`). A new S3 storage asks for the endpoint, the bucket, the keys and a **folder in the bucket** (`orrby/` is proposed), which is required: Orrby needs the folder to check that it is empty and, if you cancel, to clean it.
+
+**The steps.**
+
+1. **Test the connection.** Orrby checks that the new storage answers, that the folder is empty (`target_not_empty` otherwise), that it has room and that no file is too large for S3 (5 TB), and shows the number and size of the files and, for S3, the time at the measured speed.
+2. **Confirm.** The window asks you to make a server backup first and says when the last one was made. The cap of the old versions (the [version history](addons.md)) depends on the storage when the settings do not fix one: 10% of the disk on the local disk, 50 GB on S3. When the move changes it, the window says so, and when old versions will be erased, you must tick **I understand**. The cap holds for all the spaces without a quota together.
+3. **Copy.** Orrby copies every file, old version, thumbnail and component file, four at a time, then compares them with what the database records. Each object is tried three times.
+4. **Catch up.** What people added during the copy is copied in further passes.
+5. **Switch.** Orrby holds the writes for a few seconds, copies the last files, checks that nothing is missing and starts using the new storage. Measured with a million files: the writes wait 2.6 s, and the whole freeze lasts 3.5 s. The tables of the check take about 90 MB of memory per million files; a copy of a 500 MiB file takes 34 MiB of memory towards S3.
+
+**What people see.** Nothing, except a write (an upload, a new file) that waits during the switch: at most about a minute and a half. Reading never waits. A server that is stopped during a copy starts again on the old storage and goes on.
+
+**Pause, cancel, failure.** **Pause** stops the copy where it is, and **Resume** goes on. Orrby pauses by itself when the storage stops answering, the disk is full (`disk_full`, `no_space`), long uploads keep the switch from happening (`freeze_timeout`), or the vault is locked (`vault_locked`). It stops with an error when the new storage refuses a file (`target_refused`), keeps a file short (`target_mismatch`) or when the current storage refused to read a file three times (`source_refused`); **Retry** tries again. **Cancel** keeps Orrby on the old storage and erases the copies made on the new one, only those. Until the switch, nothing is lost: Orrby uses the old storage.
+
+**Files that cannot be read.** A file that is missing from the old storage, or different from what the database recorded, is listed (up to 1,000 on the page; all are kept). The move then waits for your answer: **Switch anyway**, or cancel. A problem on the new storage is never accepted.
+
+**The old storage.** After the switch it is kept, with its size and its date, until you decide:
+
+- **Erase the old storage…** erases only the files Orrby had copied from it, key by key, and nothing else. What was already there before (leftovers that no database named) stays. It is refused while the current storage does not answer (`storage_unavailable`: the old one may be the only copy), when a file is missing from the current storage (`current_incomplete`), and when a file of the old storage was changed after the switch (`old_in_use`: another installation writes there, nothing is erased).
+- **Forget the old storage…** lets it go without erasing anything: use it when it no longer answers (`old_unreachable`, `erase_failed`). The files stay there, and you empty it by hand to get the space back.
+- **Remind me in 30 days** keeps it and shows a banner after 30 days.
+
+Another change of storage is refused while an old storage is kept (`old_storage_kept`). After the erase, going back to a version before 1.10.0 is no longer possible ([Upgrade and roll back](upgrade.md#from-190-to-1100)).
+
+**Other refusals.** A change is refused during a server backup (`409`, `backup_running`), and a backup, a download of one or an off-site copy during a change that has not switched yet (`409`, `storage_move_running`): the scheduled backup waits one hour and tries again ([Back up and restore](backup-restore.md#back-up-and-a-change-of-storage)). One change at a time (`move_running`). A folder that overlaps the old storage's or the backup copy's is refused (`prefix_overlap`, `offsite_overlaps`).
+
+**From one S3 to another.** The files go through Orrby, which reads them from one and writes them to the other. The provider of the first one can charge for the data that leaves it: check its prices before a large move.
+
+**From a terminal.** `orrby storage status` prints where the move stands, `orrby storage cancel` cancels it (only before the switch). They talk to the running Orrby, so `docker exec orrby orrby storage status` with Docker. Example during a copy:
+
+```
+Storage move: copying
+From: local disk
+To: S3 (orrby-files)
+Files: 12,400 / 48,213
+Data: 31 / 112 GB
+Time left: about 18 min
+```
+
+Without a move: `Storage move: no storage move`. Once the switch is done: `Storage move: done on 2026-12-14; old storage kept (112 GB)`. It never prints a key, an endpoint or a folder. `orrby storage cancel` asks `[y/N]` in a terminal; without one, it needs `--yes`: `orrby storage cancel --yes`. Exit codes: **0** it worked, **1** refused or failed (a cancel after the switch, no move to cancel, an answer other than yes), **2** wrong arguments (or `cancel` without `--yes` and without a terminal), **3** Orrby is not running.
+
 ## Quota and full disk
 
 A copy is refused beyond the quota of the space: "This copy would go over the space’s quota. Free some room, then try again." (`413 quota_exceeded`). When the disk of the server itself is full, the answer is `413 disk_full`: "There is not enough room left on the server’s disk.", for an upload as for a copy. The visitor of a drop link still reads `quota_exceeded`.
