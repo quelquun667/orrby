@@ -41,8 +41,20 @@ func (s *Server) PurgeHistory(ctx context.Context) {
 // historyDefaultCap is the default cap of the old versions of the spaces
 // without a quota: 10% of the disk that holds the files in local storage,
 // 50 GB on S3 or when the disk cannot be measured.
+// It reads the Holder at each purge, so it follows a storage move.
 func (s *Server) historyDefaultCap(ctx context.Context) int64 {
-	if _, st := s.blobs.Current(); st.Kind == storage.KindS3 {
+	_, st := s.blobs.Current()
+	return s.historyCapFor(ctx, st.Kind)
+}
+
+// historyCapFor is the default cap of the old versions a storage of kind
+// (storage.KindLocal or storage.KindS3) gives: 10% of the disk that holds
+// the data for the local disk (the only place a local storage lives), 50 GB
+// on S3 or when the disk cannot be measured. The purge reads it for the
+// current storage (historyDefaultCap), and the confirmation of a storage
+// move for its target (1.10.0). Any kind but S3 is the disk's, as before.
+func (s *Server) historyCapFor(ctx context.Context, kind string) int64 {
+	if kind == storage.KindS3 {
 		return history.DefaultUnquotedMax(true, 0)
 	}
 	total, _, err := s.statDisk(ctx)
@@ -51,17 +63,6 @@ func (s *Server) historyDefaultCap(ctx context.Context) int64 {
 		return history.DefaultUnquotedMax(true, 0)
 	}
 	return history.DefaultUnquotedMax(false, total)
-}
-
-// historyCapFor is the default cap of the old versions a storage of kind
-// (storage.KindLocal or storage.KindS3) would give, for the confirmation of
-// a storage move (1.10.0).
-//
-// Provisional body (0) laid by the move's core so that the API compiles
-// against it; the WRITES work of 1.10.0 fills it.
-func (s *Server) historyCapFor(ctx context.Context, kind string) int64 {
-	_, _ = ctx, kind
-	return 0
 }
 
 // forgetOwnedHistory forgets, inside the transaction that deletes the
