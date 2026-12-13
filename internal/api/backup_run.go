@@ -143,6 +143,9 @@ type backupRunner struct {
 
 	mu  sync.Mutex
 	job *backupJob
+	// moveStarting: a storage move is being started (beginMove); no
+	// backup starts meanwhile.
+	moveStarting bool
 
 	// offsite runs the off-site copies (offsite.go), apart from the
 	// backup's own lock.
@@ -188,15 +191,47 @@ func (j *backupJob) progress() serverbackup.Progress {
 	return j.p
 }
 
-// start takes the server's single backup: false while another runs.
-func (b *backupRunner) start(kind string, now time.Time) (*backupJob, bool) {
+// start takes the server's single backup: errBackupRunning while another
+// runs, errStorageMoveRunning while a storage move starts (moveStarting) or
+// blocked says one is open before its switch (R7). blocked runs under b.mu,
+// the lock the start of a move takes too (beginMove): never a backup and a
+// move at once. Every caller of the server passes s.moveBlocksBackup; only
+// tests of the runner alone leave it out.
+func (b *backupRunner) start(kind string, now time.Time, blocked ...func() bool) (*backupJob, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.job != nil {
-		return nil, false
+		return nil, errBackupRunning
+	}
+	if b.moveStarting {
+		return nil, errStorageMoveRunning
+	}
+	for _, f := range blocked {
+		if f() {
+			return nil, errStorageMoveRunning
+		}
 	}
 	b.job = &backupJob{kind: kind, startedAt: now}
-	return b.job, true
+	return b.job, nil
+}
+
+// beginMove marks a storage move as starting, under b.mu: false while a
+// backup runs. endMove clears the mark once the move's row is written (or
+// its start failed); from then on, the row keeps the backups out.
+func (b *backupRunner) beginMove() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.job != nil {
+		return false
+	}
+	b.moveStarting = true
+	return true
+}
+
+func (b *backupRunner) endMove() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.moveStarting = false
 }
 
 // finish gives the backup back, once: a later call for an older job does
@@ -811,9 +846,9 @@ func (s *Server) backupToFile(ctx context.Context, path string, prot backupProte
 	if _, err := os.Lstat(path + backupTmpSuffix); !errors.Is(err, os.ErrNotExist) {
 		return serverbackup.Manifest{}, serverbackup.End{}, &BackupTmpLeftError{Tmp: path + backupTmpSuffix, Out: path}
 	}
-	job, ok := s.backups.start(backupKindCommand, s.now())
-	if !ok {
-		return serverbackup.Manifest{}, serverbackup.End{}, errBackupRunning
+	job, err := s.backups.start(backupKindCommand, s.now(), s.moveBlocksBackup)
+	if err != nil {
+		return serverbackup.Manifest{}, serverbackup.End{}, err
 	}
 	defer s.backups.finish(job)
 	job.notify = progress

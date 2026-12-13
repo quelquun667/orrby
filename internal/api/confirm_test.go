@@ -165,6 +165,11 @@ var unconfirmedWrites = map[string]string{ //nolint:gosec // route names and rea
 	"POST /admin/spaces/{id}/restore":        "team spaces: files, not accounts",
 	"DELETE /admin/tokens/{id}":              "a revocation only takes access away",
 	"PATCH /admin/audit/settings":            "the journal's retention; a lowering waits audit.RetentionDelay",
+	"POST /admin/storage/move/check":         "a check of the target, changes nothing",
+	"POST /admin/storage/move/pause":         "a pause of the move: nothing lost, Orrby stays on the old storage",
+	"POST /admin/storage/move/resume":        "resumes a paused move: Orrby stays on the old storage until the switch",
+	"POST /admin/storage/move/retry":         "retries a failed move: Orrby stays on the old storage until the switch",
+	"POST /admin/storage/old/remind-later":   "only moves the reminder of the old storage",
 }
 
 // TestConfirmCoversTheRouter walks the router: every write under /admin,
@@ -175,13 +180,7 @@ var unconfirmedWrites = map[string]string{ //nolint:gosec // route names and rea
 // confirmedRoutes names before the router has them: the move's core lays
 // the confirmation, the API work adds the routes and empties this list (a
 // route of it that the router has fails below).
-var movePendingRoutes = map[string]bool{
-	"POST /admin/storage/move":         true,
-	"POST /admin/storage/move/cancel":  true,
-	"POST /admin/storage/move/approve": true,
-	"POST /admin/storage/old/erase":    true,
-	"POST /admin/storage/old/forget":   true,
-}
+var movePendingRoutes = map[string]bool{}
 
 func TestConfirmCoversTheRouter(t *testing.T) {
 	e := newEnv(t)

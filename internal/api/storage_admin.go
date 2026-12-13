@@ -192,11 +192,15 @@ type vaultJSON struct {
 }
 
 // adminStorageResponse is GET /admin/storage. Mounted spaces join it in
-// phase 3bis (a "mounts" list); nothing here switches local <-> S3.
+// phase 3bis (a "mounts" list). Since 1.10.0 the storage moves after setup
+// (local to S3, back, or to another S3): Move and Old are the last move and
+// the old storage kept, as GET /admin/storage/move answers them.
 type adminStorageResponse struct {
-	Backend string        `json:"backend"` // storage.KindLocal or storage.KindS3
-	Mode    string        `json:"mode"`    // managed, mounted or both (setup's choice)
-	State   storage.State `json:"state"`
+	Move    *storageMoveJSON `json:"move"`
+	Old     *oldStorageJSON  `json:"old"`
+	Backend string           `json:"backend"` // storage.KindLocal or storage.KindS3
+	Mode    string           `json:"mode"`    // managed, mounted or both (setup's choice)
+	State   storage.State    `json:"state"`
 	// DataDir is ORRBY_DATA_DIR; with local storage the files are in
 	// DataDir/files.
 	DataDir string       `json:"dataDir"`
@@ -671,6 +675,11 @@ func (s *Server) storageState(ctx context.Context) (adminStorageResponse, error)
 	if resp.Mounts, resp.AvailableMounts, err = s.mountsState(ctx); err != nil {
 		return adminStorageResponse{}, err
 	}
+	mv, err := s.moveState(ctx)
+	if err != nil {
+		return adminStorageResponse{}, err
+	}
+	resp.Move, resp.Old = mv.Move, mv.Old
 	if resp.Backend != storage.KindS3 {
 		return resp, nil
 	}
@@ -813,7 +822,17 @@ func (s *Server) keysRefusalNow(ctx context.Context) (*apiError, error) {
 	if err != nil {
 		return nil, err
 	}
-	return keysRefusal(backend, s.secrets == nil || s.secrets.Locked()), nil
+	if ae := keysRefusal(backend, s.secrets == nil || s.secrets.Locked()); ae != nil {
+		return ae, nil
+	}
+	// 1.10.0: not during a storage move before its switch (R7).
+	var ae *apiError
+	if err := s.storageChangeRefusal(ctx, false); errors.As(err, &ae) {
+		return ae, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return nil, nil
 }
 
 // errorOrNil keeps a nil *apiError from becoming a non-nil error.
@@ -882,6 +901,12 @@ func (s *Server) adminVaultReset(w http.ResponseWriter, r *http.Request) {
 	}
 	if ae := resetRefusal(req, v); ae != nil {
 		s.writeTxError(w, r, ae)
+		return
+	}
+	// 1.10.0: not during a storage move before its switch, nor while an
+	// old S3 storage is kept (R7).
+	if err := s.storageChangeRefusal(ctx, true); err != nil {
+		s.writeTxError(w, r, err)
 		return
 	}
 	entries := v.Secrets

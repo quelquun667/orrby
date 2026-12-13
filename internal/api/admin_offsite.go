@@ -172,6 +172,15 @@ func (s *Server) adminOffsiteSave(w http.ResponseWriter, r *http.Request) {
 		s.writeTxError(w, r, errOffsiteOverlaps)
 		return
 	}
+	// The target of a storage move before its switch is the storage to be
+	// (1.10.0): the copies may not land there either.
+	if overlaps, err := s.offsiteOverlapsMoveTarget(ctx, cfg.Identity()); err != nil {
+		s.internalError(w, r, err)
+		return
+	} else if overlaps {
+		s.writeTxError(w, r, errOffsiteOverlaps)
+		return
+	}
 	// The vault is read (keys kept for a copy turned on) or written (new
 	// keys, or keys dropped).
 	if vaultLocked && (keys != offsiteKeysKeep || req.Enabled) {
@@ -297,6 +306,9 @@ func (s *Server) adminOffsiteRun(w http.ResponseWriter, r *http.Request) {
 		return
 	case s.backups.running() != nil:
 		s.writeTxError(w, r, errBackupRunning)
+		return
+	case s.moveBlocksBackup():
+		s.writeTxError(w, r, errStorageMoveRunning)
 		return
 	}
 	s.askOffsite(ctx, offsiteNow)

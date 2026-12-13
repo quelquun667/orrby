@@ -70,6 +70,12 @@ type backupServer interface {
 	ServerBackupLoop(ctx context.Context)
 }
 
+// storageMoveServer is the coreServer that runs the move of the storage
+// (1.10.0): it resumes the open move at the start, then waits for work.
+type storageMoveServer interface {
+	StorageMoveLoop(ctx context.Context)
+}
+
 type taskServer interface {
 	TaskWorker(ctx context.Context)
 	PurgeTasks(ctx context.Context)
@@ -108,10 +114,15 @@ func startCoreTasks(g *scheduler.Group, srv coreServer, logger *slog.Logger) err
 	if bs, ok := srv.(backupServer); ok {
 		backups = g.Go("server backup", bs.ServerBackupLoop)
 	}
+	var moves error
+	if ms, ok := srv.(storageMoveServer); ok {
+		moves = g.Go("storage move", ms.StorageMoveLoop)
+	}
 	return errors.Join(
 		hashes,
 		queue,
 		backups,
+		moves,
 		g.Every("expired sessions", 0, cleanupEvery, srv.CleanSessionsOnce),
 		g.Every("unfinished uploads", 0, cleanupEvery, func(ctx context.Context) {
 			srv.CleanUploadsOnce(ctx, uploadMaxAge)

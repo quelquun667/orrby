@@ -109,6 +109,8 @@ func backupError(err error) *Error {
 		return &Error{Code: CodeBackupPath, Message: fmt.Sprintf(
 			"%s is left by a backup that was stopped on the way. Remove it (rm %s), then run again: orrby backup --out %s",
 			left.Tmp, shellQuote(left.Tmp), shellQuote(left.Out))}
+	case errors.Is(err, api.ErrStorageMoveRunning):
+		return &Error{Code: CodeStorageMoveRunning, Message: "a storage move is running: no backup until it switched or was cancelled"}
 	case errors.Is(err, api.ErrBackupRunning):
 		return &Error{Code: CodeBackupRunning, Message: "a backup of the server is already being made: try again once it is done"}
 	case errors.Is(err, api.ErrBackupNoSpace):

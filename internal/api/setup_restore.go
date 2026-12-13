@@ -443,6 +443,11 @@ type restoreRequest struct {
 	// restored database before it is put in place. Ignored when
 	// ORRBY_BASE_URL is set.
 	BaseURL *string `json:"baseUrl"`
+	// StorageFallback "local" restores the files of an S3 archive to the
+	// local storage instead of its bucket (1.10.0: "Restore to the local
+	// disk instead", when the bucket does not answer). Absent: the
+	// archive's own storage.
+	StorageFallback *string `json:"storageFallback"`
 }
 
 // The settings markRestoredDB writes in the restored database.
@@ -459,6 +464,66 @@ type restorePrep struct {
 	protection string
 	// baseURL replaces the backup's address; "" keeps it.
 	baseURL string
+	// localFallback puts the files on the local storage: the S3 settings
+	// and keys of the restored database go.
+	localFallback bool
+	// now dates the moves the restore forgets.
+	now int64
+}
+
+// restoreForgetsMoves applies écart 10 to the restored database (any
+// restore): its open storage moves are forgotten with their keys and
+// problems (only when it has the table: an archive of 1.4.0 to 1.9.0 has
+// none, A2), its old storage and the target's and old storage's keys go.
+// Without this, an archive moved from local to S3 and restored to the local
+// disk would erase its own files with "Erase the old storage".
+func restoreForgetsMoves(ctx context.Context, tx *sql.Tx, q *store.Queries, now int64) error {
+	var n int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'storage_move'`).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		if _, err := q.ForgetOpenStorageMoves(ctx, store.ForgetOpenStorageMovesParams{
+			EndedAt: sql.NullInt64{Int64: now, Valid: true}, UpdatedAt: now}); err != nil {
+			return err
+		}
+		if err := q.ClearStorageMoveKeys(ctx); err != nil {
+			return err
+		}
+		if err := q.ClearStorageMoveProblems(ctx); err != nil {
+			return err
+		}
+	}
+	for _, k := range []string{storage.SettingOldKind, storage.SettingOldS3Endpoint, storage.SettingOldS3Region,
+		storage.SettingOldS3Bucket, storage.SettingOldS3Prefix, storage.SettingOldS3PathStyle} {
+		if _, err := q.DeleteSetting(ctx, k); err != nil {
+			return err
+		}
+	}
+	for _, p := range []string{"s3.old.", "s3.target."} {
+		if _, err := q.DeleteSecretsByPrefix(ctx, p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// restoreToLocal makes the restored database use the local storage: the
+// S3 settings and keys go (the fallback of an S3 archive whose bucket does
+// not answer).
+func restoreToLocal(ctx context.Context, q *store.Queries) error {
+	if err := q.SetSetting(ctx, store.SetSettingParams{Key: storage.SettingKind, Value: storage.KindLocal}); err != nil {
+		return err
+	}
+	for _, k := range []string{storage.SettingS3Endpoint, storage.SettingS3Region, storage.SettingS3Bucket,
+		storage.SettingS3Prefix, storage.SettingS3PathStyle} {
+		if _, err := q.DeleteSetting(ctx, k); err != nil {
+			return err
+		}
+	}
+	_, err := q.DeleteSecretsByPrefix(ctx, "s3.default.")
+	return err
 }
 
 // restoreBaseURLOf is the address a restore request asks to keep: "" for
@@ -503,6 +568,14 @@ func markRestoredDB(ctx context.Context, dbPath string, prep restorePrep) error 
 		if err := q.SetSetting(ctx, store.SetSettingParams{Key: baseURLSetting, Value: prep.baseURL}); err != nil {
 			return err
 		}
+	}
+	if prep.localFallback {
+		if err := restoreToLocal(ctx, q); err != nil {
+			return err
+		}
+	}
+	if err := restoreForgetsMoves(ctx, tx, q, prep.now); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
@@ -801,6 +874,18 @@ func (s *Server) setupRestoreStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, ae.status, ae.code, ae.message)
 		return
 	}
+	// The fallback to the local disk: only for an S3 archive. From here on
+	// the archive's files go to the local storage, the room checked too.
+	fallback := false
+	if req.StorageFallback != nil {
+		if *req.StorageFallback != storage.KindLocal || m.Storage.Kind != storage.KindS3 {
+			writeError(w, http.StatusBadRequest, "invalid_request",
+				"storageFallback is \"local\", for the archive of a server that used S3.")
+			return
+		}
+		fallback = true
+		m.Storage.Kind = storage.KindLocal
+	}
 	free, err := rs.freeSpace(s.dataDir)
 	if err != nil {
 		s.internalError(w, r, err)
@@ -831,7 +916,8 @@ func (s *Server) setupRestoreStart(w http.ResponseWriter, r *http.Request) {
 	rs.job = &restoreJobView{State: restoreRunning, Step: serverbackup.StepDatabase}
 	rs.mu.Unlock()
 	started = true
-	go s.runRestore(ctx, leave, path, upload, req.Passphrase, restorePrep{protection: m.Protection, baseURL: baseURL})
+	go s.runRestore(ctx, leave, path, upload, req.Passphrase, restorePrep{protection: m.Protection, baseURL: baseURL,
+		localFallback: fallback, now: s.now().Unix()})
 	w.WriteHeader(http.StatusAccepted)
 }
 
