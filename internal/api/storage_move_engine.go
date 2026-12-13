@@ -105,9 +105,15 @@ func moveEngineError(err error) error {
 		if ae := moveRefusalError(start.refusal); ae != nil {
 			return ae
 		}
+		// The routes give the largest file with every refusal; only
+		// object_too_large is about it.
+		name := ""
+		if start.refusal == storagemove.RefuseTooLarge {
+			name = start.name
+		}
 		return &apiError{status: http.StatusUnprocessableEntity, code: moveRefusedCode,
 			message: "The storage cannot be moved there: " + string(start.refusal) + ".",
-			details: moveRefusedDetails{Refusal: string(start.refusal), Name: start.name}}
+			details: moveRefusedDetails{Refusal: string(start.refusal), Name: name}}
 	case errors.As(err, &erase):
 		return eraseRefusalError(erase.Refusal)
 	case errors.Is(err, storagemove.ErrNoMove), errors.Is(err, storagemove.ErrBadState):
