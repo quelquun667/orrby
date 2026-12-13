@@ -68,6 +68,7 @@ func TestMoveUploadsUnderTheFreeze(t *testing.T) {
 	v := newEnv(t, nil, storage.Status{})
 	v.h.logger = testLogger(t)
 	v.e.t.fenceGap = defaultTuning().fenceGap // the real gap: the gate stays closed over a second
+	guardSwitchTx(v)                          // and no call to a storage in the switch's transaction
 	for range 20 {
 		v.node(randBytes(4<<10), true)
 	}
