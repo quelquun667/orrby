@@ -103,6 +103,27 @@ func TestMoveEraseOldAfterRestart(t *testing.T) {
 	})
 }
 
+// TestMoveForgetOldClearsReason: « Forget » after a refused erase leaves no
+// reason (C5 of the second real test, 2026-12-13); the refusal stays until
+// then. A reason_key goes with it.
+func TestMoveForgetOldClearsReason(t *testing.T) {
+	v, m := restartedEnv(t, "tok-another")
+	if m = eraseNow(v, m); m.State != string(Switched) || m.Reason != "old_in_use" {
+		t.Fatalf("state %q, reason %q; want switched, old_in_use", m.State, m.Reason)
+	}
+	v.exec(`UPDATE storage_move SET reason_key = 'k' WHERE id = ?`, m.ID)
+	got, err := v.e.ForgetOld(v.ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m = v.move(); m.State != string(OldForgotten) || m.Reason != "" || m.ReasonKey != "" || got.Reason != "" {
+		t.Fatalf("state %q, reason %q, key %q (answered %q); want old_forgotten without a reason", m.State, m.Reason, m.ReasonKey, got.Reason)
+	}
+	if string(v.read(v.src, MarkerKey)) != "tok-another" || len(v.listKeys(v.src)) != 11 {
+		t.Fatal("« Forget » touched the old storage")
+	}
+}
+
 // TestOurMarker: the token of the switch or the current one, nothing else;
 // an empty token of the switch matches nothing.
 func TestOurMarker(t *testing.T) {

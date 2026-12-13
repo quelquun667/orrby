@@ -135,7 +135,19 @@ func (e *Engine) closeOld(ctx context.Context, id int64, from, to State) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := e.h.Queries().WithTx(tx)
-	n, err := q.SetStorageMoveEnded(ctx, store.SetStorageMoveEndedParams{State: string(to), Now: nullNow(e.now()), ID: id, FromState: string(from)})
+	// The close clears the reason: the refusal of an earlier erase
+	// (old_in_use, erase_failed...) is no longer why the move stands (C5 of
+	// the second real test, 2026-12-13).
+	n, err := q.SetStorageMoveState(ctx, store.SetStorageMoveStateParams{
+		State: string(from), Reason: "", ReasonKey: "", Now: e.now(), ID: id, FromState: string(from),
+	})
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrBadState
+	}
+	n, err = q.SetStorageMoveEnded(ctx, store.SetStorageMoveEndedParams{State: string(to), Now: nullNow(e.now()), ID: id, FromState: string(from)})
 	if err != nil {
 		return err
 	}
