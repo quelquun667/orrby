@@ -203,5 +203,22 @@ func TestMoveEraseOldMarker(t *testing.T) {
 		if got := v.listKeys(v.src); len(got) != 11 || string(v.read(v.src, MarkerKey)) != "tok-another" {
 			t.Fatalf("the old storage holds %d objects", len(got))
 		}
+	}) // Another's written after the first look, while the keys are deleted
+	// (an installation that takes the old storage then): the read again at
+	// the end refuses, and neither its marker nor the fence goes.
+	t.Run("another's during the erase", func(t *testing.T) {
+		v, m, _ := switchedEnv(t, 10)
+		v.setting("sweep.token", "tok-ours")
+		v.put(v.src, MarkerKey, []byte("tok-ours"))
+		v.e.hooks.afterOldKeys = func() { v.put(v.src, MarkerKey, []byte("tok-another")) }
+		if m = eraseNow(v, m); m.State != string(Switched) || m.Reason != "old_in_use" {
+			t.Fatalf("state %q, reason %q, want switched, old_in_use", m.State, m.Reason)
+		}
+		if string(v.read(v.src, MarkerKey)) != "tok-another" {
+			t.Fatal("another's marker went")
+		}
+		if _, err := v.src.StatFence(v.ctx, m.FenceName); err != nil {
+			t.Fatalf("the fence went: %v", err)
+		}
 	})
 }

@@ -204,6 +204,7 @@ type hooks struct {
 	lastPassQuery func(list string) error // after each list of the last pass
 	beforeCommit  func(tx *sql.Tx) error
 	beforeSwitch  func()          // after the fence, before the switch's transaction
+	afterOldKeys  func()          // the erase: after the keys' Deletes, before the marker is read again
 	target        storage.Storage // replaces the target built from the row
 	old           storage.Storage // replaces the old storage built from the settings
 	oldRoot       string          // the folder of the old local storage, with old
