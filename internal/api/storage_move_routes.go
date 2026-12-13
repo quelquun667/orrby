@@ -320,6 +320,14 @@ func decodeMoveConfirm(w http.ResponseWriter, r *http.Request) bool {
 // moveAction runs an action of the engine on the last move when Next
 // allows it from its state (the engine judges again): 409 move_bad_state
 // otherwise, or without any move.
+// decodeNoFields reads the body of a route that takes no field (pause,
+// resume, retry, remind-later): none, or an empty object. A field is
+// refused like on every other route (400), not ignored.
+func decodeNoFields(w http.ResponseWriter, r *http.Request) bool {
+	var req struct{}
+	return r.ContentLength == 0 || decodeJSON(w, r, &req)
+}
+
 func (s *Server) moveAction(w http.ResponseWriter, r *http.Request, a storagemove.Action, status int,
 	call func(ctx context.Context, by int64) (store.StorageMove, error)) {
 	if s.mover == nil {
@@ -344,18 +352,27 @@ func (s *Server) moveAction(w http.ResponseWriter, r *http.Request, a storagemov
 }
 
 func (s *Server) pauseStorageMove(w http.ResponseWriter, r *http.Request) {
+	if !decodeNoFields(w, r) {
+		return
+	}
 	s.moveAction(w, r, storagemove.ActPause, http.StatusOK, func(ctx context.Context, by int64) (store.StorageMove, error) {
 		return s.mover.Pause(ctx, by)
 	})
 }
 
 func (s *Server) resumeStorageMove(w http.ResponseWriter, r *http.Request) {
+	if !decodeNoFields(w, r) {
+		return
+	}
 	s.moveAction(w, r, storagemove.ActResume, http.StatusOK, func(ctx context.Context, by int64) (store.StorageMove, error) {
 		return s.mover.Resume(ctx, by)
 	})
 }
 
 func (s *Server) retryStorageMove(w http.ResponseWriter, r *http.Request) {
+	if !decodeNoFields(w, r) {
+		return
+	}
 	s.moveAction(w, r, storagemove.ActRetry, http.StatusOK, func(ctx context.Context, by int64) (store.StorageMove, error) {
 		return s.mover.Retry(ctx, by)
 	})
@@ -592,6 +609,9 @@ func (s *Server) forgetOldStorage(w http.ResponseWriter, r *http.Request) {
 // POST /admin/storage/old/remind-later: the reminder comes back in 30
 // days.
 func (s *Server) remindOldStorageLater(w http.ResponseWriter, r *http.Request) {
+	if !decodeNoFields(w, r) {
+		return
+	}
 	ctx := r.Context()
 	m, ok, err := s.lastMove(ctx)
 	if err != nil {
