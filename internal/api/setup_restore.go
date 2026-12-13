@@ -467,31 +467,34 @@ type restorePrep struct {
 	// localFallback puts the files on the local storage: the S3 settings
 	// and keys of the restored database go.
 	localFallback bool
-	// now dates the moves the restore forgets.
-	now int64
 }
 
 // restoreForgetsMoves applies écart 10 to the restored database (any
-// restore): its open storage moves are forgotten with their keys and
+// restore): every storage move goes, open or ended, with its keys and
 // problems (only when it has the table: an archive of 1.4.0 to 1.9.0 has
-// none, A2), its old storage and the target's and old storage's keys go.
+// none, A2); its old storage and the target's and old storage's keys go.
 // Without this, an archive moved from local to S3 and restored to the local
-// disk would erase its own files with "Erase the old storage".
-func restoreForgetsMoves(ctx context.Context, tx *sql.Tx, q *store.Queries, now int64) error {
+// disk would erase its own files with "Erase the old storage". The moves
+// were the backed-up server's, on its storages and with its sweep tokens
+// (renewed here, renewSweepTokens): an ended one kept would still show its
+// source's address and bucket (C6 of the second real test, 2026-12-13).
+// Without the rows, erasedOldOf finds no erased old storage of this
+// database: a target that was one is judged as any other, and refused
+// unless it is empty (the safe side: nothing there is taken for ours).
+func restoreForgetsMoves(ctx context.Context, tx *sql.Tx, q *store.Queries) error {
 	var n int
 	if err := tx.QueryRowContext(ctx,
 		`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'storage_move'`).Scan(&n); err != nil {
 		return err
 	}
 	if n > 0 {
-		if _, err := q.ForgetOpenStorageMoves(ctx, store.ForgetOpenStorageMovesParams{
-			EndedAt: sql.NullInt64{Int64: now, Valid: true}, UpdatedAt: now}); err != nil {
-			return err
-		}
 		if err := q.ClearStorageMoveKeys(ctx); err != nil {
 			return err
 		}
 		if err := q.ClearStorageMoveProblems(ctx); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM storage_move`); err != nil {
 			return err
 		}
 	}
@@ -574,7 +577,7 @@ func markRestoredDB(ctx context.Context, dbPath string, prep restorePrep) error 
 			return err
 		}
 	}
-	if err := restoreForgetsMoves(ctx, tx, q, prep.now); err != nil {
+	if err := restoreForgetsMoves(ctx, tx, q); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -917,7 +920,7 @@ func (s *Server) setupRestoreStart(w http.ResponseWriter, r *http.Request) {
 	rs.mu.Unlock()
 	started = true
 	go s.runRestore(ctx, leave, path, upload, req.Passphrase, restorePrep{protection: m.Protection, baseURL: baseURL,
-		localFallback: fallback, now: s.now().Unix()})
+		localFallback: fallback})
 	w.WriteHeader(http.StatusAccepted)
 }
 

@@ -664,7 +664,7 @@ func TestRestoreFallbackLocal(t *testing.T) {
 	if _, err := conn.ExecContext(t.Context(), `INSERT INTO secrets (name, value) VALUES ('s3.default.access_key', x'00')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := markRestoredDB(t.Context(), path, restorePrep{localFallback: true, now: 5}); err != nil {
+	if err := markRestoredDB(t.Context(), path, restorePrep{localFallback: true}); err != nil {
 		t.Fatal(err)
 	}
 	var kind string
@@ -694,9 +694,13 @@ func TestRestoreForgetsMove(t *testing.T) {
 	}
 	defer func() { _ = conn.Close() }()
 	for _, q := range []string{
+		// Ended moves of the backed-up server go too (C6 of the second real
+		// test, 2026-12-13): a cancelled one kept its source's address.
+		`INSERT INTO storage_move (state, source_kind, source_json, target_kind, started_at, updated_at, ended_at) VALUES ('cancelled', 's3', '{"endpoint":"http://192.0.2.1:9000","bucket":"theirs"}', 'local', 1, 1, 1)`,
+		`INSERT INTO storage_move (state, source_kind, target_kind, started_at, updated_at, switched_at, ended_at) VALUES ('old_deleted', 'local', 's3', 1, 1, 1, 1)`,
 		`INSERT INTO storage_move (state, source_kind, target_kind, started_at, updated_at, switched_at) VALUES ('switched', 'local', 's3', 1, 1, 1)`,
-		`INSERT INTO storage_move_keys (move_id, object_key, size) VALUES (1, '33333333-3333-4333-8333-333333333333', 1)`,
-		`INSERT INTO storage_move_problems (move_id, object_key, kind, found_at) VALUES (1, '33333333-3333-4333-8333-333333333334', 'source_missing', 1)`,
+		`INSERT INTO storage_move_keys (move_id, object_key, size) VALUES (3, '33333333-3333-4333-8333-333333333333', 1)`,
+		`INSERT INTO storage_move_problems (move_id, object_key, kind, found_at) VALUES (3, '33333333-3333-4333-8333-333333333334', 'source_missing', 1)`,
 		// The keys of the old S3 and of the target (REVSECU1100 M-1): the
 		// move is forgotten, so are they. The current S3's keys stay.
 		`INSERT INTO secrets (name, value) VALUES ('s3.old.access_key', x'00'), ('s3.old.secret_key', x'00'), ('s3.target.access_key', x'00'), ('s3.target.secret_key', x'00'), ('s3.default.access_key', x'00')`,
@@ -705,14 +709,12 @@ func TestRestoreForgetsMove(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := markRestoredDB(t.Context(), path, restorePrep{now: 9}); err != nil {
+	if err := markRestoredDB(t.Context(), path, restorePrep{}); err != nil {
 		t.Fatal(err)
 	}
-	var state string
-	var ended sql.NullInt64
-	var keys, problems, old int
-	if err := conn.QueryRowContext(t.Context(), `SELECT state, ended_at FROM storage_move`).Scan(&state, &ended); err != nil || state != "old_forgotten" || ended.Int64 != 9 {
-		t.Errorf("move = %s %v %v", state, ended, err)
+	var moves, keys, problems, old int
+	if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM storage_move`).Scan(&moves); err != nil || moves != 0 {
+		t.Errorf("%d storage moves left, %v; want none", moves, err)
 	}
 	_ = conn.QueryRowContext(t.Context(), `SELECT count(*) FROM storage_move_keys`).Scan(&keys)
 	_ = conn.QueryRowContext(t.Context(), `SELECT count(*) FROM storage_move_problems`).Scan(&problems)
@@ -757,7 +759,7 @@ func TestRestoreOldArchiveNoMoveTable(t *testing.T) {
 			}
 		}
 		_ = conn.Close()
-		if err := markRestoredDB(t.Context(), path, restorePrep{localFallback: fallback, now: 3}); err != nil {
+		if err := markRestoredDB(t.Context(), path, restorePrep{localFallback: fallback}); err != nil {
 			t.Errorf("fallback %v: %v", fallback, err)
 		}
 	}
