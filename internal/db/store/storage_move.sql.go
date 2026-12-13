@@ -305,6 +305,28 @@ func (q *Queries) InsertStorageMoveProblem(ctx context.Context, arg InsertStorag
 	return result.RowsAffected()
 }
 
+const largestStorageObject = `-- name: LargestStorageObject :one
+SELECT CAST(size AS INTEGER) AS size, CAST(name AS TEXT) AS name FROM (
+    SELECT size, name FROM nodes WHERE object_key IS NOT NULL AND size IS NOT NULL
+    UNION ALL SELECT b.size, coalesce(n.name, '') FROM history_blobs b LEFT JOIN nodes n ON n.id = b.node_id
+    UNION ALL SELECT size, '' FROM addon_blobs)
+ORDER BY size DESC LIMIT 1
+`
+
+type LargestStorageObjectRow struct {
+	Size int64
+	Name string
+}
+
+// The largest object the database knows, with the name of its file (empty for
+// a component's object). No row: no object at all.
+func (q *Queries) LargestStorageObject(ctx context.Context) (LargestStorageObjectRow, error) {
+	row := q.db.QueryRowContext(ctx, largestStorageObject)
+	var i LargestStorageObjectRow
+	err := row.Scan(&i.Size, &i.Name)
+	return i, err
+}
+
 const listStorageMoveKeys = `-- name: ListStorageMoveKeys :many
 SELECT object_key, size FROM storage_move_keys
 WHERE move_id = ?1 AND object_key > ?2
@@ -932,4 +954,17 @@ func (q *Queries) StorageMoveUnnamedKeys(ctx context.Context, arg StorageMoveUnn
 		return nil, err
 	}
 	return items, nil
+}
+
+const storageObjectName = `-- name: StorageObjectName :one
+SELECT name FROM nodes WHERE object_key = ? LIMIT 1
+`
+
+// The name of the file whose object is object_key; no row when no node
+// holds it (an old version, a thumbnail, a component's object).
+func (q *Queries) StorageObjectName(ctx context.Context, objectKey sql.NullString) (string, error) {
+	row := q.db.QueryRowContext(ctx, storageObjectName, objectKey)
+	var name string
+	err := row.Scan(&name)
+	return name, err
 }

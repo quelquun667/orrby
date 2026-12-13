@@ -221,3 +221,17 @@ SELECT p.object_key, p.kind,
 FROM storage_move_problems p
 WHERE p.move_id = sqlc.arg(move_id) AND p.object_key > sqlc.arg(after)
 ORDER BY p.object_key LIMIT sqlc.arg(limit);
+
+-- name: LargestStorageObject :one
+-- The largest object the database knows, with the name of its file (empty for
+-- a component's object). No row: no object at all.
+SELECT CAST(size AS INTEGER) AS size, CAST(name AS TEXT) AS name FROM (
+    SELECT size, name FROM nodes WHERE object_key IS NOT NULL AND size IS NOT NULL
+    UNION ALL SELECT b.size, coalesce(n.name, '') FROM history_blobs b LEFT JOIN nodes n ON n.id = b.node_id
+    UNION ALL SELECT size, '' FROM addon_blobs)
+ORDER BY size DESC LIMIT 1;
+
+-- name: StorageObjectName :one
+-- The name of the file whose object is object_key; no row when no node
+-- holds it (an old version, a thumbnail, a component's object).
+SELECT name FROM nodes WHERE object_key = ? LIMIT 1;

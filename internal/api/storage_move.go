@@ -198,8 +198,7 @@ func (s *Server) moveJSON(ctx context.Context, m store.StorageMove, st *storagem
 // objectName is the name of the file whose object is key, "" when no node
 // holds it (an old version, a thumbnail, a component's object).
 func (s *Server) objectName(ctx context.Context, key string) (string, error) {
-	var name string
-	err := s.db.QueryRowContext(ctx, `SELECT name FROM nodes WHERE object_key = ? LIMIT 1`, key).Scan(&name)
+	name, err := s.q.StorageObjectName(ctx, sql.NullString{String: key, Valid: true})
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -520,16 +519,11 @@ func (s *Server) localMoveDirOrData() string {
 // largestObject is the largest object the database knows, with the name of
 // its file ("" for a component's object).
 func (s *Server) largestObject(ctx context.Context) (int64, string, error) {
-	var size sql.NullInt64
-	var name string
-	err := s.db.QueryRowContext(ctx, `SELECT size, name FROM (
-		SELECT size, name FROM nodes WHERE object_key IS NOT NULL AND size IS NOT NULL
-		UNION ALL SELECT b.size, coalesce(n.name, '') FROM history_blobs b LEFT JOIN nodes n ON n.id = b.node_id
-		UNION ALL SELECT size, '' FROM addon_blobs) ORDER BY size DESC LIMIT 1`).Scan(&size, &name)
+	row, err := s.q.LargestStorageObject(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, "", nil
 	}
-	return size.Int64, name, err
+	return row.Size, row.Name, err
 }
 
 // moveHistoryCapOf is the cap of the old versions a storage of kind gives:
