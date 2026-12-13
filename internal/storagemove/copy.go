@@ -193,18 +193,31 @@ func (e *Engine) copyOnce(ctx context.Context, r *run, it item) outcome {
 	}
 	switch {
 	case errors.Is(err, syscall.ENOSPC):
+		e.unwrite(ctx, r, it.key)
 		return problem(SideTarget, ProblemDiskFull)
 	case err != nil:
+		// An S3 cut by a stop may have stored the object before it failed.
+		e.unwrite(ctx, r, it.key)
 		return problem(SideTarget, ProblemRefused)
 	case n != size:
+		e.unwrite(ctx, r, it.key)
 		return problem(SideTarget, ProblemMismatch)
 	}
 	if it.sha256 != "" && hex.EncodeToString(sum.Sum(nil)) != it.sha256 {
 		e.listProblem(ctx, r, it.key, ProblemMismatch)
 	}
-	if err := e.h.Queries().InsertStorageMoveKey(ctx, store.InsertStorageMoveKeyParams{
+	// Noted even when the loop's context has just ended (a stop of the
+	// server): the object is on the target, and a cancel erases only what
+	// storage_move_keys names (R2). Without it, a stop between the Put and
+	// this line left an object nothing erased (the thumbnail left on the
+	// target after a cancel in the 1.10.0 trial).
+	nctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), noteTimeout)
+	err = e.h.Queries().InsertStorageMoveKey(nctx, store.InsertStorageMoveKeyParams{
 		MoveID: r.move, ObjectKey: it.key, Size: size,
-	}); err != nil {
+	})
+	cancel()
+	if err != nil {
+		e.unwrite(ctx, r, it.key)
 		r.setDBErr(err)
 		return outcome{}
 	}
@@ -220,6 +233,25 @@ func (e *Engine) copyOnce(ctx context.Context, r *run, it item) outcome {
 		r.mu.Unlock()
 	}
 	return outcome{copied: true, bytes: size}
+}
+
+// noteTimeout bounds the writes a copy finishes after the loop's context
+// ended: the note of a key copied, the removal of a copy not noted.
+const noteTimeout = 10 * time.Second
+
+// unwrite removes from the target an object this copy may have left there
+// without noting it (a Put that failed after the object landed, a note
+// that failed). Before the switch the target holds only the move's copies,
+// and this key has no row in storage_move_keys (the Missing* queries
+// return only keys without one): nothing is lost, and a cancel finds on
+// the target only what it erases. A failure is logged; the key is copied
+// again by a later pass, which replaces it.
+func (e *Engine) unwrite(ctx context.Context, r *run, key string) {
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), noteTimeout)
+	defer cancel()
+	if err := r.target.Delete(dctx, key); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		e.log().Warn("storage move: remove a copy not noted from the target", "err", err)
+	}
 }
 
 // listProblem lists a source problem once (the count goes up only for a
