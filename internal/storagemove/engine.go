@@ -392,11 +392,8 @@ func (e *Engine) Start(ctx context.Context, by int64, target Target, keys *S3Key
 	if err := tx.Commit(); err != nil {
 		return store.StorageMove{}, err
 	}
-	details := map[string]any{"from": src.Kind, "to": dst.Kind, "objects": totals.Objects, "bytes": totals.Bytes}
-	if dst.Kind == storage.KindS3 {
-		details["toBucket"] = dst.Bucket
-	}
-	e.audit(ctx, by, audit.StorageMoveStarted, details)
+	// The journal's storage.move_started is the API's (one line per event):
+	// the engine writes every other line of the move.
 	e.mu.Lock()
 	e.samples, e.sampleMove = nil, 0
 	e.mu.Unlock()

@@ -10,7 +10,6 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -196,33 +195,11 @@ type moveRefusedError struct {
 
 func (e *moveRefusedError) Error() string { return "move refused: " + string(e.refusal) }
 
-// writeMoveError sends a start's error: a refusal with its own code as
-// such, the others as 422 move_refused with details.refusal.
+// writeMoveError sends a start's error as moveEngineError words it: a
+// refusal with its own code as such, the others as 422 move_refused with
+// details.refusal (errors.go's common path for details).
 func (s *Server) writeMoveError(w http.ResponseWriter, r *http.Request, err error) {
-	var mr *moveRefusedError
-	if !errors.As(err, &mr) {
-		s.writeTxError(w, r, err)
-		return
-	}
-	if ae := moveRefusalError(mr.refusal); ae != nil {
-		s.writeTxError(w, r, ae)
-		return
-	}
-	type details struct {
-		Refusal string `json:"refusal"`
-		Name    string `json:"name,omitempty"`
-	}
-	type body struct {
-		Error struct {
-			Code    string  `json:"code"`
-			Message string  `json:"message"`
-			Details details `json:"details"`
-		} `json:"error"`
-	}
-	var b body
-	b.Error.Code, b.Error.Message = "move_refused", "The storage cannot be moved there: "+string(mr.refusal)+"."
-	b.Error.Details = details{Refusal: string(mr.refusal), Name: mr.name}
-	writeJSON(w, http.StatusUnprocessableEntity, b)
+	s.writeTxError(w, r, moveEngineError(err))
 }
 
 // POST /admin/storage/move: starts the move. The whole judgement is made

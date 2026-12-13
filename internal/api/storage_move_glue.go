@@ -210,8 +210,8 @@ func (s *Server) StorageStatus(ctx context.Context) (StorageMoveStatus, error) {
 		out.SwitchedAt = time.Unix(m.SwitchedAt.Int64, 0)
 	}
 	if s.mover != nil && storagemove.BeforeSwitch(storagemove.State(m.State)) {
-		if st, err := s.mover.Status(ctx); err == nil && st.ETAKnown && st.Move.ID == m.ID {
-			out.SecondsLeft = int64(st.Left / time.Second)
+		if st, err := s.mover.Status(ctx); err == nil && st.HasMove && st.Move.ID == m.ID && st.SecondsLeft >= 0 {
+			out.SecondsLeft = st.SecondsLeft
 		}
 	}
 	if old, err := s.oldStorage(ctx, m); err != nil {

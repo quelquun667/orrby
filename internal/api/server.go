@@ -533,6 +533,13 @@ func NewServer(o Options) (*Server, error) {
 	if err := srv.tasks.Register(copyKind{s: srv}); err != nil {
 		srv.logger.Error("register the copy of files", "error", err.Error())
 	}
+	// The engine of the storage move (storage_move_engine.go): its loop runs
+	// with the core tasks (StorageMoveLoop); with no move ever opened it only
+	// reads the open move once a minute, so the server works as 1.9.0 did.
+	srv.mover = newEngineMover(srv)
+	// The rate of an S3 target, for the check's estimate: a 16 MiB put,
+	// deleted at once. Without it, no estimate for an S3 target.
+	srv.moveThroughput = storage.ProbeThroughput
 	if err := srv.loadBaseURL(context.Background()); err != nil {
 		return nil, fmt.Errorf("api: read Orrby's saved address: %w", err)
 	}
@@ -933,6 +940,8 @@ type apiError struct {
 	fields  map[string]string
 	// retryAfter, when set, is sent as Retry-After (seconds).
 	retryAfter string
+	// details, when set, is sent as error.details (move_refused).
+	details any
 }
 
 func (e *apiError) Error() string { return e.code }
@@ -954,7 +963,7 @@ func (s *Server) writeTxError(w http.ResponseWriter, r *http.Request, err error)
 		if ae.retryAfter != "" {
 			w.Header().Set("Retry-After", ae.retryAfter)
 		}
-		writeError(w, ae.status, ae.code, ae.message)
+		writeErrorBody(w, ae.status, errorDetail{Code: ae.code, Message: ae.message, Details: ae.details})
 		return
 	}
 	s.internalError(w, r, err)

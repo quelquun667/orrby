@@ -108,9 +108,9 @@ func (f *fakeMover) EraseOld(ctx context.Context, _ int64) (store.StorageMove, e
 func (f *fakeMover) ForgetOld(ctx context.Context, _ int64) (store.StorageMove, error) {
 	return f.to(ctx, "forget", "old_forgotten")
 }
-func (f *fakeMover) Status(ctx context.Context) (moveStatus, error) {
+func (f *fakeMover) Status(ctx context.Context) (storagemove.Status, error) {
 	m, err := f.s.q.GetLastStorageMove(ctx)
-	return moveStatus{Move: m, BytesPerSec: 1e6, Left: 18 * time.Minute, ETAKnown: true}, err
+	return storagemove.Status{Move: m, HasMove: err == nil, BytesPerSec: 1e6, SecondsLeft: int64(18 * time.Minute / time.Second)}, err
 }
 func (f *fakeMover) Running() bool { return false }
 
@@ -136,6 +136,9 @@ func newMoveEnv(t *testing.T) (*testEnv, *http.Cookie, *fakeMover, string) {
 	s3dir := t.TempDir()
 	e.srv.checker.TestS3 = func(context.Context, storage.S3Config) storage.S3TestReport { return storage.S3TestReport{} }
 	e.srv.newS3 = func(storage.S3Config) (storage.Storage, error) { return storage.NewLocal(s3dir) }
+	// No rate probe: the fake endpoint does not answer (the server's own
+	// is storage.ProbeThroughput since the engine is plugged in).
+	e.srv.moveThroughput = nil
 	fm := &fakeMover{s: e.srv}
 	e.srv.mover = fm
 	return e, e.setupAdmin(), fm, s3dir
@@ -193,7 +196,9 @@ func TestStorageMoveRoutes(t *testing.T) {
 	if fm.count("start") != 0 {
 		t.Fatal("the check started a move")
 	}
-	rec = e.do(http.MethodPost, "/api/v1/admin/storage/move", s3MoveBody("orrby/", false), c)
+	// The cap of the old versions changes from the disk's to S3's
+	// (historyCapFor, filled since): the start accepts it.
+	rec = e.do(http.MethodPost, "/api/v1/admin/storage/move", s3MoveBody("orrby/", true), c)
 	wantStatus(t, rec, http.StatusAccepted)
 	if body := rec.Body.String(); strings.Contains(body, moveSecret) || strings.Contains(body, moveAccess) {
 		t.Errorf("a key in the answer: %s", body)

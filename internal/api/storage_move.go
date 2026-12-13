@@ -24,13 +24,14 @@ import (
 	"github.com/quelquun667/orrby/internal/storagemove"
 )
 
-// storageMover is the engine of the move (storagemove.Engine). Every method
-// but Run and Status takes the administrator's id (0 for the command line)
-// and answers the move's row once the action is taken; a refusal is one of
-// the *apiError below (errMoveBadState, errMoveProblemsChanged,
-// errOldIsCurrent, errOldUnreachable, errMoveStorageUnavailable,
-// errBackupRunning, errMoveVaultLocked), which the routes send as they
-// are.
+// storageMover is the engine of the move: storagemove.Engine through
+// engineMover (storage_move_engine.go). Every method but Run and Status
+// takes the administrator's id (0 for the command line) and answers the
+// move's row once the action is taken; a refusal is one of the *apiError
+// below (errMoveBadState, errMoveProblemsChanged, errOldIsCurrent,
+// errOldUnreachable, errMoveStorageUnavailable, errBackupRunning,
+// errMoveVaultLocked), as moveEngineError words it, which the routes send
+// as they are.
 type storageMover interface {
 	// Run resumes the open move, then waits for work, until ctx ends.
 	Run(ctx context.Context)
@@ -46,19 +47,11 @@ type storageMover interface {
 	Approve(ctx context.Context, by int64, seen int64) (store.StorageMove, error)
 	EraseOld(ctx context.Context, by int64) (store.StorageMove, error)
 	ForgetOld(ctx context.Context, by int64) (store.StorageMove, error)
-	// Status is the last move with its rate and time left.
-	Status(ctx context.Context) (moveStatus, error)
+	// Status is the last move with its rate and time left (SecondsLeft -1
+	// until known).
+	Status(ctx context.Context) (storagemove.Status, error)
 	// Running: a move is open before switched.
 	Running() bool
-}
-
-// moveStatus is what the engine adds to the row: the rate of the last
-// minute and the time left (storagemove.ETA), known or not.
-type moveStatus struct {
-	Move        store.StorageMove // ID 0: no move yet
-	BytesPerSec float64
-	Left        time.Duration
-	ETAKnown    bool
 }
 
 var (
@@ -182,14 +175,14 @@ func nullRFC3339(v sql.NullInt64) string {
 
 // moveJSON is a move's row as the API shows it; st adds the rate and the
 // time left while the copy runs.
-func (s *Server) moveJSON(ctx context.Context, m store.StorageMove, st *moveStatus) (*storageMoveJSON, error) {
+func (s *Server) moveJSON(ctx context.Context, m store.StorageMove, st *storagemove.Status) (*storageMoveJSON, error) {
 	out := &storageMoveJSON{ID: m.ID, State: m.State, Source: sideOf(m.SourceKind, m.SourceJson),
 		Target: sideOf(m.TargetKind, m.TargetJson), StartedAt: unixRFC3339(m.StartedAt),
 		SwitchedAt: nullRFC3339(m.SwitchedAt), EndedAt: nullRFC3339(m.EndedAt),
 		TotalObjects: m.TotalObjects, TotalBytes: m.TotalBytes, DoneObjects: m.DoneObjects, DoneBytes: m.DoneBytes,
 		Reason: m.Reason, Problems: m.ProblemsCount, ProblemsAccepted: m.ProblemsAccepted}
-	if st != nil && st.Move.ID == m.ID && st.ETAKnown && storagemove.BeforeSwitch(storagemove.State(m.State)) {
-		rate, left := st.BytesPerSec, int64(st.Left/time.Second)
+	if st != nil && st.HasMove && st.Move.ID == m.ID && st.SecondsLeft >= 0 && storagemove.BeforeSwitch(storagemove.State(m.State)) {
+		rate, left := st.BytesPerSec, st.SecondsLeft
 		out.BytesPerSec, out.SecondsLeft = &rate, &left
 	}
 	if m.ReasonKey != "" {
@@ -230,7 +223,7 @@ func (s *Server) moveState(ctx context.Context) (storageMoveResponse, error) {
 	if err != nil || !ok {
 		return out, err
 	}
-	var st *moveStatus
+	var st *storagemove.Status
 	if s.mover != nil && storagemove.BeforeSwitch(storagemove.State(m.State)) {
 		if v, err := s.mover.Status(ctx); err == nil {
 			st = &v
@@ -539,11 +532,17 @@ func (s *Server) largestObject(ctx context.Context) (int64, string, error) {
 	return size.Int64, name, err
 }
 
-// moveHistoryCapOf is the cap of the old versions a storage of kind gives
-// (historyCapFor; tests replace it).
+// moveHistoryCapOf is the cap of the old versions a storage of kind gives:
+// the settings' own cap when they hold one (the purge keeps it whatever the
+// storage, as Keeper.PrunedAtCap counts it), historyCapFor otherwise. A
+// database that cannot say gives historyCapFor: the change is announced,
+// and asked to be accepted, rather than hidden. Tests may replace it.
 func (s *Server) moveHistoryCapOf(ctx context.Context, kind string) int64 {
 	if s.testHookHistoryCap != nil {
 		return s.testHookHistoryCap(kind)
+	}
+	if row, err := s.q.HistorySettings(ctx); err == nil && row.UnquotedMaxBytes != 0 {
+		return row.UnquotedMaxBytes
 	}
 	return s.historyCapFor(ctx, kind)
 }
