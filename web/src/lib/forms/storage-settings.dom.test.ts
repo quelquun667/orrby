@@ -44,6 +44,12 @@ const person = (id: number, quotaBytes: number | null) =>
 		createdAt: '2026-11-16T00:00:00Z',
 		lastLoginAt: null
 	}) as never;
+/**
+ * The switch of this page's setting, named by its label: the "Change storage"
+ * card brings another one (the S3 path style), so "the first switch" is not it.
+ */
+const diskSwitch = () =>
+	document.querySelector<HTMLButtonElement>('[role="switch"][aria-labelledby="home-disk-label"]');
 const withQuota = { users: [person(1, null), person(2, 50 * 1024 ** 3)] };
 
 async function open(): Promise<HTMLButtonElement> {
@@ -51,7 +57,7 @@ async function open(): Promise<HTMLButtonElement> {
 	flushSync();
 	let found: HTMLButtonElement | null = null;
 	await vi.waitFor(() => {
-		found = document.querySelector<HTMLButtonElement>('[role="switch"]');
+		found = diskSwitch();
 		expect(found).not.toBeNull();
 	});
 	return found as unknown as HTMLButtonElement;
@@ -145,7 +151,7 @@ describe('the home page section', () => {
 		} as never);
 		await loaded();
 		expect(heading()).toBeNull();
-		expect(document.querySelector('[role="switch"]')).toBeNull();
+		expect(diskSwitch()).toBeNull();
 		expect(pending.count).toBe(0);
 	});
 
@@ -158,7 +164,7 @@ describe('the home page section', () => {
 	it('is shown, switch included, once an account has a quota', async () => {
 		await loaded();
 		expect(heading()).not.toBeNull();
-		expect(document.querySelector('[role="switch"]')).not.toBeNull();
+		expect(diskSwitch()).not.toBeNull();
 	});
 });
 
