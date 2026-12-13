@@ -22,9 +22,28 @@ UPDATE storage_move SET state = sqlc.arg(state), reason = sqlc.arg(reason),
 WHERE id = sqlc.arg(id) AND state = sqlc.arg(from_state);
 
 -- name: SetStorageMoveProgress :exec
+-- freeze_tries is not written here: only UnfreezeStorageMove counts a
+-- freeze given up, and only SetStorageMoveStateAgain sets it back to 0, so
+-- a progress written late by a stretch that is over never brings back a
+-- count the administrator cleared.
 UPDATE storage_move SET done_objects = ?, done_bytes = ?, total_objects = ?, total_bytes = ?,
-       passes = ?, freeze_tries = ?, updated_at = ?
+       passes = ?, updated_at = ?
 WHERE id = ?;
+
+-- name: SetStorageMoveStateAgain :execrows
+-- Resume and Retry: the administrator starts the move again, and the
+-- freezes given up count from 0 again, in the same write as the state (a
+-- restart just after reads 0, never the count that paused the move).
+UPDATE storage_move SET state = sqlc.arg(state), reason = '', reason_key = '',
+       freeze_tries = 0, updated_at = sqlc.arg(now)
+WHERE id = sqlc.arg(id) AND state = sqlc.arg(from_state);
+
+-- name: UnfreezeStorageMove :execrows
+-- A freeze given up: back to the catch-up, counted (counted = 1) or not
+-- (0), in one write, only if the row is still freezing.
+UPDATE storage_move SET state = 'catching_up', reason = '', reason_key = '',
+       freeze_tries = freeze_tries + sqlc.arg(counted), updated_at = sqlc.arg(now)
+WHERE id = sqlc.arg(id) AND state = 'freezing';
 
 -- name: SetStorageMoveSwitched :execrows
 UPDATE storage_move SET state = 'switched', switched_at = sqlc.arg(now), updated_at = sqlc.arg(now),
@@ -176,15 +195,19 @@ WHERE d.object_key > sqlc.arg(after) AND d.object_key NOT LIKE 'mthumbs/%'
 ORDER BY 1 LIMIT sqlc.arg(limit);
 
 -- name: StorageMoveTotals :one
--- The first inventory's totals (bytes of thumbnails unknown: counted at copy).
-SELECT
-  (SELECT count(*) FROM nodes WHERE object_key IS NOT NULL)
-  + (SELECT count(*) FROM thumbnails WHERE object_key NOT LIKE 'mthumbs/%')
-  + (SELECT count(DISTINCT object_key) FROM node_events WHERE object_key IS NOT NULL)
-  + (SELECT count(*) FROM history_blobs) + (SELECT count(*) FROM addon_blobs) AS objects,
-  (SELECT coalesce(sum(size), 0) FROM nodes WHERE object_key IS NOT NULL)
-  + (SELECT coalesce(sum(size), 0) FROM history_blobs)
-  + (SELECT coalesce(sum(size), 0) FROM addon_blobs) AS bytes;
+-- The first inventory's totals, as the copy counts them: each key once,
+-- though a key may be in several tables (a file's content in nodes and
+-- node_events, an old version in history_blobs and node_events), and its
+-- size once, the largest a table gives (thumbnails give none: their bytes
+-- are counted at copy).
+SELECT count(*) AS objects, CAST(coalesce(sum(k.size), 0) AS INTEGER) AS bytes FROM (
+    SELECT u.object_key, max(u.size) AS size FROM (
+        SELECT object_key, size FROM nodes WHERE object_key IS NOT NULL
+        UNION ALL SELECT object_key, CAST(NULL AS INTEGER) FROM thumbnails WHERE object_key NOT LIKE 'mthumbs/%'
+        UNION ALL SELECT object_key, size FROM node_events WHERE object_key IS NOT NULL
+        UNION ALL SELECT object_key, size FROM history_blobs
+        UNION ALL SELECT object_key, size FROM addon_blobs) u
+    GROUP BY u.object_key) k;
 
 -- name: StorageMoveUnnamedKeys :many
 -- After the switch: the keys copied that nothing names or announces any more.

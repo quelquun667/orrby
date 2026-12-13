@@ -204,6 +204,7 @@ type hooks struct {
 	lastPassQuery func(list string) error // after each list of the last pass
 	beforeCommit  func(tx *sql.Tx) error
 	beforeSwitch  func()          // after the fence, before the switch's transaction
+	afterOldKeys  func()          // the erase: after the keys' Deletes, before the marker is read again
 	target        storage.Storage // replaces the target built from the row
 	old           storage.Storage // replaces the old storage built from the settings
 	oldRoot       string          // the folder of the old local storage, with old
@@ -505,8 +506,20 @@ func (e *Engine) again(ctx context.Context, by int64, a Action) (store.StorageMo
 			return m, ErrVaultLocked
 		}
 	}
-	m, err = e.act(ctx, by, a)
+	// The freezes given up count from 0 again, in the same write as the
+	// state: the administrator asked for new tries (a restart just after
+	// reads 0 too).
+	to, _ := Next(State(m.State), a)
+	n, err := e.h.Queries().SetStorageMoveStateAgain(ctx, store.SetStorageMoveStateAgainParams{
+		State: string(to), Now: e.now(), ID: m.ID, FromState: m.State,
+	})
 	if err != nil {
+		return m, err
+	}
+	if n != 1 {
+		return m, ErrBadState
+	}
+	if m, err = e.h.Queries().GetOpenStorageMove(ctx); err != nil {
 		return m, err
 	}
 	e.stop.Store(false)

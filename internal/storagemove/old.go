@@ -327,6 +327,9 @@ func (e *Engine) eraseOld(ctx context.Context, m store.StorageMove) {
 		}
 		after = rows[len(rows)-1].ObjectKey
 	}
+	if e.hooks.afterOldKeys != nil {
+		e.hooks.afterOldKeys()
+	}
 	// The marker again: ours goes, another's stays and refuses.
 	body, found, err = readMarker(ctx, old)
 	switch {

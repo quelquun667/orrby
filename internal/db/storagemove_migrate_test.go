@@ -95,8 +95,10 @@ func TestStorageMoveMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tot.Objects != 9 || tot.Bytes != 100+200+300+10+20+30 {
-		t.Errorf("StorageMoveTotals = %+v, want 9 objects and 660 bytes", tot)
+	// k1 is in nodes and node_events: one object; e1 (50 bytes, only in
+	// node_events) is copied, so its bytes count.
+	if tot.Objects != 8 || tot.Bytes != 100+200+300+50+10+20+30 {
+		t.Errorf("StorageMoveTotals = %+v, want 8 objects and 710 bytes", tot)
 	}
 
 	// 5. One move open at a time; a closed move stays closed; the CHECKs,
