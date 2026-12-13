@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -37,9 +38,23 @@ type Fencer interface {
 	DeleteFence(ctx context.Context, name string) error
 }
 
+// FenceReader is a storage whose fence can be read back: the storage move
+// reads there the sweep token it wrote at the switch (internal/storagemove,
+// the erase of the old storage).
+type FenceReader interface {
+	// ReadFence returns the fence's body, at most fenceReadMax bytes.
+	// ErrNotFound if there is none.
+	ReadFence(ctx context.Context, name string) ([]byte, error)
+}
+
+// fenceReadMax bounds what ReadFence reads: a fence holds a sweep token.
+const fenceReadMax = 256
+
 var (
-	_ Fencer = (*Local)(nil)
-	_ Fencer = (*S3)(nil)
+	_ Fencer      = (*Local)(nil)
+	_ Fencer      = (*S3)(nil)
+	_ FenceReader = (*Local)(nil)
+	_ FenceReader = (*S3)(nil)
 )
 
 func (l *Local) fencePath(name string) (string, error) {
@@ -106,6 +121,27 @@ func (l *Local) DeleteFence(_ context.Context, name string) error {
 	return nil
 }
 
+// ReadFence reads the fence back.
+func (l *Local) ReadFence(_ context.Context, name string) ([]byte, error) {
+	p, err := l.fencePath(name)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(p) //nolint:gosec // p is the root joined with a name fencePattern checked
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("storage: fence: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, fenceReadMax))
+	if err != nil {
+		return nil, fmt.Errorf("storage: fence: %w", err)
+	}
+	return b, nil
+}
+
 func (s *S3) fenceName(name string) (string, error) {
 	if !fencePattern.MatchString(name) {
 		return "", ErrInvalidFence
@@ -150,6 +186,31 @@ func (s *S3) DeleteFence(ctx context.Context, name string) error {
 		return nil
 	}
 	return s.wrap(ctx, "delete fence", err)
+}
+
+// ReadFence reads the fence back: ErrNotFound when the object is gone, as
+// StatFence says it.
+func (s *S3) ReadFence(ctx context.Context, name string) ([]byte, error) {
+	n, err := s.fenceName(name)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.stat(ctx, n); err != nil {
+		return nil, err
+	}
+	obj, err := s.client.GetObject(ctx, s.cfg.Bucket, n, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, s.wrap(ctx, "read fence", err)
+	}
+	defer func() { _ = obj.Close() }()
+	b, err := io.ReadAll(io.LimitReader(obj, fenceReadMax))
+	if err != nil {
+		if isS3NotFound(err) {
+			return nil, ErrNotFound
+		}
+		return nil, s.wrap(ctx, "read fence", err)
+	}
+	return b, nil
 }
 
 // HasPrefix tells whether the S3 keeps its objects under a prefix: one

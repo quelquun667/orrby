@@ -456,6 +456,10 @@ func (s *Server) parentMarked(ctx context.Context, cfg storage.S3Config, token s
 
 // erasedOldOf reports whether t is the old storage an earlier move of this
 // database erased (StorageMoveErasedSources), with when that move ended.
+// A restored database has no move at all (restoreForgetsMoves): an old
+// storage the backed-up server erased is not its own, so false, and the
+// probe judges such a target as any other (refused unless empty), the safe
+// side.
 func (s *Server) erasedOldOf(ctx context.Context, t storagemove.Target) (bool, time.Time, error) {
 	rows, err := s.q.StorageMoveErasedSources(ctx)
 	if err != nil {

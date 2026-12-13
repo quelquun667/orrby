@@ -56,6 +56,34 @@ func (e *Engine) writeFence(ctx context.Context, st storage.Storage, id int64, f
 	return name, nil
 }
 
+// switchToken reads back the sweep token the switch wrote in the fence of
+// the old storage (writeFence): "" when the storage cannot read a fence
+// back. markStorageAtStart renews the database's token at each start, on
+// the current storage only: after a restart (an upgrade, a reboot) between
+// the switch and the erase, the marker left on the old storage still holds
+// the token of the switch, and only the fence still names it (C1 of the
+// second real test, 2026-12-13). ErrNotFound: the fence is gone.
+func switchToken(ctx context.Context, f storage.Fencer, name string) (string, error) {
+	r, ok := f.(storage.FenceReader)
+	if !ok {
+		return "", nil
+	}
+	b, err := r.ReadFence(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
+// ourMarker tells whether the sweep marker body of the old storage is this
+// database's: it holds the current token (a roll of the marker that met
+// the switch, or no restart since), or the token of the switch read in the
+// fence (atSwitch, never matched when empty). Any other token is another
+// installation's, which may sweep the old storage: old_in_use.
+func ourMarker(body, current, atSwitch string) bool {
+	return body == current || atSwitch != "" && body == atSwitch
+}
+
 // readMarker reads the sweep marker on st: found false when there is none.
 func readMarker(ctx context.Context, st storage.Storage) (body string, found bool, err error) {
 	obj, err := st.Open(ctx, MarkerKey)
