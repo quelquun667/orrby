@@ -83,7 +83,11 @@
 				for (const [field, code] of Object.entries(error.fields)) {
 					const short = field.replace(/^target\.s3\./, '');
 					found[short] =
-						short === 'prefix' ? m.move_err_prefix() : fieldMessage(short, code);
+						short !== 'prefix'
+							? fieldMessage(short, code)
+							: code === 'required'
+								? m.move_err_prefix()
+								: m.move_err_prefix_invalid();
 				}
 				fieldErrors = found;
 			} else note = errorText(error, storage);
