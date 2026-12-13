@@ -321,6 +321,18 @@ func TestStorageMoveEngineMinIO(t *testing.T) {
 	wantStatus(t, e.do(http.MethodPost, "/api/v1/admin/storage/old/erase", map[string]any{"confirm": true}, c), http.StatusAccepted)
 	waitMoveState(t, e, c, "old_deleted")
 	read("after the erase")
+	// The erase emptied the folder the files were read from, fence included.
+	oldFiles, err := storage.NewLocal(filepath.Join(e.srv.dataDir, "files"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := 0
+	if err := oldFiles.List(t.Context(), func(storage.Listed) error { left++; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if fences, _ := filepath.Glob(filepath.Join(e.srv.dataDir, "files", "orrby-move-fence-*")); left != 0 || len(fences) != 0 {
+		t.Fatalf("the old folder holds %d objects and the fences %v", left, fences)
+	}
 
 	local := map[string]any{"target": map[string]any{"backend": "local"}, "acceptHistoryCap": true}
 	rec = e.do(http.MethodPost, "/api/v1/admin/storage/move", local, c)

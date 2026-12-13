@@ -47,7 +47,8 @@ CREATE TABLE storage_move (
     problems_count    INTEGER NOT NULL DEFAULT 0 CHECK (problems_count >= 0),
     problems_accepted INTEGER NOT NULL DEFAULT 0 CHECK (problems_accepted >= 0),
     old_erased_keys   INTEGER NOT NULL DEFAULT 0 CHECK (old_erased_keys >= 0),
-    reminded_at       INTEGER
+    reminded_at       INTEGER,
+    fence_name        TEXT    NOT NULL DEFAULT '' CHECK (length(fence_name) <= 64)
 );
 
 CREATE TABLE storage_move_keys (

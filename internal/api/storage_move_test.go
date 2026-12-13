@@ -131,7 +131,13 @@ func newMoveEnv(t *testing.T) (*testEnv, *http.Cookie, *fakeMover, string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		o.Secrets, o.DataDir = v, dataDir
+		// The files in DataDir/files, as app.go and the engine (localRoot)
+		// have them: the old local storage the engine erases is that folder.
+		files, err := storage.NewLocal(filepath.Join(dataDir, "files"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		o.Secrets, o.DataDir, o.Storage = v, dataDir, files
 	})
 	s3dir := t.TempDir()
 	e.srv.checker.TestS3 = func(context.Context, storage.S3Config) storage.S3TestReport { return storage.S3TestReport{} }

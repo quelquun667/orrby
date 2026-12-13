@@ -28,7 +28,7 @@ WHERE id = ?;
 
 -- name: SetStorageMoveSwitched :execrows
 UPDATE storage_move SET state = 'switched', switched_at = sqlc.arg(now), updated_at = sqlc.arg(now),
-       reason = '', reason_key = ''
+       reason = '', reason_key = '', fence_name = sqlc.arg(fence_name)
 WHERE id = sqlc.arg(id) AND state = 'freezing';
 
 -- name: SetStorageMoveEnded :execrows
