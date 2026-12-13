@@ -1,4 +1,4 @@
-import { flushSync, mount, unmount } from 'svelte';
+import { mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError } from '#lib/api/index.ts';
 import type { StorageMoveProblem } from '#lib/api/types.ts';
