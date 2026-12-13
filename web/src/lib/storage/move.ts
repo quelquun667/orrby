@@ -182,6 +182,11 @@ export function failedText(move: StorageMove, locale: Locale): string {
 }
 
 /** "14 700 / 48 213": the objects of the old storage erased so far, with the locale's separators. */
+/** The sentence of the erase dialog, with the thousands separated. */
+export function eraseConfirmText(where: string, objects: number, locale: Locale): string {
+	return m.move_old_erase_text({ where, objects: number(locale).format(objects) });
+}
+
 export function eraseProgressText(erased: number, total: number, locale: Locale): string {
 	return m.move_old_erase_progress({
 		done: number(locale).format(erased),
@@ -339,6 +344,8 @@ export function errorText(error: unknown, current?: Pick<AdminStorage, 'state'> 
 			return m.move_old_refusal_storage_unavailable();
 		case 'old_unreachable':
 			return m.move_old_refusal_old_unreachable();
+		case 'old_is_current':
+			return m.move_refusal_old_is_current();
 		case 'move_refused': {
 			const refusal = error.details?.refusal as StorageMoveRefusal | undefined;
 			return refusal && refusal in REFUSALS ? refusalText(refusal, current) : m.err_generic();

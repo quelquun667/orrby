@@ -402,7 +402,7 @@ An archive made **before** a change and restored **after** it brings back the st
 
 A restore **forgets the old storage that was kept**, as if you had chosen **Forget the old storage…**: the restored database no longer follows it, and nothing is erased in it. If you want the space back, empty it by hand with the tool of the storage. A change of storage that was open when the archive was made is closed too. An archive made by a version before 1.10.0 is restored as it is.
 
-**Erase the old storage…** and **Forget the old storage…** are described in [Change storage](files.md#change-storage). Erasing is refused while the current storage does not answer, and stops when a file of the old storage was changed after the switch (another installation writes there: for example an archive restored on another server that took this storage for its own). **Forget the old storage…** never touches the old storage.
+**Erase the old storage…** and **Forget the old storage…** are described in [Change storage](files.md#change-storage). Erasing is refused while the current storage does not answer, and stops when something was written to the old storage after the switch (`old_in_use`: another installation writes there, for example an archive restored on another server that took this storage for its own, or another application in the same bucket). Erasing also ends such a restored copy: an Orrby restored elsewhere from an archive made before the change keeps using the old storage, and stops working once it is erased. **Forget the old storage…** never touches the old storage.
 
 ### After a restore: the cleanup of unused objects
 

@@ -1,5 +1,6 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '#lib/api/client.ts';
 import { api } from '#lib/api/index.ts';
 import * as m from '#lib/paraglide/messages.js';
 import MoveCard from './MoveCard.svelte';
@@ -89,6 +90,24 @@ describe('the test of the connection', () => {
 		await settle();
 		expect(api.checkStorageMove).not.toHaveBeenCalled();
 		expect(document.body.textContent).toContain(m.move_err_prefix());
+	});
+
+	it('says why the server refused a folder (thumbs, an ID, . or ..)', async () => {
+		open();
+		vi.spyOn(api, 'checkStorageMove').mockRejectedValueOnce(
+			new ApiError(422, 'validation', 'invalid', {
+				fields: { 'target.s3.prefix': 'invalid' }
+			})
+		);
+		type('move-s3-endpoint', 'https://s3.example.org');
+		type('move-s3-bucket', 'orrby-files');
+		type('move-s3-access-key', 'AKIA');
+		type('move-s3-secret-key', 'secret');
+		type('move-s3-prefix', 'x/thumbs/');
+		click(button(m.move_check()));
+		await settle();
+		expect(document.body.textContent).toContain(m.move_err_prefix_invalid());
+		expect(document.body.textContent).not.toContain(m.move_err_prefix());
 	});
 
 	it('shows the size and the time after a test, and drops them when a field changes', async () => {
