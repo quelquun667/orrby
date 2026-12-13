@@ -215,21 +215,30 @@ func (e *Engine) eraseOld(ctx context.Context, m store.StorageMove) {
 		e.eraseStopped(ctx, m.ID, "erase_failed", "", err)
 		return
 	}
-	// The sweep marker, before the first Delete (D-7): ours (a roll of the
-	// marker that met the switch) is passed over; another's means another
-	// installation sweeps the old storage.
+	atSwitch, err := switchToken(ctx, fencer, m.FenceName)
+	switch {
+	case errors.Is(err, storage.ErrNotFound):
+		e.eraseStopped(ctx, m.ID, "old_in_use", "", errors.New("storagemove: the fence is gone from the old storage"))
+		return
+	case err != nil:
+		e.eraseStopped(ctx, m.ID, "erase_failed", "", err)
+		return
+	}
+	ours := func(body string) bool { return ourMarker(body, token, atSwitch) }
+	// The sweep marker, before the first Delete (D-7): ours is passed over;
+	// another's means another installation sweeps the old storage.
 	body, found, err := readMarker(ctx, old)
 	switch {
 	case err != nil:
 		e.eraseStopped(ctx, m.ID, "erase_failed", "", err)
 		return
-	case found && body != token:
+	case found && !ours(body):
 		e.eraseStopped(ctx, m.ID, "old_in_use", "", nil)
 		return
 	}
-	ourMarker := found
+	markerOurs := found
 	newer := func(name string, info storage.Info) bool {
-		if name == MarkerKey && ourMarker || name == m.FenceName {
+		if name == MarkerKey && markerOurs || name == m.FenceName {
 			return false
 		}
 		if info.ModTime.Before(fence.ModTime) {
@@ -334,7 +343,7 @@ func (e *Engine) eraseOld(ctx context.Context, m store.StorageMove) {
 	body, found, err = readMarker(ctx, old)
 	switch {
 	case err != nil:
-	case found && body != token:
+	case found && !ours(body):
 		kept++
 	case found:
 		err = old.Delete(ctx, MarkerKey)
