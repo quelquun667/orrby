@@ -147,4 +147,36 @@ func TestMoveSwitchTxTouchesNoStorage(t *testing.T) {
 			t.Fatal("the upload announced before BEGIN is not on the new storage")
 		}
 	})
+	// A key both queued for deletion and named by a table, not copied yet,
+	// appears under the freeze: the queue's pass-over must not hide it from
+	// the table's own list (the key is never put in r.absent). The check
+	// answers switchMissing, one more pass copies the object, the next
+	// freeze switches.
+	t.Run("queued and named under the freeze", func(t *testing.T) {
+		v := newEnv(t, nil, storage.Status{})
+		for range 5 {
+			v.node(randBytes(300), true)
+		}
+		guardSwitchTx(v)
+		key, data := uuid.NewString(), randBytes(500)
+		v.put(v.src, key, data)
+		var once sync.Once
+		v.e.hooks.beforeBegin = func() {
+			once.Do(func() {
+				v.exec(`INSERT INTO pending_blob_deletes (object_key, since) VALUES (?, 0)`, key)
+				v.exec(`INSERT INTO nodes (id, space_id, name, is_dir, size, object_key, sha256) VALUES (?, 1, 'late', 0, ?, ?, ?)`,
+					uuid.NewString(), len(data), key, sum(data))
+			})
+		}
+		v.start()
+		if m := v.run(in(Switched, Paused, Failed)); m.State != string(Switched) || m.FreezeTries != 0 {
+			t.Fatalf("state %q, reason %q, %d freezes given up: want switched", m.State, m.Reason, m.FreezeTries)
+		}
+		if n := v.e.freezes.Load(); n != 2 {
+			t.Fatalf("%d freezes, want 2: the first finds the key named and not copied", n)
+		}
+		if got := v.read(v.target(), key); sum(got) != sum(data) {
+			t.Fatal("the object does not read back whole from the new storage")
+		}
+	})
 }
