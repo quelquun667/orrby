@@ -48,7 +48,7 @@ describe('what it says', () => {
 	it('shows only the progress while the erase runs', () => {
 		show({ erasedObjects: 14700 }, move({ state: 'old_deleting' }));
 		expect(document.querySelector('[data-testid="old-erase-progress"]')?.textContent).toBe(
-			m.move_old_erase_progress({ done: 14700, total: 48213 })
+			'14,700 / 48,213 objects erased'
 		);
 		expect(button(m.move_old_erase())).toBeUndefined();
 		expect(button(m.move_old_forget())).toBeUndefined();
