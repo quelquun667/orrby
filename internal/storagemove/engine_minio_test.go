@@ -181,7 +181,7 @@ func TestMoveS3SameBucket(t *testing.T) {
 	checkAll(t, v, cur, want)
 	n := 0
 	for o := range m.admin.ListObjects(v.ctx, b, minio.ListObjectsOptions{Prefix: "a/", Recursive: true}) {
-		if o.Err == nil {
+		if o.Err == nil && storage.ValidKey(o.Key[len("a/"):]) { // the fence is no key (D-1)
 			n++
 		}
 	}
@@ -217,16 +217,15 @@ func TestMoveEraseOldS3NoPrefix(t *testing.T) {
 	if mv.State != string(Switched) || mv.Reason != "old_in_use" {
 		t.Fatalf("state %q, reason %q", mv.State, mv.Reason)
 	}
+	// The bucket lists whole for the check now (D-1): the change is seen
+	// before the first Delete, and every key stays.
 	left := 0
 	for o := range m.admin.ListObjects(v.ctx, b, minio.ListObjectsOptions{Recursive: true}) {
 		if o.Err == nil && storage.ValidKey(o.Key) {
 			left++
-			if o.Key != changed {
-				t.Fatalf("%s left on the old storage", o.Key)
-			}
 		}
 	}
-	if left != 1 || v.moveKeys(mv.ID) != 10 {
+	if left != 10 || v.moveKeys(mv.ID) != 10 {
 		t.Fatalf("%d objects left, %d keys kept", left, v.moveKeys(mv.ID))
 	}
 }

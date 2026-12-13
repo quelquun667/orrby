@@ -49,6 +49,7 @@ func (e *Engine) freeze(ctx context.Context, r *run, missStreak *int) freezeOutc
 		return e.unfreeze(ctx, r, true)
 	}
 	defer thaw()
+	frozenAt := time.Now()
 	// 3. The last pass, announced keys first, bounded.
 	r.mu.Lock()
 	r.frozen, r.frozenSet, r.absent = true, nil, map[string]bool{}
@@ -102,8 +103,18 @@ func (e *Engine) freeze(ctx context.Context, r *run, missStreak *int) freezeOutc
 		e.log().Warn("storage move: write the sweep marker", "err", err)
 		return e.unfreeze(ctx, r, true)
 	}
+	// 4b. The fence on the source, the old storage to be (D-1): a switch
+	// whose fence is not written does not switch.
+	fence, err := e.writeFence(ctx, r.source, m.ID, frozenAt, token)
+	if err != nil {
+		e.log().Warn("storage move: write the fence on the source", "err", err)
+		return e.unfreeze(ctx, r, true)
+	}
+	if e.hooks.beforeSwitch != nil {
+		e.hooks.beforeSwitch()
+	}
 	// 5. and 6.
-	switch e.switchTx(ctx, r, m, thaw) {
+	switch e.switchTx(ctx, r, m, thaw, fence) {
 	case switchDone:
 		*missStreak = 0
 		e.afterSwitch(ctx, m)
@@ -173,7 +184,7 @@ const (
 // switchTx is step 5 of the freeze: the check that nothing is missing,
 // then the settings, the secrets and the row, in one transaction; then
 // step 6, the Holder set from Select, as at start.
-func (e *Engine) switchTx(ctx context.Context, r *run, m store.StorageMove, thaw func()) switchOutcome {
+func (e *Engine) switchTx(ctx context.Context, r *run, m store.StorageMove, thaw func(), fence string) switchOutcome {
 	src, err := ParseLocation(m.SourceKind, m.SourceJson)
 	if err != nil {
 		return switchFailed
@@ -267,7 +278,7 @@ func (e *Engine) switchTx(ctx context.Context, r *run, m store.StorageMove, thaw
 			return switchFailed
 		}
 	}
-	n, err := q.SetStorageMoveSwitched(ctx, store.SetStorageMoveSwitchedParams{Now: nullNow(e.now()), ID: m.ID})
+	n, err := q.SetStorageMoveSwitched(ctx, store.SetStorageMoveSwitchedParams{Now: nullNow(e.now()), FenceName: fence, ID: m.ID})
 	if err != nil {
 		return switchFailed
 	}
@@ -401,6 +412,13 @@ func (e *Engine) cleanTarget(ctx context.Context, m store.StorageMove) time.Dura
 	if token, err := e.h.SweepToken(ctx); err == nil && token != "" && markerHolds(ctx, target, token) {
 		if err := target.Delete(ctx, MarkerKey); err != nil {
 			return e.t.cancelRetry
+		}
+	}
+	// A fence written by a switch that did not happen, on the source still
+	// in use: one small object that is no key, removed if it can be.
+	if cur, _ := e.h.Holder().Current(); cur != nil {
+		if f, ok := cur.(storage.Fencer); ok {
+			_ = f.DeleteFence(ctx, fenceName(m.ID))
 		}
 	}
 	if _, err := e.h.Vault().DeletePrefix(ctx, "s3.target."); err != nil {

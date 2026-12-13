@@ -405,6 +405,7 @@ type StorageMove struct {
 	ProblemsAccepted int64
 	OldErasedKeys    int64
 	RemindedAt       sql.NullInt64
+	FenceName        string
 }
 
 type StorageMoveKey struct {

@@ -181,6 +181,10 @@ type tuning struct {
 	cancelRetry   time.Duration
 	loopIdle      time.Duration
 	backoff       []time.Duration
+	// fenceGap is the least time between the gate closing and the fence's
+	// write: an S3 that dates objects to the second then dates the fence
+	// after every object Orrby wrote before the freeze (D-1).
+	fenceGap time.Duration
 }
 
 func defaultTuning() tuning {
@@ -188,7 +192,8 @@ func defaultTuning() tuning {
 		workers: 4, lotObjects: 256, lotBytes: 1 << 30, page: 1000,
 		freezeWait: storage.FreezeWait, lastPass: 30 * time.Second, idleCatchUp: 5 * time.Second,
 		progressEvery: 2 * time.Second, cancelRetry: 10 * time.Minute, loopIdle: time.Minute,
-		backoff: []time.Duration{time.Second, 4 * time.Second, 16 * time.Second},
+		backoff:  []time.Duration{time.Second, 4 * time.Second, 16 * time.Second},
+		fenceGap: 1100 * time.Millisecond,
 	}
 }
 
@@ -198,6 +203,7 @@ type hooks struct {
 	beforeFreeze  func()
 	lastPassQuery func(list string) error // after each list of the last pass
 	beforeCommit  func(tx *sql.Tx) error
+	beforeSwitch  func()          // after the fence, before the switch's transaction
 	target        storage.Storage // replaces the target built from the row
 	old           storage.Storage // replaces the old storage built from the settings
 	oldRoot       string          // the folder of the old local storage, with old

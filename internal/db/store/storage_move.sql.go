@@ -154,7 +154,7 @@ func (q *Queries) ForgetOpenStorageMoves(ctx context.Context, arg ForgetOpenStor
 }
 
 const getLastStorageMove = `-- name: GetLastStorageMove :one
-SELECT id, state, source_kind, source_json, target_kind, target_json, started_by, started_at, updated_at, switched_at, ended_at, total_objects, total_bytes, done_objects, done_bytes, passes, freeze_tries, reason, reason_key, problems_count, problems_accepted, old_erased_keys, reminded_at FROM storage_move ORDER BY id DESC LIMIT 1
+SELECT id, state, source_kind, source_json, target_kind, target_json, started_by, started_at, updated_at, switched_at, ended_at, total_objects, total_bytes, done_objects, done_bytes, passes, freeze_tries, reason, reason_key, problems_count, problems_accepted, old_erased_keys, reminded_at, fence_name FROM storage_move ORDER BY id DESC LIMIT 1
 `
 
 func (q *Queries) GetLastStorageMove(ctx context.Context) (StorageMove, error) {
@@ -184,13 +184,14 @@ func (q *Queries) GetLastStorageMove(ctx context.Context) (StorageMove, error) {
 		&i.ProblemsAccepted,
 		&i.OldErasedKeys,
 		&i.RemindedAt,
+		&i.FenceName,
 	)
 	return i, err
 }
 
 const getOpenStorageMove = `-- name: GetOpenStorageMove :one
 
-SELECT id, state, source_kind, source_json, target_kind, target_json, started_by, started_at, updated_at, switched_at, ended_at, total_objects, total_bytes, done_objects, done_bytes, passes, freeze_tries, reason, reason_key, problems_count, problems_accepted, old_erased_keys, reminded_at FROM storage_move
+SELECT id, state, source_kind, source_json, target_kind, target_json, started_by, started_at, updated_at, switched_at, ended_at, total_objects, total_bytes, done_objects, done_bytes, passes, freeze_tries, reason, reason_key, problems_count, problems_accepted, old_erased_keys, reminded_at, fence_name FROM storage_move
 WHERE state NOT IN ('cancelled', 'old_deleted', 'old_forgotten')
 ORDER BY id DESC LIMIT 1
 `
@@ -223,6 +224,7 @@ func (q *Queries) GetOpenStorageMove(ctx context.Context) (StorageMove, error) {
 		&i.ProblemsAccepted,
 		&i.OldErasedKeys,
 		&i.RemindedAt,
+		&i.FenceName,
 	)
 	return i, err
 }
@@ -546,17 +548,18 @@ func (q *Queries) SetStorageMoveState(ctx context.Context, arg SetStorageMoveSta
 
 const setStorageMoveSwitched = `-- name: SetStorageMoveSwitched :execrows
 UPDATE storage_move SET state = 'switched', switched_at = ?1, updated_at = ?1,
-       reason = '', reason_key = ''
-WHERE id = ?2 AND state = 'freezing'
+       reason = '', reason_key = '', fence_name = ?2
+WHERE id = ?3 AND state = 'freezing'
 `
 
 type SetStorageMoveSwitchedParams struct {
-	Now sql.NullInt64
-	ID  int64
+	Now       sql.NullInt64
+	FenceName string
+	ID        int64
 }
 
 func (q *Queries) SetStorageMoveSwitched(ctx context.Context, arg SetStorageMoveSwitchedParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setStorageMoveSwitched, arg.Now, arg.ID)
+	result, err := q.db.ExecContext(ctx, setStorageMoveSwitched, arg.Now, arg.FenceName, arg.ID)
 	if err != nil {
 		return 0, err
 	}

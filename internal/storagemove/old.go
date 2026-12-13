@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/quelquun667/orrby/internal/audit"
 	"github.com/quelquun667/orrby/internal/db/store"
@@ -194,31 +195,83 @@ func (e *Engine) eraseOld(ctx context.Context, m store.StorageMove) {
 		e.eraseStopped(ctx, m.ID, "current_incomplete", missing, nil)
 		return
 	}
-	switchedAt := m.SwitchedAt.Int64
+	// The fence (D-1, fence.go): its ModTime, from the old storage's clock,
+	// is the line. A fence gone means something else acts there.
+	fencer, ok := old.(storage.Fencer)
+	if !ok || m.FenceName == "" {
+		e.eraseStopped(ctx, m.ID, "erase_failed", "", errors.New("storagemove: no fence on the old storage"))
+		return
+	}
+	fence, err := fencer.StatFence(ctx, m.FenceName)
+	switch {
+	case errors.Is(err, storage.ErrNotFound):
+		e.eraseStopped(ctx, m.ID, "old_in_use", "", errors.New("storagemove: the fence is gone from the old storage"))
+		return
+	case err != nil:
+		e.eraseStopped(ctx, m.ID, "erase_failed", "", err)
+		return
+	}
+	token, err := e.h.SweepToken(ctx)
+	if err != nil {
+		e.eraseStopped(ctx, m.ID, "erase_failed", "", err)
+		return
+	}
+	// The sweep marker, before the first Delete (D-7): ours (a roll of the
+	// marker that met the switch) is passed over; another's means another
+	// installation sweeps the old storage.
+	body, found, err := readMarker(ctx, old)
+	switch {
+	case err != nil:
+		e.eraseStopped(ctx, m.ID, "erase_failed", "", err)
+		return
+	case found && body != token:
+		e.eraseStopped(ctx, m.ID, "old_in_use", "", nil)
+		return
+	}
+	ourMarker := found
+	newer := func(name string, info storage.Info) bool {
+		if name == MarkerKey && ourMarker || name == m.FenceName {
+			return false
+		}
+		return !info.ModTime.Before(fence.ModTime)
+	}
 	perKey := true
+	changed := false
+	err = storage.ErrNotListable
 	if l, ok := old.(storage.Lister); ok {
-		changed := false
-		err := l.List(ctx, func(o storage.Listed) error {
-			if o.Info.ModTime.Unix() > switchedAt {
+		err = l.List(ctx, func(o storage.Listed) error {
+			if newer(o.Key, o.Info) {
 				changed = true
 				return errStopList
 			}
 			return nil
 		})
-		switch {
-		case changed:
-			e.eraseStopped(ctx, m.ID, "old_in_use", "", nil)
-			return
-		case errors.Is(err, storage.ErrNotListable):
-		case err != nil:
-			e.eraseStopped(ctx, m.ID, "erase_failed", "", err)
-			return
-		default:
+		if err == nil {
 			perKey = false
 		}
 	}
-	// keep tells whether key must stay: an old S3 that does not list has
-	// each key checked just before its Delete.
+	if a, ok := old.(allNamesLister); ok && errors.Is(err, storage.ErrNotListable) {
+		// An S3 without a prefix: the whole bucket, read only and for this
+		// check only; the erase still follows the keys of the database (R2).
+		err = a.ListAllNames(ctx, func(name string, info storage.Info) error {
+			if newer(name, info) {
+				changed = true
+				return errStopList
+			}
+			return nil
+		})
+	}
+	switch {
+	case changed:
+		e.eraseStopped(ctx, m.ID, "old_in_use", "", nil)
+		return
+	case errors.Is(err, storage.ErrNotListable):
+	case err != nil:
+		e.eraseStopped(ctx, m.ID, "erase_failed", "", err)
+		return
+	}
+	// keep tells whether key must stay: an old S3 that does not list its
+	// keys has each one checked again just before its Delete.
 	kept := 0
 	keep := func(key string) (bool, error) {
 		if !perKey {
@@ -231,7 +284,7 @@ func (e *Engine) eraseOld(ctx context.Context, m store.StorageMove) {
 		case err != nil:
 			return false, err
 		}
-		if info.ModTime.Unix() > switchedAt {
+		if newer(key, info) {
 			kept++
 			return true, nil
 		}
@@ -270,8 +323,13 @@ func (e *Engine) eraseOld(ctx context.Context, m store.StorageMove) {
 		}
 		after = rows[len(rows)-1].ObjectKey
 	}
-	stay, err := keep(MarkerKey)
-	if err == nil && !stay {
+	// The marker again: ours goes, another's stays and refuses.
+	body, found, err = readMarker(ctx, old)
+	switch {
+	case err != nil:
+	case found && body != token:
+		kept++
+	case found:
 		err = old.Delete(ctx, MarkerKey)
 	}
 	if err != nil {
@@ -297,6 +355,15 @@ func (e *Engine) eraseOld(ctx context.Context, m store.StorageMove) {
 	if err := e.closeOld(ctx, m.ID, OldDeleting, OldDeleted); err != nil {
 		e.eraseStopped(ctx, m.ID, "erase_failed", "", err)
 		return
+	}
+	// The fence last, by its name, once the move is closed: a fence deleted
+	// before a close that fails would make the next try refuse for good. A
+	// fence this Delete misses stays as one small object that is no key.
+	// A stop of Orrby at this point still lets it go.
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if err := fencer.DeleteFence(dctx, m.FenceName); err != nil {
+		e.log().Warn("storage move: delete the fence from the old storage", "name", m.FenceName, "err", err)
 	}
 	e.audit(ctx, 0, audit.StorageOldErased, map[string]any{"kind": oldLoc.Kind, "objects": count.Objects})
 	e.log().Info("storage move: the old storage is erased", "objects", count.Objects)

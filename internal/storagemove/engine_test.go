@@ -281,7 +281,7 @@ func TestMoveSwitchTx(t *testing.T) {
 			}
 			r := &run{move: m.ID, target: v.target(), absent: map[string]bool{}, verifyBad: map[string]int{}}
 			before, _ := v.h.holder.Current()
-			out := v.e.switchTx(v.ctx, r, m, func() {})
+			out := v.e.switchTx(v.ctx, r, m, func() {}, fenceName(m.ID))
 			if tc.fail {
 				after, _ := v.h.holder.Current()
 				if out != switchFailed || after != before || v.move().State != string(Freezing) {
@@ -557,8 +557,12 @@ func TestMoveEraseOld(t *testing.T) {
 	if _, err := v.e.EraseOld(v.ctx, 1); !errors.As(err, new(*RefusedError)) || err.(*RefusedError).Refusal != RefuseOldIsCurrent { //nolint:errorlint // checked by As
 		t.Fatalf("erase of the storage in use: %v, want old_is_current", err)
 	}
+	// The foreign object was there before the switch (older than the
+	// fence), and the marker is ours (D-1, D-7).
 	foreign := keys[0][:2] + uuid.NewString()[2:]
 	v.put(v.src, foreign, []byte("not ours"))
+	touch(t, v, foreign, time.Now().Add(-time.Hour))
+	v.setting("sweep.token", "token")
 	v.put(v.src, MarkerKey, []byte("token"))
 	m = eraseNow(v, m)
 	if m.State != string(OldDeleted) || m.OldErasedKeys != 30 {

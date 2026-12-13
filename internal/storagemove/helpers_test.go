@@ -178,6 +178,7 @@ func newEnv(t *testing.T, source storage.Storage, status storage.Status) *env {
 	v.e.t.cancelRetry = 20 * time.Millisecond
 	v.e.t.freezeWait = 5 * time.Second
 	v.e.t.lastPass = 10 * time.Second
+	v.e.t.fenceGap = 20 * time.Millisecond
 	return v
 }
 
@@ -351,9 +352,10 @@ func in(states ...State) func(store.StorageMove) bool {
 // memStorage keeps sizes only and serves zeros: for objects too big to
 // write (the lot of 2 GiB). onPut sees each Put.
 type memStorage struct {
-	mu    sync.Mutex
-	sizes map[string]int64
-	onPut func(key string)
+	mu     sync.Mutex
+	sizes  map[string]int64
+	fences map[string]storage.Info
+	onPut  func(key string)
 }
 
 func newMem() *memStorage { return &memStorage{sizes: map[string]int64{}} }
@@ -395,6 +397,34 @@ func (s *memStorage) Stat(_ context.Context, key string) (storage.Info, error) {
 func (s *memStorage) Delete(_ context.Context, key string) error {
 	s.mu.Lock()
 	delete(s.sizes, key)
+	s.mu.Unlock()
+	return nil
+}
+
+// The fence of a memStorage is a name beside its keys, dated now.
+func (s *memStorage) PutFence(_ context.Context, name string, body []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fences == nil {
+		s.fences = map[string]storage.Info{}
+	}
+	s.fences[name] = storage.Info{Size: int64(len(body)), ModTime: time.Now()}
+	return nil
+}
+
+func (s *memStorage) StatFence(_ context.Context, name string) (storage.Info, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	info, ok := s.fences[name]
+	if !ok {
+		return storage.Info{}, storage.ErrNotFound
+	}
+	return info, nil
+}
+
+func (s *memStorage) DeleteFence(_ context.Context, name string) error {
+	s.mu.Lock()
+	delete(s.fences, name)
 	s.mu.Unlock()
 	return nil
 }
