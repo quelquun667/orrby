@@ -604,6 +604,35 @@ func TestTargetEmptyOwnOrphans(t *testing.T) {
 	if chk := check(); chk.Refusal != "target_not_empty" {
 		t.Errorf("written after = %+v", chk)
 	}
+	// A target that is no erased old storage of ours: any object makes it
+	// not empty, even one no row names, dated before anything (a service
+	// whose clock is far behind). Called directly: the date alone would
+	// not tell (REVSECU1100 F-3, mutation S10).
+	e.exec(`DELETE FROM storage_move`)
+	e.srv.newS3 = func(storage.S3Config) (storage.Storage, error) { return undatedLister{l}, nil }
+	if err := l.Delete(ctx, sweepMarkerKey); err != nil {
+		t.Fatal(err)
+	}
+	mt, fields := e.srv.validMoveTarget(ctx, moveTargetInput{Backend: storage.KindS3, S3: &s3Input{
+		Endpoint: moveEndpoint, Region: "us-east-1", Bucket: "orrby-files", Prefix: "orrby/", PathStyle: true,
+		AccessKey: moveAccess, SecretKey: moveSecret}})
+	if len(fields) > 0 {
+		t.Fatal(fields)
+	}
+	if p, err := e.srv.probeMoveTarget(ctx, mt); err != nil || !p.reached || p.empty || p.ownOld || p.orphans != 0 {
+		t.Errorf("not our old storage = %+v, %v; want reached, not empty, no orphan", p, err)
+	}
+}
+
+// undatedLister lists its objects with no date (the zero time): older than
+// any move's end.
+type undatedLister struct{ *storage.Local }
+
+func (u undatedLister) List(ctx context.Context, fn func(storage.Listed) error) error {
+	return u.Local.List(ctx, func(o storage.Listed) error {
+		o.Info.ModTime = time.Time{}
+		return fn(o)
+	})
 }
 
 func TestRestoreFallbackLocal(t *testing.T) {
@@ -652,6 +681,9 @@ func TestRestoreForgetsMove(t *testing.T) {
 		`INSERT INTO storage_move (state, source_kind, target_kind, started_at, updated_at, switched_at) VALUES ('switched', 'local', 's3', 1, 1, 1)`,
 		`INSERT INTO storage_move_keys (move_id, object_key, size) VALUES (1, '33333333-3333-4333-8333-333333333333', 1)`,
 		`INSERT INTO storage_move_problems (move_id, object_key, kind, found_at) VALUES (1, '33333333-3333-4333-8333-333333333334', 'source_missing', 1)`,
+		// The keys of the old S3 and of the target (REVSECU1100 M-1): the
+		// move is forgotten, so are they. The current S3's keys stay.
+		`INSERT INTO secrets (name, value) VALUES ('s3.old.access_key', x'00'), ('s3.old.secret_key', x'00'), ('s3.target.access_key', x'00'), ('s3.target.secret_key', x'00'), ('s3.default.access_key', x'00')`,
 	} {
 		if _, err := conn.ExecContext(t.Context(), q); err != nil {
 			t.Fatal(err)
@@ -671,6 +703,25 @@ func TestRestoreForgetsMove(t *testing.T) {
 	_ = conn.QueryRowContext(t.Context(), `SELECT count(*) FROM settings WHERE key LIKE 'storage.old.%'`).Scan(&old)
 	if keys != 0 || problems != 0 || old != 0 {
 		t.Errorf("left: %d keys, %d problems, %d settings", keys, problems, old)
+	}
+	var left []string
+	rows, err := conn.QueryContext(t.Context(), `SELECT name FROM secrets WHERE name LIKE 's3.%' ORDER BY name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		left = append(left, name)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(left, ",") != "s3.default.access_key" {
+		t.Errorf("S3 secrets left = %v, want only s3.default.access_key", left)
 	}
 }
 
