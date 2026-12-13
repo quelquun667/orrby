@@ -278,7 +278,7 @@ func (e *Engine) writeProgress(ctx context.Context, r *run, force bool) {
 	totalBytes := max(r.totalBytes.Load(), doneBytes)
 	if err := e.h.Queries().SetStorageMoveProgress(ctx, store.SetStorageMoveProgressParams{
 		DoneObjects: done, DoneBytes: doneBytes, TotalObjects: total, TotalBytes: totalBytes,
-		Passes: r.passes.Load(), FreezeTries: r.freezeTries.Load(), UpdatedAt: now.Unix(), ID: r.move,
+		Passes: r.passes.Load(), UpdatedAt: now.Unix(), ID: r.move,
 	}); err != nil {
 		e.log().Warn("storage move: write the progress", "err", err)
 	}

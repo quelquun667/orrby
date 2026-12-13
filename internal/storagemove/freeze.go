@@ -137,14 +137,21 @@ func (e *Engine) freeze(ctx context.Context, r *run, missStreak *int) freezeOutc
 }
 
 // unfreeze goes back from freezing to the catch-up, counting a freeze given
-// up when counted.
+// up when counted: the row's count and the state change in one write.
 func (e *Engine) unfreeze(ctx context.Context, r *run, counted bool) freezeOutcome {
+	add := int64(0)
 	if counted {
-		r.freezeTries.Add(1)
+		add = 1
 	}
-	if !e.setState(ctx, r.move, Freezing, CatchingUp, "", "") {
+	n, err := e.h.Queries().UnfreezeStorageMove(ctx, store.UnfreezeStorageMoveParams{Counted: add, Now: e.now(), ID: r.move})
+	if err != nil {
+		e.log().Error("storage move: back to the catch-up", "err", err)
 		return freezeOver
 	}
+	if n != 1 {
+		return freezeOver
+	}
+	r.freezeTries.Add(add)
 	e.writeProgress(ctx, r, true)
 	return freezeAgain
 }

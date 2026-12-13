@@ -22,9 +22,28 @@ UPDATE storage_move SET state = sqlc.arg(state), reason = sqlc.arg(reason),
 WHERE id = sqlc.arg(id) AND state = sqlc.arg(from_state);
 
 -- name: SetStorageMoveProgress :exec
+-- freeze_tries is not written here: only UnfreezeStorageMove counts a
+-- freeze given up, and only SetStorageMoveStateAgain sets it back to 0, so
+-- a progress written late by a stretch that is over never brings back a
+-- count the administrator cleared.
 UPDATE storage_move SET done_objects = ?, done_bytes = ?, total_objects = ?, total_bytes = ?,
-       passes = ?, freeze_tries = ?, updated_at = ?
+       passes = ?, updated_at = ?
 WHERE id = ?;
+
+-- name: SetStorageMoveStateAgain :execrows
+-- Resume and Retry: the administrator starts the move again, and the
+-- freezes given up count from 0 again, in the same write as the state (a
+-- restart just after reads 0, never the count that paused the move).
+UPDATE storage_move SET state = sqlc.arg(state), reason = '', reason_key = '',
+       freeze_tries = 0, updated_at = sqlc.arg(now)
+WHERE id = sqlc.arg(id) AND state = sqlc.arg(from_state);
+
+-- name: UnfreezeStorageMove :execrows
+-- A freeze given up: back to the catch-up, counted (counted = 1) or not
+-- (0), in one write, only if the row is still freezing.
+UPDATE storage_move SET state = 'catching_up', reason = '', reason_key = '',
+       freeze_tries = freeze_tries + sqlc.arg(counted), updated_at = sqlc.arg(now)
+WHERE id = sqlc.arg(id) AND state = 'freezing';
 
 -- name: SetStorageMoveSwitched :execrows
 UPDATE storage_move SET state = 'switched', switched_at = sqlc.arg(now), updated_at = sqlc.arg(now),

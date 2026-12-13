@@ -471,7 +471,7 @@ func (q *Queries) SetStorageMoveEnded(ctx context.Context, arg SetStorageMoveEnd
 
 const setStorageMoveProgress = `-- name: SetStorageMoveProgress :exec
 UPDATE storage_move SET done_objects = ?, done_bytes = ?, total_objects = ?, total_bytes = ?,
-       passes = ?, freeze_tries = ?, updated_at = ?
+       passes = ?, updated_at = ?
 WHERE id = ?
 `
 
@@ -481,11 +481,14 @@ type SetStorageMoveProgressParams struct {
 	TotalObjects int64
 	TotalBytes   int64
 	Passes       int64
-	FreezeTries  int64
 	UpdatedAt    int64
 	ID           int64
 }
 
+// freeze_tries is not written here: only UnfreezeStorageMove counts a
+// freeze given up, and only SetStorageMoveStateAgain sets it back to 0, so
+// a progress written late by a stretch that is over never brings back a
+// count the administrator cleared.
 func (q *Queries) SetStorageMoveProgress(ctx context.Context, arg SetStorageMoveProgressParams) error {
 	_, err := q.db.ExecContext(ctx, setStorageMoveProgress,
 		arg.DoneObjects,
@@ -493,7 +496,6 @@ func (q *Queries) SetStorageMoveProgress(ctx context.Context, arg SetStorageMove
 		arg.TotalObjects,
 		arg.TotalBytes,
 		arg.Passes,
-		arg.FreezeTries,
 		arg.UpdatedAt,
 		arg.ID,
 	)
@@ -536,6 +538,35 @@ func (q *Queries) SetStorageMoveState(ctx context.Context, arg SetStorageMoveSta
 		arg.State,
 		arg.Reason,
 		arg.ReasonKey,
+		arg.Now,
+		arg.ID,
+		arg.FromState,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setStorageMoveStateAgain = `-- name: SetStorageMoveStateAgain :execrows
+UPDATE storage_move SET state = ?1, reason = '', reason_key = '',
+       freeze_tries = 0, updated_at = ?2
+WHERE id = ?3 AND state = ?4
+`
+
+type SetStorageMoveStateAgainParams struct {
+	State     string
+	Now       int64
+	ID        int64
+	FromState string
+}
+
+// Resume and Retry: the administrator starts the move again, and the
+// freezes given up count from 0 again, in the same write as the state (a
+// restart just after reads 0, never the count that paused the move).
+func (q *Queries) SetStorageMoveStateAgain(ctx context.Context, arg SetStorageMoveStateAgainParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setStorageMoveStateAgain,
+		arg.State,
 		arg.Now,
 		arg.ID,
 		arg.FromState,
@@ -970,4 +1001,26 @@ func (q *Queries) StorageObjectName(ctx context.Context, objectKey sql.NullStrin
 	var name string
 	err := row.Scan(&name)
 	return name, err
+}
+
+const unfreezeStorageMove = `-- name: UnfreezeStorageMove :execrows
+UPDATE storage_move SET state = 'catching_up', reason = '', reason_key = '',
+       freeze_tries = freeze_tries + ?1, updated_at = ?2
+WHERE id = ?3 AND state = 'freezing'
+`
+
+type UnfreezeStorageMoveParams struct {
+	Counted int64
+	Now     int64
+	ID      int64
+}
+
+// A freeze given up: back to the catch-up, counted (counted = 1) or not
+// (0), in one write, only if the row is still freezing.
+func (q *Queries) UnfreezeStorageMove(ctx context.Context, arg UnfreezeStorageMoveParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, unfreezeStorageMove, arg.Counted, arg.Now, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

@@ -505,8 +505,20 @@ func (e *Engine) again(ctx context.Context, by int64, a Action) (store.StorageMo
 			return m, ErrVaultLocked
 		}
 	}
-	m, err = e.act(ctx, by, a)
+	// The freezes given up count from 0 again, in the same write as the
+	// state: the administrator asked for new tries (a restart just after
+	// reads 0 too).
+	to, _ := Next(State(m.State), a)
+	n, err := e.h.Queries().SetStorageMoveStateAgain(ctx, store.SetStorageMoveStateAgainParams{
+		State: string(to), Now: e.now(), ID: m.ID, FromState: m.State,
+	})
 	if err != nil {
+		return m, err
+	}
+	if n != 1 {
+		return m, ErrBadState
+	}
+	if m, err = e.h.Queries().GetOpenStorageMove(ctx); err != nil {
 		return m, err
 	}
 	e.stop.Store(false)
