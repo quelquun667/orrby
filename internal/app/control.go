@@ -25,6 +25,7 @@ var (
 	_ control.SyncRenewer       = controlAdmin{}
 	_ control.AddressResetter   = controlAdmin{}
 	_ control.Backuper          = controlAdmin{}
+	_ control.StorageMover      = controlAdmin{}
 )
 
 // controlAdmin is what the control socket serves (orrby install, uninstall
@@ -91,6 +92,16 @@ func (c controlAdmin) BackupToFile(ctx context.Context, path, passphrase string,
 
 func (c controlAdmin) BackupToFileOpen(ctx context.Context, path string, progress func(serverbackup.Progress)) (serverbackup.Manifest, serverbackup.End, error) {
 	return c.srv.BackupToFileOpen(ctx, path, progress)
+}
+
+// StorageStatus answers `orrby storage status` (control.StorageMover).
+func (c controlAdmin) StorageStatus(ctx context.Context) (api.StorageMoveStatus, error) {
+	return c.srv.StorageStatus(ctx)
+}
+
+// StorageCancel answers `orrby storage cancel` (control.StorageMover).
+func (c controlAdmin) StorageCancel(ctx context.Context, actor string) (api.StorageMoveStatus, error) {
+	return c.srv.StorageCancel(ctx, actor)
 }
 
 func (c controlAdmin) Configurable(id string) (known, configurable bool) {

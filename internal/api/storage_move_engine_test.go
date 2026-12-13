@@ -69,6 +69,14 @@ func TestMoveEngineError(t *testing.T) {
 	if d := ae.details.(moveRefusedDetails); d.Name != "film.mkv" {
 		t.Errorf("name = %q", d.Name)
 	}
+	// The routes give the largest file with every refusal: the others
+	// do not name it (prefix_overlap named a file unrelated to the folder).
+	for _, r := range []storagemove.Refusal{storagemove.RefusePrefixOverlap, storagemove.RefuseSameStorage} {
+		ae := moveEngineError(&moveRefusedError{refusal: r, name: "film.mkv"}).(*apiError) //nolint:errorlint // pure function
+		if d := ae.details.(moveRefusedDetails); d.Name != "" {
+			t.Errorf("%s names %q", r, d.Name)
+		}
+	}
 }
 
 // The check's rate for an S3 target is storage.ProbeThroughput, and the
