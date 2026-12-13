@@ -1128,6 +1128,7 @@ GET /api/v1/setup/restore response .download.error.conflict.name string
 GET /api/v1/setup/restore response .download.error.conflict.size number
 GET /api/v1/setup/restore response .download.error.conflicts array optional
 GET /api/v1/setup/restore response .download.error.conflicts[] custom(api.copyConflictJSON)
+GET /api/v1/setup/restore response .download.error.details any optional
 GET /api/v1/setup/restore response .download.error.fields object optional
 GET /api/v1/setup/restore response .download.error.fields.* string
 GET /api/v1/setup/restore response .download.error.findings array optional
@@ -1165,6 +1166,7 @@ GET /api/v1/setup/restore response .job.error.conflict.name string
 GET /api/v1/setup/restore response .job.error.conflict.size number
 GET /api/v1/setup/restore response .job.error.conflicts array optional
 GET /api/v1/setup/restore response .job.error.conflicts[] custom(api.copyConflictJSON)
+GET /api/v1/setup/restore response .job.error.details any optional
 GET /api/v1/setup/restore response .job.error.fields object optional
 GET /api/v1/setup/restore response .job.error.fields.* string
 GET /api/v1/setup/restore response .job.error.findings array optional
@@ -3270,6 +3272,7 @@ error body .error.conflict.name string
 error body .error.conflict.size number
 error body .error.conflicts array optional
 error body .error.conflicts[] custom(api.copyConflictJSON)
+error body .error.details any optional
 error body .error.fields object optional
 error body .error.fields.* string
 error body .error.findings array optional
