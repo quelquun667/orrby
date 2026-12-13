@@ -263,6 +263,37 @@ func TestSweepHeldDuringMove(t *testing.T) {
 	e.wantKept(old2)
 }
 
+// TestSweepMarkerWaitsForFreeze: the marker the sweep writes takes the
+// gate (W9): during a freeze it waits, and it goes to the store the tour
+// listed.
+func TestSweepMarkerWaitsForFreeze(t *testing.T) {
+	e := newSweepEnv(t)
+	h := storage.NewHolder(e.st, storage.Status{Kind: storage.KindLocal, State: storage.StateReady})
+	e.srv.storage = h
+	thaw, err := h.Freeze(t.Context(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.srv.rollSweepMarker(context.WithoutCancel(t.Context()), e.st)
+		done <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	select {
+	case err := <-done:
+		t.Fatalf("the marker was written during the freeze (%v), want it to wait", err)
+	default:
+	}
+	thaw()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if !e.exists(sweepMarkerKey) {
+		t.Error("no marker after the thaw")
+	}
+}
+
 // TestMaxObjectDuringMoveToS3: on a local storage, which has no largest
 // object, an upload over S3's is refused at its creation while a move to
 // S3 has not switched; not for a move to a local disk, nor after the
