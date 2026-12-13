@@ -10,6 +10,8 @@ published.
 
 ## [Unreleased]
 
+- Move the files to another storage (local disk or S3) from Administration > Storage, with pause, cancel and `orrby storage status` / `orrby storage cancel`; backups wait while a move copies, and a restore can fall back to the local disk.
+
 ## [1.9.0] - 2026-12-13
 
 Several calendars and lists of reminders for each person, shared with others
