@@ -24,7 +24,7 @@ func TestGeneratedTextIsFrozen(t *testing.T) {
 	e := newEnv(t)
 	var web reminderJSON
 	e.must(alex, http.MethodPost, "/reminders", `{"title":"Call the plumber","note":"Before noon"}`, http.StatusCreated, &web)
-	r, err := byHref(t.Context(), e.db, alex, web.ID+"@orrby.ics")
+	r, err := byHref(t.Context(), e.db, legacyID(t, e.db, alex), web.ID+"@orrby.ics")
 	if err != nil || r == nil {
 		t.Fatalf("byHref = %v %v", r, err)
 	}

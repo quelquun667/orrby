@@ -42,6 +42,22 @@ func seedSearch(t *testing.T, db *sql.DB, accounts, n int) []addon.UserID {
 		id, _ := res.LastInsertId()
 		ids = append(ids, addon.UserID(id))
 	}
+	// From 1.9.0 a reminder belongs to a list: the legacy one of its owner,
+	// when the base is past the migration 00005.
+	lists := map[addon.UserID][]any{}
+	insert := `INSERT INTO a_reminders_reminders (id, owner_id, title, title_key, note, done_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, 0, 0)`
+	var withLists bool
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) > 0 FROM sqlite_master WHERE name = 'a_reminders_lists'`).Scan(&withLists); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		if withLists {
+			lists[id] = []any{legacyID(t, db, id)}
+			insert = `INSERT INTO a_reminders_reminders (id, owner_id, title, title_key, note, done_at, created_at, updated_at,
+				list_id) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?)`
+		}
+	}
 	rng := rand.New(rand.NewPCG(11, 1)) //nolint:gosec // G404: a fixed seed, for the same notes each run
 	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
@@ -57,8 +73,8 @@ func seedSearch(t *testing.T, db *sql.DB, accounts, n int) []addon.UserID {
 		if i%5 == 0 {
 			done = int64(1)
 		}
-		if _, err := tx.ExecContext(t.Context(), `INSERT INTO a_reminders_reminders (id, owner_id, title, title_key, note, done_at, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, 0, 0)`, 5000+i, int64(ids[i%len(ids)]), title, strings.ToLower(title), b.String(), done); err != nil {
+		if _, err := tx.ExecContext(t.Context(), insert, append([]any{5000 + i, int64(ids[i%len(ids)]), title,
+			strings.ToLower(title), b.String(), done}, lists[ids[i%len(ids)]]...)...); err != nil {
 			t.Fatal(err)
 		}
 	}

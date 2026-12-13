@@ -55,6 +55,16 @@ type AddonBlobSafe struct {
 	NodeID  string
 }
 
+type AddonShare struct {
+	AddonID       string
+	ObjectID      string
+	OwnerID       int64
+	PrincipalType string
+	PrincipalID   int64
+	Level         string
+	CreatedAt     int64
+}
+
 type ApiToken struct {
 	ID         int64
 	UserID     int64

@@ -1,11 +1,12 @@
 package calendar
 
 import (
+	"errors"
 	"testing"
 	"time"
 
-	"github.com/quelquun667/orrby/internal/addon"
 	"github.com/quelquun667/orrby/internal/addon/recur"
+	"github.com/quelquun667/orrby/internal/addonshare"
 )
 
 func civil(t *testing.T, s string) recur.Civil {
@@ -33,22 +34,34 @@ func weekly(t *testing.T, start, end string, r recur.Repeat) series {
 	return series{times: times{start: s, end: e, tz: "Europe/Paris"}, repeat: r, anchorDay: s.Day, anchorMonth: s.Month}
 }
 
-func TestMay(t *testing.T) {
-	alex := addon.Account{ID: 1}
-	admin := addon.Account{ID: 3, IsAdmin: true}
-	for _, a := range []Action{View, Edit, Delete, Link} {
-		if !May(alex, 1, a) {
-			t.Errorf("the owner may not %d", a)
+// TestNeed replaces TestMay (May is gone, 1.9.0): what each level refuses,
+// None as not found (S2), Read a write as read only, Read and Edit an
+// action of the owner as not the owner (S3). Being an administrator is
+// no level: addonshare.Decide gives them None on another's calendar.
+func TestNeed(t *testing.T) {
+	for _, c := range []struct {
+		l    addonshare.Level
+		a    addonshare.Action
+		want error
+	}{
+		{addonshare.None, addonshare.View, errNotFound},
+		{addonshare.None, addonshare.Write, errNotFound},
+		{addonshare.None, addonshare.Link, errNotFound},
+		{addonshare.Read, addonshare.View, nil},
+		{addonshare.Read, addonshare.Arrange, nil},
+		{addonshare.Read, addonshare.Write, errReadOnly},
+		{addonshare.Read, addonshare.Link, errNotOwner},
+		{addonshare.Edit, addonshare.Write, nil},
+		{addonshare.Edit, addonshare.Link, errNotOwner},
+		{addonshare.Edit, addonshare.Share, errNotOwner},
+		{addonshare.Edit, addonshare.Manage, errNotOwner},
+		{addonshare.Edit, addonshare.Export, errNotOwner},
+		{addonshare.Owner, addonshare.Share, nil},
+		{addonshare.Owner, addonshare.Action(99), errNotOwner},
+	} {
+		if got := need(c.l, c.a); !errors.Is(got, c.want) || (got == nil) != (c.want == nil) {
+			t.Errorf("need(%d, %d) = %v, want %v", c.l, c.a, got, c.want)
 		}
-		if May(admin, 1, a) {
-			t.Errorf("an administrator may %d on another's event", a)
-		}
-		if May(addon.Account{}, 0, a) {
-			t.Errorf("no account may %d", a)
-		}
-	}
-	if May(alex, 1, Action(99)) {
-		t.Error("an unknown action is allowed")
 	}
 }
 

@@ -124,7 +124,7 @@ func TestWindowMatchesTheFullSort(t *testing.T) {
 		from, to := at(t, w[0]), at(t, w[1])
 		for _, limit := range []int{1, 2, 3, 7, 50, 2000} {
 			want, wantMore := fullWindow(t, e, alex, from, to, limit)
-			got, more, err := window(t.Context(), e.db, alex, from, to, limit)
+			got, more, err := window(t.Context(), e.db, []int64{defaultCal(t, e.db, alex).id}, from, to, limit)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -148,10 +148,11 @@ func (e *env) seedDaily(owner addon.UserID, n int, bytes int64) {
 	start := recur.Instant(recur.Civil{Year: 2026, Month: 1, Day: 1, Hour: 9}, loc)
 	if _, err := e.db.ExecContext(e.t.Context(), `WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM seq WHERE i < ?)
 		INSERT INTO a_calendar_events (id, owner_id, title, title_key, place, description, colour, text_bytes, all_day,
-			start_local, end_local, tz, start_at, end_at, repeat, anchor_day, anchor_month, created_at, updated_at)
+			start_local, end_local, tz, start_at, end_at, repeat, anchor_day, anchor_month, created_at, updated_at, calendar_id)
 		SELECT 1000000 + i + ?, ?, 'Série ' || i, 'série ' || i, '', '', 'teal', ?, 0, '2026-01-01T09:00',
-			'2026-01-01T10:00', 'Europe/Paris', ?, ?, 'daily', 1, 1, 0, 0 FROM seq`,
-		n, int64(owner)*100000000, int64(owner), bytes, msOf(start), msOf(start.Add(time.Hour))); err != nil {
+			'2026-01-01T10:00', 'Europe/Paris', ?, ?, 'daily', 1, 1, 0, 0, ? FROM seq`,
+		n, int64(owner)*100000000, int64(owner), bytes, msOf(start), msOf(start.Add(time.Hour)),
+		defaultCal(e.t, e.db, owner).id); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -169,7 +170,7 @@ func TestWindowIsBoundedByTheLimit(t *testing.T) {
 	runtime.GC()
 	runtime.ReadMemStats(&before)
 	began := time.Now()
-	got, more, err := window(t.Context(), e.db, alex, from, to, maxLimit)
+	got, more, err := window(t.Context(), e.db, []int64{defaultCal(t, e.db, alex).id}, from, to, maxLimit)
 	took := time.Since(began)
 	runtime.ReadMemStats(&after)
 	if err != nil {

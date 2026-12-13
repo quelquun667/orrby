@@ -152,6 +152,7 @@ var apiV1Routes = map[string]v1Route{
 	"DELETE /admin/users/{id}":               {},
 	"GET /admin/users/{id}/access":           {resp: []any{obj{"items": typ[[]userAccessItemJSON]()}}},
 	"GET /admin/users/{id}/addons":           {resp: []any{typ[userAddonsJSON]()}},
+	"GET /admin/users/{id}/shares":           {resp: []any{typ[userSharesJSON]()}},
 
 	"GET /auth/2fa": {resp: []any{obj{"enabled": typ[bool](), "available": typ[bool](),
 		"enabledAt": typ[string](), "recoveryCodesLeft": typ[int64]()}}},

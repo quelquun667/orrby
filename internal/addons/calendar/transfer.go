@@ -15,17 +15,24 @@ import (
 	"github.com/quelquun667/orrby/internal/addon/dataport"
 	"github.com/quelquun667/orrby/internal/addon/ical"
 	"github.com/quelquun667/orrby/internal/addon/recur"
+	"github.com/quelquun667/orrby/internal/addonshare"
 )
 
 // maxImport bounds the body of an import: far over the 32 MiB of text an
 // account may hold, written to the core's spool, never held in memory.
 const maxImport = 32 << 20
 
-// owned reads every event of owner, with its uid and its exceptions, by
-// start.
-func owned(ctx context.Context, q querier, owner addon.UserID) ([]exported, error) {
+// Which events owned reads: every one of an owner, or those of a calendar.
+const (
+	byOwner    = "owner_id"
+	byCalendar = "calendar_id"
+)
+
+// owned reads every event whose column by (byOwner, byCalendar) is id,
+// with its uid and its exceptions, by start.
+func owned(ctx context.Context, q querier, by string, id int64) ([]exported, error) {
 	rows, err := q.QueryContext(ctx, `SELECT `+columns+`, coalesce(uid, '') FROM a_calendar_events
-		WHERE owner_id = ? ORDER BY start_at, id`, int64(owner))
+		WHERE `+by+` = ? ORDER BY start_at, uid, id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +52,7 @@ func owned(ctx context.Context, q querier, owner addon.UserID) ([]exported, erro
 		return nil, err
 	}
 	rows, err = q.QueryContext(ctx, `SELECT `+exceptionColumns+` FROM a_calendar_exceptions
-		WHERE owner_id = ? ORDER BY event_id, occurrence`, int64(owner))
+		WHERE `+by+` = ? ORDER BY event_id, occurrence`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -62,13 +69,34 @@ func owned(ctx context.Context, q querier, owner addon.UserID) ([]exported, erro
 	return list, rows.Err()
 }
 
-// exportRoute answers the caller's own events as an iCalendar file, and
-// nothing of anyone else's (May: an event is private to its author, the
-// administrator included).
+// exportRoute answers the events of all the caller's own calendars as one
+// iCalendar file, and nothing of the calendars shared with them.
 func (a *Addon) exportRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
+	a.export(w, r, h, func(tx *sql.Tx) (string, int64, error) { return byOwner, int64(caller.ID), nil })
+}
+
+// calendarExportRoute serves GET /calendars/{cid}/export: one calendar, its
+// owner's only (never with a token: the core refuses it first).
+func (a *Addon) calendarExportRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
+	if caller.ByToken {
+		fail(w, h, errTokenRefused)
+		return
+	}
+	a.export(w, r, h, func(tx *sql.Tx) (string, int64, error) {
+		c, _, err := calendarFor(r.Context(), h, tx, caller.ID, r.PathValue("cid"), addonshare.Export)
+		return byCalendar, c.id, err
+	})
+}
+
+// export answers the events pick names as an iCalendar file.
+func (a *Addon) export(w http.ResponseWriter, r *http.Request, h addon.Host, pick func(tx *sql.Tx) (string, int64, error)) {
 	var texts [][]byte
 	err := inTx(r.Context(), h, func(tx *sql.Tx) error {
-		list, err := owned(r.Context(), tx, caller.ID)
+		by, id, err := pick(tx)
+		if err != nil {
+			return err
+		}
+		list, err := owned(r.Context(), tx, by, id)
 		if err != nil {
 			return err
 		}
@@ -134,46 +162,76 @@ func writeExport(ctx context.Context, out io.Writer, texts [][]byte) error {
 // importRoute serves POST /import/merge and /import/replace: the file goes
 // through the path of a PUT (calobj.Split, Parse, deriveEvent, writeItem),
 // so that an event keeps its text, its alarms and guests with it.
+// The routes of before 1.9.0 import into the default calendar ("replace"
+// empties that one only).
 func (a *Addon) importRoute(replace bool) func(http.ResponseWriter, *http.Request, addon.Host, addon.Account) {
 	return func(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
-		end, ok := a.imports.Begin(caller.ID)
-		if !ok {
-			dataport.WriteError(w, http.StatusConflict, "import_running", "an import of your calendar is already running")
-			return
-		}
-		defer end()
-		f := dataport.Spool(w, r, h, maxImport, fail)
-		if f == nil {
-			return
-		}
-		defer func() { _ = f.Close() }()
-		file, err := splitICS(r.Context(), f, MaxEventsPerAccount+1)
-		if r.Context().Err() != nil {
-			return // the client is gone
-		}
-		if errors.Is(err, ical.ErrInvalid) {
-			dataport.WriteError(w, http.StatusBadRequest, "import_invalid", "the file is not an iCalendar file")
-			return
-		}
+		a.importInto(w, r, h, caller, replace, func(tx *sql.Tx) (cal, error) {
+			return ensureDefault(r.Context(), tx, caller.ID)
+		})
+	}
+}
+
+// calendarImportRoute serves POST /calendars/{cid}/import/merge and
+// /import/replace: into one calendar, by its owner.
+func (a *Addon) calendarImportRoute(replace bool) func(http.ResponseWriter, *http.Request, addon.Host, addon.Account) {
+	return func(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
+		_, _, err := calendarFor(r.Context(), h, h.DB(), caller.ID, r.PathValue("cid"), addonshare.Manage)
 		if err != nil {
 			fail(w, h, err)
 			return
 		}
-		var res *dataport.Result
-		err = inTx(r.Context(), h, func(tx *sql.Tx) error {
-			var err error
-			res, err = applyImport(r.Context(), tx, h, caller.ID, file, replace, dataport.Zone(r))
-			return err
+		a.importInto(w, r, h, caller, replace, func(tx *sql.Tx) (cal, error) {
+			c, _, err := calendarFor(r.Context(), h, tx, caller.ID, r.PathValue("cid"), addonshare.Manage)
+			return c, err
 		})
-		var over *dataport.OverLimit
-		switch {
-		case errors.As(err, &over):
-			dataport.WriteOverLimit(w, over)
-		case err != nil:
-			fail(w, h, err)
-		default:
-			dataport.WriteResult(w, res)
+	}
+}
+
+// importInto imports the file of the request into the calendar pick reads.
+func (a *Addon) importInto(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account, replace bool,
+	pick func(tx *sql.Tx) (cal, error)) {
+	end, ok := a.imports.Begin(caller.ID)
+	if !ok {
+		dataport.WriteError(w, http.StatusConflict, "import_running", "an import of your calendar is already running")
+		return
+	}
+	defer end()
+	f := dataport.Spool(w, r, h, maxImport, fail)
+	if f == nil {
+		return
+	}
+	defer func() { _ = f.Close() }()
+	file, err := splitICS(r.Context(), f, MaxEventsPerAccount+1)
+	if r.Context().Err() != nil {
+		return // the client is gone
+	}
+	if errors.Is(err, ical.ErrInvalid) {
+		dataport.WriteError(w, http.StatusBadRequest, "import_invalid", "the file is not an iCalendar file")
+		return
+	}
+	if err != nil {
+		fail(w, h, err)
+		return
+	}
+	var res *dataport.Result
+	err = inTx(r.Context(), h, func(tx *sql.Tx) error {
+		var err error
+		c, err := pick(tx)
+		if err != nil {
+			return err
 		}
+		res, err = applyImport(r.Context(), tx, h, c, file, replace, dataport.Zone(r))
+		return err
+	})
+	var over *dataport.OverLimit
+	switch {
+	case errors.As(err, &over):
+		dataport.WriteOverLimit(w, over)
+	case err != nil:
+		fail(w, h, err)
+	default:
+		dataport.WriteResult(w, res)
 	}
 }
 
@@ -285,12 +343,14 @@ func liveExceptions(d derived) []exception {
 	return out
 }
 
-// applyImport writes the events of file for owner in tx, each as a PUT
-// without condition: the same UID replaces the event (its id and links
-// kept), the same text changes nothing. Replace deletes every event first,
-// leaving traces. The totals are checked at the end: all or nothing.
-func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.UserID, file *importFile, replace bool,
+// applyImport writes the events of file into the calendar c in tx, each
+// as a PUT without condition: the same UID replaces the event (its id and
+// links kept), the same text changes nothing. Replace deletes every event
+// of c first, leaving traces. The totals, those of c's owner, are checked
+// at the end: all or nothing.
+func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, c cal, file *importFile, replace bool,
 	zone *time.Location) (*dataport.Result, error) {
+	owner := c.owner
 	res := dataport.NewResult()
 	for _, s := range file.skipped {
 		res.Skip(s.Name, s.Reason)
@@ -305,11 +365,11 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 			Limit: MaxEventsPerAccount}
 	}
 	if replace {
-		if err := deleteOwned(ctx, tx, h, owner); err != nil {
+		if err := deleteOwned(ctx, tx, h, c); err != nil {
 			return nil, err
 		}
 	}
-	s, err := readSync(ctx, tx, owner)
+	s, err := readSync(ctx, tx, c.id)
 	if err != nil {
 		return nil, err
 	}
@@ -337,11 +397,11 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 		}
 		res.Simplify(it.name, lost)
 		if it.noUID {
-			if it, d, err = byText(ctx, tx, owner, it, d, home); err != nil {
+			if it, d, err = byText(ctx, tx, c.id, it, d, home); err != nil {
 				return nil, err
 			}
 		}
-		prev, text, err := itemByUID(ctx, tx, owner, it.res.UID)
+		prev, text, err := itemByUID(ctx, tx, c.id, it.res.UID)
 		if err != nil {
 			return nil, err
 		}
@@ -361,14 +421,14 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 					continue
 				}
 			}
-			if _, err := writeItem(ctx, tx, h, owner, prev, d, writeOpts{text: it.body, homeTZ: homeTZ}); err != nil {
+			if _, err := writeItem(ctx, tx, h, s, prev, d, writeOpts{text: it.body, homeTZ: homeTZ}); err != nil {
 				return nil, err
 			}
 			room += int64(len(it.body))
 			res.Updated++
 			continue
 		}
-		if _, err := writeItem(ctx, tx, h, owner, nil, d, writeOpts{text: it.body, homeTZ: homeTZ}); err != nil {
+		if _, err := writeItem(ctx, tx, h, s, nil, d, writeOpts{text: it.body, homeTZ: homeTZ}); err != nil {
 			return nil, err
 		}
 		room += int64(len(it.body)) + rowOverhead
@@ -397,10 +457,10 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 // (made in Orrby, or imported without one): the match of 1.5.0, so that a
 // file without UIDs imported twice is already there the second time.
 // None found: it keeps the UID drawn from its text.
-func byText(ctx context.Context, q querier, owner addon.UserID, it importItem, d derived,
+func byText(ctx context.Context, q querier, calID int64, it importItem, d derived,
 	home *time.Location) (importItem, derived, error) {
 	rows, err := q.QueryContext(ctx, `SELECT `+columns+`, coalesce(uid, '') FROM a_calendar_events
-		WHERE owner_id = ? AND title = ? AND uid GLOB '*@orrby' ORDER BY id`, int64(owner), d.f.title)
+		WHERE calendar_id = ? AND title = ? AND uid GLOB '*@orrby' ORDER BY id`, calID, d.f.title)
 	if err != nil {
 		return it, d, err
 	}
@@ -434,25 +494,26 @@ func byText(ctx context.Context, q querier, owner addon.UserID, it importItem, d
 	return it, d, err
 }
 
-// itemByUID reads owner's event of this UID, nil when none.
-func itemByUID(ctx context.Context, q querier, owner addon.UserID, uid string) (*event, []byte, error) {
+// itemByUID reads the event of the calendar calID of this UID, nil when
+// none.
+func itemByUID(ctx context.Context, q querier, calID int64, uid string) (*event, []byte, error) {
 	var href string
-	err := q.QueryRowContext(ctx, `SELECT coalesce(href, '') FROM a_calendar_events WHERE owner_id = ? AND uid = ?`,
-		int64(owner), uid).Scan(&href)
+	err := q.QueryRowContext(ctx, `SELECT coalesce(href, '') FROM a_calendar_events WHERE calendar_id = ? AND uid = ?`,
+		calID, uid).Scan(&href)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, nil
 	}
 	if err != nil {
 		return nil, nil, err
 	}
-	return itemByHref(ctx, q, owner, href)
+	return itemByHref(ctx, q, calID, href)
 }
 
-// deleteOwned deletes every event of owner, their exceptions and their
-// links, in tx (an import that replaces), and leaves the trace of each for
-// the devices, under one revision.
-func deleteOwned(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.UserID) error {
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM a_calendar_events WHERE owner_id = ?`, int64(owner))
+// deleteOwned empties the calendar c: its events, their exceptions and
+// their links, in tx (an import that replaces), and leaves the trace of
+// each for the devices, under one revision.
+func deleteOwned(ctx context.Context, tx *sql.Tx, h addon.Host, c cal) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM a_calendar_events WHERE calendar_id = ?`, c.id)
 	if err != nil {
 		return err
 	}
@@ -477,19 +538,19 @@ func deleteOwned(ctx context.Context, tx *sql.Tx, h addon.Host, owner addon.User
 			return err
 		}
 	}
-	seq, err := bump(ctx, tx, owner, h.Now())
+	seq, err := bump(ctx, tx, c.id, h.Now())
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO a_calendar_gone (owner_id, href, seq, gone_at)
-		SELECT owner_id, href, ?, ? FROM a_calendar_events WHERE owner_id = ? AND href IS NOT NULL
-		ON CONFLICT (owner_id, href) DO UPDATE SET seq = excluded.seq, gone_at = excluded.gone_at`,
-		seq, msOf(h.Now()), int64(owner)); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO a_calendar_removed (calendar_id, href, seq, gone_at)
+		SELECT calendar_id, href, ?, ? FROM a_calendar_events WHERE calendar_id = ? AND href IS NOT NULL
+		ON CONFLICT (calendar_id, href) DO UPDATE SET seq = excluded.seq, gone_at = excluded.gone_at`,
+		seq, msOf(h.Now()), c.id); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM a_calendar_exceptions WHERE owner_id = ?`, int64(owner)); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM a_calendar_exceptions WHERE calendar_id = ?`, c.id); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `DELETE FROM a_calendar_events WHERE owner_id = ?`, int64(owner))
+	_, err = tx.ExecContext(ctx, `DELETE FROM a_calendar_events WHERE calendar_id = ?`, c.id)
 	return err
 }

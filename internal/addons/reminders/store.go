@@ -14,6 +14,7 @@ import (
 	"github.com/quelquun667/orrby/internal/addon"
 	"github.com/quelquun667/orrby/internal/addon/calobj"
 	"github.com/quelquun667/orrby/internal/addon/recur"
+	"github.com/quelquun667/orrby/internal/addonshare"
 )
 
 // errNotFound: the reminder does not exist or the caller may not see it;
@@ -31,6 +32,8 @@ type querier interface {
 type reminder struct {
 	id    int64
 	owner addon.UserID
+	// list is the list it belongs to (1.9.0), owned by owner.
+	list  int64
 	title string
 	note  string
 	due   *Civil // nil: no date
@@ -64,7 +67,7 @@ type reminder struct {
 // prefix.
 const columnList = `{p}id, {p}owner_id, {p}title, {p}note, {p}due_local, {p}tz, {p}due_at, {p}repeat, {p}anchor_day,
 	{p}anchor_month, {p}done_at, {p}created_at, {p}updated_at, coalesce({p}uid, ''), coalesce({p}href, ''),
-	{p}ical IS NOT NULL, coalesce(length(CAST({p}ical AS BLOB)), 0), {p}revision, {p}rule, {p}rule_foreign, {p}shape`
+	{p}ical IS NOT NULL, coalesce(length(CAST({p}ical AS BLOB)), 0), {p}revision, {p}rule, {p}rule_foreign, {p}shape, {p}list_id`
 
 // columns are the columns scan reads, unprefixed.
 var columns = strings.ReplaceAll(columnList, "{p}", "")
@@ -79,7 +82,7 @@ func scan(s scanner) (reminder, error) {
 	var rep, rule, shape string
 	if err := s.Scan(&r.id, &owner, &r.title, &r.note, &due, &r.tz, &r.dueAt, &rep, &r.aDay, &r.aMonth,
 		&r.doneAt, &r.created, &r.updated, &r.uid, &r.href, &r.hasText, &r.textSize, &r.revision, &rule,
-		&r.ruleForeign, &shape); err != nil {
+		&r.ruleForeign, &shape, &r.list); err != nil {
 		return reminder{}, err
 	}
 	r.owner, r.repeat = addon.UserID(owner), Repeat(rep)
@@ -190,31 +193,40 @@ func textOf(ctx context.Context, q querier, r reminder) ([]byte, error) {
 	return loadText(ctx, q, r.id)
 }
 
-// ownedReminder reads the reminder {id} and answers errNotFound unless
-// caller may do action on it, exactly as when it does not exist. The owner
-// is checked before the reminder is read, so the 404 of another account's
-// reminder costs what a missing one costs.
-func ownedReminder(ctx context.Context, q querier, caller addon.Account, rawID string, action Action) (reminder, error) {
+// reminderFor reads the reminder {id}, its list and person's level on it,
+// and refuses action as permit does: errNotFound below Read, exactly as
+// when it does not exist. The list is read before the reminder, so the
+// 404 of a reminder person does not see costs what a missing one costs.
+func reminderFor(ctx context.Context, q querier, h addon.Host, person addon.UserID, rawID string,
+	action addonshare.Action) (reminder, list, addonshare.Level, error) {
 	id, err := strconv.ParseInt(rawID, 10, 64)
 	if err != nil || id <= 0 {
-		return reminder{}, errNotFound
+		return reminder{}, list{}, addonshare.None, errNotFound
 	}
-	var owner int64
-	err = q.QueryRowContext(ctx, `SELECT owner_id FROM a_reminders_reminders WHERE id = ?`, id).Scan(&owner)
+	var listID int64
+	err = q.QueryRowContext(ctx, `SELECT list_id FROM a_reminders_reminders WHERE id = ?`, id).Scan(&listID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return reminder{}, errNotFound
+		return reminder{}, list{}, addonshare.None, errNotFound
 	}
 	if err != nil {
-		return reminder{}, err
+		return reminder{}, list{}, addonshare.None, err
 	}
-	if !May(caller, addon.UserID(owner), action) {
-		return reminder{}, errNotFound
+	l, err := listByID(ctx, q, listID)
+	if err != nil {
+		return reminder{}, list{}, addonshare.None, err
+	}
+	lv, err := levelOf(ctx, h, person, l)
+	if err != nil {
+		return reminder{}, list{}, addonshare.None, err
+	}
+	if err := permit(lv, action); err != nil {
+		return reminder{}, list{}, lv, err
 	}
 	r, err := scan(q.QueryRowContext(ctx, `SELECT `+columns+` FROM a_reminders_reminders WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return reminder{}, errNotFound
+		return reminder{}, list{}, addonshare.None, errNotFound
 	}
-	return r, err
+	return r, l, lv, err
 }
 
 // maxReminderID bounds the random ids, so that JavaScript reads them
@@ -320,9 +332,10 @@ var sorts = map[string]string{
 	"done":    "done_at %s, id",
 }
 
-// listQuery is a listing of the caller's reminders.
+// listQuery is a listing of the reminders of some lists.
 type listQuery struct {
-	owner addon.UserID
+	// lists is a JSON array of the ids of the lists read.
+	lists string
 	list  string
 	until int64 // the end of the caller's day (listToday), Unix ms
 	sort  string
@@ -335,8 +348,8 @@ type listQuery struct {
 // listReminders returns at most l.limit reminders and whether there are
 // more.
 func listReminders(ctx context.Context, q querier, l listQuery) ([]reminder, bool, error) {
-	where := []string{"owner_id = ?"}
-	args := []any{int64(l.owner)}
+	where := []string{"list_id IN (SELECT value FROM json_each(?))"}
+	args := []any{l.lists}
 	switch l.list {
 	case listTodo:
 		where = append(where, "done_at IS NULL")
@@ -390,12 +403,13 @@ type summary struct {
 	Done      int64 `json:"done"`
 }
 
-// summarize counts the caller's reminders: overdue (due at now or before,
+// summarize counts the reminders of lists (a JSON array of list ids: the
+// lists the caller sees and does not hide): overdue (due at now or before,
 // not done; a date without a time once its day is over in its zone), and
 // the lists, with until the end of the caller's day.
-func summarize(ctx context.Context, q querier, owner addon.UserID, now, until int64) (summary, error) {
+func summarize(ctx context.Context, q querier, lists string, now, until int64) (summary, error) {
 	var s summary
-	days, err := todayStarts(ctx, q, owner, now)
+	days, err := todayStarts(ctx, q, lists, now)
 	if err != nil {
 		return s, err
 	}
@@ -406,17 +420,17 @@ func summarize(ctx context.Context, q querier, owner addon.UserID, now, until in
 		COALESCE(SUM(done_at IS NULL), 0),
 		COALESCE(SUM(done_at IS NULL AND due_at IS NOT NULL), 0),
 		COALESCE(SUM(done_at IS NOT NULL), 0)
-		FROM a_reminders_reminders WHERE owner_id = ?`, days, now, until, int64(owner)).
+		FROM a_reminders_reminders WHERE list_id IN (SELECT value FROM json_each(?))`, days, now, until, lists).
 		Scan(&s.Overdue, &s.Today, &s.Todo, &s.Scheduled, &s.Done)
 	return s, err
 }
 
 // todayStarts is, as a JSON object, the start of today (Unix ms) in each
-// zone of owner's open reminders without a time: one is overdue when its
+// zone of the open reminders without a time of lists: one is overdue when its
 // day (its start, due_at) began before today in its zone.
-func todayStarts(ctx context.Context, q querier, owner addon.UserID, now int64) (string, error) {
+func todayStarts(ctx context.Context, q querier, lists string, now int64) (string, error) {
 	rows, err := q.QueryContext(ctx, `SELECT DISTINCT tz FROM a_reminders_reminders
-		WHERE owner_id = ? AND done_at IS NULL AND length(due_local) = 10`, int64(owner))
+		WHERE list_id IN (SELECT value FROM json_each(?)) AND done_at IS NULL AND length(due_local) = 10`, lists)
 	if err != nil {
 		return "", err
 	}
@@ -446,7 +460,17 @@ func todayStarts(ctx context.Context, q querier, owner addon.UserID, now int64) 
 // owner_id), so the ranking never meets the reminders of the others, and
 // the words a person types are never looked for in that column.
 func ownerMatch(owner addon.UserID, match string) string {
-	return `{owner_id} : "` + strconv.FormatInt(int64(owner), 10) + `" AND {title note} : (` + match + `)`
+	return ownersMatch([]addon.UserID{owner}, match)
+}
+
+// ownersMatch is ownerMatch for the owners of the lists a person sees
+// (51 at most): one word of the column owner_id per owner, joined by OR.
+func ownersMatch(owners []addon.UserID, match string) string {
+	words := make([]string, len(owners))
+	for i, o := range owners {
+		words[i] = `"` + strconv.FormatInt(int64(o), 10) + `"`
+	}
+	return `{owner_id} : (` + strings.Join(words, " OR ") + `) AND {title note} : (` + match + `)`
 }
 
 // hit is one reminder found by search.
@@ -455,19 +479,38 @@ type hit struct {
 	snippet string
 }
 
-// search runs the text search for viewer, at most limit reminders, those
-// to do first.
+// search runs the text search on viewer's own lists they do not hide, at
+// most limit reminders, those to do first.
 func search(ctx context.Context, db querier, viewer addon.UserID, query string, limit int) ([]hit, error) {
+	own, err := listsOf(ctx, db, viewer)
+	if err != nil {
+		return nil, err
+	}
+	vs, err := views(ctx, db, viewer)
+	if err != nil {
+		return nil, err
+	}
+	mine := make([]seen, 0, len(own))
+	for _, l := range own {
+		mine = append(mine, seen{list: l, level: addonshare.Owner, view: vs[l.id]})
+	}
+	return searchIn(ctx, db, scopeOf(shown(mine)), query, limit)
+}
+
+// searchIn runs the text search on the lists of sc, at most limit
+// reminders, those to do first: the index is asked for the reminders of
+// the owners of those lists, then the join keeps those of the lists.
+func searchIn(ctx context.Context, db querier, sc scope, query string, limit int) ([]hit, error) {
 	match := matchQuery(query)
-	if match == "" || limit <= 0 {
+	if match == "" || limit <= 0 || len(sc.owners) == 0 {
 		return []hit{}, nil
 	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT `+strings.ReplaceAll(columnList, "{p}", "r.")+`, snippet(a_reminders_search, 1, '', '', '…', 16)
 		FROM a_reminders_search JOIN a_reminders_reminders r ON r.id = a_reminders_search.rowid
-		WHERE a_reminders_search MATCH ? AND r.owner_id = ?
+		WHERE a_reminders_search MATCH ? AND r.list_id IN (SELECT value FROM json_each(?))
 		ORDER BY r.done_at IS NOT NULL, bm25(a_reminders_search, 10.0, 1.0, 0.0), r.id LIMIT ?`,
-		ownerMatch(viewer, match), int64(viewer), limit)
+		ownersMatch(sc.owners, match), sc.ids, limit)
 	if err != nil {
 		return nil, err
 	}

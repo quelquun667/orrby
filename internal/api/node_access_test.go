@@ -281,7 +281,7 @@ func TestListPrincipals(t *testing.T) {
 	}
 	// A full entry in a personal space does not count (nobody has one, but
 	// the owner's full is not an entry).
-	if mayPickPrincipals(false, false) || !mayPickPrincipals(true, false) || !mayPickPrincipals(false, true) {
+	if mayPickPrincipals(false, false, false) || !mayPickPrincipals(true, false, false) || !mayPickPrincipals(false, true, false) {
 		t.Error("mayPickPrincipals")
 	}
 	if p := pickPrincipals([]store.SearchPrincipalGroupsRow{{ID: 1, Name: "a"}}, []store.SearchPrincipalUsersRow{{ID: 2, Username: "b"}, {ID: 3, Username: "c"}}, 2); len(p) != 2 || p[1].Name != "b" {

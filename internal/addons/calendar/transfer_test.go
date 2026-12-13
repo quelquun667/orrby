@@ -182,8 +182,8 @@ func TestImportCeilings(t *testing.T) {
 	e := newImportEnv(t)
 	if _, err := e.db.ExecContext(t.Context(), `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
 		INSERT INTO a_calendar_events (id, owner_id, title, title_key, start_local, end_local, tz, start_at, end_at,
-			created_at, updated_at) SELECT i, 1, 't', 't', '2026-01-01T00:00', '2026-01-01T00:00', 'UTC', 0, 0, 0, 0 FROM n`,
-		MaxEventsPerAccount-1); err != nil {
+			created_at, updated_at, calendar_id) SELECT i, 1, 't', 't', '2026-01-01T00:00', '2026-01-01T00:00', 'UTC', 0, 0, 0, 0, ?
+			FROM n`, MaxEventsPerAccount-1, defaultCal(t, e.db, 1).id); err != nil {
 		t.Fatal(err)
 	}
 	two := "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nSUMMARY:a\r\nDTSTART:20261210\r\nEND:VEVENT\r\n" +

@@ -1,6 +1,8 @@
 package caldav
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/quelquun667/orrby/internal/addon"
 	"github.com/quelquun667/orrby/internal/addon/calobj"
+	"github.com/quelquun667/orrby/internal/addonshare"
 )
 
 // pname is a property's name.
@@ -65,6 +68,9 @@ type resource struct {
 	who  addon.Account
 	coll addon.SyncCollection // a collection
 	item addon.SyncItem       // an item
+	// level is what the person may do with the collection, or with the
+	// item's collection (1.9.0).
+	level addonshare.Level
 }
 
 func href(s string) string { return "<D:href>" + esc(s) + "</D:href>" }
@@ -91,16 +97,36 @@ func defaultName(k addon.SyncKind, language string) string {
 	return "Calendar"
 }
 
-// privileges is current-user-privilege-set: read everywhere, and the right
-// to write a collection and its items unless the token may only read.
+// privileges is current-user-privilege-set: read everywhere; on a
+// collection and its items, the right to write from Edit up, unless the
+// token may only read; write-properties to the owner only (a person a
+// collection is shared with still sets their own colour and order). Pure.
 func privileges(r resource) string {
 	out := "<D:privilege><D:read/></D:privilege>"
-	if (r.t.kind == targetCollection || r.t.kind == targetItem) && !r.who.ReadOnly {
-		for _, p := range []string{"write", "write-content", "bind", "unbind", "write-properties"} {
-			out += "<D:privilege><D:" + p + "/></D:privilege>"
-		}
+	if (r.t.kind != targetCollection && r.t.kind != targetItem) || r.who.ReadOnly || r.level < addonshare.Edit {
+		return out
+	}
+	for _, p := range []string{"write", "write-content", "bind", "unbind"} {
+		out += "<D:privilege><D:" + p + "/></D:privilege>"
+	}
+	if r.level == addonshare.Owner {
+		out += "<D:privilege><D:write-properties/></D:privilege>"
 	}
 	return out
+}
+
+// collectionName is a collection's displayname: the name set, or the
+// default in the language of the person asking; a shared one says whose it
+// is, "Family (sam)". Pure.
+func collectionName(r resource) string {
+	name := r.coll.Name
+	if name == "" {
+		name = defaultName(r.t.syncKind(), r.who.Language)
+	}
+	if r.coll.OwnerName != "" {
+		name += " (" + r.coll.OwnerName + ")"
+	}
+	return name
 }
 
 // propValue renders the property p of r, as XML; ok is false when r has no
@@ -128,16 +154,15 @@ func propValue(r resource, p pname) (string, bool) {
 		}
 		return href(v), k == targetPrincipal
 	case pOwner:
-		return href(me), k == targetPrincipal || k == targetHome || k == targetCollection
+		// A shared collection's owner is someone else, whose principal the
+		// person may not read: none, rather than a wrong one.
+		return href(me), k == targetPrincipal || k == targetHome || k == targetCollection && r.level == addonshare.Owner
 	case pDisplayName:
 		switch k {
 		case targetPrincipal:
 			return esc(r.who.Username), true
 		case targetCollection:
-			if r.coll.Name != "" {
-				return esc(r.coll.Name), true
-			}
-			return esc(defaultName(r.t.coll, r.who.Language)), true
+			return esc(collectionName(r)), true
 		case targetItem:
 			return "", false
 		}
@@ -165,7 +190,7 @@ func collectionValue(r resource, p pname) (string, bool) {
 		}
 		return out, true
 	case pComponentSet:
-		return `<C:comp name="` + component(r.t.coll) + `"/>`, true
+		return `<C:comp name="` + component(r.t.syncKind()) + `"/>`, true
 	case pDataTypes:
 		return `<C:calendar-data content-type="text/calendar" version="2.0"/>`, true
 	case pMaxSize:
@@ -193,7 +218,7 @@ func itemValue(r resource, p pname) (string, bool) {
 	case pContentLength:
 		return strconv.FormatInt(r.item.Size, 10), true
 	case pContentType:
-		return "text/calendar; charset=utf-8; component=" + component(r.t.coll), true
+		return "text/calendar; charset=utf-8; component=" + component(r.t.syncKind()), true
 	}
 	return "", false
 }
@@ -312,43 +337,33 @@ func (c *call) propfind() {
 			return
 		}
 	}
+	if (c.t.kind == targetCollection || c.t.kind == targetItem) && !c.open() {
+		return
+	}
 	base := resource{t: c.t, who: c.who}
 	ms := newMultistatus(c.w)
 	switch c.t.kind {
 	case targetRoot, targetPrincipal:
 		ms.response(c.t.href(), propstats(base, sel))
 	case targetHome:
-		// #78: only the collections whose addon the account may use, read
-		// before the answer starts.
-		var list []addon.SyncSource
+		// #78: only the collections whose addon the account may use; all
+		// read before the answer starts, so that an error is a clean 500.
+		var cols []homeCollection
 		if depth == 1 {
 			var err error
-			if list, err = c.h.CalendarSyncFor(ctx, c.who.ID); err != nil {
+			if cols, err = c.homeCollections(ctx); err != nil {
 				c.fail(err, false)
 				return
 			}
 		}
 		ms.response(c.t.href(), propstats(base, sel))
-		if depth == 1 {
-			for _, src := range list {
-				col, err := src.Collection(ctx, c.who.ID)
-				if err != nil {
-					c.fail(err, ms.started)
-					return
-				}
-				t := target{kind: targetCollection, owner: c.who.ID, coll: src.SyncKind()}
-				ms.response(t.href(), propstats(resource{t: t, who: c.who, coll: col}, sel))
-			}
+		for _, hc := range cols {
+			ms.response(hc.t.href(), propstats(resource{t: hc.t, who: c.who, coll: hc.col, level: hc.col.Level}, sel))
 		}
 	case targetCollection:
-		col, err := c.src.Collection(ctx, c.who.ID)
-		if err != nil {
-			c.fail(err, false)
-			return
-		}
-		ms.response(c.t.href(), propstats(resource{t: c.t, who: c.who, coll: col}, sel))
+		ms.response(c.t.href(), propstats(resource{t: c.t, who: c.who, coll: c.col, level: c.col.Level}, sel))
 		if depth == 1 {
-			err = c.src.Items(ctx, c.who.ID, sel.wantsData(), func(it addon.SyncItem) error {
+			err = c.src.Items(ctx, c.who.ID, c.key(), sel.wantsData(), func(it addon.SyncItem) error {
 				c.itemResponse(ms, it, sel)
 				return nil
 			})
@@ -359,7 +374,7 @@ func (c *call) propfind() {
 		}
 	case targetItem:
 		found := false
-		err := c.src.Get(ctx, c.who.ID, []string{c.t.name}, sel.wantsData(), func(it addon.SyncItem) error {
+		err := c.src.Get(ctx, c.who.ID, c.key(), []string{c.t.name}, sel.wantsData(), func(it addon.SyncItem) error {
 			found = true
 			c.itemResponse(ms, it, sel)
 			return nil
@@ -377,8 +392,77 @@ func (c *call) propfind() {
 
 // itemResponse writes one item of the collection of the call.
 func (c *call) itemResponse(ms *multistatus, it addon.SyncItem, sel propSel) {
-	t := target{kind: targetItem, owner: c.who.ID, coll: c.t.coll, name: it.Href}
-	ms.response(t.href(), propstats(resource{t: t, who: c.who, item: it}, sel))
+	t := target{kind: targetItem, owner: c.who.ID, key: c.t.key, name: it.Href}
+	ms.response(t.href(), propstats(resource{t: t, who: c.who, item: it, level: c.col.Level}, sel))
+}
+
+// The collections of the home (1.9.0): a source lists at most
+// maxCollections, of which maxOwnCollections of the person's own (hidden
+// ones included), then those shared with them; the address keeps to it
+// even if a source gave more.
+const (
+	maxOwnCollections = 50
+	maxCollections    = 100
+)
+
+// capCollections keeps, in their order, the person's own collections up to
+// maxOwnCollections, then the others up to maxCollections in all. Pure.
+func capCollections(refs []addon.SyncCollectionRef) []addon.SyncCollectionRef {
+	out := make([]addon.SyncCollectionRef, 0, min(len(refs), maxCollections))
+	own := 0
+	for _, r := range refs {
+		if len(out) == maxCollections {
+			break
+		}
+		if r.Level == addonshare.Owner {
+			if own == maxOwnCollections {
+				continue
+			}
+			own++
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// homeCollection is one collection of the home, as the person sees it.
+type homeCollection struct {
+	t   target
+	col addon.SyncCollection
+}
+
+// homeCollections reads the collections of the home: for each source the
+// person may use, in the order of the sources (the Calendar, then the
+// Reminders), its collections in the order it gives (one's own, then the
+// shared ones). One whose share went away since the list is left out.
+func (c *call) homeCollections(ctx context.Context) ([]homeCollection, error) {
+	list, err := c.h.CalendarSyncFor(ctx, c.who.ID)
+	if err != nil {
+		return nil, err
+	}
+	var out []homeCollection
+	for _, src := range list {
+		refs, err := src.Collections(ctx, c.who.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, ref := range capCollections(refs) {
+			if k, ok := keyKind(ref.Key); !ok || k != src.SyncKind() {
+				continue // a key that names no address of this source
+			}
+			col, err := src.Collection(ctx, c.who.ID, ref.Key)
+			switch {
+			case errors.Is(err, addon.ErrSyncNotFound):
+				continue
+			case err != nil:
+				return nil, err
+			case !oneAddress(ref.Key, col):
+				continue
+			}
+			out = append(out, homeCollection{t: target{kind: targetCollection, owner: c.who.ID, key: ref.Key}, col: col})
+		}
+	}
+	return out, nil
 }
 
 // patchOp is one property of a PROPPATCH, in the order of the document.
@@ -457,7 +541,10 @@ func normalColour(s string) (string, bool) {
 // and each property's status. Only a collection's name, colour and order
 // are kept, and only when every property is accepted (RFC 4918 9.2: all or
 // nothing): one refused (403) makes the others 424. Pure.
-func proppatchPlan(k targetKind, readOnly bool, ops []patchOp) (addon.SyncProps, []int, bool) {
+//
+// owner is false for a person the collection is shared with: their colour
+// and order are kept in their own views, a name is refused (1.9.0).
+func proppatchPlan(k targetKind, readOnly, owner bool, ops []patchOp) (addon.SyncProps, []int, bool) {
 	var props addon.SyncProps
 	statuses := make([]int, len(ops))
 	ok := true
@@ -471,6 +558,7 @@ func proppatchPlan(k targetKind, readOnly bool, ops []patchOp) (addon.SyncProps,
 					accepted = validDisplayName(op.value)
 					v = op.value
 				}
+				accepted = accepted && owner
 				props.Name = &v
 			case pColour:
 				v := ""
@@ -517,9 +605,13 @@ func (c *call) proppatch() {
 		writeError(c.w, derr)
 		return
 	}
-	props, statuses, ok := proppatchPlan(c.t.kind, c.who.ReadOnly, ops)
+	if c.t.kind != targetRoot && c.t.kind != targetPrincipal && c.t.kind != targetHome && !c.open() {
+		return
+	}
+	owner := c.t.kind == targetCollection && c.col.Level == addonshare.Owner
+	props, statuses, ok := proppatchPlan(c.t.kind, c.who.ReadOnly, owner, ops)
 	if ok {
-		if err := c.src.SetProps(c.r.Context(), c.who.ID, props); err != nil {
+		if err := c.src.SetProps(c.r.Context(), c.who.ID, c.key(), props); err != nil {
 			c.fail(err, false)
 			return
 		}

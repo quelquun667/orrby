@@ -107,7 +107,7 @@ func TestWebRuleAndRefusals(t *testing.T) {
 	e.must(alex, "PATCH", a+"?occurrence="+url.QueryEscape(c1.String()), `{"title":"Exception"}`, http.StatusOK, nil)
 	e.must(alex, "DELETE", a+"?occurrence="+url.QueryEscape(c2.String()), "", http.StatusNoContent, nil)
 	var text []byte
-	_ = e.a.Get(t.Context(), alex, []string{"a.ics"}, true, func(it addon.SyncItem) error { text = it.Data; return nil })
+	_ = e.a.Get(t.Context(), alex, "events", []string{"a.ics"}, true, func(it addon.SyncItem) error { text = it.Data; return nil })
 	for _, want := range []string{"RECURRENCE-ID", "SUMMARY:Exception", "EXDATE", "BEGIN:VALARM"} {
 		if !bytes.Contains(text, []byte(want)) {
 			t.Errorf("no %q in\n%s", want, text)

@@ -17,6 +17,7 @@ import (
 	"github.com/quelquun667/orrby/internal/addon"
 	"github.com/quelquun667/orrby/internal/addon/calobj"
 	"github.com/quelquun667/orrby/internal/addon/recur"
+	"github.com/quelquun667/orrby/internal/addonshare"
 )
 
 // The limits of the API (web/src/lib/addons/reminders/types.ts).
@@ -65,6 +66,17 @@ func (a *Addon) Handler() http.Handler {
 	route("GET /export", a.exportRoute)
 	route("POST /import/merge", a.importRoute(false))
 	route("POST /import/replace", a.importRoute(true))
+	route("GET /lists", a.listsRoute)
+	route("POST /lists", a.createListRoute)
+	route("PATCH /lists/{lid}", a.updateListRoute)
+	route("DELETE /lists/{lid}", a.deleteListRoute)
+	route("PUT /lists/{lid}/view", a.viewRoute)
+	route("GET /lists/{lid}/shares", a.sharesRoute)
+	route("PUT /lists/{lid}/shares", a.setSharesRoute)
+	route("GET /lists/{lid}/shares/preview", a.previewRoute)
+	route("GET /lists/{lid}/export", a.exportListRoute)
+	route("POST /lists/{lid}/import/merge", a.importListRoute(false))
+	route("POST /lists/{lid}/import/replace", a.importListRoute(true))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such route")
 	})
@@ -100,6 +112,9 @@ type (
 		DoneAt      *string     `json:"doneAt"`
 		Created     string      `json:"created"`
 		Updated     string      `json:"updated"`
+		// ListID is its list, Level what the caller may do with it (1.9.0).
+		ListID string `json:"listId"`
+		Level  string `json:"level"`
 	}
 	linkJSON struct {
 		LinkID int64           `json:"linkId"`
@@ -181,6 +196,9 @@ type errorDetail struct {
 	Message string            `json:"message"`
 	Field   string            `json:"field,omitempty"`
 	Fields  map[string]string `json:"fields,omitempty"`
+	// Details names the owner of a list whose ceiling was reached by
+	// someone else (S5).
+	Details map[string]string `json:"details,omitempty"`
 }
 
 func writeError(w http.ResponseWriter, status int, code, message string) {
@@ -198,7 +216,17 @@ func writeFields(w http.ResponseWriter, fields map[string]string) {
 // fail answers the error of a store call: 404 for errNotFound (another
 // account's reminder included), 500 otherwise, logged.
 func fail(w http.ResponseWriter, h addon.Host, err error) {
+	var paid *ownerCeiling
 	switch {
+	case errors.As(err, &paid):
+		msg := "the owner of the list has reached the limit of 10,000 reminders"
+		code := "reminders_too_many"
+		if errors.Is(err, errTooMuchText) {
+			msg, code = "the reminders of the owner of the list have reached the limit of 32 MiB of text", "reminders_too_much_text"
+		}
+		writeJSON(w, http.StatusConflict, struct {
+			Error errorDetail `json:"error"`
+		}{errorDetail{Code: code, Message: msg, Details: map[string]string{"owner": paid.owner}}})
 	case errors.Is(err, errNotFound), errors.Is(err, addon.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "not found")
 	case errors.Is(err, addon.ErrTooManyLinks):
@@ -212,10 +240,53 @@ func fail(w http.ResponseWriter, h addon.Host, err error) {
 		writeError(w, http.StatusInsufficientStorage, "reminders_disk_full", "the server does not have enough free space")
 	case errors.Is(err, addon.ErrStopped):
 		writeError(w, http.StatusServiceUnavailable, "addon_in_error", "the Reminders addon is stopped")
+	case errors.Is(err, errReadOnly):
+		writeError(w, http.StatusForbidden, "reminders_read_only", "this list is shared with you to read only")
+	case errors.Is(err, errNotOwner):
+		writeError(w, http.StatusForbidden, "reminders_not_owner", "only the owner of the list may do this")
+	case errors.Is(err, errTooManyLists):
+		writeError(w, http.StatusConflict, "reminders_too_many_lists", "you have reached the limit of 50 lists")
+	case errors.Is(err, errListLast):
+		writeError(w, http.StatusConflict, "reminders_list_last", "the last list of an account cannot be deleted")
+	case errors.Is(err, errTooManyShown):
+		writeError(w, http.StatusConflict, "reminders_too_many_shown", "at most 50 lists are shown at once")
+	case errors.Is(err, errUIDConflict):
+		writeError(w, http.StatusConflict, "reminders_uid_conflict", "the list already holds this reminder")
+	case errors.Is(err, errOtherOwner):
+		writeFields(w, map[string]string{"listId": "other_owner"})
 	default:
 		h.Logger().Error("reminders request failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 	}
+}
+
+// ownerCeiling is a ceiling of the owner of a list, reached by someone
+// else writing in it (S5: the owner pays): the answer names the owner.
+type ownerCeiling struct {
+	err   error
+	owner string
+}
+
+func (e *ownerCeiling) Error() string { return e.err.Error() }
+func (e *ownerCeiling) Unwrap() error { return e.err }
+
+// paidBy is err, naming l's owner when it is a ceiling of theirs reached by
+// caller, someone else.
+func paidBy(ctx context.Context, h addon.Host, caller addon.UserID, l list, err error) error {
+	if l.owner == caller || !errors.Is(err, errTooMany) && !errors.Is(err, errTooMuchText) {
+		return err
+	}
+	name := ""
+	if acct, e := h.Account(ctx, l.owner); e == nil {
+		name = acct.Username
+	}
+	return &ownerCeiling{err: err, owner: name}
+}
+
+// withLevel is j with its list and the caller's level on it.
+func withLevel(j reminderJSON, r reminder, lv addonshare.Level) reminderJSON {
+	j.ListID, j.Level = strconv.FormatInt(r.list, 10), levelName(lv)
+	return j
 }
 
 // decode reads one JSON object of at most maxRequest bytes into v, unknown
@@ -283,6 +354,9 @@ type input struct {
 	// becomes the collection's zone (home_tz), that of the floating times
 	// and dates a device writes next. Nothing else changes it.
 	HomeTZ *string `json:"homeTz"`
+	// ListID is the list of a new reminder (absent: the caller's default
+	// list), or the list a reminder moves to (1.9.0).
+	ListID *string `json:"listId"`
 }
 
 // isHiddenFormat reports an invisible format character (Unicode Cf) other
@@ -616,19 +690,30 @@ func (a *Addon) createRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		return
 	}
 	var rem reminder
+	lv := addonshare.Owner
 	err := inTx(r.Context(), h, func(tx *sql.Tx) error {
-		if err := roomFor(r.Context(), tx, h, caller.ID, nil, d.size()); err != nil {
-			return err
-		}
+		var l list
 		var err error
-		if rem, err = writeItem(r.Context(), tx, h, caller.ID, nil, nil, d.reminder); err != nil {
+		if in.ListID != nil {
+			l, lv, err = listFor(r.Context(), tx, h, caller.ID, *in.ListID, addonshare.Write)
+		} else {
+			l, err = ensureDefault(r.Context(), tx, caller.ID)
+		}
+		if err != nil {
 			return err
 		}
-		if err := purgeGone(r.Context(), tx, caller.ID, h.Now()); err != nil {
+		d.owner = l.owner
+		if err := roomFor(r.Context(), tx, h, l.owner, nil, d.size()); err != nil {
+			return paidBy(r.Context(), h, caller.ID, l, err)
+		}
+		if rem, err = writeItem(r.Context(), tx, h, l, nil, nil, d.reminder); err != nil {
 			return err
 		}
-		if p.home != "" {
-			return setHome(r.Context(), tx, caller.ID, p.home)
+		if err := purgeGone(r.Context(), tx, l.id, h.Now()); err != nil {
+			return err
+		}
+		if p.home != "" && l.owner == caller.ID {
+			return setHome(r.Context(), tx, l.id, p.home)
 		}
 		return nil
 	})
@@ -636,22 +721,22 @@ func (a *Addon) createRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		fail(w, h, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, toJSON(rem, true))
+	writeJSON(w, http.StatusCreated, withLevel(toJSON(rem, true), rem, lv))
 }
 
 func (a *Addon) getRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
-	rem, err := ownedReminder(r.Context(), h.DB(), caller, r.PathValue("id"), View)
+	rem, _, lv, err := reminderFor(r.Context(), h.DB(), h, caller.ID, r.PathValue("id"), addonshare.View)
 	if err != nil {
 		fail(w, h, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toJSON(rem, true))
+	writeJSON(w, http.StatusOK, withLevel(toJSON(rem, true), rem, lv))
 }
 
 // change applies in to rem in tx: on the columns of a row written in Orrby,
 // or merged into the kept text, whose columns are then read back
 // (deriveTodo) and must hold the change.
-func change(ctx context.Context, tx *sql.Tx, h addon.Host, rem reminder, in *input, p parsed) (reminder, error) {
+func change(ctx context.Context, tx *sql.Tx, h addon.Host, l list, rem reminder, in *input, p parsed) (reminder, error) {
 	now := h.Now()
 	if !rem.hasText {
 		d := columnsDerived(rem)
@@ -659,10 +744,10 @@ func change(ctx context.Context, tx *sql.Tx, h addon.Host, rem reminder, in *inp
 			return reminder{}, err
 		}
 		d.updated = msOf(now)
-		if err := roomFor(ctx, tx, h, rem.owner, &rem, d.size()); err != nil {
+		if err := roomFor(ctx, tx, h, l.owner, &rem, d.size()); err != nil {
 			return reminder{}, err
 		}
-		return writeItem(ctx, tx, h, rem.owner, &rem, nil, d.reminder)
+		return writeItem(ctx, tx, h, l, &rem, nil, d.reminder)
 	}
 	text, err := loadText(ctx, tx, rem.id)
 	if err != nil {
@@ -698,10 +783,10 @@ func change(ctx context.Context, tx *sql.Tx, h addon.Host, rem reminder, in *inp
 		h.Logger().Error("reminders: a change does not read back from the merged text", "id", rem.id)
 		return reminder{}, errDiverged
 	}
-	if err := roomFor(ctx, tx, h, rem.owner, &rem, int64(len(merged))); err != nil {
+	if err := roomFor(ctx, tx, h, l.owner, &rem, int64(len(merged))); err != nil {
 		return reminder{}, err
 	}
-	return writeItem(ctx, tx, h, rem.owner, &rem, merged, cols.reminder)
+	return writeItem(ctx, tx, h, l, &rem, merged, cols.reminder)
 }
 
 func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
@@ -714,19 +799,47 @@ func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		return
 	}
 	var rem reminder
+	var lv addonshare.Level
 	err := inTx(r.Context(), h, func(tx *sql.Tx) error {
+		var l list
 		var err error
-		if rem, err = ownedReminder(r.Context(), tx, caller, r.PathValue("id"), Edit); err != nil {
+		if rem, l, lv, err = reminderFor(r.Context(), tx, h, caller.ID, r.PathValue("id"), addonshare.Write); err != nil {
 			return err
 		}
-		if rem, err = change(r.Context(), tx, h, rem, &in, p); err != nil {
+		from := l
+		if in.ListID != nil && *in.ListID != l.objectID() {
+			// A move, between lists of the same owner where the caller writes.
+			to, tlv, err := listFor(r.Context(), tx, h, caller.ID, *in.ListID, addonshare.Write)
+			if errors.Is(err, errReadOnly) {
+				// A list the caller sees but may not write answers as the
+				// Calendar does (422 other_owner); one they do not see stays a
+				// 404, as an unknown id (S2).
+				return errOtherOwner
+			}
+			if err != nil {
+				return err
+			}
+			if to.owner != l.owner {
+				return errOtherOwner
+			}
+			if rem, err = moveItem(r.Context(), tx, h, l, to, rem); err != nil {
+				return err
+			}
+			l, lv = to, tlv
+		}
+		if rem, err = change(r.Context(), tx, h, l, rem, &in, p); err != nil {
+			return paidBy(r.Context(), h, caller.ID, l, err)
+		}
+		if err := purgeGone(r.Context(), tx, l.id, h.Now()); err != nil {
 			return err
 		}
-		if err := purgeGone(r.Context(), tx, caller.ID, h.Now()); err != nil {
-			return err
+		if from.id != l.id {
+			if err := purgeGone(r.Context(), tx, from.id, h.Now()); err != nil {
+				return err
+			}
 		}
-		if p.home != "" {
-			return setHome(r.Context(), tx, caller.ID, p.home)
+		if p.home != "" && l.owner == caller.ID {
+			return setHome(r.Context(), tx, l.id, p.home)
 		}
 		return nil
 	})
@@ -734,21 +847,21 @@ func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		failWrite(w, h, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toJSON(rem, true))
+	writeJSON(w, http.StatusOK, withLevel(toJSON(rem, true), rem, lv))
 }
 
 func (a *Addon) deleteRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
 	err := inTx(r.Context(), h, func(tx *sql.Tx) error {
-		rem, err := ownedReminder(r.Context(), tx, caller, r.PathValue("id"), Delete)
+		rem, l, _, err := reminderFor(r.Context(), tx, h, caller.ID, r.PathValue("id"), addonshare.Write)
 		if err != nil {
 			return err
 		}
 		// The links go with the reminder, in the same transaction; a trace
 		// of its name stays for the devices.
-		if err := deleteItem(r.Context(), tx, h, caller.ID, rem); err != nil {
+		if err := deleteItem(r.Context(), tx, h, l, rem); err != nil {
 			return err
 		}
-		return purgeGone(r.Context(), tx, caller.ID, h.Now())
+		return purgeGone(r.Context(), tx, l.id, h.Now())
 	})
 	if err != nil {
 		fail(w, h, err)
@@ -770,10 +883,12 @@ func untilParam(s string, fallback time.Time) (int64, bool) {
 	return msOf(t), true
 }
 
-// listRoute serves GET /reminders?list=&until=&sort=&order=&node=&limit=.
+// listRoute serves GET /reminders?listId=&list=&until=&sort=&order=&node=&limit=:
+// the reminders of one list the caller sees (listId), else of every list
+// they see and do not hide (with node, hidden ones included).
 func (a *Addon) listRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
 	qv := r.URL.Query()
-	l := listQuery{owner: caller.ID, list: qv.Get("list"), sort: qv.Get("sort"), limit: defaultLimit}
+	l := listQuery{list: qv.Get("list"), sort: qv.Get("sort"), limit: defaultLimit}
 	bad := func() { writeError(w, http.StatusBadRequest, "bad_request", "invalid query") }
 	switch l.list {
 	case "":
@@ -816,9 +931,29 @@ func (a *Addon) listRoute(w http.ResponseWriter, r *http.Request, h addon.Host, 
 		}
 		l.limit = n
 	}
+	var sc scope
+	if raw := qv.Get("listId"); raw != "" {
+		one, lv, err := listFor(r.Context(), h.DB(), h, caller.ID, raw, addonshare.View)
+		if err != nil {
+			fail(w, h, err)
+			return
+		}
+		sc = scopeOf([]seen{{list: one, level: lv}})
+	} else {
+		vs, err := visibleLists(r.Context(), h, caller.ID)
+		if err != nil {
+			fail(w, h, err)
+			return
+		}
+		if qv.Get("node") == "" {
+			vs = shown(vs)
+		}
+		sc = scopeOf(vs)
+	}
+	l.lists = sc.ids
 	if node := qv.Get("node"); node != "" {
 		// The reminders linked to a node the caller may read (404
-		// otherwise); the owner filter of the listing keeps the caller's own.
+		// otherwise); the lists filter of the listing keeps those they see.
 		ids, err := h.Links().OfNode(r.Context(), caller.ID, node)
 		if err != nil {
 			fail(w, h, err)
@@ -837,21 +972,40 @@ func (a *Addon) listRoute(w http.ResponseWriter, r *http.Request, h addon.Host, 
 		More      bool           `json:"more"`
 	}{Reminders: make([]reminderJSON, len(list)), More: more}
 	for i, rem := range list {
-		out.Reminders[i] = toJSON(rem, false)
+		out.Reminders[i] = withLevel(toJSON(rem, false), rem, sc.levels[rem.list])
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
-// summaryRoute serves GET /summary?until=: the counts of the lists and of
-// the overdue reminders (the sidebar badge).
+// summaryRoute serves GET /summary?until=&listId=: the counts of the lists
+// and of the overdue reminders (the sidebar badge), over one list the caller
+// sees (listId, as the listing), else over every list they see and do not
+// hide.
 func (a *Addon) summaryRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
 	now := h.Now()
-	until, ok := untilParam(r.URL.Query().Get("until"), now)
+	qv := r.URL.Query()
+	until, ok := untilParam(qv.Get("until"), now)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid query")
 		return
 	}
-	s, err := summarize(r.Context(), h.DB(), caller.ID, msOf(now), until)
+	var sc scope
+	if raw := qv.Get("listId"); raw != "" {
+		one, lv, err := listFor(r.Context(), h.DB(), h, caller.ID, raw, addonshare.View)
+		if err != nil {
+			fail(w, h, err)
+			return
+		}
+		sc = scopeOf([]seen{{list: one, level: lv}})
+	} else {
+		vs, err := visibleLists(r.Context(), h, caller.ID)
+		if err != nil {
+			fail(w, h, err)
+			return
+		}
+		sc = scopeOf(shown(vs))
+	}
+	s, err := summarize(r.Context(), h.DB(), sc.ids, msOf(now), until)
 	if err != nil {
 		fail(w, h, err)
 		return
@@ -860,7 +1014,7 @@ func (a *Addon) summaryRoute(w http.ResponseWriter, r *http.Request, h addon.Hos
 }
 
 func (a *Addon) linksRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
-	rem, err := ownedReminder(r.Context(), h.DB(), caller, r.PathValue("id"), View)
+	rem, _, _, err := reminderFor(r.Context(), h.DB(), h, caller.ID, r.PathValue("id"), addonshare.View)
 	if err != nil {
 		fail(w, h, err)
 		return
@@ -884,7 +1038,7 @@ func (a *Addon) linksRoute(w http.ResponseWriter, r *http.Request, h addon.Host,
 }
 
 func (a *Addon) linkRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
-	rem, err := ownedReminder(r.Context(), h.DB(), caller, r.PathValue("id"), Link)
+	rem, _, _, err := reminderFor(r.Context(), h.DB(), h, caller.ID, r.PathValue("id"), addonshare.Link)
 	if err != nil {
 		fail(w, h, err)
 		return
@@ -903,7 +1057,7 @@ func (a *Addon) linkRoute(w http.ResponseWriter, r *http.Request, h addon.Host, 
 }
 
 func (a *Addon) unlinkRoute(w http.ResponseWriter, r *http.Request, h addon.Host, caller addon.Account) {
-	rem, err := ownedReminder(r.Context(), h.DB(), caller, r.PathValue("id"), Link)
+	rem, _, _, err := reminderFor(r.Context(), h.DB(), h, caller.ID, r.PathValue("id"), addonshare.Link)
 	if err != nil {
 		fail(w, h, err)
 		return
@@ -937,7 +1091,13 @@ func (a *Addon) searchRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		}
 		limit = n
 	}
-	hits, err := search(r.Context(), h.DB(), caller.ID, q, limit)
+	vs, err := visibleLists(r.Context(), h, caller.ID)
+	if err != nil {
+		fail(w, h, err)
+		return
+	}
+	sc := scopeOf(shown(vs))
+	hits, err := searchIn(r.Context(), h.DB(), sc, q, limit)
 	if err != nil {
 		fail(w, h, err)
 		return
@@ -946,7 +1106,7 @@ func (a *Addon) searchRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		Reminders []reminderJSON `json:"reminders"`
 	}{Reminders: make([]reminderJSON, len(hits))}
 	for i, x := range hits {
-		j := toJSON(x.r, false)
+		j := withLevel(toJSON(x.r, false), x.r, sc.levels[x.r.list])
 		if x.snippet != "" {
 			j.Excerpt = &x.snippet
 		}

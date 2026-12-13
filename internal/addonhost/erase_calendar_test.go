@@ -47,14 +47,19 @@ func TestCalendarRemoveKeepsThenEraseLeavesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustApply(t, reg, Change{ID: calendar.ID})
-	if _, err := database.ExecContext(ctx, `INSERT INTO a_calendar_events (id, owner_id, title, title_key, start_local,
-		end_local, tz, start_at, end_at, repeat, created_at, updated_at)
-		VALUES (7, ?, 'Dentiste', 'dentiste', '2026-11-24T14:30', '2026-11-24T15:00', 'UTC', 0, 0, 'weekly', 0, 0)`,
-		alex.ID); err != nil {
+	// An event sits in a calendar since 1.9.0: the default one first.
+	if _, err := database.ExecContext(ctx, `INSERT INTO a_calendar_calendars (owner_id, legacy, epoch, created_at)
+		VALUES (?, 1, '00000000', 0)`, alex.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.ExecContext(ctx, `INSERT INTO a_calendar_exceptions (event_id, owner_id, occurrence, cancelled,
-		updated_at) VALUES (7, ?, '2026-12-01T14:30', 1, 0)`, alex.ID); err != nil {
+	if _, err := database.ExecContext(ctx, `INSERT INTO a_calendar_events (id, owner_id, calendar_id, title, title_key,
+		start_local, end_local, tz, start_at, end_at, repeat, created_at, updated_at)
+		VALUES (7, ?, (SELECT id FROM a_calendar_calendars WHERE owner_id = ? AND legacy = 1), 'Dentiste', 'dentiste',
+		'2026-11-24T14:30', '2026-11-24T15:00', 'UTC', 0, 0, 'weekly', 0, 0)`, alex.ID, alex.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.ExecContext(ctx, `INSERT INTO a_calendar_exceptions (event_id, owner_id, calendar_id, occurrence,
+		cancelled, updated_at) VALUES (7, ?, (SELECT calendar_id FROM a_calendar_events WHERE id = 7), '2026-12-01T14:30', 1, 0)`, alex.ID); err != nil {
 		t.Fatal(err)
 	}
 	mustApply(t, reg, Change{ID: calendar.ID, Remove: true})

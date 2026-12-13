@@ -248,9 +248,27 @@ func TestTokenRefusedRoutes(t *testing.T) {
 		{http.MethodGet, "/api/v1/./admin/users"},
 		{http.MethodGet, "/api/v1/%61dmin/users"},
 		{http.MethodGet, "/api/v1/ADMIN/users"},
+		// 1.9.0: the export of one calendar or list, and its share.
+		{http.MethodGet, "/api/v1/addons/calendar/calendars/123/export"},
+		{http.MethodGet, "/api/v1/addons/reminders/lists/88/export"},
+		{http.MethodGet, "/api/v1/addons/calendar/calendars/123/shares"},
+		{http.MethodPut, "/api/v1/addons/calendar/calendars/123/shares"},
+		{http.MethodGet, "/api/v1/addons/calendar/calendars/123/shares/preview?user=3"},
+		{http.MethodGet, "/api/v1/addons/reminders/lists/88/shares"},
+		{http.MethodPut, "/api/v1/addons/reminders/lists/88/shares"},
+		{http.MethodGet, "/api/v1/addons/reminders/lists/88/shares/preview"},
+		{http.MethodGet, "/api/v1/addons/calendar/calendars/123/Shares"},
+		{http.MethodGet, "/api/v1/addons/calendar/calendars/123//export"},
 	}
 	for _, c := range cases {
 		wantError(t, e.do(c.method, c.path, map[string]any{}, bearer(tok.Secret)), http.StatusForbidden, "token_not_allowed")
+	}
+	// The other routes of a calendar or a list stay open to a token.
+	for _, p := range []string{"/addons/calendar/calendars", "/addons/calendar/calendars/123", "/addons/calendar/calendars/123/view",
+		"/addons/reminders/lists/88", "/addons/calendar/events", "/addons/calendar/occurrences", "/addons/calendar/calendars/123/import/merge"} {
+		if !tokenRouteAllowed(http.MethodGet, "/api/v1"+p, "") || !tokenRouteAllowed(http.MethodPut, "/api/v1"+p, "") {
+			t.Errorf("%s is refused to a token", p)
+		}
 	}
 	// The same administrator with their session reaches the administration.
 	wantStatus(t, e.do(http.MethodGet, "/api/v1/admin/users", nil, withCookie(admin)), http.StatusOK)

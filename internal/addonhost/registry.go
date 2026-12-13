@@ -236,6 +236,13 @@ func New(o Options) *Registry {
 			r.logger.Error("addon left out: invalid or duplicate id", "addon", m.ID)
 			continue
 		}
+		if slices.Contains(m.Capabilities, addon.CapShares) && !addon.SharesAllowed(m.ID, m) {
+			// Host.Shares is for a closed list (calendar, reminders): an
+			// addon outside it that asks for shares is a mistake of its
+			// build, never granted silently less.
+			r.logger.Error("addon left out: it asks for shares, which the core grants to calendar and reminders only", "addon", m.ID)
+			continue
+		}
 		if m.ForServer && servesPeople(a) {
 			// Its searches, links or calendar would reach people without
 			// any rule (#78).
@@ -351,6 +358,7 @@ func (r *Registry) startLocked(ctx context.Context, e *entry, settings string, p
 	h.directory = addon.DirectoryAllowed(e.id, m)
 	h.dirOp = func(op addon.DirectoryOp) bool { return addon.DirectoryOpAllowed(e.id, m, op) }
 	h.calsync = addon.CalendarSyncAllowed(e.id, m)
+	h.shares = addon.SharesAllowed(e.id, m)
 	// stop undoes a start that failed. When the step overran its time its
 	// goroutine still runs (pending closes when it returns): the Host then
 	// refuses new work at once, but Stop is called only after the step

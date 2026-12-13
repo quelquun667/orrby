@@ -1,12 +1,14 @@
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'svelte-sonner';
 import { ApiError } from '#lib/api/client.ts';
+import * as m from '#lib/paraglide/messages.js';
 import { overwriteGetLocale } from '#lib/paraglide/runtime.js';
 import type { Api } from '#lib/api/types.ts';
 import EventDialogHost from './EventDialogHost.test-host.svelte';
 import type { CalendarFiles } from './files-port.ts';
-import type { CalendarApi, CalendarEvent } from './types';
+import { calendarStubs, STUB_CALENDAR } from './mock.ts';
+import type { CalendarApi, CalendarInfo, CalendarEvent } from './types';
 import type { DialogTarget } from './view.ts';
 
 vi.mock('svelte-sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -26,6 +28,8 @@ const series: CalendarEvent = {
 	place: '',
 	description: '',
 	colour: 'teal',
+	calendarId: 'c1',
+	level: 'owner',
 	allDay: false,
 	start: { date: '2026-10-29', time: '09:00' },
 	end: { date: '2026-10-29', time: '10:00' },
@@ -61,7 +65,8 @@ function fakeApi() {
 		eventLinks: vi.fn(async () => ({ links: [] })),
 		linkEvent: vi.fn(async () => {}),
 		unlinkEvent: vi.fn(async () => {}),
-		searchEvents: vi.fn(async () => ({ events: [] }))
+		searchEvents: vi.fn(async () => ({ events: [] })),
+		...calendarStubs()
 	} satisfies CalendarApi;
 }
 
@@ -98,9 +103,16 @@ const tabbables = (root: HTMLElement) =>
 		)
 	].filter((node) => !node.hasAttribute('disabled') && node.getAttribute('tabindex') !== '-1');
 
-async function open(target: DialogTarget, api = fakeApi()) {
+async function open(
+	target: DialogTarget,
+	api = fakeApi(),
+	calendars: CalendarInfo[] = [STUB_CALENDAR]
+) {
 	mounted.push(
-		mount(EventDialogHost, { target: document.body, props: { api, files, target, now } })
+		mount(EventDialogHost, {
+			target: document.body,
+			props: { api, files, target, now, calendars }
+		})
 	);
 	const opener = document.getElementById('opener') as HTMLButtonElement;
 	opener.focus();
@@ -734,5 +746,108 @@ describe('what the review of the web asked for (REV160)', () => {
 		await settle();
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		expect(document.activeElement).toBe(dialog.querySelector('#event-repeat'));
+	});
+});
+
+describe('the calendars of the box (1.9.0)', () => {
+	const own = STUB_CALENDAR;
+	const work: CalendarInfo = { ...own, id: 'c2', name: 'Travail', legacy: false };
+	const club: CalendarInfo = {
+		...own,
+		id: 'c4',
+		name: 'Club',
+		legacy: false,
+		level: 'edit',
+		owner: { id: 3, name: 'kim' }
+	};
+	const family: CalendarInfo = {
+		...own,
+		id: 'c3',
+		name: 'Famille',
+		legacy: false,
+		level: 'read',
+		owner: { id: 2, name: 'sam' }
+	};
+	const options = (dialog: HTMLElement) =>
+		[...dialog.querySelectorAll<HTMLOptionElement>('#event-calendar option')].map(
+			(o) => o.value
+		);
+
+	beforeEach(() => localStorage.clear());
+
+	it('offers a new event only the calendars it may be added to (calendar choice)', async () => {
+		const { dialog } = await open({ kind: 'new', day: '2026-11-20' }, fakeApi(), [
+			own,
+			work,
+			family,
+			club
+		]);
+		expect(options(dialog)).toEqual(['c1', 'c2', 'c4']);
+	});
+
+	it('starts on the calendar used last, and sends the choice with the new event', async () => {
+		localStorage.setItem('orrby.calendar.lastCalendar', 'c2');
+		const { dialog, api } = await open({ kind: 'new', day: '2026-11-20' }, fakeApi(), [
+			own,
+			work
+		]);
+		expect(dialog.querySelector<HTMLSelectElement>('#event-calendar')!.value).toBe('c2');
+		const title = dialog.querySelector<HTMLInputElement>('#event-title')!;
+		title.value = 'Revue';
+		title.dispatchEvent(new Event('input', { bubbles: true }));
+		await settle();
+		dialog.querySelector<HTMLFormElement>('form')!.requestSubmit();
+		await settle();
+		expect(api.createEvent.mock.calls[0][0]).toMatchObject({ calendarId: 'c2', colour: null });
+		expect(localStorage.getItem('orrby.calendar.lastCalendar')).toBe('c2');
+	});
+
+	it('moves an existing event only among the calendars of the same owner (calendar choice)', async () => {
+		const { dialog } = await open({ kind: 'edit', id: '7', occurrence: null }, fakeApi(), [
+			own,
+			work,
+			family,
+			club
+		]);
+		expect(options(dialog)).toEqual(['c1', 'c2']);
+	});
+
+	it('opens an event of a calendar shared to read in read-only, with who shares it (read only)', async () => {
+		const api = fakeApi();
+		api.getEvent.mockResolvedValue({ ...series, level: 'read', calendarId: 'c3' });
+		const { dialog } = await open({ kind: 'edit', id: '7', occurrence: null }, api, [
+			own,
+			family
+		]);
+		expect(dialog.querySelector('[data-slot="event-read-only"]')?.textContent).toBe(
+			m.calendars_read_only({ owner: 'sam' })
+		);
+		expect(
+			dialog.querySelector<HTMLFieldSetElement>('[data-slot="event-form"]')!.disabled
+		).toBe(true);
+		const labels = [...dialog.querySelectorAll('button')].map((b) => b.textContent?.trim());
+		expect(labels).not.toContain(m.action_save());
+		expect(labels).not.toContain(m.calendar_delete());
+		expect(dialog.querySelector('button[type="submit"]')).toBeNull();
+	});
+
+	it('opens an event of your own modifiable, with Save and Delete (read only)', async () => {
+		const { dialog } = await open({ kind: 'edit', id: '7', occurrence: null });
+		expect(dialog.querySelector('[data-slot="event-read-only"]')).toBeNull();
+		expect(dialog.querySelector('button[type="submit"]')).not.toBeNull();
+	});
+
+	it('offers to link a file to the owner only (link owner only)', async () => {
+		const link = (d: HTMLElement) =>
+			[...d.querySelectorAll('button')].some(
+				(b) => b.textContent?.trim() === m.calendar_links_add()
+			);
+		const mine = await open({ kind: 'edit', id: '7', occurrence: null });
+		expect(link(mine.dialog)).toBe(true);
+		document.body.innerHTML = '';
+		const api = fakeApi();
+		api.getEvent.mockResolvedValue({ ...series, level: 'edit', calendarId: 'c4' });
+		const theirs = await open({ kind: 'edit', id: '7', occurrence: null }, api, [own, club]);
+		expect(link(theirs.dialog)).toBe(false);
 	});
 });

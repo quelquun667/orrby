@@ -106,19 +106,53 @@ var confirmedAddonWrites = map[string]bool{
 	"POST reminders /import/replace": true,
 }
 
+// collectionRoutes are the addons whose data sits in collections (1.9.0,
+// issue #119): the prefix of a collection's routes, as the addon sees them.
+var collectionRoutes = map[string]string{"calendar": "/calendars/", "reminders": "/lists/"}
+
+// collectionReplace reports whether path (as the addon id sees it) is the
+// import that replaces one collection's content,
+// <prefix>{cid}/import/replace: whatever {cid} holds, escaped slashes
+// included, so the confirmation never depends on how the addon reads it.
+// Pure.
+func collectionReplace(id, path string) bool {
+	prefix, ok := collectionRoutes[id]
+	if !ok {
+		return false
+	}
+	cid, ok := strings.CutPrefix(path, prefix)
+	if !ok {
+		return false
+	}
+	cid, ok = strings.CutSuffix(cid, "/import/replace")
+	return ok && cid != ""
+}
+
 // addonNeedsConfirm reports whether the request method on path (as the
 // addon id sees it, under /api/v1/addons/{id}) asks a recent confirmation.
 // Pure.
 func addonNeedsConfirm(method, id, path string) bool {
+	if method == http.MethodPost && collectionReplace(id, path) {
+		return true
+	}
 	return confirmedAddonWrites[method+" "+id+" "+path]
 }
 
 // addonConfirmsAnyone reports whether a confirmed write of an addon's own
 // API (path as the addon sees it) is asked of anyone who sends it, not
 // only of an administrator: an import that replaces a person's own data of
-// a component erases it, whoever they are (issue #8). Pure.
+// a component erases it, whoever they are (issue #8), the whole component's
+// or one calendar's or list's (issue #119). Pure.
 func addonConfirmsAnyone(path string) bool {
-	return path == "/import/replace"
+	if path == "/import/replace" {
+		return true
+	}
+	for id := range collectionRoutes {
+		if collectionReplace(id, path) {
+			return true
+		}
+	}
+	return false
 }
 
 // needsConfirm reports whether the request method on route (the router's

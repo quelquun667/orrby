@@ -1772,6 +1772,13 @@ export function createMockApi(options: MockOptions = {}): Api {
 			return v02.previewAddonAccess(id, request, await accessDirectory(state), me.id);
 		},
 
+		async userShares(userId) {
+			await delay();
+			const state = read();
+			adminUser(state);
+			return v02.userShares(userId, await accessDirectory(state));
+		},
+
 		async userAddons(userId) {
 			await delay();
 			const state = read();

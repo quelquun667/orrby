@@ -26,7 +26,7 @@ var generatedEvent = map[int]string{
 // every device on the old one (#68).
 func TestGeneratedTextIsFrozen(t *testing.T) {
 	e := newEnv(t)
-	e.create(alex, `{"title":"Dentist","start":{"date":"2026-12-10","time":"09:00"},"end":{"date":"2026-12-10","time":"10:00"},"tz":"Europe/Paris"}`)
+	e.create(alex, `{"title":"Dentist","colour":"teal","start":{"date":"2026-12-10","time":"09:00"},"end":{"date":"2026-12-10","time":"10:00"},"tz":"Europe/Paris"}`)
 	ev, err := scanEvent(e.db.QueryRowContext(t.Context(), `SELECT `+columns+` FROM a_calendar_events WHERE owner_id = ?`, int64(alex)))
 	if err != nil {
 		t.Fatal(err)

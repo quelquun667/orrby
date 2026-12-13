@@ -10,6 +10,22 @@ published.
 
 ## [Unreleased]
 
+### Added
+
+- **Several calendars and several lists of reminders, shared.** Each person can
+  make up to 50 calendars and 50 lists, name them, give them a colour, and
+  share each with chosen people or groups, to read or to edit. Everyone hides
+  or recolours a shared calendar for themselves. Shared calendars and lists
+  also show on phones and computers that sync through CalDAV, and a device
+  that may only read cannot change them. The calendar and the list everyone
+  already had stay, with everything in them. An administrator who deletes an
+  account is told how many calendars and lists it shares, and with how many
+  people, before confirming.
+- **Your data archive has one file per calendar and per list.** "Export all my
+  data" now writes `calendar/` and `reminders/`; an archive made by 1.8.0 is
+  still read, and an import can bring each calendar back by itself, merging or
+  replacing.
+
 ### Fixed
 
 - **A restore from the trash in a mounted space that fails no longer leaves

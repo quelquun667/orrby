@@ -20,16 +20,54 @@ const (
 	targetRoot       targetKind = iota // "/": current-user-principal
 	targetPrincipal                    // "/principals/<id>/"
 	targetHome                         // "/calendars/<id>/": calendar-home-set
-	targetCollection                   // "/calendars/<id>/events/" or ".../reminders/"
-	targetItem                         // "/calendars/<id>/<collection>/<name>"
+	targetCollection                   // "/calendars/<id>/<key>/": events, reminders, e-<id>, t-<id>
+	targetItem                         // "/calendars/<id>/<key>/<name>"
 )
 
 // target is what a path names.
 type target struct {
 	kind  targetKind
-	owner addon.UserID   // all but the root
-	coll  addon.SyncKind // a collection or an item
-	name  string         // an item: its name, decoded
+	owner addon.UserID // all but the root
+	key   string       // a collection or an item: the collection's key
+	name  string       // an item: its name, decoded
+}
+
+// syncKind is the kind of the target's collection: "events" and "e-<id>"
+// hold events, "reminders" and "t-<id>" to-dos.
+func (t target) syncKind() addon.SyncKind {
+	k, _ := keyKind(t.key)
+	return k
+}
+
+// maxID is the largest id of an address: 2^53 - 1, the largest integer a
+// JavaScript number holds exactly.
+const maxID = 1<<53 - 1
+
+// keyKind reads a collection's key (1.9.0): "events" and "reminders" are
+// the person's own collections of before 1.9.0; "e-<id>" is any other
+// calendar, "t-<id>" any other list of to-dos, the id written without a
+// leading zero. Pure.
+func keyKind(key string) (addon.SyncKind, bool) {
+	switch key {
+	case string(addon.SyncEvents):
+		return addon.SyncEvents, true
+	case string(addon.SyncReminders):
+		return addon.SyncReminders, true
+	}
+	letter, id, found := strings.Cut(key, "-")
+	if !found {
+		return "", false
+	}
+	if _, ok := parseID(id); !ok {
+		return "", false
+	}
+	switch letter {
+	case "e":
+		return addon.SyncEvents, true
+	case "t":
+		return addon.SyncReminders, true
+	}
+	return "", false
 }
 
 var errNoTarget = errors.New("caldav: no such address")
@@ -37,7 +75,8 @@ var errNoTarget = errors.New("caldav: no such address")
 // parsePath reads p, a decoded path under the addon's address (without its
 // prefix). A collection is named with or without its final slash; an item
 // never with one. An id is the account's number, written without a leading
-// zero, so that each address has one spelling. Pure.
+// zero, so that each address has one spelling; so is a collection's key
+// (keyKind). Pure.
 func parsePath(p string) (target, error) {
 	segs := strings.Split(strings.TrimPrefix(p, "/"), "/")
 	slash := false
@@ -67,22 +106,22 @@ func parsePath(p string) (target, error) {
 	case len(segs) == 2:
 		return target{kind: targetHome, owner: id}, nil
 	}
-	coll := addon.SyncKind(segs[2])
-	if coll != addon.SyncEvents && coll != addon.SyncReminders {
+	key := segs[2]
+	if _, ok := keyKind(key); !ok {
 		return target{}, errNoTarget
 	}
 	switch {
 	case len(segs) == 3:
-		return target{kind: targetCollection, owner: id, coll: coll}, nil
+		return target{kind: targetCollection, owner: id, key: key}, nil
 	case len(segs) == 4 && !slash && calobj.ValidHref(segs[3]):
-		return target{kind: targetItem, owner: id, coll: coll, name: segs[3]}, nil
+		return target{kind: targetItem, owner: id, key: key, name: segs[3]}, nil
 	}
 	return target{}, errNoTarget
 }
 
 func parseID(s string) (addon.UserID, bool) {
 	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil || n <= 0 || strconv.FormatInt(n, 10) != s {
+	if err != nil || n <= 0 || n > maxID || strconv.FormatInt(n, 10) != s {
 		return 0, false
 	}
 	return addon.UserID(n), true
@@ -109,12 +148,12 @@ func rootHref() string                     { return prefix + "/" }
 func principalHref(id addon.UserID) string { return prefix + "/principals/" + idString(id) + "/" }
 func homeHref(id addon.UserID) string      { return prefix + "/calendars/" + idString(id) + "/" }
 
-func collectionHref(id addon.UserID, kind addon.SyncKind) string {
-	return homeHref(id) + string(kind) + "/"
+func collectionHref(id addon.UserID, key string) string {
+	return homeHref(id) + key + "/"
 }
 
-func itemHref(id addon.UserID, kind addon.SyncKind, name string) string {
-	return collectionHref(id, kind) + escapeSegment(name)
+func itemHref(id addon.UserID, key, name string) string {
+	return collectionHref(id, key) + escapeSegment(name)
 }
 
 // escapeSegment writes a name as one path segment.
@@ -128,9 +167,9 @@ func (t target) href() string {
 	case targetHome:
 		return homeHref(t.owner)
 	case targetCollection:
-		return collectionHref(t.owner, t.coll)
+		return collectionHref(t.owner, t.key)
 	case targetItem:
-		return itemHref(t.owner, t.coll, t.name)
+		return itemHref(t.owner, t.key, t.name)
 	}
 	return rootHref()
 }

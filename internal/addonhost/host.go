@@ -61,6 +61,8 @@ type host struct {
 	dirOp     func(addon.DirectoryOp) bool
 	// calsync: the addon is granted Host.CalendarSync (#68).
 	calsync bool
+	// shares: the addon is granted Host.Shares (1.9.0).
+	shares bool
 	// stopped is set when the addon is stopped or put in error: the Host
 	// then answers ErrStopped and starts no task.
 	stopped atomic.Bool

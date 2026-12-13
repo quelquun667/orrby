@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
 	import ResultLists from './ResultLists.svelte';
-	import type { ImportReport } from './types.ts';
+	import type { ImportCollectionFail, ImportReport } from './types.ts';
 	import { addonLine, addonName, filesLine, filesState } from './text.ts';
 
 	/*
@@ -10,6 +10,15 @@
 	 * (cancelled, interrupted by a stop of Orrby, or not known).
 	 */
 	let { report, name }: { report: ImportReport; name?: string } = $props();
+
+	/** Why a calendar or list of the archive was not imported, in a few words. */
+	function failReason(f: ImportCollectionFail): string {
+		if (f.reason === 'not_exported') return m.my_data_report_failed_unread();
+		if (f.reason === 'calendar_too_many_calendars' || f.reason === 'reminders_too_many_lists') {
+			return m.my_data_report_failed_limit();
+		}
+		return m.my_data_report_failed_other();
+	}
 </script>
 
 <div
@@ -39,6 +48,18 @@
 		<p class="text-sm" data-addon={part.id} data-state={part.state}>{addonLine(part)}</p>
 		{#if part.state === 'imported'}
 			<ResultLists skipped={part.skipped} simplified={part.simplified} more={part.more} />
+		{/if}
+		{#if part.removed > 0}
+			<p class="text-sm text-muted-foreground" data-removed={part.id}>
+				{m.my_data_report_removed({ n: part.removed })}
+			</p>
+		{/if}
+		{#if part.failed.length > 0}
+			<ul class="list-disc ps-5 text-sm" data-failed={part.id}>
+				{#each part.failed as f, i (i)}
+					<li>{m.my_data_report_failed({ name: f.name, why: failReason(f) })}</li>
+				{/each}
+			</ul>
 		{/if}
 	{/each}
 </div>

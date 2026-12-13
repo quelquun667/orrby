@@ -22,10 +22,14 @@ import (
 func TestEraseAfterSearchByOwnerLeavesNothing(t *testing.T) {
 	for _, tc := range []struct {
 		a      addon.Addon
-		insert string
+		insert []string // each with the owner's id
 	}{
-		{notes.New(), `INSERT INTO a_notes_notes (owner_id, title, title_key, body, created_at, updated_at) VALUES (?, 'Plan', 'plan', 'voyage', 0, 0)`},
-		{reminders.New(), `INSERT INTO a_reminders_reminders (owner_id, title, title_key, note, created_at, updated_at) VALUES (?, 'Dentiste', 'dentiste', 'mardi', 0, 0)`},
+		{notes.New(), []string{`INSERT INTO a_notes_notes (owner_id, title, title_key, body, created_at, updated_at) VALUES (?, 'Plan', 'plan', 'voyage', 0, 0)`}},
+		// A reminder sits in a list since 1.9.0: the default list first.
+		{reminders.New(), []string{
+			`INSERT INTO a_reminders_lists (owner_id, legacy, epoch, created_at) VALUES (?, 1, '00000000', 0)`,
+			`INSERT INTO a_reminders_reminders (owner_id, list_id, title, title_key, note, created_at, updated_at)
+				VALUES (?, (SELECT id FROM a_reminders_lists WHERE legacy = 1), 'Dentiste', 'dentiste', 'mardi', 0, 0)`}},
 	} {
 		id := tc.a.Manifest().ID
 		t.Run(id, func(t *testing.T) {
@@ -57,8 +61,10 @@ func TestEraseAfterSearchByOwnerLeavesNothing(t *testing.T) {
 				t.Fatal(err)
 			}
 			mustApply(t, reg, Change{ID: id})
-			if _, err := database.ExecContext(ctx, tc.insert, alex.ID); err != nil {
-				t.Fatal(err)
+			for _, insert := range tc.insert {
+				if _, err := database.ExecContext(ctx, insert, alex.ID); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if n := count(t, database, `SELECT count(*) FROM sqlite_master WHERE name IN ('a_notes_search', 'a_reminders_search')`); n != 1 {
 				t.Fatalf("%d new search tables after the add", n)

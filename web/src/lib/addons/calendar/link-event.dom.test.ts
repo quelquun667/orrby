@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Api } from '#lib/api/types.ts';
 import type { CalendarFiles } from './files-port.ts';
 import { openLinkEventDialog } from './link-event.ts';
+import { calendarStubs } from './mock.ts';
 import type { CalendarApi, CalendarEvent } from './types';
 
 /* "+ Link" > "Link an event" from the details panel of a file. */
@@ -13,6 +14,8 @@ const event = (id: string, title: string, day: string): CalendarEvent => ({
 	title,
 	place: '',
 	colour: 'teal',
+	calendarId: 'c1',
+	level: 'owner',
 	allDay: false,
 	start: { date: day, time: '09:00' },
 	end: { date: day, time: '10:00' },
@@ -45,7 +48,8 @@ function fakeApi() {
 		eventLinks: vi.fn(async () => ({ links: [] })),
 		linkEvent: vi.fn(async () => {}),
 		unlinkEvent: vi.fn(),
-		searchEvents: vi.fn(async () => ({ events: [] }))
+		searchEvents: vi.fn(async () => ({ events: [] })),
+		...calendarStubs()
 	} satisfies CalendarApi;
 }
 

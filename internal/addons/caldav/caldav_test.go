@@ -117,10 +117,15 @@ func TestParsePath(t *testing.T) {
 		"/principals/7/":              {kind: targetPrincipal, owner: 7},
 		"/principals/7":               {kind: targetPrincipal, owner: 7},
 		"/calendars/7/":               {kind: targetHome, owner: 7},
-		"/calendars/7/events":         {kind: targetCollection, owner: 7, coll: addon.SyncEvents},
-		"/calendars/7/reminders/":     {kind: targetCollection, owner: 7, coll: addon.SyncReminders},
-		"/calendars/7/events/A b.ics": {kind: targetItem, owner: 7, coll: addon.SyncEvents, name: "A b.ics"},
-		"/calendars/7/events/x":       {kind: targetItem, owner: 7, coll: addon.SyncEvents, name: "x"},
+		"/calendars/7/events":         {kind: targetCollection, owner: 7, key: "events"},
+		"/calendars/7/reminders/":     {kind: targetCollection, owner: 7, key: "reminders"},
+		"/calendars/7/events/A b.ics": {kind: targetItem, owner: 7, key: "events", name: "A b.ics"},
+		"/calendars/7/events/x":       {kind: targetItem, owner: 7, key: "events", name: "x"},
+		// 1.9.0: every other calendar and list, one's own or shared.
+		"/calendars/7/e-1/":               {kind: targetCollection, owner: 7, key: "e-1"},
+		"/calendars/7/t-9007199254740991": {kind: targetCollection, owner: 7, key: "t-9007199254740991"},
+		"/calendars/7/e-123/a.ics":        {kind: targetItem, owner: 7, key: "e-123", name: "a.ics"},
+		"/principals/9007199254740991/":   {kind: targetPrincipal, owner: 9007199254740991},
 	} {
 		if got, err := parsePath(p); err != nil || got != want {
 			t.Errorf("parsePath(%q) = %+v %v, want %+v", p, got, err, want)
@@ -128,12 +133,21 @@ func TestParsePath(t *testing.T) {
 	}
 	for _, p := range []string{"/principals/", "/principals/07/", "/principals/0/", "/principals/-1/", "/principals/7/x",
 		"/calendars/x/", "/calendars/7/notes/", "/calendars/7/events/a.ics/", "/calendars/7/events/a/b.ics",
-		"/calendars/7/events/..", "/calendars/7//events/", "/other/7/", "/calendars/7/events/" + strings.Repeat("a", 256)} {
+		"/calendars/7/events/..", "/calendars/7//events/", "/other/7/", "/calendars/7/events/" + strings.Repeat("a", 256),
+		"/calendars/7/e-0/", "/calendars/7/e-01/", "/calendars/7/e-/", "/calendars/7/e-9007199254740992/", "/calendars/7/x-1/",
+		"/calendars/7/E-1/", "/calendars/7/e-1-2/", "/calendars/7/t--1/", "/calendars/7/e-+1/", "/calendars/7/e-1/a.ics/",
+		"/principals/9007199254740992/"} {
 		if got, err := parsePath(p); err == nil {
 			t.Errorf("parsePath(%q) = %+v, want an error", p, got)
 		}
 	}
-	if got := itemHref(7, addon.SyncEvents, "a b/é.ics"); got != "/api/v1/addons/caldav/calendars/7/events/a%20b%2F%C3%A9.ics" {
+	for key, want := range map[string]addon.SyncKind{"events": addon.SyncEvents, "e-4": addon.SyncEvents,
+		"reminders": addon.SyncReminders, "t-4": addon.SyncReminders} {
+		if got := (target{key: key}).syncKind(); got != want {
+			t.Errorf("syncKind(%q) = %q, want %q", key, got, want)
+		}
+	}
+	if got := itemHref(7, "events", "a b/é.ics"); got != "/api/v1/addons/caldav/calendars/7/events/a%20b%2F%C3%A9.ics" {
 		t.Errorf("itemHref = %q", got)
 	}
 }
@@ -537,8 +551,8 @@ func TestCutAnswer(t *testing.T) {
 
 type failing struct{ *addontest.SyncSource }
 
-func (f failing) Items(ctx context.Context, owner addon.UserID, withData bool, fn func(addon.SyncItem) error) error {
-	if err := f.SyncSource.Items(ctx, owner, withData, fn); err != nil {
+func (f failing) Items(ctx context.Context, owner addon.UserID, key string, withData bool, fn func(addon.SyncItem) error) error {
+	if err := f.SyncSource.Items(ctx, owner, key, withData, fn); err != nil {
 		return err
 	}
 	return fmt.Errorf("the disk went away")

@@ -800,7 +800,7 @@ func (z *zoneReader) mergeFields(res *calobj.Resource, c *ical.Component, b, a f
 		changed = true
 	}
 	if a.colour != b.colour {
-		setProp(c, "COLOR", colourOut(a.colour), nil)
+		setColour(c, a.colour)
 		changed = true
 	}
 	if a.times != b.times {
@@ -1005,7 +1005,7 @@ func (z *zoneReader) newOverride(res *calobj.Resource, before derived, a excepti
 	setText(c, "SUMMARY", a.title)
 	setText(c, "LOCATION", a.place)
 	setText(c, "DESCRIPTION", a.description)
-	setProp(c, "COLOR", colourOut(a.colour), nil)
+	setColour(c, a.colour)
 	setProp(c, "LAST-MODIFIED", stamp, nil)
 	return c
 }
@@ -1027,4 +1027,14 @@ func generate(e event, xs []exception) []byte {
 	w.End("VCALENDAR")
 	_ = w.Flush() // a bytes.Buffer does not fail
 	return b.Bytes()
+}
+
+// setColour writes the COLOR of c, or takes it away for "" (the
+// calendar's colour, 1.9.0).
+func setColour(c *ical.Component, colour string) {
+	if colour == "" {
+		removeProps(c, "COLOR")
+		return
+	}
+	setProp(c, "COLOR", colourOut(colour), nil)
 }

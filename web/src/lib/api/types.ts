@@ -393,6 +393,19 @@ export type ServerErrorCode =
 	| 'calendar_disk_full'
 	| 'calendar_foreign_rule'
 	| 'calendar_truncated'
+	// 1.9.0: the calendars and the lists of reminders, and their shares.
+	| 'calendar_not_owner'
+	| 'calendar_read_only'
+	| 'calendar_too_many_calendars'
+	| 'calendar_last'
+	| 'calendar_too_many_shown'
+	| 'calendar_uid_conflict'
+	| 'reminders_not_owner'
+	| 'reminders_read_only'
+	| 'reminders_too_many_lists'
+	| 'reminders_list_last'
+	| 'reminders_too_many_shown'
+	| 'reminders_uid_conflict'
 	| 'notes_too_much_text'
 	| 'notes_disk_full'
 	/** 409: version history asked of a mounted space (it has none). */
@@ -4839,6 +4852,8 @@ export type AuditAction =
 	| 'addon.remove'
 	| 'addon.update'
 	| 'addon.access'
+	| 'share.update'
+	| 'share.forget'
 	| 'directory.admin_granted'
 	| 'directory.admin_revoked'
 	| 'directory.conflict_ignored'
@@ -4864,6 +4879,12 @@ export type AuditAction =
 	| 'backup.offsite_copy';
 
 /** The "Kind of action" filter: the part of the action before the dot. */
+/** GET /admin/users/{id}/shares (1.9.0, administrators): what the account shares before it is deleted, the calendars and lists, and the distinct enabled accounts they reach, the account left out. */
+export interface UserSharesSummary {
+	objects: number;
+	people: number;
+}
+
 export type AuditArea =
 	| 'auth'
 	| 'user'
@@ -4877,6 +4898,7 @@ export type AuditArea =
 	| 'storage'
 	| 'mount'
 	| 'addon'
+	| 'share'
 	| 'directory'
 	| 'upload'
 	| 'backup';
@@ -5325,6 +5347,8 @@ export interface Api {
 	previewAddonAccess(id: AddonId, request: AddonAccessRequest): Promise<AddonAccessPreview>;
 	/** 1.7.0: the components an account may use, for the Users page. */
 	userAddons(userId: number): Promise<UserAddonsResponse>;
+	/** 1.9.0: what an account shares (calendars and lists) and with how many people, for the delete dialog. */
+	userShares(userId: number): Promise<UserSharesSummary>;
 	/** `signal` cancels the request (the palette drops the one a newer keystroke replaces). */
 	search(
 		q: string,

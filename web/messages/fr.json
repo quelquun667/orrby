@@ -3517,6 +3517,15 @@
 	"journal_addon_access_group_removed": "{actor} a fermé le composant {target} au groupe {group}",
 	"journal_addon_access_user_added": "{actor} a ouvert le composant {target} à {who}",
 	"journal_addon_access_user_removed": "{actor} a fermé le composant {target} à {who}",
+	"journal_area_share": "Partages",
+	"journal_share_update": "{actor} a changé le partage d’un élément de {addon}",
+	"journal_share_forget": "{actor} a effacé un élément partagé de {addon} ({count} entrées)",
+	"journal_share_group": "Groupe {name}",
+	"journal_share_level_read": "lecture",
+	"journal_share_level_edit": "modification",
+	"journal_share_added": "{who} : ajouté ({level})",
+	"journal_share_removed": "{who} : retiré",
+	"journal_share_changed": "{who} : {old} → {new}",
 	"journal_upload_refused": "Envoi refusé pour {actor} : {name}",
 	"journal_upload_refused_quota": "Envoi refusé pour {actor} (quota atteint) : {name}",
 	"journal_upload_refused_file_type": "Envoi refusé pour {actor} (type de fichier non permis) : {name}",
@@ -4047,6 +4056,11 @@
 	"my_data_report_cancelled": "L’import a été annulé : ce qui était déjà importé est resté.",
 	"my_data_report_interrupted": "L’import a été interrompu par l’arrêt d’Orrby.",
 	"my_data_report_unknown": "La partie déjà faite n’est pas connue. Relancez l’import depuis Mon compte.",
+	"my_data_report_removed": "Supprimés car absents de l’archive : {n}",
+	"my_data_report_failed": "{name} : non importé ({why})",
+	"my_data_report_failed_unread": "il n’a pas pu être lu à la création de l’archive",
+	"my_data_report_failed_limit": "la limite de 50 est atteinte",
+	"my_data_report_failed_other": "une erreur l’a arrêté",
 	"my_data_report_files": "Fichiers",
 	"my_data_report_files_done": "Terminé",
 	"my_data_report_files_partial": "Arrêté en route : {reason}",
@@ -4887,5 +4901,122 @@
 	"task_files_copy_quoted": "« {name} »",
 	"task_files_copy_cancelled_none": "Annulé, rien n’a été copié",
 	"copy_err_quota": "Cette copie dépasserait le quota de l’espace. Libérez de la place, puis réessayez.",
-	"copy_err_disk_full": "Il n’y a plus assez de place sur le disque du serveur."
+	"copy_err_disk_full": "Il n’y a plus assez de place sur le disque du serveur.",
+	"calendars_mine": "Mes calendriers",
+	"calendars_shared": "Partagés avec moi",
+	"calendars_new": "Nouveau calendrier",
+	"calendars_default_name": "Calendrier",
+	"calendars_max": "50 calendriers au plus",
+	"calendars_shown_max": "50 calendriers affichés au plus",
+	"calendars_menu_colour": "Couleur",
+	"calendars_menu_delete": "Effacer",
+	"calendars_show": "Afficher {name}",
+	"calendars_field": "Calendrier",
+	"calendars_read_only": "Lecture seule : partagé par {owner}",
+	"calendars_delete_shared": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "« {name} » est partagé avec {countText} personne. Il sera effacé pour elle aussi.",
+				"countPlural=many": "« {name} » est partagé avec {countText} de personnes. Il sera effacé pour elles aussi.",
+				"countPlural=other": "« {name} » est partagé avec {countText} personnes. Il sera effacé pour elles aussi."
+			}
+		}
+	],
+	"calendars_last": "C’est votre seul calendrier : il ne peut pas être effacé.",
+	"calendars_full_owner": "Le calendrier de {owner} est plein.",
+	"calendars_drawer": "Calendriers",
+	"calendars_colour_calendar": "La couleur du calendrier",
+	"calendars_colour_for_me": "Couleur (pour moi)",
+	"calendars_rename_title": "Renommer « {name} »",
+	"calendars_action_failed": "Le changement n’a pas pu être fait.",
+	"calendars_export_failed": "L’export a échoué.",
+	"lists_mine": "Mes listes",
+	"lists_shared": "Partagées avec moi",
+	"lists_new": "Nouvelle liste",
+	"lists_default_name": "Rappels",
+	"lists_max": "50 listes au plus",
+	"lists_shown_max": "50 listes affichées au plus",
+	"lists_field": "Liste",
+	"lists_read_only": "Lecture seule : partagée par {owner}",
+	"lists_delete_shared": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "« {name} » est partagée avec {countText} personne. Elle sera effacée pour elle aussi.",
+				"countPlural=many": "« {name} » est partagée avec {countText} de personnes. Elle sera effacée pour elles aussi.",
+				"countPlural=other": "« {name} » est partagée avec {countText} personnes. Elle sera effacée pour elles aussi."
+			}
+		}
+	],
+	"lists_last": "C’est votre seule liste : elle ne peut pas être effacée.",
+	"lists_drawer": "Listes",
+	"lists_all": "Toutes les listes",
+	"share_level_label": "Accès de {name}",
+	"share_remove": "Retirer {name}",
+	"share_directory_missing": "Absent de l’annuaire",
+	"share_people": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} personne y a accès",
+				"countPlural=many": "{countText} de personnes y ont accès",
+				"countPlural=other": "{countText} personnes y ont accès"
+			}
+		}
+	],
+	"share_nobody": "Personne d’autre que vous n’y a accès",
+	"share_max": "200 personnes et groupes au plus. Utilisez un groupe.",
+	"share_unknown": "Cette personne ou ce groupe n’existe plus.",
+	"share_not_owner": "Seul le propriétaire peut partager.",
+	"share_help": "Les personnes ajoutées le voient dans Orrby et sur leurs appareils. Avec Modification, elles peuvent aussi ajouter, changer et effacer.",
+	"share_entries_none": "Pas encore partagé.",
+	"share_loading": "Chargement du partage…",
+	"share_load_failed": "Le partage n’a pas pu être chargé.",
+	"share_save_failed": "Le partage n’a pas pu être enregistré.",
+	"share_invalid": "Le partage n’est pas valide.",
+	"share_list_label": "Qui a accès",
+	"users_delete_shares": [
+		{
+			"declarations": [
+				"input objects",
+				"input people",
+				"local objectsPlural = objects: plural",
+				"local objectsText = objects: number",
+				"local peoplePlural = people: plural",
+				"local peopleText = people: number"
+			],
+			"selectors": ["objectsPlural", "peoplePlural"],
+			"match": {
+				"objectsPlural=one, peoplePlural=one": "{name} partage un calendrier ou une liste avec {peopleText} personne : il sera effacé pour elle aussi.",
+				"objectsPlural=one, peoplePlural=many": "{name} partage un calendrier ou une liste avec {peopleText} de personnes : il sera effacé pour elles aussi.",
+				"objectsPlural=one, peoplePlural=other": "{name} partage un calendrier ou une liste avec {peopleText} personnes : il sera effacé pour elles aussi.",
+				"objectsPlural=many, peoplePlural=one": "{name} partage {objectsText} de calendriers ou de listes avec {peopleText} personne : ils seront effacés pour elle aussi.",
+				"objectsPlural=many, peoplePlural=many": "{name} partage {objectsText} de calendriers ou de listes avec {peopleText} de personnes : ils seront effacés pour elles aussi.",
+				"objectsPlural=many, peoplePlural=other": "{name} partage {objectsText} de calendriers ou de listes avec {peopleText} personnes : ils seront effacés pour elles aussi.",
+				"objectsPlural=other, peoplePlural=one": "{name} partage {objectsText} calendriers ou listes avec {peopleText} personne : ils seront effacés pour elle aussi.",
+				"objectsPlural=other, peoplePlural=many": "{name} partage {objectsText} calendriers ou listes avec {peopleText} de personnes : ils seront effacés pour elles aussi.",
+				"objectsPlural=other, peoplePlural=other": "{name} partage {objectsText} calendriers ou listes avec {peopleText} personnes : ils seront effacés pour elles aussi."
+			}
+		}
+	],
+	"collection_menu": "Options de {name}",
+	"collection_delete_title": "Effacer « {name} » ?",
+	"calendars_delete_plain": "Le calendrier et ses événements seront effacés.",
+	"lists_delete_plain": "La liste et ses rappels seront effacés."
 }

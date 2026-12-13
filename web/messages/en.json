@@ -3463,6 +3463,15 @@
 	"journal_addon_access_group_removed": "{actor} closed the component {target} to the group {group}",
 	"journal_addon_access_user_added": "{actor} opened the component {target} to {who}",
 	"journal_addon_access_user_removed": "{actor} closed the component {target} to {who}",
+	"journal_area_share": "Sharing",
+	"journal_share_update": "{actor} changed the sharing of a {addon} item",
+	"journal_share_forget": "{actor} deleted a shared {addon} item ({count} entries)",
+	"journal_share_group": "Group {name}",
+	"journal_share_level_read": "read",
+	"journal_share_level_edit": "edit",
+	"journal_share_added": "{who}: added ({level})",
+	"journal_share_removed": "{who}: removed",
+	"journal_share_changed": "{who}: {old} → {new}",
 	"journal_upload_refused": "Upload of {name} refused for {actor}",
 	"journal_upload_refused_quota": "Upload of {name} refused for {actor}: quota reached",
 	"journal_upload_refused_file_type": "Upload of {name} refused for {actor}: file type not allowed",
@@ -3993,6 +4002,11 @@
 	"my_data_report_cancelled": "The import was cancelled: what was already imported stayed.",
 	"my_data_report_interrupted": "The import was interrupted by Orrby stopping.",
 	"my_data_report_unknown": "What was already done is not known. Start the import again from My account.",
+	"my_data_report_removed": "Deleted because they were not in the archive: {n}",
+	"my_data_report_failed": "{name}: not imported ({why})",
+	"my_data_report_failed_unread": "it could not be read when the archive was made",
+	"my_data_report_failed_limit": "the limit of 50 is reached",
+	"my_data_report_failed_other": "an error stopped it",
 	"my_data_report_files": "Files",
 	"my_data_report_files_done": "Done",
 	"my_data_report_files_partial": "Stopped on the way: {reason}",
@@ -4817,5 +4831,114 @@
 	"task_files_copy_quoted": "“{name}”",
 	"task_files_copy_cancelled_none": "Cancelled, nothing was copied",
 	"copy_err_quota": "This copy would go over the space’s quota. Free some room, then try again.",
-	"copy_err_disk_full": "There is not enough room left on the server’s disk."
+	"copy_err_disk_full": "There is not enough room left on the server’s disk.",
+	"calendars_mine": "My calendars",
+	"calendars_shared": "Shared with me",
+	"calendars_new": "New calendar",
+	"calendars_default_name": "Calendar",
+	"calendars_max": "50 calendars at most",
+	"calendars_shown_max": "50 calendars shown at most",
+	"calendars_menu_colour": "Colour",
+	"calendars_menu_delete": "Delete",
+	"calendars_show": "Show {name}",
+	"calendars_field": "Calendar",
+	"calendars_read_only": "Read only: shared by {owner}",
+	"calendars_delete_shared": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "“{name}” is shared with {countText} person. It will be deleted for them too.",
+				"countPlural=other": "“{name}” is shared with {countText} people. It will be deleted for them too."
+			}
+		}
+	],
+	"calendars_last": "This is your only calendar: it cannot be deleted.",
+	"calendars_full_owner": "{owner}'s calendar is full.",
+	"calendars_drawer": "Calendars",
+	"calendars_colour_calendar": "The calendar's colour",
+	"calendars_colour_for_me": "Colour (for me)",
+	"calendars_rename_title": "Rename “{name}”",
+	"calendars_action_failed": "The change could not be made.",
+	"calendars_export_failed": "The export failed.",
+	"lists_mine": "My lists",
+	"lists_shared": "Shared with me",
+	"lists_new": "New list",
+	"lists_default_name": "Reminders",
+	"lists_max": "50 lists at most",
+	"lists_shown_max": "50 lists shown at most",
+	"lists_field": "List",
+	"lists_read_only": "Read only: shared by {owner}",
+	"lists_delete_shared": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "“{name}” is shared with {countText} person. It will be deleted for them too.",
+				"countPlural=other": "“{name}” is shared with {countText} people. It will be deleted for them too."
+			}
+		}
+	],
+	"lists_last": "This is your only list: it cannot be deleted.",
+	"lists_drawer": "Lists",
+	"lists_all": "All lists",
+	"share_level_label": "Access of {name}",
+	"share_remove": "Remove {name}",
+	"share_directory_missing": "Missing from the directory",
+	"share_people": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} person has access",
+				"countPlural=other": "{countText} people have access"
+			}
+		}
+	],
+	"share_nobody": "Nobody but you has access",
+	"share_max": "200 people and groups at most. Use a group.",
+	"share_unknown": "This person or group no longer exists.",
+	"share_not_owner": "Only the owner can share.",
+	"share_help": "People you add see it in Orrby and on their devices. With Edit, they can also add, change and delete.",
+	"share_entries_none": "Not shared with anyone yet.",
+	"share_loading": "Loading the sharing…",
+	"share_load_failed": "The sharing could not be loaded.",
+	"share_save_failed": "The sharing could not be saved.",
+	"share_invalid": "The sharing is not valid.",
+	"share_list_label": "Who has access",
+	"users_delete_shares": [
+		{
+			"declarations": [
+				"input objects",
+				"input people",
+				"local objectsPlural = objects: plural",
+				"local objectsText = objects: number",
+				"local peoplePlural = people: plural",
+				"local peopleText = people: number"
+			],
+			"selectors": ["objectsPlural", "peoplePlural"],
+			"match": {
+				"objectsPlural=one, peoplePlural=one": "{name} shares one calendar or list with {peopleText} person: it will be deleted for them too.",
+				"objectsPlural=one, peoplePlural=other": "{name} shares one calendar or list with {peopleText} people: it will be deleted for them too.",
+				"objectsPlural=other, peoplePlural=one": "{name} shares {objectsText} calendars or lists with {peopleText} person: they will be deleted for them too.",
+				"objectsPlural=other, peoplePlural=other": "{name} shares {objectsText} calendars or lists with {peopleText} people: they will be deleted for them too."
+			}
+		}
+	],
+	"collection_menu": "Options for {name}",
+	"collection_delete_title": "Delete “{name}”?",
+	"calendars_delete_plain": "The calendar and its events will be deleted.",
+	"lists_delete_plain": "The list and its reminders will be deleted."
 }

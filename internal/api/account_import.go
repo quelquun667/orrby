@@ -666,6 +666,10 @@ type importAddonJSON struct {
 	Simplified []json.RawMessage `json:"simplified"`
 	More       int               `json:"more"`
 	Error      json.RawMessage   `json:"error,omitempty"`
+	// Removed counts the calendars or lists a replace deleted, Failed lists
+	// the ones of the archive that did not come back (1.9.0).
+	Removed int                    `json:"removed,omitempty"`
+	Failed  []importCollectionFail `json:"failed,omitempty"`
 }
 
 // importListMost bounds the entries listed in one part's Skipped.
@@ -1260,6 +1264,12 @@ func (s *Server) importAddon(ctx context.Context, plan importPlan, p exportPart,
 	case "reminders":
 		entry, present = plan.Reminders, plan.Reminders != nil
 	}
+	if p.Collection != nil && plan.Manifest.Format >= 2 {
+		present = len(plan.Calendars) > 0 || mode == importReplace
+		if p.Collection.Reminders {
+			present = len(plan.ReminderLists) > 0 || mode == importReplace
+		}
+	}
 	if !present {
 		a.State = "not_in_archive"
 		return
@@ -1293,6 +1303,10 @@ func (s *Server) importAddon(ctx context.Context, plan importPlan, p exportPart,
 		return
 	case state != AddonRunning || h == nil:
 		a.State = "not_added"
+		return
+	}
+	if p.Collection != nil && plan.Manifest.Format >= 2 {
+		s.importCollections(ctx, h, plan, p, mode, a)
 		return
 	}
 	declared := plan.NotesBytes

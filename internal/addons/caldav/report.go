@@ -61,18 +61,21 @@ func (c *call) multiget(n *node) {
 		writeError(c.w, derr)
 		return
 	}
+	if !c.open() {
+		return
+	}
 	var names []string
 	asked := map[string]bool{}
 	for _, h := range hrefs {
 		t, ok := hrefTarget(h)
-		if ok && t.kind == targetItem && t.owner == c.t.owner && t.coll == c.t.coll && !asked[t.name] {
+		if ok && t.kind == targetItem && t.owner == c.t.owner && t.key == c.t.key && !asked[t.name] {
 			asked[t.name] = true
 			names = append(names, t.name)
 		}
 	}
 	ms := newMultistatus(c.w)
 	found := map[string]bool{}
-	err := c.src.Get(c.r.Context(), c.who.ID, names, sel.wantsData(), func(it addon.SyncItem) error {
+	err := c.src.Get(c.r.Context(), c.who.ID, c.key(), names, sel.wantsData(), func(it addon.SyncItem) error {
 		if asked[it.Href] && !found[it.Href] {
 			found[it.Href] = true
 			c.itemResponse(ms, it, sel)
@@ -86,7 +89,7 @@ func (c *call) multiget(n *node) {
 	answered := map[string]bool{}
 	for _, h := range hrefs {
 		t, ok := hrefTarget(h)
-		if ok && found[t.name] && t.kind == targetItem && t.owner == c.t.owner && t.coll == c.t.coll || answered[h] {
+		if ok && found[t.name] && t.kind == targetItem && t.owner == c.t.owner && t.key == c.t.key || answered[h] {
 			continue
 		}
 		answered[h] = true
@@ -99,7 +102,7 @@ func (c *call) multiget(n *node) {
 // time-range, by excess; a UID), and the other prop-filters read each
 // candidate's text.
 func (c *call) query(n *node) {
-	plan, derr := parseFilter(n.child(nsCalDAV, "filter"), c.t.coll)
+	plan, derr := parseFilter(n.child(nsCalDAV, "filter"), c.t.syncKind())
 	if derr != nil {
 		writeError(c.w, derr)
 		return
@@ -114,9 +117,12 @@ func (c *call) query(n *node) {
 		ms.finish("")
 		return
 	}
+	if !c.open() {
+		return
+	}
 	ctx := c.r.Context()
 	seen := 0
-	err := c.src.Query(ctx, c.who.ID, plan.q, sel.wantsData() || len(plan.props) > 0, func(it addon.SyncItem) error {
+	err := c.src.Query(ctx, c.who.ID, c.key(), plan.q, sel.wantsData() || len(plan.props) > 0, func(it addon.SyncItem) error {
 		// With prop-filters, each candidate costs its text: ctx at each.
 		if seen++; len(plan.props) > 0 || seen%queryEvery == 0 {
 			if err := ctx.Err(); err != nil {
@@ -124,7 +130,7 @@ func (c *call) query(n *node) {
 			}
 		}
 		if len(plan.props) > 0 {
-			res, err := calobj.Parse(ctx, it.Data, string(c.t.coll))
+			res, err := calobj.Parse(ctx, it.Data, string(c.t.syncKind()))
 			if err != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
@@ -171,10 +177,13 @@ func (c *call) syncCollection(n *node) {
 		writeError(c.w, derr)
 		return
 	}
+	if !c.open() {
+		return
+	}
 	ms := newMultistatus(c.w)
-	next, err := c.src.Changes(c.r.Context(), c.who.ID, token, sel.wantsData(), func(ch addon.SyncChange) error {
+	next, err := c.src.Changes(c.r.Context(), c.who.ID, c.key(), token, sel.wantsData(), func(ch addon.SyncChange) error {
 		if ch.Gone {
-			ms.status(itemHref(c.who.ID, c.t.coll, ch.Href), http.StatusNotFound)
+			ms.status(itemHref(c.who.ID, c.t.key, ch.Href), http.StatusNotFound)
 			return nil
 		}
 		ch.Item.Href = ch.Href

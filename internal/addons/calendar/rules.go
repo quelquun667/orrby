@@ -4,41 +4,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/quelquun667/orrby/internal/addon"
 	"github.com/quelquun667/orrby/internal/addon/recur"
 )
-
-// Action is what a person does with an event.
-type Action int
-
-// The actions on an event.
-const (
-	// View reads it, finds it by search or sees it linked to a file.
-	View Action = iota + 1
-	// Edit changes it, all of a series or one occurrence.
-	Edit
-	// Delete deletes it, all of a series or one occurrence.
-	Delete
-	// Link links it to a file or folder, or removes one of its links.
-	Link
-)
-
-// May reports whether caller may do action on an event owned by owner.
-//
-// Each account has its own calendar (owner's decision, 2026-11-20), private
-// as notes and reminders are: only the account that wrote an event may see
-// it, change it, delete it or link it, and being an administrator gives no
-// more. A link to a file that others may read shows them nothing of it. A
-// missing account (id 0) may do nothing, and so may anyone with an action
-// this version does not know. Every route answers 404 when May is false, as
-// for an event that does not exist.
-func May(caller addon.Account, owner addon.UserID, action Action) bool {
-	switch action {
-	case View, Edit, Delete, Link:
-		return caller.ID > 0 && caller.ID == owner
-	}
-	return false
-}
 
 // Colours are the colours an event may take; the web app draws each one
 // from its own palette. The first is the default.
@@ -253,8 +220,18 @@ type cursor struct {
 	c     recur.Civil
 	steps int
 	done  bool
-	// cur is the occurrence the cursor stands on, when not done.
+	// cur is the occurrence the cursor stands on, when not done, without
+	// its key: at is its start, written out by current only for the
+	// occurrences a view takes (a window walks thousands it never shows).
 	cur occurrence
+	at  recur.Civil
+}
+
+// current is the occurrence the cursor stands on, with its key.
+func (k *cursor) current() occurrence {
+	o := k.cur
+	o.key = k.at.String()
+	return o
 }
 
 // walk returns a cursor on the first occurrence of s that shows in
@@ -265,7 +242,7 @@ func (s series) walk(from, to time.Time, skip []int64) *cursor {
 		start, end := s.momentsIn(k.loc)
 		k.done = true
 		if meets(start, end, from, to) && !k.skipped(s.start) {
-			k.cur, k.done = occurrence{key: s.start.String(), t: s.times, start: start, end: end}, false
+			k.cur, k.at, k.done = occurrence{t: s.times, start: start, end: end}, s.start, false
 		}
 		k.steps = maxSteps // a single event has one occurrence
 		return k
@@ -299,7 +276,7 @@ func (k *cursor) next() {
 		k.c = stepOf(k.walk, c)
 		if meets(start, end, k.from, k.to) && !k.skipped(c) {
 			k.steps++
-			k.cur = occurrence{key: c.String(), t: t, start: start, end: end}
+			k.cur, k.at = occurrence{t: t, start: start, end: end}, c
 			return
 		}
 	}
@@ -325,7 +302,7 @@ func sortedKeys(keys map[string]bool) []int64 {
 func (s series) expand(from, to time.Time, skip map[string]bool, limit int) []occurrence {
 	out := []occurrence{}
 	for k := s.walk(from, to, sortedKeys(skip)); !k.done && len(out) < limit; k.next() {
-		out = append(out, k.cur)
+		out = append(out, k.current())
 	}
 	return out
 }

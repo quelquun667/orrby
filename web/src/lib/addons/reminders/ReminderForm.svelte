@@ -4,6 +4,8 @@
 	import RepeatEditor from '../shared/RepeatEditor.svelte';
 	import type { DeviceFields, RepeatRule } from '../shared/repeat.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
+	import { displayName } from '../shared/collections.ts';
+	import type { ReminderListInfo } from './types';
 	import { MAX_NOTE_BYTES, noteBytes } from './view.ts';
 
 	/*
@@ -22,6 +24,9 @@
 		rule = $bindable<RepeatRule | null>(null),
 		replaceRule = $bindable(false),
 		ruleInvalid = $bindable(false),
+		listId = $bindable(''),
+		listChoices = [],
+		readOnly = false,
 		zoneNote = null,
 		device = null,
 		idPrefix
@@ -35,6 +40,12 @@
 		replaceRule?: boolean;
 		/** Out: the repeat editor holds a refused rule. */
 		ruleInvalid?: boolean;
+		/** The list the reminder is in (1.9.0). */
+		listId?: string;
+		/** The lists it may be put in; none: no choice is shown. */
+		listChoices?: ReminderListInfo[];
+		/** A reminder of a list shared to read: every field is read-only. */
+		readOnly?: boolean;
 		/** The zone of the date, said under the fields when it is not the browser's. */
 		zoneNote?: string | null;
 		/** What the server says of the reminder's origin (an open reminder only). */
@@ -63,7 +74,7 @@
 		'h-9 rounded-md border border-input bg-secondary px-2 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-50 pointer-coarse:h-11 pointer-coarse:text-base';
 </script>
 
-<div class="grid gap-3">
+<fieldset disabled={readOnly} class="m-0 grid min-w-0 gap-3 border-0 p-0">
 	<label class="grid gap-1 text-sm font-medium" for="{idPrefix}-title">
 		{m.reminders_field_title()}
 		<Input
@@ -75,6 +86,25 @@
 			bind:value={title}
 		/>
 	</label>
+	{#if listChoices.length > 0}
+		<label class="grid gap-1 text-sm font-medium" for="{idPrefix}-list">
+			{m.lists_field()}
+			<select
+				id="{idPrefix}-list"
+				class="h-9 min-w-0 rounded-md border border-input bg-secondary px-2 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-50 pointer-coarse:h-11 pointer-coarse:text-base"
+				bind:value={listId}
+				data-slot="reminder-list"
+			>
+				{#each listChoices as l (l.id)}
+					<option value={l.id}>
+						{displayName(l, m.lists_default_name())}{l.owner
+							? ` · ${l.owner.name}`
+							: ''}
+					</option>
+				{/each}
+			</select>
+		</label>
+	{/if}
 	<label class="grid gap-1 text-sm font-medium" for="{idPrefix}-note">
 		{m.reminders_field_note()}
 		<textarea
@@ -179,4 +209,4 @@
 			{/if}
 		</div>
 	{/if}
-</div>
+</fieldset>

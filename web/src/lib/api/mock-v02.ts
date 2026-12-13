@@ -15,6 +15,7 @@ import type {
 	AddonAccessResponse,
 	GroupSource,
 	UserAddonsResponse,
+	UserSharesSummary,
 	AddedAddon,
 	AddonChange,
 	AddonId,
@@ -1097,6 +1098,17 @@ export function previewAddonAccess(
 	accessTarget(id);
 	const rule = accessRule(body);
 	return { people: accessPeople(rule, dir), includesYou: letIn(rule, dir, userId) };
+}
+
+/**
+ * GET /admin/users/{id}/shares (1.9.0): Sami shares two calendars with four
+ * people (the figures of the Calendar and Reminders stand-ins); everyone else
+ * shares nothing.
+ */
+export function userShares(userId: number, dir: AccessDirectory): UserSharesSummary {
+	const user = dir.users.find((u) => u.id === userId);
+	if (!user) throw new ApiError(404, 'not_found', 'No such user.');
+	return user.name === 'sami' ? { objects: 2, people: 4 } : { objects: 0, people: 0 };
 }
 
 /** GET /admin/users/{id}/addons: the added components that serve people, by id. */

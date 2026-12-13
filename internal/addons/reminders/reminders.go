@@ -1,12 +1,12 @@
-// Package reminders is the Reminders addon: things to do, private to their
-// author, with an optional date and time, a repeat (every day, week, month
+// Package reminders is the Reminders addon: things to do, in lists that
+// their owner may share with accounts and groups (1.9.0), with an optional date and time, a repeat (every day, week, month
 // or year), sorted, grouped, found by their text, and linked to files and
 // folders without writing a path into them.
 //
 // It reaches the core only through addon.Host: its tables are
 // a_reminders_*, created by its own goose migrations, and the links live in
-// the core (Host.Links). Who may do what on a reminder is the pure function
-// May; when a repeating reminder comes back is the pure function NextAfter.
+// the core (Host.Links), the shares too (Host.Shares). Who may do what on a
+// reminder is the level of its list (permit); when a repeating reminder comes back is the pure function NextAfter.
 // It shows nothing outside the browser in this version: due reminders are
 // counted on the sidebar entry and listed under "Today".
 package reminders
@@ -24,6 +24,7 @@ import (
 
 	"github.com/quelquun667/orrby/internal/addon"
 	"github.com/quelquun667/orrby/internal/addon/dataport"
+	"github.com/quelquun667/orrby/internal/addonshare"
 )
 
 // ID is the Reminders addon's id: its routes are under
@@ -59,13 +60,18 @@ func (a *Addon) Manifest() addon.Manifest {
 		ID:             ID,
 		NameKey:        "addon_reminders_name",
 		DescriptionKey: "addon_reminders_description",
-		Version:        "0.2.0",
+		Version:        "0.3.0",
+		// Shares (1.9.0): its objects are shared through the core.
+		Capabilities: []string{addon.CapShares},
 		Tables: []addon.Table{
 			{Name: "a_reminders_reminders"},
 			{Name: "a_reminders_fts", Module: "fts5"},
 			{Name: "a_reminders_search", Module: "fts5"},
 			{Name: "a_reminders_sync"},
 			{Name: "a_reminders_gone"},
+			{Name: "a_reminders_lists"},
+			{Name: "a_reminders_removed"},
+			{Name: "a_reminders_views"},
 		},
 		Menu: []addon.MenuEntry{
 			{ID: "reminders", LabelKey: "addon_reminders_menu", Path: "/a/reminders", Icon: "bell"},
@@ -134,10 +140,10 @@ func idsJSON(objectIDs []string) string {
 	return string(b)
 }
 
-// LinkedObjects returns, among objectIDs, the reminders viewer owns: a
-// reminder is private to its author (May), which the query applies with its
-// owner filter. The detail is its due date on the author's wall clock, or
-// "done".
+// LinkedObjects returns, among objectIDs, the reminders viewer sees: those
+// of a list viewer has a level on (None: left out, as for a reminder that
+// does not exist). The detail is its due date on the author's wall clock,
+// or "done"; Mine is true for those of viewer's own lists.
 func (a *Addon) LinkedObjects(ctx context.Context, viewer addon.UserID, objectIDs []string) (map[string]addon.LinkedObject, error) {
 	h, err := a.h()
 	if err != nil {
@@ -148,41 +154,74 @@ func (a *Addon) LinkedObjects(ctx context.Context, viewer addon.UserID, objectID
 		return out, nil
 	}
 	rows, err := h.DB().QueryContext(ctx, `
-		SELECT id, title, coalesce(due_local, ''), done_at IS NOT NULL
-		FROM a_reminders_reminders
-		WHERE owner_id = ? AND id IN (SELECT value FROM json_each(?))`,
-		int64(viewer), idsJSON(objectIDs))
+		SELECT r.id, r.title, coalesce(r.due_local, ''), r.done_at IS NOT NULL, r.list_id, l.owner_id
+		FROM a_reminders_reminders r JOIN a_reminders_lists l ON l.id = r.list_id
+		WHERE r.id IN (SELECT value FROM json_each(?))`, idsJSON(objectIDs))
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
+	type found struct {
+		id     int64
+		title  string
+		detail string
+		list   string
+	}
+	var all []found
+	owners := map[string]addon.UserID{}
 	for rows.Next() {
-		var id int64
-		var title, due string
+		var f found
+		var due string
 		var done bool
-		if err := rows.Scan(&id, &title, &due, &done); err != nil {
+		var listID, owner int64
+		if err := rows.Scan(&f.id, &f.title, &due, &done, &listID, &owner); err != nil {
+			_ = rows.Close()
 			return nil, err
 		}
-		detail := strings.Replace(due, "T", " ", 1)
+		f.detail = strings.Replace(due, "T", " ", 1)
 		if done {
-			detail = "✓"
+			f.detail = "✓"
 		}
-		out[strconv.FormatInt(id, 10)] = addon.LinkedObject{
-			Title: title, Detail: detail, Path: reminderPath(id), Mine: true,
+		f.list = strconv.FormatInt(listID, 10)
+		owners[f.list] = addon.UserID(owner)
+		all = append(all, f)
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil || len(all) == 0 {
+		return out, err
+	}
+	sh, err := h.Shares()
+	if err != nil {
+		return nil, err
+	}
+	levels, err := sh.LevelsOf(ctx, viewer, owners)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range all {
+		lv := levels[f.list]
+		if lv == addonshare.None {
+			continue
+		}
+		out[strconv.FormatInt(f.id, 10)] = addon.LinkedObject{
+			Title: f.title, Detail: f.detail, Path: reminderPath(f.id), Mine: lv == addonshare.Owner,
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
-// Search finds viewer's reminders whose title or note holds every word of
-// query (each word as a prefix), best first: the "Reminders" group of the
-// palette.
+// Search finds the reminders of the lists viewer sees and does not hide
+// whose title or note holds every word of query (each word as a prefix),
+// best first: the "Reminders" group of the palette.
 func (a *Addon) Search(ctx context.Context, viewer addon.UserID, query string, limit int) ([]addon.SearchResult, error) {
 	h, err := a.h()
 	if err != nil {
 		return nil, err
 	}
-	hits, err := search(ctx, h.DB(), viewer, query, limit)
+	vs, err := visibleLists(ctx, h, viewer)
+	if err != nil {
+		return nil, err
+	}
+	hits, err := searchIn(ctx, h.DB(), scopeOf(shown(vs)), query, limit)
 	if err != nil {
 		return nil, err
 	}

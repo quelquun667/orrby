@@ -1,5 +1,6 @@
 <script lang="ts">
-	import type { FieldErrors, User } from '#lib/api/index.ts';
+	import { api, type FieldErrors, type User } from '#lib/api/index.ts';
+	import type { UserSharesSummary } from '#lib/api/types.ts';
 	import { passwordHint } from '#lib/auth/kinds.ts';
 	import { fieldMessage } from '#lib/auth/messages.ts';
 	import {
@@ -39,6 +40,24 @@
 		onpassword: (user: User, password: string) => void;
 		ondelete: (user: User) => void;
 	} = $props();
+
+	/** What the account to delete shares (1.9.0), read when its box opens; null while unknown. */
+	let shares = $state<UserSharesSummary | null>(null);
+	let sharesFor = 0;
+	$effect(() => {
+		const target = deleteFor;
+		shares = null;
+		if (!target) return;
+		sharesFor = target.id;
+		api.userShares(target.id).then(
+			(answer) => {
+				if (sharesFor === target.id) shares = answer;
+			},
+			() => {
+				// The warning is a help: the deletion goes on without it.
+			}
+		);
+	});
 
 	let username = $state('');
 	let password = $state('');
@@ -212,6 +231,15 @@
 		<Dialog.Header>
 			<Dialog.Title>{m.admin_delete_title({ name: deleteFor?.username ?? '' })}</Dialog.Title>
 			<Dialog.Description>{m.admin_delete_text()}</Dialog.Description>
+			{#if shares && shares.objects > 0}
+				<p class="text-sm font-medium" role="status" data-slot="delete-shares">
+					{m.users_delete_shares({
+						name: deleteFor?.username ?? '',
+						objects: shares.objects,
+						people: shares.people
+					})}
+				</p>
+			{/if}
 		</Dialog.Header>
 		<Dialog.Footer>
 			<Button variant="secondary" onclick={() => (deleteFor = null)}>
