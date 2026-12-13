@@ -309,8 +309,9 @@ func TestGateHolderMethods(t *testing.T) {
 	reads := make(chan error, 2)
 	go func() { _, err := h.Open(ctx, "k"); reads <- err }()
 	go func() { _, err := h.Stat(ctx, "k"); reads <- err }()
-	within(t, reads, "Holder.Open during a freeze")
-	within(t, reads, "Holder.Stat during a freeze")
+	// Open answers ErrNotFound from tagStore, Stat nil: only the wait counts.
+	_ = within(t, reads, "Holder.Open during a freeze")
+	_ = within(t, reads, "Holder.Stat during a freeze")
 	if _, st := h.Current(); st.State != StateReady {
 		t.Errorf("Current = %v", st)
 	}
