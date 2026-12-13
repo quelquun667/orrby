@@ -10,6 +10,7 @@
 	import OldStorageCard from '#lib/components/storage/move/OldStorageCard.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { errorText, isOpen, viewOf } from '#lib/storage/move.ts';
+	import { reportMove } from '#lib/storage/move-watch.svelte.ts';
 
 	/*
 	 * Everything about moving the storage on Administration > Storage: the
@@ -37,6 +38,8 @@
 		move = storage.move ?? null;
 		old = storage.old ?? null;
 	});
+	// The band of the pages follows what this page knows (it asks the server again only for a move).
+	$effect(() => reportMove(move, old));
 
 	let busy = $state(false);
 	let error = $state<string | null>(null);
