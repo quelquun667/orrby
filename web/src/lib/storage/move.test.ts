@@ -184,7 +184,10 @@ describe('banner text', () => {
 
 describe('the texts seen on the captures (1.10.0)', () => {
 	it('words a failure with the reason in lower case and a single period', () => {
-		const text = failedText(move({ state: 'failed', reason: 'target_refused', reasonName: 'clip.mov' }), 'en');
+		const text = failedText(
+			move({ state: 'failed', reason: 'target_refused', reasonName: 'clip.mov' }),
+			'en'
+		);
 		expect(text).not.toMatch(/\.\./);
 		expect(text).toMatch(/failed: [a-z]/);
 		expect(text).toContain('clip.mov. Orrby');

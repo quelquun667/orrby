@@ -116,7 +116,9 @@ export function durationText(seconds: number, locale: Locale): string {
 	// Narrow units print "18min" and "2h" in French: French puts a no-break space before
 	// the unit ("18 min", "2 h"); English keeps "18m".
 	const unit = (value: number, name: 'minute' | 'hour') => {
-		const text = number(locale, { style: 'unit', unit: name, unitDisplay: 'narrow' }).format(value);
+		const text = number(locale, { style: 'unit', unit: name, unitDisplay: 'narrow' }).format(
+			value
+		);
 		return locale === 'fr' ? text.replace(/(\d)\s*(?=[^\d\s])/u, '$1 ') : text;
 	};
 	const total = Math.max(60, Math.round(seconds / 60) * 60);
@@ -181,7 +183,10 @@ export function failedText(move: StorageMove, locale: Locale): string {
 
 /** "14 700 / 48 213": the objects of the old storage erased so far, with the locale's separators. */
 export function eraseProgressText(erased: number, total: number, locale: Locale): string {
-	return m.move_old_erase_progress({ done: number(locale).format(erased), total: number(locale).format(total) });
+	return m.move_old_erase_progress({
+		done: number(locale).format(erased),
+		total: number(locale).format(total)
+	});
 }
 
 /** Why an erase of the old storage stopped (the move is back to `switched` with a reason). */
