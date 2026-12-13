@@ -42,7 +42,7 @@ func TestPhase3ContractShapes(t *testing.T) {
 		{"test storage request", testStorageRequest{}, "s3"},
 		{"test storage response", testStorageResponse{}, "findings ok"},
 		{"setup checkup request", setupCheckupRequest{S3: &s3Input{}}, "backend s3"},
-		{"admin storage", adminStorageResponse{S3: &adminS3JSON{}}, "availableMounts backend dataDir mode mounts s3 state vault"},
+		{"admin storage", adminStorageResponse{S3: &adminS3JSON{}}, "availableMounts backend dataDir mode mounts move old s3 state vault"},
 		{"admin s3", adminS3JSON{}, "accessKeySet bucket endpoint pathStyle prefix region secretKeySet"},
 		{"vault", vaultJSON{}, "fingerprint keyPath locked reason secrets"},
 		{"vault entry", vaultEntryJSON{}, "name updatedAt"},
