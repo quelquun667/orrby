@@ -127,7 +127,7 @@ func (l *Local) ReadFence(_ context.Context, name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.Open(p)
+	f, err := os.Open(p) //nolint:gosec // p is the root joined with a name fencePattern checked
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, ErrNotFound
 	}
