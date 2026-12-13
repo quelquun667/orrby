@@ -46,10 +46,12 @@ func TestMoveCancelAfterStopLeavesTargetEmpty(t *testing.T) {
 			}
 			ctx, stop := context.WithCancel(v.ctx)
 			var stopped atomic.Bool
+			var landed atomic.Value
 			tgt := v.target()
 			v.e.hooks.target = wrapped{Storage: tgt, put: func(pctx context.Context, key string, r io.Reader) (int64, error) {
 				n, err := tgt.Put(pctx, key, r)
 				if err == nil && strings.HasPrefix(key, storage.ThumbPrefix) && stopped.CompareAndSwap(false, true) {
+					landed.Store(key)
 					stop() // the server stops: the object is on the target
 					if mode == "cut" {
 						return 0, errors.New("connection reset by peer")
@@ -61,6 +63,13 @@ func TestMoveCancelAfterStopLeavesTargetEmpty(t *testing.T) {
 			v.e.Run(ctx) // returns once the stop is seen
 			if !stopped.Load() {
 				t.Fatal("no thumbnail was copied before the stop")
+			}
+			if mode == "noted" {
+				// The Put ended well: the copy is noted, not lost to the stop.
+				var n int
+				if err := v.h.db.QueryRowContext(v.ctx, `SELECT count(*) FROM storage_move_keys WHERE object_key = ?`, landed.Load()).Scan(&n); err != nil || n != 1 {
+					t.Fatalf("the thumbnail copied just before the stop is not noted (%d rows, %v)", n, err)
+				}
 			}
 			restarted := New(v.h)
 			restarted.t, restarted.hooks.target = v.e.t, tgt
