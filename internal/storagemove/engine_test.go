@@ -427,7 +427,7 @@ func TestMoveCleanup(t *testing.T) {
 	v.e.hooks.betweenLots = func() {
 		once.Do(func() {
 			var key string
-			if err := v.h.db.QueryRow(`SELECT object_key FROM storage_move_keys LIMIT 1`).Scan(&key); err != nil {
+			if err := v.h.db.QueryRowContext(context.Background(), `SELECT object_key FROM storage_move_keys LIMIT 1`).Scan(&key); err != nil {
 				t.Error(err)
 				return
 			}
@@ -705,12 +705,12 @@ func TestMoveManyProblems(t *testing.T) {
 	for range 5 {
 		v.node(randBytes(10), true)
 	}
-	tx, err := v.h.db.Begin()
+	tx, err := v.h.db.BeginTx(v.ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for range 1200 {
-		if _, err := tx.Exec(`INSERT INTO nodes (id, space_id, name, is_dir, size, object_key) VALUES (?, 1, ?, 0, 5, ?)`,
+		if _, err := tx.ExecContext(v.ctx, `INSERT INTO nodes (id, space_id, name, is_dir, size, object_key) VALUES (?, 1, ?, 0, 5, ?)`,
 			uuid.NewString(), uuid.NewString(), uuid.NewString()); err != nil {
 			t.Fatal(err)
 		}

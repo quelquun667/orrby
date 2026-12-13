@@ -211,7 +211,9 @@ func TestMoveEraseOldS3NoPrefix(t *testing.T) {
 	if _, err := v.e.EraseOld(v.ctx, 1); err != nil {
 		t.Fatal(err)
 	}
-	mv := v.run(func(x store.StorageMove) bool { return x.State == string(OldDeleted) || x.State == string(Switched) && x.Reason != "" })
+	mv := v.run(func(x store.StorageMove) bool {
+		return x.State == string(OldDeleted) || x.State == string(Switched) && x.Reason != ""
+	})
 	if mv.State != string(Switched) || mv.Reason != "old_in_use" {
 		t.Fatalf("state %q, reason %q", mv.State, mv.Reason)
 	}
