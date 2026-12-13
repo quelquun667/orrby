@@ -569,6 +569,16 @@ func TestEraseOldRefusals(t *testing.T) {
 func TestTargetEmptyOwnOrphans(t *testing.T) {
 	e, admin, _, s3dir := newMoveEnv(t)
 	c := withCookie(admin)
+	// The parent prefixes are other objects than the target's, as on a real
+	// S3: the foreign marker below is the target's own, which parentMarked
+	// does not read (TestMoveTargetInsideAnotherInstallation covers it).
+	parents := t.TempDir()
+	e.srv.newS3 = func(cfg storage.S3Config) (storage.Storage, error) {
+		if strings.Trim(cfg.Prefix, "/") == "" {
+			return storage.NewLocal(parents)
+		}
+		return storage.NewLocal(s3dir)
+	}
 	l, err := storage.NewLocal(s3dir)
 	if err != nil {
 		t.Fatal(err)
