@@ -266,7 +266,9 @@ describe('every state of a move', () => {
 describe('the words of the checks after a move', () => {
 	it('says what an old storage in use means, and the way out', () => {
 		const text = oldReasonText(move({ state: 'switched', reason: 'old_in_use' }));
-		expect(text).toMatch(/Something wrote to the old storage after the switch/);
+		expect(text).toMatch(/Orrby stops erasing the old storage/);
+		expect(text).toMatch(/something may have written to it after the switch/);
+		expect(text).toMatch(/the marker Orrby left there at the switch is gone/);
 		expect(text).toMatch(/another Orrby installation, or another application/);
 		expect(text).toMatch(/Forget the old storage/);
 	});
