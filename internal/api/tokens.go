@@ -159,6 +159,10 @@ var tokenRefusedRoutes = []struct {
 	// The export of one calendar or list, and who it is shared with (1.9.0):
 	// the same two rules, a person's data and who has access to what.
 	{"", regexp.MustCompile(`^/addons/(calendar|reminders)/(calendars|lists)/[^/]+/(export|shares)(/.*)?$`)},
+	// The move of the storage and the erase of the old one (1.10.0): never
+	// by a token. Under /admin already; named here too, so that the rule
+	// holds whatever becomes of the area.
+	{"", regexp.MustCompile(`^/admin/storage/(move|old)(/.*)?$`)},
 }
 
 // tokenRouteAllowed reports whether a token may reach method on the path of

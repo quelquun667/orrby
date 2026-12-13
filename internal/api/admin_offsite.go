@@ -117,7 +117,7 @@ func (s *Server) adminOffsiteSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	access, secret := req.S3.AccessKey, req.S3.SecretKey
-	cfg, fields := s.s3Config(ctx, &req.S3, "s3.")
+	cfg, fields := s.newS3Config(ctx, &req.S3, "s3.")
 	// The keys are judged below (kept, or to type again).
 	delete(fields, "s3.accessKey")
 	delete(fields, "s3.secretKey")
@@ -169,6 +169,15 @@ func (s *Server) adminOffsiteSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if overlaps, _ := offsiteOverlap(isS3, id, cfg.Identity()); overlaps {
+		s.writeTxError(w, r, errOffsiteOverlaps)
+		return
+	}
+	// The target of a storage move before its switch is the storage to be
+	// (1.10.0): the copies may not land there either.
+	if overlaps, err := s.offsiteOverlapsMoveTarget(ctx, cfg.Identity()); err != nil {
+		s.internalError(w, r, err)
+		return
+	} else if overlaps {
 		s.writeTxError(w, r, errOffsiteOverlaps)
 		return
 	}
@@ -297,6 +306,9 @@ func (s *Server) adminOffsiteRun(w http.ResponseWriter, r *http.Request) {
 		return
 	case s.backups.running() != nil:
 		s.writeTxError(w, r, errBackupRunning)
+		return
+	case s.moveBlocksBackup():
+		s.writeTxError(w, r, errStorageMoveRunning)
 		return
 	}
 	s.askOffsite(ctx, offsiteNow)

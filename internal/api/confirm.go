@@ -80,6 +80,14 @@ var confirmedRoutes = map[string]bool{
 	// Orrby's address (#95): it decides which pages may write, and whether
 	// cookies are Secure.
 	"PUT /admin/base-url": true,
+	// The move of the storage (1.10.0): every file of the server moved, its
+	// cancel, the approval of source problems, and the erase or the
+	// forgetting of the old storage.
+	"POST /admin/storage/move":         true,
+	"POST /admin/storage/move/cancel":  true,
+	"POST /admin/storage/move/approve": true,
+	"POST /admin/storage/old/erase":    true,
+	"POST /admin/storage/old/forget":   true,
 }
 
 // confirmedAddonSettings are the addons whose settings decide who signs

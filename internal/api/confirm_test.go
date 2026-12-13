@@ -165,12 +165,23 @@ var unconfirmedWrites = map[string]string{ //nolint:gosec // route names and rea
 	"POST /admin/spaces/{id}/restore":        "team spaces: files, not accounts",
 	"DELETE /admin/tokens/{id}":              "a revocation only takes access away",
 	"PATCH /admin/audit/settings":            "the journal's retention; a lowering waits audit.RetentionDelay",
+	"POST /admin/storage/move/check":         "a check of the target, changes nothing",
+	"POST /admin/storage/move/pause":         "a pause of the move: nothing lost, Orrby stays on the old storage",
+	"POST /admin/storage/move/resume":        "resumes a paused move: Orrby stays on the old storage until the switch",
+	"POST /admin/storage/move/retry":         "retries a failed move: Orrby stays on the old storage until the switch",
+	"POST /admin/storage/old/remind-later":   "only moves the reminder of the old storage",
 }
 
 // TestConfirmCoversTheRouter walks the router: every write under /admin,
 // /account and /auth is in needsConfirm or in unconfirmedWrites, every
 // route needsConfirm names one by one exists, and the addon settings route
 // asks it for ldap and sso.
+// movePendingRoutes are the routes of the storage move (1.10.0) that
+// confirmedRoutes names before the router has them: the move's core lays
+// the confirmation, the API work adds the routes and empties this list (a
+// route of it that the router has fails below).
+var movePendingRoutes = map[string]bool{}
+
 func TestConfirmCoversTheRouter(t *testing.T) {
 	e := newEnv(t)
 	routes, ok := e.h.(chi.Routes)
@@ -208,8 +219,16 @@ func TestConfirmCoversTheRouter(t *testing.T) {
 		t.Fatal(err)
 	}
 	for key := range confirmedRoutes {
-		if !seen[key] {
+		if !seen[key] && !movePendingRoutes[key] {
 			t.Errorf("needsConfirm names %s, which the router does not have", key)
+		}
+	}
+	for key := range movePendingRoutes {
+		if seen[key] {
+			t.Errorf("the router has %s now: take it out of movePendingRoutes", key)
+		}
+		if !confirmedRoutes[key] {
+			t.Errorf("movePendingRoutes names %s, which confirmedRoutes does not", key)
 		}
 	}
 	for key := range unconfirmedWrites {

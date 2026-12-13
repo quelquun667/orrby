@@ -216,6 +216,15 @@ func (s *Server) sweepOrphans(ctx context.Context) orphanStats {
 	}
 	defer s.orphans.run.Unlock()
 	defer s.recordSweep(ctx, &st)
+	if held := s.sweepHeldByMove(ctx); held != "" {
+		st.Held = held
+		return st
+	}
+	lastMove, err := s.lastStorageMoveID(ctx)
+	if err != nil {
+		st.Held = fmt.Sprintf("the storage move could not be read, nothing deleted: %v", err)
+		return st
+	}
 	stores := s.sweepStores()
 	var found []orphan
 	marked := -1
@@ -264,6 +273,19 @@ func (s *Server) sweepOrphans(ctx context.Context) orphanStats {
 	if orphanTooMany(len(found), st.Seen) {
 		st.Held = fmt.Sprintf("%d orphans among %d objects is more than a crash leaves: nothing deleted "+
 			"(is another Orrby using this storage, or was an older database put back?)", len(found), st.Seen)
+		return st
+	}
+	// A storage move begun during the listing: held as well, before the
+	// marker changes (the move writes the current token on its target).
+	// One that began and switched while the tour listed holds too: the
+	// store listed is then its old storage, and rolling the marker there
+	// would leave the new one with a token the database no longer has.
+	if held := s.sweepHeldByMove(ctx); held != "" {
+		st.Held = held
+		return st
+	}
+	if id, err := s.lastStorageMoveID(ctx); err != nil || id != lastMove {
+		st.Held = "a storage move began during the sweep: nothing deleted"
 		return st
 	}
 	// Right before the deletes: a tour held above changes no token.
@@ -375,6 +397,10 @@ func (s *Server) lastSweepJSON() *orphanSweepJSON {
 // start (the copy before a migration) no longer matches the storage. Only
 // for a storage the sweep lists; a failure is left to the first tour.
 func (s *Server) markStorageAtStart(ctx context.Context) {
+	if held := s.sweepHeldByMove(ctx); held != "" {
+		s.logger.Info("orphan sweep: the storage is not marked at the start", "held", held)
+		return
+	}
 	st := s.currentStorage()
 	l, ok := st.(storage.Lister)
 	if !ok {
@@ -422,10 +448,52 @@ func (s *Server) rollSweepMarker(ctx context.Context, st storage.Storage) (strin
 	if err := s.setSweepSetting(ctx, sweepNextTokenSetting, tok); err != nil {
 		return "", err
 	}
-	if _, err := st.Put(ctx, sweepMarkerKey, strings.NewReader(tok)); err != nil {
-		return "", fmt.Errorf("write the marker: %w", err)
+	if err := s.writeMarkerGated(ctx, st, tok); err != nil {
+		return "", err
 	}
 	return "", s.setSweepSetting(ctx, sweepTokenSetting, tok)
+}
+
+// writeMarkerGated writes tok to the marker of st inside the Holder's
+// gate (beginWrite): a storage move's freeze waits for it, and it waits for
+// the freeze. It goes to st, the store the tour listed and checked, never
+// to the one beginWrite returns: the marker belongs with the objects the
+// tour deletes. st is never the Holder (sweepStores reads the storage
+// behind it), so the write cannot wait for itself.
+func (s *Server) writeMarkerGated(ctx context.Context, st storage.Storage, tok string) error {
+	_, release, err := s.beginWrite(ctx)
+	if err != nil {
+		return fmt.Errorf("write the marker: %w", err)
+	}
+	defer release()
+	if _, err := st.Put(ctx, sweepMarkerKey, strings.NewReader(tok)); err != nil {
+		return fmt.Errorf("write the marker: %w", err)
+	}
+	return nil
+}
+
+// sweepHeldByMove says why the sweep holds for a storage move ("" when it
+// does not): while a move is open before switched, the sweep neither
+// deletes nor rolls the marker. Its listing of the source would race the
+// copy, and a new token would no longer match the marker the move writes
+// on its target. An error reading the move holds too.
+func (s *Server) sweepHeldByMove(ctx context.Context) string {
+	_, open, err := s.moveBeforeSwitch(ctx)
+	switch {
+	case err != nil:
+		return fmt.Sprintf("the storage move could not be read, nothing deleted: %v", err)
+	case open:
+		return "a storage move is running: nothing deleted until it switches"
+	}
+	return ""
+}
+
+// lastStorageMoveID is the id of the latest storage move, 0 when there is
+// none: a tour reads it before and after its listing.
+func (s *Server) lastStorageMoveID(ctx context.Context) (int64, error) {
+	var id int64
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM storage_move`).Scan(&id)
+	return id, err
 }
 
 func (s *Server) sweepSetting(ctx context.Context, key string) (string, error) {

@@ -493,6 +493,52 @@ GET /api/v1/admin/storage response .mounts[].scan.startedAt string(time) nullabl
 GET /api/v1/admin/storage response .mounts[].scan.state string
 GET /api/v1/admin/storage response .mounts[].scan.watch string
 GET /api/v1/admin/storage response .mounts[].showHidden boolean
+GET /api/v1/admin/storage response .move object nullable
+GET /api/v1/admin/storage response .move.bytesPerSec number nullable optional
+GET /api/v1/admin/storage response .move.doneBytes number
+GET /api/v1/admin/storage response .move.doneObjects number
+GET /api/v1/admin/storage response .move.endedAt string optional
+GET /api/v1/admin/storage response .move.id number
+GET /api/v1/admin/storage response .move.problems number
+GET /api/v1/admin/storage response .move.problemsAccepted number
+GET /api/v1/admin/storage response .move.reason string
+GET /api/v1/admin/storage response .move.reasonName string optional
+GET /api/v1/admin/storage response .move.secondsLeft number nullable optional
+GET /api/v1/admin/storage response .move.source object
+GET /api/v1/admin/storage response .move.source.backend string
+GET /api/v1/admin/storage response .move.source.s3 object nullable optional
+GET /api/v1/admin/storage response .move.source.s3.bucket string
+GET /api/v1/admin/storage response .move.source.s3.endpoint string
+GET /api/v1/admin/storage response .move.source.s3.pathStyle boolean
+GET /api/v1/admin/storage response .move.source.s3.prefix string
+GET /api/v1/admin/storage response .move.source.s3.region string
+GET /api/v1/admin/storage response .move.startedAt string
+GET /api/v1/admin/storage response .move.state string
+GET /api/v1/admin/storage response .move.switchedAt string optional
+GET /api/v1/admin/storage response .move.target object
+GET /api/v1/admin/storage response .move.target.backend string
+GET /api/v1/admin/storage response .move.target.s3 object nullable optional
+GET /api/v1/admin/storage response .move.target.s3.bucket string
+GET /api/v1/admin/storage response .move.target.s3.endpoint string
+GET /api/v1/admin/storage response .move.target.s3.pathStyle boolean
+GET /api/v1/admin/storage response .move.target.s3.prefix string
+GET /api/v1/admin/storage response .move.target.s3.region string
+GET /api/v1/admin/storage response .move.totalBytes number
+GET /api/v1/admin/storage response .move.totalObjects number
+GET /api/v1/admin/storage response .old object nullable
+GET /api/v1/admin/storage response .old.bytes number
+GET /api/v1/admin/storage response .old.erasedObjects number
+GET /api/v1/admin/storage response .old.keptSince string
+GET /api/v1/admin/storage response .old.objects number
+GET /api/v1/admin/storage response .old.remind boolean
+GET /api/v1/admin/storage response .old.side object
+GET /api/v1/admin/storage response .old.side.backend string
+GET /api/v1/admin/storage response .old.side.s3 object nullable optional
+GET /api/v1/admin/storage response .old.side.s3.bucket string
+GET /api/v1/admin/storage response .old.side.s3.endpoint string
+GET /api/v1/admin/storage response .old.side.s3.pathStyle boolean
+GET /api/v1/admin/storage response .old.side.s3.prefix string
+GET /api/v1/admin/storage response .old.side.s3.region string
 GET /api/v1/admin/storage response .orphanSweep object nullable optional
 GET /api/v1/admin/storage response .orphanSweep.at number
 GET /api/v1/admin/storage response .orphanSweep.deleted number
@@ -517,6 +563,60 @@ GET /api/v1/admin/storage response .vault.secrets array
 GET /api/v1/admin/storage response .vault.secrets[] object
 GET /api/v1/admin/storage response .vault.secrets[].name string
 GET /api/v1/admin/storage response .vault.secrets[].updatedAt string(time)
+GET /api/v1/admin/storage/move response . object
+GET /api/v1/admin/storage/move response .move object nullable
+GET /api/v1/admin/storage/move response .move.bytesPerSec number nullable optional
+GET /api/v1/admin/storage/move response .move.doneBytes number
+GET /api/v1/admin/storage/move response .move.doneObjects number
+GET /api/v1/admin/storage/move response .move.endedAt string optional
+GET /api/v1/admin/storage/move response .move.id number
+GET /api/v1/admin/storage/move response .move.problems number
+GET /api/v1/admin/storage/move response .move.problemsAccepted number
+GET /api/v1/admin/storage/move response .move.reason string
+GET /api/v1/admin/storage/move response .move.reasonName string optional
+GET /api/v1/admin/storage/move response .move.secondsLeft number nullable optional
+GET /api/v1/admin/storage/move response .move.source object
+GET /api/v1/admin/storage/move response .move.source.backend string
+GET /api/v1/admin/storage/move response .move.source.s3 object nullable optional
+GET /api/v1/admin/storage/move response .move.source.s3.bucket string
+GET /api/v1/admin/storage/move response .move.source.s3.endpoint string
+GET /api/v1/admin/storage/move response .move.source.s3.pathStyle boolean
+GET /api/v1/admin/storage/move response .move.source.s3.prefix string
+GET /api/v1/admin/storage/move response .move.source.s3.region string
+GET /api/v1/admin/storage/move response .move.startedAt string
+GET /api/v1/admin/storage/move response .move.state string
+GET /api/v1/admin/storage/move response .move.switchedAt string optional
+GET /api/v1/admin/storage/move response .move.target object
+GET /api/v1/admin/storage/move response .move.target.backend string
+GET /api/v1/admin/storage/move response .move.target.s3 object nullable optional
+GET /api/v1/admin/storage/move response .move.target.s3.bucket string
+GET /api/v1/admin/storage/move response .move.target.s3.endpoint string
+GET /api/v1/admin/storage/move response .move.target.s3.pathStyle boolean
+GET /api/v1/admin/storage/move response .move.target.s3.prefix string
+GET /api/v1/admin/storage/move response .move.target.s3.region string
+GET /api/v1/admin/storage/move response .move.totalBytes number
+GET /api/v1/admin/storage/move response .move.totalObjects number
+GET /api/v1/admin/storage/move response .old object nullable
+GET /api/v1/admin/storage/move response .old.bytes number
+GET /api/v1/admin/storage/move response .old.erasedObjects number
+GET /api/v1/admin/storage/move response .old.keptSince string
+GET /api/v1/admin/storage/move response .old.objects number
+GET /api/v1/admin/storage/move response .old.remind boolean
+GET /api/v1/admin/storage/move response .old.side object
+GET /api/v1/admin/storage/move response .old.side.backend string
+GET /api/v1/admin/storage/move response .old.side.s3 object nullable optional
+GET /api/v1/admin/storage/move response .old.side.s3.bucket string
+GET /api/v1/admin/storage/move response .old.side.s3.endpoint string
+GET /api/v1/admin/storage/move response .old.side.s3.pathStyle boolean
+GET /api/v1/admin/storage/move response .old.side.s3.prefix string
+GET /api/v1/admin/storage/move response .old.side.s3.region string
+GET /api/v1/admin/storage/move/problems response . object
+GET /api/v1/admin/storage/move/problems response .next string
+GET /api/v1/admin/storage/move/problems response .problems array
+GET /api/v1/admin/storage/move/problems response .problems[] object
+GET /api/v1/admin/storage/move/problems response .problems[].kind string
+GET /api/v1/admin/storage/move/problems response .problems[].name string
+GET /api/v1/admin/storage/move/problems response .problems[].what string
 GET /api/v1/admin/tokens response . object
 GET /api/v1/admin/tokens response .tokens array
 GET /api/v1/admin/tokens response .tokens[] object
@@ -571,6 +671,9 @@ GET /api/v1/admin/users/{id}/addons response .addons array
 GET /api/v1/admin/users/{id}/addons response .addons[] object
 GET /api/v1/admin/users/{id}/addons response .addons[].allowed boolean
 GET /api/v1/admin/users/{id}/addons response .addons[].id string
+GET /api/v1/admin/users/{id}/shares response . object
+GET /api/v1/admin/users/{id}/shares response .objects number
+GET /api/v1/admin/users/{id}/shares response .people number
 GET /api/v1/auth/2fa response . object
 GET /api/v1/auth/2fa response .available boolean
 GET /api/v1/auth/2fa response .enabled boolean
@@ -1079,6 +1182,7 @@ GET /api/v1/setup/restore response .download.error.conflict.name string
 GET /api/v1/setup/restore response .download.error.conflict.size number
 GET /api/v1/setup/restore response .download.error.conflicts array optional
 GET /api/v1/setup/restore response .download.error.conflicts[] custom(api.copyConflictJSON)
+GET /api/v1/setup/restore response .download.error.details any optional
 GET /api/v1/setup/restore response .download.error.fields object optional
 GET /api/v1/setup/restore response .download.error.fields.* string
 GET /api/v1/setup/restore response .download.error.findings array optional
@@ -1116,6 +1220,7 @@ GET /api/v1/setup/restore response .job.error.conflict.name string
 GET /api/v1/setup/restore response .job.error.conflict.size number
 GET /api/v1/setup/restore response .job.error.conflicts array optional
 GET /api/v1/setup/restore response .job.error.conflicts[] custom(api.copyConflictJSON)
+GET /api/v1/setup/restore response .job.error.details any optional
 GET /api/v1/setup/restore response .job.error.fields object optional
 GET /api/v1/setup/restore response .job.error.fields.* string
 GET /api/v1/setup/restore response .job.error.findings array optional
@@ -1735,9 +1840,14 @@ POST /api/v1/account/import response .addons array
 POST /api/v1/account/import response .addons[] object
 POST /api/v1/account/import response .addons[].added number
 POST /api/v1/account/import response .addons[].error any optional
+POST /api/v1/account/import response .addons[].failed array optional
+POST /api/v1/account/import response .addons[].failed[] object
+POST /api/v1/account/import response .addons[].failed[].name string
+POST /api/v1/account/import response .addons[].failed[].reason string
 POST /api/v1/account/import response .addons[].id string
 POST /api/v1/account/import response .addons[].more number
 POST /api/v1/account/import response .addons[].reason string optional
+POST /api/v1/account/import response .addons[].removed number optional
 POST /api/v1/account/import response .addons[].simplified array
 POST /api/v1/account/import response .addons[].simplified[] any
 POST /api/v1/account/import response .addons[].skipped array
@@ -2202,6 +2312,356 @@ POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.scan.startedAt str
 POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.scan.state string
 POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.scan.watch string
 POST /api/v1/admin/storage/mounts/{id}/rescan response .mount.showHidden boolean
+POST /api/v1/admin/storage/move request . object
+POST /api/v1/admin/storage/move request .acceptHistoryCap boolean
+POST /api/v1/admin/storage/move request .target object
+POST /api/v1/admin/storage/move request .target.backend string
+POST /api/v1/admin/storage/move request .target.s3 object nullable
+POST /api/v1/admin/storage/move request .target.s3.accessKey string
+POST /api/v1/admin/storage/move request .target.s3.bucket string
+POST /api/v1/admin/storage/move request .target.s3.endpoint string
+POST /api/v1/admin/storage/move request .target.s3.pathStyle boolean
+POST /api/v1/admin/storage/move request .target.s3.prefix string
+POST /api/v1/admin/storage/move request .target.s3.region string
+POST /api/v1/admin/storage/move request .target.s3.secretKey string
+POST /api/v1/admin/storage/move response . object
+POST /api/v1/admin/storage/move response .move object nullable
+POST /api/v1/admin/storage/move response .move.bytesPerSec number nullable optional
+POST /api/v1/admin/storage/move response .move.doneBytes number
+POST /api/v1/admin/storage/move response .move.doneObjects number
+POST /api/v1/admin/storage/move response .move.endedAt string optional
+POST /api/v1/admin/storage/move response .move.id number
+POST /api/v1/admin/storage/move response .move.problems number
+POST /api/v1/admin/storage/move response .move.problemsAccepted number
+POST /api/v1/admin/storage/move response .move.reason string
+POST /api/v1/admin/storage/move response .move.reasonName string optional
+POST /api/v1/admin/storage/move response .move.secondsLeft number nullable optional
+POST /api/v1/admin/storage/move response .move.source object
+POST /api/v1/admin/storage/move response .move.source.backend string
+POST /api/v1/admin/storage/move response .move.source.s3 object nullable optional
+POST /api/v1/admin/storage/move response .move.source.s3.bucket string
+POST /api/v1/admin/storage/move response .move.source.s3.endpoint string
+POST /api/v1/admin/storage/move response .move.source.s3.pathStyle boolean
+POST /api/v1/admin/storage/move response .move.source.s3.prefix string
+POST /api/v1/admin/storage/move response .move.source.s3.region string
+POST /api/v1/admin/storage/move response .move.startedAt string
+POST /api/v1/admin/storage/move response .move.state string
+POST /api/v1/admin/storage/move response .move.switchedAt string optional
+POST /api/v1/admin/storage/move response .move.target object
+POST /api/v1/admin/storage/move response .move.target.backend string
+POST /api/v1/admin/storage/move response .move.target.s3 object nullable optional
+POST /api/v1/admin/storage/move response .move.target.s3.bucket string
+POST /api/v1/admin/storage/move response .move.target.s3.endpoint string
+POST /api/v1/admin/storage/move response .move.target.s3.pathStyle boolean
+POST /api/v1/admin/storage/move response .move.target.s3.prefix string
+POST /api/v1/admin/storage/move response .move.target.s3.region string
+POST /api/v1/admin/storage/move response .move.totalBytes number
+POST /api/v1/admin/storage/move response .move.totalObjects number
+POST /api/v1/admin/storage/move/approve request . object
+POST /api/v1/admin/storage/move/approve request .problems number nullable
+POST /api/v1/admin/storage/move/approve response . object
+POST /api/v1/admin/storage/move/approve response .move object nullable
+POST /api/v1/admin/storage/move/approve response .move.bytesPerSec number nullable optional
+POST /api/v1/admin/storage/move/approve response .move.doneBytes number
+POST /api/v1/admin/storage/move/approve response .move.doneObjects number
+POST /api/v1/admin/storage/move/approve response .move.endedAt string optional
+POST /api/v1/admin/storage/move/approve response .move.id number
+POST /api/v1/admin/storage/move/approve response .move.problems number
+POST /api/v1/admin/storage/move/approve response .move.problemsAccepted number
+POST /api/v1/admin/storage/move/approve response .move.reason string
+POST /api/v1/admin/storage/move/approve response .move.reasonName string optional
+POST /api/v1/admin/storage/move/approve response .move.secondsLeft number nullable optional
+POST /api/v1/admin/storage/move/approve response .move.source object
+POST /api/v1/admin/storage/move/approve response .move.source.backend string
+POST /api/v1/admin/storage/move/approve response .move.source.s3 object nullable optional
+POST /api/v1/admin/storage/move/approve response .move.source.s3.bucket string
+POST /api/v1/admin/storage/move/approve response .move.source.s3.endpoint string
+POST /api/v1/admin/storage/move/approve response .move.source.s3.pathStyle boolean
+POST /api/v1/admin/storage/move/approve response .move.source.s3.prefix string
+POST /api/v1/admin/storage/move/approve response .move.source.s3.region string
+POST /api/v1/admin/storage/move/approve response .move.startedAt string
+POST /api/v1/admin/storage/move/approve response .move.state string
+POST /api/v1/admin/storage/move/approve response .move.switchedAt string optional
+POST /api/v1/admin/storage/move/approve response .move.target object
+POST /api/v1/admin/storage/move/approve response .move.target.backend string
+POST /api/v1/admin/storage/move/approve response .move.target.s3 object nullable optional
+POST /api/v1/admin/storage/move/approve response .move.target.s3.bucket string
+POST /api/v1/admin/storage/move/approve response .move.target.s3.endpoint string
+POST /api/v1/admin/storage/move/approve response .move.target.s3.pathStyle boolean
+POST /api/v1/admin/storage/move/approve response .move.target.s3.prefix string
+POST /api/v1/admin/storage/move/approve response .move.target.s3.region string
+POST /api/v1/admin/storage/move/approve response .move.totalBytes number
+POST /api/v1/admin/storage/move/approve response .move.totalObjects number
+POST /api/v1/admin/storage/move/cancel request . object
+POST /api/v1/admin/storage/move/cancel request .confirm boolean
+POST /api/v1/admin/storage/move/cancel response . object
+POST /api/v1/admin/storage/move/cancel response .move object nullable
+POST /api/v1/admin/storage/move/cancel response .move.bytesPerSec number nullable optional
+POST /api/v1/admin/storage/move/cancel response .move.doneBytes number
+POST /api/v1/admin/storage/move/cancel response .move.doneObjects number
+POST /api/v1/admin/storage/move/cancel response .move.endedAt string optional
+POST /api/v1/admin/storage/move/cancel response .move.id number
+POST /api/v1/admin/storage/move/cancel response .move.problems number
+POST /api/v1/admin/storage/move/cancel response .move.problemsAccepted number
+POST /api/v1/admin/storage/move/cancel response .move.reason string
+POST /api/v1/admin/storage/move/cancel response .move.reasonName string optional
+POST /api/v1/admin/storage/move/cancel response .move.secondsLeft number nullable optional
+POST /api/v1/admin/storage/move/cancel response .move.source object
+POST /api/v1/admin/storage/move/cancel response .move.source.backend string
+POST /api/v1/admin/storage/move/cancel response .move.source.s3 object nullable optional
+POST /api/v1/admin/storage/move/cancel response .move.source.s3.bucket string
+POST /api/v1/admin/storage/move/cancel response .move.source.s3.endpoint string
+POST /api/v1/admin/storage/move/cancel response .move.source.s3.pathStyle boolean
+POST /api/v1/admin/storage/move/cancel response .move.source.s3.prefix string
+POST /api/v1/admin/storage/move/cancel response .move.source.s3.region string
+POST /api/v1/admin/storage/move/cancel response .move.startedAt string
+POST /api/v1/admin/storage/move/cancel response .move.state string
+POST /api/v1/admin/storage/move/cancel response .move.switchedAt string optional
+POST /api/v1/admin/storage/move/cancel response .move.target object
+POST /api/v1/admin/storage/move/cancel response .move.target.backend string
+POST /api/v1/admin/storage/move/cancel response .move.target.s3 object nullable optional
+POST /api/v1/admin/storage/move/cancel response .move.target.s3.bucket string
+POST /api/v1/admin/storage/move/cancel response .move.target.s3.endpoint string
+POST /api/v1/admin/storage/move/cancel response .move.target.s3.pathStyle boolean
+POST /api/v1/admin/storage/move/cancel response .move.target.s3.prefix string
+POST /api/v1/admin/storage/move/cancel response .move.target.s3.region string
+POST /api/v1/admin/storage/move/cancel response .move.totalBytes number
+POST /api/v1/admin/storage/move/cancel response .move.totalObjects number
+POST /api/v1/admin/storage/move/check request . object
+POST /api/v1/admin/storage/move/check request .acceptHistoryCap boolean
+POST /api/v1/admin/storage/move/check request .target object
+POST /api/v1/admin/storage/move/check request .target.backend string
+POST /api/v1/admin/storage/move/check request .target.s3 object nullable
+POST /api/v1/admin/storage/move/check request .target.s3.accessKey string
+POST /api/v1/admin/storage/move/check request .target.s3.bucket string
+POST /api/v1/admin/storage/move/check request .target.s3.endpoint string
+POST /api/v1/admin/storage/move/check request .target.s3.pathStyle boolean
+POST /api/v1/admin/storage/move/check request .target.s3.prefix string
+POST /api/v1/admin/storage/move/check request .target.s3.region string
+POST /api/v1/admin/storage/move/check request .target.s3.secretKey string
+POST /api/v1/admin/storage/move/check response . object
+POST /api/v1/admin/storage/move/check response .estimate object
+POST /api/v1/admin/storage/move/check response .estimate.bytes number
+POST /api/v1/admin/storage/move/check response .estimate.bytesPerSec number nullable optional
+POST /api/v1/admin/storage/move/check response .estimate.freeBytes number nullable optional
+POST /api/v1/admin/storage/move/check response .estimate.needBytes number nullable optional
+POST /api/v1/admin/storage/move/check response .estimate.objects number
+POST /api/v1/admin/storage/move/check response .estimate.seconds number nullable optional
+POST /api/v1/admin/storage/move/check response .findings array
+POST /api/v1/admin/storage/move/check response .findings[] object
+POST /api/v1/admin/storage/move/check response .findings[].id string
+POST /api/v1/admin/storage/move/check response .findings[].params object optional
+POST /api/v1/admin/storage/move/check response .findings[].params.* any
+POST /api/v1/admin/storage/move/check response .findings[].reason string optional
+POST /api/v1/admin/storage/move/check response .findings[].status string
+POST /api/v1/admin/storage/move/check response .historyCap object nullable optional
+POST /api/v1/admin/storage/move/check response .historyCap.from number
+POST /api/v1/admin/storage/move/check response .historyCap.prunedBytes number
+POST /api/v1/admin/storage/move/check response .historyCap.to number
+POST /api/v1/admin/storage/move/check response .lastBackupAt string optional
+POST /api/v1/admin/storage/move/check response .orphans number nullable optional
+POST /api/v1/admin/storage/move/check response .refusal string
+POST /api/v1/admin/storage/move/check response .tooLarge object nullable optional
+POST /api/v1/admin/storage/move/check response .tooLarge.name string
+POST /api/v1/admin/storage/move/check response .tooLarge.size number
+POST /api/v1/admin/storage/move/pause response . object
+POST /api/v1/admin/storage/move/pause response .move object nullable
+POST /api/v1/admin/storage/move/pause response .move.bytesPerSec number nullable optional
+POST /api/v1/admin/storage/move/pause response .move.doneBytes number
+POST /api/v1/admin/storage/move/pause response .move.doneObjects number
+POST /api/v1/admin/storage/move/pause response .move.endedAt string optional
+POST /api/v1/admin/storage/move/pause response .move.id number
+POST /api/v1/admin/storage/move/pause response .move.problems number
+POST /api/v1/admin/storage/move/pause response .move.problemsAccepted number
+POST /api/v1/admin/storage/move/pause response .move.reason string
+POST /api/v1/admin/storage/move/pause response .move.reasonName string optional
+POST /api/v1/admin/storage/move/pause response .move.secondsLeft number nullable optional
+POST /api/v1/admin/storage/move/pause response .move.source object
+POST /api/v1/admin/storage/move/pause response .move.source.backend string
+POST /api/v1/admin/storage/move/pause response .move.source.s3 object nullable optional
+POST /api/v1/admin/storage/move/pause response .move.source.s3.bucket string
+POST /api/v1/admin/storage/move/pause response .move.source.s3.endpoint string
+POST /api/v1/admin/storage/move/pause response .move.source.s3.pathStyle boolean
+POST /api/v1/admin/storage/move/pause response .move.source.s3.prefix string
+POST /api/v1/admin/storage/move/pause response .move.source.s3.region string
+POST /api/v1/admin/storage/move/pause response .move.startedAt string
+POST /api/v1/admin/storage/move/pause response .move.state string
+POST /api/v1/admin/storage/move/pause response .move.switchedAt string optional
+POST /api/v1/admin/storage/move/pause response .move.target object
+POST /api/v1/admin/storage/move/pause response .move.target.backend string
+POST /api/v1/admin/storage/move/pause response .move.target.s3 object nullable optional
+POST /api/v1/admin/storage/move/pause response .move.target.s3.bucket string
+POST /api/v1/admin/storage/move/pause response .move.target.s3.endpoint string
+POST /api/v1/admin/storage/move/pause response .move.target.s3.pathStyle boolean
+POST /api/v1/admin/storage/move/pause response .move.target.s3.prefix string
+POST /api/v1/admin/storage/move/pause response .move.target.s3.region string
+POST /api/v1/admin/storage/move/pause response .move.totalBytes number
+POST /api/v1/admin/storage/move/pause response .move.totalObjects number
+POST /api/v1/admin/storage/move/resume response . object
+POST /api/v1/admin/storage/move/resume response .move object nullable
+POST /api/v1/admin/storage/move/resume response .move.bytesPerSec number nullable optional
+POST /api/v1/admin/storage/move/resume response .move.doneBytes number
+POST /api/v1/admin/storage/move/resume response .move.doneObjects number
+POST /api/v1/admin/storage/move/resume response .move.endedAt string optional
+POST /api/v1/admin/storage/move/resume response .move.id number
+POST /api/v1/admin/storage/move/resume response .move.problems number
+POST /api/v1/admin/storage/move/resume response .move.problemsAccepted number
+POST /api/v1/admin/storage/move/resume response .move.reason string
+POST /api/v1/admin/storage/move/resume response .move.reasonName string optional
+POST /api/v1/admin/storage/move/resume response .move.secondsLeft number nullable optional
+POST /api/v1/admin/storage/move/resume response .move.source object
+POST /api/v1/admin/storage/move/resume response .move.source.backend string
+POST /api/v1/admin/storage/move/resume response .move.source.s3 object nullable optional
+POST /api/v1/admin/storage/move/resume response .move.source.s3.bucket string
+POST /api/v1/admin/storage/move/resume response .move.source.s3.endpoint string
+POST /api/v1/admin/storage/move/resume response .move.source.s3.pathStyle boolean
+POST /api/v1/admin/storage/move/resume response .move.source.s3.prefix string
+POST /api/v1/admin/storage/move/resume response .move.source.s3.region string
+POST /api/v1/admin/storage/move/resume response .move.startedAt string
+POST /api/v1/admin/storage/move/resume response .move.state string
+POST /api/v1/admin/storage/move/resume response .move.switchedAt string optional
+POST /api/v1/admin/storage/move/resume response .move.target object
+POST /api/v1/admin/storage/move/resume response .move.target.backend string
+POST /api/v1/admin/storage/move/resume response .move.target.s3 object nullable optional
+POST /api/v1/admin/storage/move/resume response .move.target.s3.bucket string
+POST /api/v1/admin/storage/move/resume response .move.target.s3.endpoint string
+POST /api/v1/admin/storage/move/resume response .move.target.s3.pathStyle boolean
+POST /api/v1/admin/storage/move/resume response .move.target.s3.prefix string
+POST /api/v1/admin/storage/move/resume response .move.target.s3.region string
+POST /api/v1/admin/storage/move/resume response .move.totalBytes number
+POST /api/v1/admin/storage/move/resume response .move.totalObjects number
+POST /api/v1/admin/storage/move/retry response . object
+POST /api/v1/admin/storage/move/retry response .move object nullable
+POST /api/v1/admin/storage/move/retry response .move.bytesPerSec number nullable optional
+POST /api/v1/admin/storage/move/retry response .move.doneBytes number
+POST /api/v1/admin/storage/move/retry response .move.doneObjects number
+POST /api/v1/admin/storage/move/retry response .move.endedAt string optional
+POST /api/v1/admin/storage/move/retry response .move.id number
+POST /api/v1/admin/storage/move/retry response .move.problems number
+POST /api/v1/admin/storage/move/retry response .move.problemsAccepted number
+POST /api/v1/admin/storage/move/retry response .move.reason string
+POST /api/v1/admin/storage/move/retry response .move.reasonName string optional
+POST /api/v1/admin/storage/move/retry response .move.secondsLeft number nullable optional
+POST /api/v1/admin/storage/move/retry response .move.source object
+POST /api/v1/admin/storage/move/retry response .move.source.backend string
+POST /api/v1/admin/storage/move/retry response .move.source.s3 object nullable optional
+POST /api/v1/admin/storage/move/retry response .move.source.s3.bucket string
+POST /api/v1/admin/storage/move/retry response .move.source.s3.endpoint string
+POST /api/v1/admin/storage/move/retry response .move.source.s3.pathStyle boolean
+POST /api/v1/admin/storage/move/retry response .move.source.s3.prefix string
+POST /api/v1/admin/storage/move/retry response .move.source.s3.region string
+POST /api/v1/admin/storage/move/retry response .move.startedAt string
+POST /api/v1/admin/storage/move/retry response .move.state string
+POST /api/v1/admin/storage/move/retry response .move.switchedAt string optional
+POST /api/v1/admin/storage/move/retry response .move.target object
+POST /api/v1/admin/storage/move/retry response .move.target.backend string
+POST /api/v1/admin/storage/move/retry response .move.target.s3 object nullable optional
+POST /api/v1/admin/storage/move/retry response .move.target.s3.bucket string
+POST /api/v1/admin/storage/move/retry response .move.target.s3.endpoint string
+POST /api/v1/admin/storage/move/retry response .move.target.s3.pathStyle boolean
+POST /api/v1/admin/storage/move/retry response .move.target.s3.prefix string
+POST /api/v1/admin/storage/move/retry response .move.target.s3.region string
+POST /api/v1/admin/storage/move/retry response .move.totalBytes number
+POST /api/v1/admin/storage/move/retry response .move.totalObjects number
+POST /api/v1/admin/storage/old/erase request . object
+POST /api/v1/admin/storage/old/erase request .confirm boolean
+POST /api/v1/admin/storage/old/erase response . object
+POST /api/v1/admin/storage/old/erase response .move object nullable
+POST /api/v1/admin/storage/old/erase response .move.bytesPerSec number nullable optional
+POST /api/v1/admin/storage/old/erase response .move.doneBytes number
+POST /api/v1/admin/storage/old/erase response .move.doneObjects number
+POST /api/v1/admin/storage/old/erase response .move.endedAt string optional
+POST /api/v1/admin/storage/old/erase response .move.id number
+POST /api/v1/admin/storage/old/erase response .move.problems number
+POST /api/v1/admin/storage/old/erase response .move.problemsAccepted number
+POST /api/v1/admin/storage/old/erase response .move.reason string
+POST /api/v1/admin/storage/old/erase response .move.reasonName string optional
+POST /api/v1/admin/storage/old/erase response .move.secondsLeft number nullable optional
+POST /api/v1/admin/storage/old/erase response .move.source object
+POST /api/v1/admin/storage/old/erase response .move.source.backend string
+POST /api/v1/admin/storage/old/erase response .move.source.s3 object nullable optional
+POST /api/v1/admin/storage/old/erase response .move.source.s3.bucket string
+POST /api/v1/admin/storage/old/erase response .move.source.s3.endpoint string
+POST /api/v1/admin/storage/old/erase response .move.source.s3.pathStyle boolean
+POST /api/v1/admin/storage/old/erase response .move.source.s3.prefix string
+POST /api/v1/admin/storage/old/erase response .move.source.s3.region string
+POST /api/v1/admin/storage/old/erase response .move.startedAt string
+POST /api/v1/admin/storage/old/erase response .move.state string
+POST /api/v1/admin/storage/old/erase response .move.switchedAt string optional
+POST /api/v1/admin/storage/old/erase response .move.target object
+POST /api/v1/admin/storage/old/erase response .move.target.backend string
+POST /api/v1/admin/storage/old/erase response .move.target.s3 object nullable optional
+POST /api/v1/admin/storage/old/erase response .move.target.s3.bucket string
+POST /api/v1/admin/storage/old/erase response .move.target.s3.endpoint string
+POST /api/v1/admin/storage/old/erase response .move.target.s3.pathStyle boolean
+POST /api/v1/admin/storage/old/erase response .move.target.s3.prefix string
+POST /api/v1/admin/storage/old/erase response .move.target.s3.region string
+POST /api/v1/admin/storage/old/erase response .move.totalBytes number
+POST /api/v1/admin/storage/old/erase response .move.totalObjects number
+POST /api/v1/admin/storage/old/forget request . object
+POST /api/v1/admin/storage/old/forget request .confirm boolean
+POST /api/v1/admin/storage/old/forget response . object
+POST /api/v1/admin/storage/old/forget response .move object nullable
+POST /api/v1/admin/storage/old/forget response .move.bytesPerSec number nullable optional
+POST /api/v1/admin/storage/old/forget response .move.doneBytes number
+POST /api/v1/admin/storage/old/forget response .move.doneObjects number
+POST /api/v1/admin/storage/old/forget response .move.endedAt string optional
+POST /api/v1/admin/storage/old/forget response .move.id number
+POST /api/v1/admin/storage/old/forget response .move.problems number
+POST /api/v1/admin/storage/old/forget response .move.problemsAccepted number
+POST /api/v1/admin/storage/old/forget response .move.reason string
+POST /api/v1/admin/storage/old/forget response .move.reasonName string optional
+POST /api/v1/admin/storage/old/forget response .move.secondsLeft number nullable optional
+POST /api/v1/admin/storage/old/forget response .move.source object
+POST /api/v1/admin/storage/old/forget response .move.source.backend string
+POST /api/v1/admin/storage/old/forget response .move.source.s3 object nullable optional
+POST /api/v1/admin/storage/old/forget response .move.source.s3.bucket string
+POST /api/v1/admin/storage/old/forget response .move.source.s3.endpoint string
+POST /api/v1/admin/storage/old/forget response .move.source.s3.pathStyle boolean
+POST /api/v1/admin/storage/old/forget response .move.source.s3.prefix string
+POST /api/v1/admin/storage/old/forget response .move.source.s3.region string
+POST /api/v1/admin/storage/old/forget response .move.startedAt string
+POST /api/v1/admin/storage/old/forget response .move.state string
+POST /api/v1/admin/storage/old/forget response .move.switchedAt string optional
+POST /api/v1/admin/storage/old/forget response .move.target object
+POST /api/v1/admin/storage/old/forget response .move.target.backend string
+POST /api/v1/admin/storage/old/forget response .move.target.s3 object nullable optional
+POST /api/v1/admin/storage/old/forget response .move.target.s3.bucket string
+POST /api/v1/admin/storage/old/forget response .move.target.s3.endpoint string
+POST /api/v1/admin/storage/old/forget response .move.target.s3.pathStyle boolean
+POST /api/v1/admin/storage/old/forget response .move.target.s3.prefix string
+POST /api/v1/admin/storage/old/forget response .move.target.s3.region string
+POST /api/v1/admin/storage/old/forget response .move.totalBytes number
+POST /api/v1/admin/storage/old/forget response .move.totalObjects number
+POST /api/v1/admin/storage/old/forget response .old object nullable
+POST /api/v1/admin/storage/old/forget response .old.bytes number
+POST /api/v1/admin/storage/old/forget response .old.erasedObjects number
+POST /api/v1/admin/storage/old/forget response .old.keptSince string
+POST /api/v1/admin/storage/old/forget response .old.objects number
+POST /api/v1/admin/storage/old/forget response .old.remind boolean
+POST /api/v1/admin/storage/old/forget response .old.side object
+POST /api/v1/admin/storage/old/forget response .old.side.backend string
+POST /api/v1/admin/storage/old/forget response .old.side.s3 object nullable optional
+POST /api/v1/admin/storage/old/forget response .old.side.s3.bucket string
+POST /api/v1/admin/storage/old/forget response .old.side.s3.endpoint string
+POST /api/v1/admin/storage/old/forget response .old.side.s3.pathStyle boolean
+POST /api/v1/admin/storage/old/forget response .old.side.s3.prefix string
+POST /api/v1/admin/storage/old/forget response .old.side.s3.region string
+POST /api/v1/admin/storage/old/remind-later response . object
+POST /api/v1/admin/storage/old/remind-later response .old object nullable
+POST /api/v1/admin/storage/old/remind-later response .old.bytes number
+POST /api/v1/admin/storage/old/remind-later response .old.erasedObjects number
+POST /api/v1/admin/storage/old/remind-later response .old.keptSince string
+POST /api/v1/admin/storage/old/remind-later response .old.objects number
+POST /api/v1/admin/storage/old/remind-later response .old.remind boolean
+POST /api/v1/admin/storage/old/remind-later response .old.side object
+POST /api/v1/admin/storage/old/remind-later response .old.side.backend string
+POST /api/v1/admin/storage/old/remind-later response .old.side.s3 object nullable optional
+POST /api/v1/admin/storage/old/remind-later response .old.side.s3.bucket string
+POST /api/v1/admin/storage/old/remind-later response .old.side.s3.endpoint string
+POST /api/v1/admin/storage/old/remind-later response .old.side.s3.pathStyle boolean
+POST /api/v1/admin/storage/old/remind-later response .old.side.s3.prefix string
+POST /api/v1/admin/storage/old/remind-later response .old.side.s3.region string
 POST /api/v1/admin/storage/vault/reset request . object
 POST /api/v1/admin/storage/vault/reset request .confirm boolean
 POST /api/v1/admin/storage/vault/reset request .fingerprint string
@@ -2241,6 +2701,52 @@ POST /api/v1/admin/storage/vault/reset response .mounts[].scan.startedAt string(
 POST /api/v1/admin/storage/vault/reset response .mounts[].scan.state string
 POST /api/v1/admin/storage/vault/reset response .mounts[].scan.watch string
 POST /api/v1/admin/storage/vault/reset response .mounts[].showHidden boolean
+POST /api/v1/admin/storage/vault/reset response .move object nullable
+POST /api/v1/admin/storage/vault/reset response .move.bytesPerSec number nullable optional
+POST /api/v1/admin/storage/vault/reset response .move.doneBytes number
+POST /api/v1/admin/storage/vault/reset response .move.doneObjects number
+POST /api/v1/admin/storage/vault/reset response .move.endedAt string optional
+POST /api/v1/admin/storage/vault/reset response .move.id number
+POST /api/v1/admin/storage/vault/reset response .move.problems number
+POST /api/v1/admin/storage/vault/reset response .move.problemsAccepted number
+POST /api/v1/admin/storage/vault/reset response .move.reason string
+POST /api/v1/admin/storage/vault/reset response .move.reasonName string optional
+POST /api/v1/admin/storage/vault/reset response .move.secondsLeft number nullable optional
+POST /api/v1/admin/storage/vault/reset response .move.source object
+POST /api/v1/admin/storage/vault/reset response .move.source.backend string
+POST /api/v1/admin/storage/vault/reset response .move.source.s3 object nullable optional
+POST /api/v1/admin/storage/vault/reset response .move.source.s3.bucket string
+POST /api/v1/admin/storage/vault/reset response .move.source.s3.endpoint string
+POST /api/v1/admin/storage/vault/reset response .move.source.s3.pathStyle boolean
+POST /api/v1/admin/storage/vault/reset response .move.source.s3.prefix string
+POST /api/v1/admin/storage/vault/reset response .move.source.s3.region string
+POST /api/v1/admin/storage/vault/reset response .move.startedAt string
+POST /api/v1/admin/storage/vault/reset response .move.state string
+POST /api/v1/admin/storage/vault/reset response .move.switchedAt string optional
+POST /api/v1/admin/storage/vault/reset response .move.target object
+POST /api/v1/admin/storage/vault/reset response .move.target.backend string
+POST /api/v1/admin/storage/vault/reset response .move.target.s3 object nullable optional
+POST /api/v1/admin/storage/vault/reset response .move.target.s3.bucket string
+POST /api/v1/admin/storage/vault/reset response .move.target.s3.endpoint string
+POST /api/v1/admin/storage/vault/reset response .move.target.s3.pathStyle boolean
+POST /api/v1/admin/storage/vault/reset response .move.target.s3.prefix string
+POST /api/v1/admin/storage/vault/reset response .move.target.s3.region string
+POST /api/v1/admin/storage/vault/reset response .move.totalBytes number
+POST /api/v1/admin/storage/vault/reset response .move.totalObjects number
+POST /api/v1/admin/storage/vault/reset response .old object nullable
+POST /api/v1/admin/storage/vault/reset response .old.bytes number
+POST /api/v1/admin/storage/vault/reset response .old.erasedObjects number
+POST /api/v1/admin/storage/vault/reset response .old.keptSince string
+POST /api/v1/admin/storage/vault/reset response .old.objects number
+POST /api/v1/admin/storage/vault/reset response .old.remind boolean
+POST /api/v1/admin/storage/vault/reset response .old.side object
+POST /api/v1/admin/storage/vault/reset response .old.side.backend string
+POST /api/v1/admin/storage/vault/reset response .old.side.s3 object nullable optional
+POST /api/v1/admin/storage/vault/reset response .old.side.s3.bucket string
+POST /api/v1/admin/storage/vault/reset response .old.side.s3.endpoint string
+POST /api/v1/admin/storage/vault/reset response .old.side.s3.pathStyle boolean
+POST /api/v1/admin/storage/vault/reset response .old.side.s3.prefix string
+POST /api/v1/admin/storage/vault/reset response .old.side.s3.region string
 POST /api/v1/admin/storage/vault/reset response .orphanSweep object nullable optional
 POST /api/v1/admin/storage/vault/reset response .orphanSweep.at number
 POST /api/v1/admin/storage/vault/reset response .orphanSweep.deleted number
@@ -2592,12 +3098,14 @@ POST /api/v1/setup/restore request .passphrase string
 POST /api/v1/setup/restore request .source object
 POST /api/v1/setup/restore request .source.folder string nullable
 POST /api/v1/setup/restore request .source.upload string nullable
+POST /api/v1/setup/restore request .storageFallback string nullable
 POST /api/v1/setup/restore/manifest request . object
 POST /api/v1/setup/restore/manifest request .baseUrl string nullable
 POST /api/v1/setup/restore/manifest request .passphrase string
 POST /api/v1/setup/restore/manifest request .source object
 POST /api/v1/setup/restore/manifest request .source.folder string nullable
 POST /api/v1/setup/restore/manifest request .source.upload string nullable
+POST /api/v1/setup/restore/manifest request .storageFallback string nullable
 POST /api/v1/setup/restore/manifest response . object
 POST /api/v1/setup/restore/manifest response .base_url_from_env boolean
 POST /api/v1/setup/restore/manifest response .manifest object
@@ -3015,6 +3523,52 @@ PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].scan.startedAt stri
 PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].scan.state string
 PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].scan.watch string
 PUT /api/v1/admin/storage/s3/keys response .storage.mounts[].showHidden boolean
+PUT /api/v1/admin/storage/s3/keys response .storage.move object nullable
+PUT /api/v1/admin/storage/s3/keys response .storage.move.bytesPerSec number nullable optional
+PUT /api/v1/admin/storage/s3/keys response .storage.move.doneBytes number
+PUT /api/v1/admin/storage/s3/keys response .storage.move.doneObjects number
+PUT /api/v1/admin/storage/s3/keys response .storage.move.endedAt string optional
+PUT /api/v1/admin/storage/s3/keys response .storage.move.id number
+PUT /api/v1/admin/storage/s3/keys response .storage.move.problems number
+PUT /api/v1/admin/storage/s3/keys response .storage.move.problemsAccepted number
+PUT /api/v1/admin/storage/s3/keys response .storage.move.reason string
+PUT /api/v1/admin/storage/s3/keys response .storage.move.reasonName string optional
+PUT /api/v1/admin/storage/s3/keys response .storage.move.secondsLeft number nullable optional
+PUT /api/v1/admin/storage/s3/keys response .storage.move.source object
+PUT /api/v1/admin/storage/s3/keys response .storage.move.source.backend string
+PUT /api/v1/admin/storage/s3/keys response .storage.move.source.s3 object nullable optional
+PUT /api/v1/admin/storage/s3/keys response .storage.move.source.s3.bucket string
+PUT /api/v1/admin/storage/s3/keys response .storage.move.source.s3.endpoint string
+PUT /api/v1/admin/storage/s3/keys response .storage.move.source.s3.pathStyle boolean
+PUT /api/v1/admin/storage/s3/keys response .storage.move.source.s3.prefix string
+PUT /api/v1/admin/storage/s3/keys response .storage.move.source.s3.region string
+PUT /api/v1/admin/storage/s3/keys response .storage.move.startedAt string
+PUT /api/v1/admin/storage/s3/keys response .storage.move.state string
+PUT /api/v1/admin/storage/s3/keys response .storage.move.switchedAt string optional
+PUT /api/v1/admin/storage/s3/keys response .storage.move.target object
+PUT /api/v1/admin/storage/s3/keys response .storage.move.target.backend string
+PUT /api/v1/admin/storage/s3/keys response .storage.move.target.s3 object nullable optional
+PUT /api/v1/admin/storage/s3/keys response .storage.move.target.s3.bucket string
+PUT /api/v1/admin/storage/s3/keys response .storage.move.target.s3.endpoint string
+PUT /api/v1/admin/storage/s3/keys response .storage.move.target.s3.pathStyle boolean
+PUT /api/v1/admin/storage/s3/keys response .storage.move.target.s3.prefix string
+PUT /api/v1/admin/storage/s3/keys response .storage.move.target.s3.region string
+PUT /api/v1/admin/storage/s3/keys response .storage.move.totalBytes number
+PUT /api/v1/admin/storage/s3/keys response .storage.move.totalObjects number
+PUT /api/v1/admin/storage/s3/keys response .storage.old object nullable
+PUT /api/v1/admin/storage/s3/keys response .storage.old.bytes number
+PUT /api/v1/admin/storage/s3/keys response .storage.old.erasedObjects number
+PUT /api/v1/admin/storage/s3/keys response .storage.old.keptSince string
+PUT /api/v1/admin/storage/s3/keys response .storage.old.objects number
+PUT /api/v1/admin/storage/s3/keys response .storage.old.remind boolean
+PUT /api/v1/admin/storage/s3/keys response .storage.old.side object
+PUT /api/v1/admin/storage/s3/keys response .storage.old.side.backend string
+PUT /api/v1/admin/storage/s3/keys response .storage.old.side.s3 object nullable optional
+PUT /api/v1/admin/storage/s3/keys response .storage.old.side.s3.bucket string
+PUT /api/v1/admin/storage/s3/keys response .storage.old.side.s3.endpoint string
+PUT /api/v1/admin/storage/s3/keys response .storage.old.side.s3.pathStyle boolean
+PUT /api/v1/admin/storage/s3/keys response .storage.old.side.s3.prefix string
+PUT /api/v1/admin/storage/s3/keys response .storage.old.side.s3.region string
 PUT /api/v1/admin/storage/s3/keys response .storage.orphanSweep object nullable optional
 PUT /api/v1/admin/storage/s3/keys response .storage.orphanSweep.at number
 PUT /api/v1/admin/storage/s3/keys response .storage.orphanSweep.deleted number
@@ -3122,6 +3676,7 @@ error body .error.conflict.name string
 error body .error.conflict.size number
 error body .error.conflicts array optional
 error body .error.conflicts[] custom(api.copyConflictJSON)
+error body .error.details any optional
 error body .error.fields object optional
 error body .error.fields.* string
 error body .error.findings array optional
@@ -3147,6 +3702,7 @@ error conflict_stale
 error copy_too_large
 error cross_site
 error directory_unavailable
+error disk_full
 error export_disabled
 error export_running
 error failed
@@ -3164,6 +3720,7 @@ error invalid
 error invalid_code
 error invalid_credentials
 error invalid_keep
+error invalid_request
 error invalid_schedule
 error last_admin
 error link_disabled
@@ -3180,6 +3737,9 @@ error mount_read_only_fs
 error mount_suspect_empty
 error mount_trash_taken
 error mount_unsafe_fs
+error move_bad_state
+error move_history_cap
+error move_problems_changed
 error no_room
 error no_setup
 error not_enabled
@@ -3188,6 +3748,8 @@ error not_implemented
 error not_local
 error offsite_off
 error offsite_running
+error old_is_current
+error old_unreachable
 error passphrase_invalid
 error passphrase_needed
 error passphrase_not_set
@@ -3216,6 +3778,7 @@ error space_offline
 error sso_needs_base_url
 error sso_off
 error storage_changed
+error storage_move_running
 error storage_test_failed
 error storage_unavailable
 error thumbnail_unavailable
@@ -3275,6 +3838,7 @@ map (*Server).publicLink item
 map (*Server).publicLink kind
 map (*Server).publicLink maxFileBytes
 map (*Server).publicLink passwordRequired
+map (*Server).remindOldStorageLater old
 map (*Server).setupMounts mounts
 map (*Server).setupRestoreManifest base_url_from_env
 map (*Server).setupRestoreManifest manifest
@@ -3309,6 +3873,7 @@ map (*Server).writeDownloadStarted upload
 map (*Server).writeImportError error
 map (*Server).writeLinks cursor
 map (*Server).writeLinks links
+map (*Server).writeMoveRow move
 route * /api/v1/addons/{id}/*
 route * /api/v1/public/{token}/upload
 route * /api/v1/public/{token}/upload/*
@@ -3352,10 +3917,13 @@ route GET /api/v1/admin/quotas
 route GET /api/v1/admin/settings
 route GET /api/v1/admin/spaces
 route GET /api/v1/admin/storage
+route GET /api/v1/admin/storage/move
+route GET /api/v1/admin/storage/move/problems
 route GET /api/v1/admin/tokens
 route GET /api/v1/admin/users
 route GET /api/v1/admin/users/{id}/access
 route GET /api/v1/admin/users/{id}/addons
+route GET /api/v1/admin/users/{id}/shares
 route GET /api/v1/auth/2fa
 route GET /api/v1/auth/me
 route GET /api/v1/auth/password-rules
@@ -3437,6 +4005,16 @@ route POST /api/v1/admin/spaces
 route POST /api/v1/admin/spaces/{id}/restore
 route POST /api/v1/admin/storage/mounts
 route POST /api/v1/admin/storage/mounts/{id}/rescan
+route POST /api/v1/admin/storage/move
+route POST /api/v1/admin/storage/move/approve
+route POST /api/v1/admin/storage/move/cancel
+route POST /api/v1/admin/storage/move/check
+route POST /api/v1/admin/storage/move/pause
+route POST /api/v1/admin/storage/move/resume
+route POST /api/v1/admin/storage/move/retry
+route POST /api/v1/admin/storage/old/erase
+route POST /api/v1/admin/storage/old/forget
+route POST /api/v1/admin/storage/old/remind-later
 route POST /api/v1/admin/storage/vault/reset
 route POST /api/v1/admin/users
 route POST /api/v1/auth/2fa/disable

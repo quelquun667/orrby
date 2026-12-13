@@ -29,8 +29,11 @@ import (
 //
 // storage_backend keeps the name setup has written since phase 1 (the API
 // field is storage.backend); "default" is the space name of the secrets
-// (s3.<space>.<field>): one S3 storage per instance in v0.1. Local and S3
-// cannot be switched after setup in v0.1: the files would have to be copied.
+// (s3.<space>.<field>): one S3 storage per instance. Since 1.10.0 the
+// storage can be moved after setup (internal/storagemove): the files are
+// copied, then the switch rewrites storage_backend, storage.s3.* and
+// s3.default.* in one transaction, and the Holder is Set to what Select
+// builds from them. Until that commit, Select reads the source.
 const (
 	SettingKind        = "storage_backend"
 	SettingS3Endpoint  = "storage.s3.endpoint"
@@ -44,6 +47,24 @@ const (
 
 	KindLocal = "local"
 	KindS3    = "s3"
+)
+
+// The old storage a move keeps after its switch, until it is erased or
+// forgotten (1.10.0): its kind and, for S3, where it is, as settings; its
+// keys in the secrets store. The target's keys wait in the store as
+// s3.target.* from the start of a move to its switch.
+const (
+	SettingOldKind        = "storage.old.kind" // KindLocal or KindS3
+	SettingOldS3Endpoint  = "storage.old.s3.endpoint"
+	SettingOldS3Region    = "storage.old.s3.region"
+	SettingOldS3Bucket    = "storage.old.s3.bucket"
+	SettingOldS3Prefix    = "storage.old.s3.prefix"
+	SettingOldS3PathStyle = "storage.old.s3.path_style"
+
+	SecretS3TargetAccessKey = "s3.target.access_key" //nolint:gosec // a secret's name, not a secret
+	SecretS3TargetSecretKey = "s3.target.secret_key" //nolint:gosec // same
+	SecretS3OldAccessKey    = "s3.old.access_key"    //nolint:gosec // same
+	SecretS3OldSecretKey    = "s3.old.secret_key"    //nolint:gosec // same
 )
 
 // ErrUnavailable is wrapped by the errors of a storage that cannot serve now:
@@ -100,11 +121,15 @@ func (u Unavailable) Delete(context.Context, string) error { return u.err() }
 
 // Holder is the storage the API uses: it hands every call to the current
 // storage, which Set replaces without a restart (S3 keys entered again in
-// Administration > Storage, S3 chosen by setup).
+// Administration > Storage, S3 chosen by setup, the switch of a move). Its
+// writes (Put, Adopt, Delete, Copy) pass its gate (gate.go) for the length
+// of the call, so that a move's freeze holds them; its reads (Open, Stat,
+// Current) never wait.
 type Holder struct {
 	mu     sync.RWMutex
 	cur    Storage
 	status Status
+	gate   gate
 }
 
 var (
@@ -131,9 +156,14 @@ func (h *Holder) Current() (Storage, Status) {
 
 func (h *Holder) get() Storage { s, _ := h.Current(); return s }
 
-// Put hands the call to the current storage.
+// Put hands the call to the current storage, through the gate.
 func (h *Holder) Put(ctx context.Context, key string, r io.Reader) (int64, error) {
-	return h.get().Put(ctx, key, r)
+	st, release, err := h.BeginWrite(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer release()
+	return st.Put(ctx, key, r)
 }
 
 // Open hands the call to the current storage.
@@ -146,15 +176,25 @@ func (h *Holder) Stat(ctx context.Context, key string) (Info, error) {
 	return h.get().Stat(ctx, key)
 }
 
-// Delete hands the call to the current storage.
+// Delete hands the call to the current storage, through the gate.
 func (h *Holder) Delete(ctx context.Context, key string) error {
-	return h.get().Delete(ctx, key)
+	st, release, err := h.BeginWrite(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return st.Delete(ctx, key)
 }
 
 // Adopt lets the current storage adopt the file when it can (local), and
-// otherwise copies it with Put (S3; the file stays where it is).
+// otherwise copies it with Put (S3; the file stays where it is); through
+// the gate.
 func (h *Holder) Adopt(ctx context.Context, key, path string) (int64, error) {
-	s := h.get()
+	s, release, err := h.BeginWrite(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer release()
 	if a, ok := s.(Adopter); ok {
 		return a.Adopt(ctx, key, path)
 	}

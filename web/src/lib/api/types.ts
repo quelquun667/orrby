@@ -316,6 +316,14 @@ export type ServerErrorCode =
 	| 'quota_exceeded'
 	| 'disk_full'
 	| 'storage_unavailable'
+	// 1.10.0, the move of the storage.
+	| 'storage_move_running'
+	| 'move_refused'
+	| 'move_history_cap'
+	| 'move_bad_state'
+	| 'move_problems_changed'
+	| 'old_is_current'
+	| 'old_unreachable'
 	| 'space_offline'
 	| 'mount_read_only_fs'
 	| 'mount_unsafe_fs'
@@ -542,6 +550,12 @@ export interface ApiErrorBody {
 		unit?: string;
 		existing?: number;
 		adding?: number;
+		/**
+		 * 1.10, with `move_refused`: `refusal`, the rule of `CanStart` that refused the move, and
+		 * `name`, the file too large with `object_too_large`. 1.9, `owner` with the limits of someone
+		 * else's calendar or list. The server's common path for an error with details.
+		 */
+		details?: { refusal?: StorageMoveRefusal; name?: string; owner?: string };
 	};
 }
 
@@ -1402,10 +1416,138 @@ export interface AdminS3 {
 	secretKeySet: boolean;
 }
 
+/** 1.10.0: moving the managed storage. */
+export type StorageMoveState =
+	| 'copying'
+	| 'paused'
+	| 'catching_up'
+	| 'freezing'
+	| 'awaiting_approval'
+	| 'failed'
+	| 'cancelling'
+	| 'cancelled'
+	| 'switched'
+	| 'old_deleting'
+	| 'old_deleted'
+	| 'old_forgotten';
+
+export type StorageMoveRefusal =
+	| 'storage_unavailable'
+	| 'vault_locked'
+	| 'backup_running'
+	| 'move_running'
+	| 'old_storage_kept'
+	| 'same_storage'
+	| 'prefix_required'
+	| 'prefix_overlap'
+	| 'offsite_overlaps'
+	| 'target_unreachable'
+	| 'target_not_empty'
+	| 'no_space'
+	| 'object_too_large';
+
+export type StorageMoveReason =
+	| ''
+	| 'admin'
+	| 'outage'
+	| 'disk_full'
+	| 'no_space'
+	| 'freeze_timeout'
+	| 'vault_locked'
+	| 'target_refused'
+	| 'target_mismatch'
+	| 'source_refused'
+	| 'erase_failed'
+	| 'current_incomplete'
+	| 'old_in_use';
+
+/** Where a storage is: never a key. */
+export interface StorageSide {
+	backend: StorageBackend;
+	/** S3 only. */
+	s3?: { endpoint: string; region: string; bucket: string; prefix: string; pathStyle: boolean };
+}
+
+export interface StorageMove {
+	id: number;
+	state: StorageMoveState;
+	source: StorageSide;
+	target: StorageSide;
+	startedAt: string;
+	switchedAt?: string;
+	endedAt?: string;
+	totalObjects: number;
+	totalBytes: number;
+	doneObjects: number;
+	doneBytes: number;
+	/** Bytes per second over the last minute; absent until known. */
+	bytesPerSec?: number;
+	/** Seconds left; absent until known. */
+	secondsLeft?: number;
+	reason: StorageMoveReason;
+	/** The object a failure names: its file name when Orrby knows it. */
+	reasonName?: string;
+	problems: number;
+	/** The number approved; 0 before any approval. */
+	problemsAccepted: number;
+}
+
+export interface OldStorage {
+	side: StorageSide;
+	objects: number;
+	bytes: number;
+	keptSince: string;
+	/** Past 30 days (and 30 days after "remind me later"). */
+	remind: boolean;
+	erasedObjects: number;
+}
+
+/** GET /admin/storage/move: the last move (null without any), and the old storage kept. */
+export interface StorageMoveResponse {
+	move: StorageMove | null;
+	old: OldStorage | null;
+}
+
+/** POST /admin/storage/move/check. The keys are never sent back. */
+export interface StorageMoveTarget {
+	target: { backend: StorageBackend; s3?: S3Config };
+}
+
+export interface StorageMoveCheck {
+	refusal: StorageMoveRefusal | '';
+	findings: CheckFinding[];
+	estimate: {
+		objects: number;
+		bytes: number;
+		bytesPerSec?: number;
+		seconds?: number;
+		freeBytes?: number;
+		needBytes?: number;
+	};
+	historyCap?: { from: number; to: number; prunedBytes: number };
+	lastBackupAt?: string;
+	tooLarge?: { name: string; size: number };
+	/** Objects of a target that was this database's erased old storage, which nothing names. */
+	orphans?: number;
+}
+
+/** POST /admin/storage/move. */
+export interface StorageMoveStart extends StorageMoveTarget {
+	acceptHistoryCap: boolean;
+}
+
+export interface StorageMoveProblem {
+	kind: 'source_missing' | 'source_mismatch';
+	/** What holds the object: a file, an old version, a thumbnail, a component's object. */
+	what: 'file' | 'version' | 'thumbnail' | 'addon' | 'unknown';
+	name: string;
+}
+
 /**
- * GET /admin/storage (admins). Local and S3 cannot be switched after setup
- * in v0.1; only the S3 keys can be entered again. Mounted folders join this
- * answer in phase 3bis.
+ * GET /admin/storage (admins). Since 1.10.0 the storage can be moved after
+ * setup (local to S3, S3 to local, S3 to another S3): see `move` and `old`;
+ * the S3 keys can also be entered again. Mounted folders join this answer
+ * in phase 3bis.
  */
 export interface AdminStorage {
 	backend: StorageBackend;
@@ -1421,6 +1563,10 @@ export interface AdminStorage {
 	availableMounts: Mount[];
 	/** The last sweep of the stored objects nothing names; absent until the first, an hour after the start. */
 	orphanSweep?: OrphanSweep;
+	/** 1.10.0: the last move of the storage (null without any). */
+	move: StorageMove | null;
+	/** 1.10.0: the old storage a move keeps until it is erased or forgotten. */
+	old: OldStorage | null;
 }
 
 /** One sweep of the stored objects nothing names (once a day). */
@@ -4876,7 +5022,16 @@ export type AuditAction =
 	| 'backup.archive_download'
 	| 'backup.restore'
 	| 'backup.offsite_settings'
-	| 'backup.offsite_copy';
+	| 'backup.offsite_copy'
+	| 'storage.move_started'
+	| 'storage.move_paused'
+	| 'storage.move_resumed'
+	| 'storage.move_problems_approved'
+	| 'storage.move_cancelled'
+	| 'storage.move_failed'
+	| 'storage.move_switched'
+	| 'storage.old_erased'
+	| 'storage.old_forgotten';
 
 /** The "Kind of action" filter: the part of the action before the dot. */
 /** GET /admin/users/{id}/shares (1.9.0, administrators): what the account shares before it is deleted, the calendars and lists, and the distinct enabled accounts they reach, the account left out. */
@@ -5010,7 +5165,14 @@ export type AuditDetailKey =
 	| 'protection'
 	| 'unprotected'
 	| 'no_passphrase'
-	| 'passphrase_removed';
+	| 'passphrase_removed'
+	| 'from'
+	| 'to'
+	| 'toBucket'
+	| 'by'
+	| 'key'
+	| 'seconds'
+	| 'problems';
 
 export interface AuditResponse {
 	events: AuditEvent[];
@@ -5127,6 +5289,13 @@ export interface AdminOverview {
  *  GET    /admin/storage       adminStorage    (admin only)
  *  PUT    /admin/storage/s3/keys saveS3Keys    (admin only; 409 vault_locked, backend_locked)
  *  POST   /admin/storage/vault/reset resetVault (admin only; 409 vault_changed)
+ *  GET    /admin/storage/move  storageMove     (1.10.0, admin only; the move and the old storage)
+ *  POST   /admin/storage/move/check checkStorageMove (admin only; 422 validation)
+ *  POST   /admin/storage/move  startStorageMove (202, admin only, confirmed; 409 storage_move_running, 422 move_refused)
+ *  POST   /admin/storage/move/{pause,resume,retry} (admin only; 409 move_bad_state)
+ *  POST   /admin/storage/move/{cancel,approve} (admin only, confirmed)
+ *  GET    /admin/storage/move/problems storageMoveProblems (admin only; 100 per page)
+ *  POST   /admin/storage/old/{erase,forget} (admin only, confirmed), /old/remind-later
  *  POST   /admin/storage/mounts addMount       (201, admin only; 422 path, name, access.<i>.*)
  *  PATCH  /admin/storage/mounts/{id} updateMount (admin only)
  *  DELETE /admin/storage/mounts/{id} removeMount (204, admin only; 409 mount_confirm)
@@ -5273,6 +5442,21 @@ export interface Api {
 	adminStorage(): Promise<AdminStorage>;
 	saveS3Keys(request: S3KeysRequest): Promise<S3KeysResponse>;
 	resetVault(request: VaultResetRequest): Promise<AdminStorage>;
+	/** 1.10.0: moving the managed storage (admin only; see `StorageMove`). */
+	storageMove(): Promise<StorageMoveResponse>;
+	checkStorageMove(request: StorageMoveTarget): Promise<StorageMoveCheck>;
+	startStorageMove(request: StorageMoveStart): Promise<{ move: StorageMove }>;
+	pauseStorageMove(): Promise<{ move: StorageMove }>;
+	resumeStorageMove(): Promise<{ move: StorageMove }>;
+	retryStorageMove(): Promise<{ move: StorageMove }>;
+	cancelStorageMove(): Promise<{ move: StorageMove }>;
+	approveStorageMove(problems: number): Promise<{ move: StorageMove }>;
+	storageMoveProblems(
+		cursor?: string
+	): Promise<{ problems: StorageMoveProblem[]; next?: string }>;
+	eraseOldStorage(): Promise<{ move: StorageMove }>;
+	forgetOldStorage(): Promise<StorageMoveResponse>;
+	remindOldStorageLater(): Promise<{ old: OldStorage | null }>;
 	addMount(request: AddMountRequest): Promise<MountResponse>;
 	updateMount(id: number, request: UpdateMountRequest): Promise<MountResponse>;
 	removeMount(id: number, request: RemoveMountRequest): Promise<void>;

@@ -385,6 +385,25 @@ Read the list first: this whole part is written from the code: this page's trial
 
 If the bucket was used by the old server, which may still run, objects that the backup does not name may be in it. **The daily cleanup of unused objects then stays held on the restored server**: the restored database gets new cleanup tokens, and the marker the old one left in the bucket does not match them, so nothing is deleted. The log says `orphan sweep held` with `the storage was last swept by another database`. Orrby deletes nothing until you remove the marker, once you know that no other server uses the bucket and the files added since the backup are not wanted: delete the object `<prefix>00000000-0000-0000-0000-000000000000` of the bucket with the tool you use for it (the same step as at the end of "Roll back" in [Upgrade and roll back](upgrade.md#roll-back)). Until then, only unused objects pile up.
 
+### Restore to the local disk instead
+
+Since 1.10.0, when the bucket an archive names does not answer (or no longer exists), the wizard stops with `The backup's S3 bucket does not answer. Check the network and the rights, then try again.` and offers **Restore to the local disk instead** (through the API, `POST /api/v1/setup/restore` answers `202`, then the restore fails with the code `restore_storage_unreachable`, read by `GET /api/v1/setup/restore`; nothing was put in place). It writes the files of the archive to the disk of the new server, and Orrby then uses the local storage (through the API: `storageFallback` set to `local`, only for the archive of a server that used S3; any other value is refused with `400`). The disk needs room for all the files: the wizard checks it first. The settings and keys of the S3 storage the backup named are not kept. To go back to S3 later, use [Change storage](files.md#change-storage).
+
+### Back up and a change of storage
+
+A server backup and a [change of storage](files.md#change-storage) exclude each other:
+
+- A change of storage is refused while a backup runs (`409`, `backup_running`).
+- A backup (**Administration** > **Backup**, `orrby backup`, the backup of the folder, the off-site copy) is refused from the start of a change until its switch (`409`, `storage_move_running`). The **automatic backup** does not fail: it waits one hour and tries again. After the switch, backups are allowed again, even while the old storage is kept.
+
+Make the backup **before** the change: the window that confirms it says when the last one was made.
+
+An archive made **before** a change and restored **after** it brings back the storage it named: the restored server is on the old storage again, and the files of the archive are written there (to the bucket it names for S3: create it first if it is gone, or use [Restore to the local disk instead](#restore-to-the-local-disk-instead)). An archive made **after** the switch names the new storage.
+
+A restore **forgets the old storage that was kept**, as if you had chosen **Forget the old storage…**: the restored database no longer follows it, and nothing is erased in it. If you want the space back, empty it by hand with the tool of the storage. A change of storage that was open when the archive was made is closed too. An archive made by a version before 1.10.0 is restored as it is.
+
+**Erase the old storage…** and **Forget the old storage…** are described in [Change storage](files.md#change-storage). Erasing is refused while the current storage does not answer, and stops when something was written to the old storage after the switch (`old_in_use`: another installation writes there, for example an archive restored on another server that took this storage for its own, or another application in the same bucket). Erasing also ends such a restored copy: an Orrby restored elsewhere from an archive made before the change keeps using the old storage, and stops working once it is erased. **Forget the old storage…** never touches the old storage.
+
 ### After a restore: the cleanup of unused objects
 
 Once a day, Orrby deletes the stored objects that nothing names any more (first tour one hour after a start). Before it deletes anything it checks the marker object it left in the storage, `00000000-0000-0000-0000-000000000000` (under the prefix, for S3): if the marker is not the one of this database, it deletes nothing (`orphan sweep held` in the log).

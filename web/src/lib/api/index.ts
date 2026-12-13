@@ -1,5 +1,6 @@
 import { createHttpApi } from './client.ts';
 import { createMockApi } from './mock.ts';
+import type { MoveDemo } from './mock-storage.ts';
 import type { Api } from './types.ts';
 
 /** True under `npm run dev:mock`: the UI runs on the in-memory API. */
@@ -9,7 +10,12 @@ export const MOCK_API = import.meta.env.VITE_ORRBY_MOCK_API === '1';
 export const api: Api = MOCK_API
 	? createMockApi({
 			preset: presetFromUrl(),
-			demoStorage: demoStorageFromUrl(),
+			// `&mockMoveFrom=s3` opens a demo that already runs on S3 (a move then goes to the local disk).
+			demoStorage:
+				demoStorageFromUrl() ??
+				(new URLSearchParams(globalThis.location?.search).get('mockMoveFrom') === 's3'
+					? 's3'
+					: undefined),
 			demoMounts: new URLSearchParams(globalThis.location?.search).get('mounts') === 'demo',
 			demoAddons: demoAddonsFromUrl(),
 			demoConfirm: demoConfirmFromUrl(),
@@ -19,6 +25,7 @@ export const api: Api = MOCK_API
 			demoAddress: demoAddressFromUrl(),
 			demoBackup: demoBackupFromUrl(),
 			demoRestore: demoRestoreFromUrl(),
+			demoMove: demoMoveFromUrl(),
 			demoAccess: new URLSearchParams(globalThis.location?.search).get('mock') === 'access'
 		})
 	: createHttpApi();
@@ -54,13 +61,15 @@ function demoBackupFromUrl():
 }
 
 /** `&restore=empty`, `running`, `failed`, `done` or `s3stopped`: the restore at setup (dev:mock only). */
-function demoRestoreFromUrl(): 'empty' | 'running' | 'failed' | 'done' | 's3stopped' | undefined {
+function demoRestoreFromUrl():
+	'empty' | 'running' | 'failed' | 'done' | 's3stopped' | 'storage_unreachable' | undefined {
 	const value = new URLSearchParams(globalThis.location?.search).get('restore');
 	return value === 'empty' ||
 		value === 'running' ||
 		value === 'failed' ||
 		value === 'done' ||
-		value === 's3stopped'
+		value === 's3stopped' ||
+		value === 'storage_unreachable'
 		? value
 		: undefined;
 }
@@ -89,6 +98,21 @@ function demoAddressFromUrl(): 'env' | 'other' | undefined {
 function demoConfirmFromUrl(): 'password' | 'code' | 'sso' | undefined {
 	const value = new URLSearchParams(globalThis.location?.search).get('demo-confirm');
 	return value === 'password' || value === 'code' || value === 'sso' ? value : undefined;
+}
+
+/** `&mockMove=none`, `copying`, `paused_outage`, `awaiting_approval`, `failed`, `switched`, `remind` or `old_deleting`: Administration > Storage in each state of a storage move (dev:mock only). */
+function demoMoveFromUrl(): MoveDemo | undefined {
+	const value = new URLSearchParams(globalThis.location?.search).get('mockMove');
+	return value === 'none' ||
+		value === 'copying' ||
+		value === 'paused_outage' ||
+		value === 'awaiting_approval' ||
+		value === 'failed' ||
+		value === 'switched' ||
+		value === 'remind' ||
+		value === 'old_deleting'
+		? value
+		: undefined;
 }
 
 /** `&storage=s3`, `s3-locked` or `s3-down` sets the demo up on S3 (dev:mock only). */

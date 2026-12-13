@@ -37,6 +37,9 @@ type errorDetail struct {
 	Conflicts []copyConflictJSON `json:"conflicts,omitempty"`
 	// Limit is the most a request may ask, with copy_too_large.
 	Limit int `json:"limit,omitempty"`
+	// Details is the common path of an error with details (apiError.details):
+	// details.refusal and details.name with move_refused.
+	Details any `json:"details,omitempty"`
 }
 
 // maxBodyBytes caps JSON request bodies.

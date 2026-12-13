@@ -306,6 +306,10 @@
 		<OfflineBanner />
 		<StaleBanner />
 		<AddressBanner />
+		<!-- For administrators only, and not needed for the first screen: its code and the texts of the storage move are fetched once the page is drawn (see Deferred). -->
+		{#if session.user?.isAdmin === true}
+			<Deferred load={() => import('#lib/components/storage/move/MoveBanner.svelte')} />
+		{/if}
 		<PasswordNotice />
 		<main bind:this={pageArea} class="flex min-h-0 flex-1">
 			<!-- One explorer for all its routes, handed over by their chunks: from a folder to another, or back, the page stays and only its rows change (#199). Nothing until an explorer route was loaded; it draws nothing on the other routes. -->

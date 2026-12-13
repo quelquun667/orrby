@@ -110,6 +110,8 @@ describe('keyState', () => {
 		s3: { ...s3, accessKeySet: set, secretKeySet: set },
 		mounts: [],
 		availableMounts: [],
+		move: null,
+		old: null,
 		vault: {
 			locked,
 			reason: locked ? 'missing' : '',

@@ -318,15 +318,27 @@
 		await loadSummary(passphrase);
 	}
 
+	/**
+	 * 1.10: the archive's S3 bucket does not answer (`restore_storage_unreachable`):
+	 * the person may restore the files to this machine's disk instead; the next
+	 * restore then carries `storageFallback: 'local'`.
+	 */
+	let fallback = $state(false);
+	let problemCode = $state('');
+
 	async function start() {
 		if (!pick) return;
 		busy = true;
 		problem = null;
+		problemCode = '';
 		try {
 			const request = {
 				source: sourceOf(pick),
 				passphrase,
-				...restoreBaseUrl(address, addressPick)
+				...restoreBaseUrl(address, addressPick),
+				...(fallback && summary?.manifest.storage.kind === 's3'
+					? { storageFallback: 'local' as const }
+					: {})
 			};
 			await run((code) => api.serverBackup.restoreStart(code, request));
 			// The passphrase has done its work: it is not kept.
@@ -346,12 +358,20 @@
 					error.code !== 'setup_done'
 				) {
 					problem = restoreErrorText(error.code);
+					problemCode = error.code;
 				}
 			} else problem = m.restore_err_generic();
 		} finally {
 			busy = false;
 		}
 	}
+
+	/** True when the failure is the archive's bucket and the archive says its files were on S3. */
+	const canFallBack = $derived(
+		summary?.manifest.storage.kind === 's3' &&
+			(problemCode === 'restore_storage_unreachable' ||
+				job?.error?.code === 'restore_storage_unreachable')
+	);
 
 	/* ---- The job ---- */
 
@@ -852,6 +872,29 @@
 				<span>{problem}</span>
 			</p>
 		{/if}
+		{#if canFallBack && problemCode === 'restore_storage_unreachable'}
+			<div class="mt-3 flex flex-col items-start gap-2 text-sm" data-restore-fallback-box>
+				<p>{m.restore_fallback_text()}</p>
+				<Button
+					type="button"
+					variant="secondary"
+					onclick={() => {
+						fallback = true;
+						problem = null;
+						problemCode = '';
+						confirmOpen = true;
+					}}
+					data-restore-fallback
+				>
+					{m.restore_fallback_local()}
+				</Button>
+			</div>
+		{/if}
+		{#if fallback}
+			<p class="mt-3 rounded-lg bg-secondary p-3 text-sm" data-restore-fallback-note>
+				{m.restore_summary_storage_local()}
+			</p>
+		{/if}
 		<div class="mt-8 flex items-center justify-between gap-3">
 			<Button
 				type="button"
@@ -916,6 +959,23 @@
 				<span>{restoreErrorText(job?.error?.code ?? '')}</span>
 			</p>
 			<p class="text-muted-foreground">{m.restore_failed_text()}</p>
+			{#if canFallBack && job?.error?.code === 'restore_storage_unreachable'}
+				<div class="flex flex-col items-start gap-2 text-sm">
+					<p>{m.restore_fallback_text()}</p>
+					<Button
+						type="button"
+						variant="secondary"
+						onclick={() => {
+							fallback = true;
+							job = null;
+							go(openArchive && summary ? 'summary' : 'passphrase');
+						}}
+						data-restore-fallback
+					>
+						{m.restore_fallback_local()}
+					</Button>
+				</div>
+			{/if}
 			<div class="mt-4 flex items-center justify-between gap-3">
 				<Button type="button" variant="ghost" onclick={onback}>
 					{m.restore_failed_back()}

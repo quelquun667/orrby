@@ -103,6 +103,78 @@ func (c S3Config) Validate() map[string]string {
 	return fields
 }
 
+// ValidateNew is Validate for a config typed now (a backup copy's bucket):
+// the prefix also holds no control character and no "." or ".." segment.
+// Validate alone stays the rule for a config saved before 1.10.0, which
+// must keep working (owner's decision, 2026-12-13).
+func (c S3Config) ValidateNew() map[string]string {
+	fields := c.Validate()
+	if _, bad := fields["prefix"]; !bad && !cleanPrefix(c.Prefix) {
+		fields["prefix"] = fieldInvalid
+	}
+	return fields
+}
+
+// ValidateNewStorage is ValidateNew for the bucket that keeps the files (the
+// setup's storage, a move's target): no segment of the prefix may be
+// "thumbs" or shaped like a UUID either. Under such a prefix our objects
+// would be keys of an installation living one level up ("x/thumbs/<UUID>"
+// is a thumbnail for the one under "x/"), and its sweep would delete them
+// as its orphans; and the other way round.
+func (c S3Config) ValidateNewStorage() map[string]string {
+	fields := c.ValidateNew()
+	if _, bad := fields["prefix"]; !bad && reservedPrefix(c.Prefix) {
+		fields["prefix"] = fieldInvalid
+	}
+	return fields
+}
+
+// cleanPrefix reports a normalized prefix without control characters and
+// without "." or ".." segments: S3 takes them as they are, and the page
+// shows the prefix to an administrator who reads it back.
+func cleanPrefix(prefix string) bool {
+	if strings.ContainsFunc(prefix, unicode.IsControl) {
+		return false
+	}
+	for _, seg := range strings.Split(strings.TrimSuffix(prefix, "/"), "/") {
+		if seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// uuidSegment is a segment shaped like an object key's UUID, in any case.
+var uuidSegment = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// reservedPrefix reports a prefix with a segment an object key may hold:
+// "thumbs", or a UUID (the sweep's marker is one too).
+func reservedPrefix(prefix string) bool {
+	for _, seg := range strings.Split(strings.TrimSuffix(prefix, "/"), "/") {
+		if strings.EqualFold(seg, "thumbs") || uuidSegment.MatchString(seg) {
+			return true
+		}
+	}
+	return false
+}
+
+// ParentPrefixes lists the prefixes above a normalized prefix, nearest
+// first, down to the root of the bucket (""): "a/b/" gives "a/" and "".
+func ParentPrefixes(prefix string) []string {
+	var out []string
+	p := strings.TrimSuffix(prefix, "/")
+	for p != "" {
+		i := strings.LastIndexByte(p, '/')
+		if i < 0 {
+			out = append(out, "")
+			break
+		}
+		p = p[:i]
+		out = append(out, p+"/")
+	}
+	return out
+}
+
 // The S3 storage itself (NewS3, its methods, AbortStale) is in s3store.go,
 // TestS3's steps in s3check.go, the error reasons in s3errors.go.
 

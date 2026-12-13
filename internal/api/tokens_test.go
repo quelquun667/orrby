@@ -259,9 +259,37 @@ func TestTokenRefusedRoutes(t *testing.T) {
 		{http.MethodGet, "/api/v1/addons/reminders/lists/88/shares/preview"},
 		{http.MethodGet, "/api/v1/addons/calendar/calendars/123/Shares"},
 		{http.MethodGet, "/api/v1/addons/calendar/calendars/123//export"},
+		// 1.10.0: the move of the storage and its old storage.
+		{http.MethodGet, "/api/v1/admin/storage/move"},
+		{http.MethodPost, "/api/v1/admin/storage/move"},
+		{http.MethodPost, "/api/v1/admin/storage/move/check"},
+		{http.MethodPost, "/api/v1/admin/storage/move/cancel"},
+		{http.MethodGet, "/api/v1/admin/storage/move/problems?cursor=x"},
+		{http.MethodPost, "/api/v1/admin/storage/old/erase"},
+		{http.MethodPost, "/api/v1/admin/storage/old/forget"},
+		{http.MethodPost, "/api/v1/admin/storage/Old/Erase"},
 	}
 	for _, c := range cases {
 		wantError(t, e.do(c.method, c.path, map[string]any{}, bearer(tok.Secret)), http.StatusForbidden, "token_not_allowed")
+	}
+	// The move's routes are refused by their own rule, not only by the
+	// /admin area: the rule holds whatever becomes of the area.
+	for _, p := range []string{"/admin/storage/move", "/admin/storage/move/approve", "/admin/storage/old",
+		"/admin/storage/old/remind-later"} {
+		named := false
+		for _, route := range tokenRefusedRoutes {
+			named = named || route.path.MatchString(p)
+		}
+		if !named {
+			t.Errorf("%s is not named by tokenRefusedRoutes", p)
+		}
+	}
+	for _, p := range []string{"/admin/storage", "/admin/storage/moves", "/admin/storage/s3/keys"} {
+		for _, route := range tokenRefusedRoutes {
+			if route.path.MatchString(p) {
+				t.Errorf("%s is named by the move's rule %s", p, route.path)
+			}
+		}
 	}
 	// The other routes of a calendar or a list stay open to a token.
 	for _, p := range []string{"/addons/calendar/calendars", "/addons/calendar/calendars/123", "/addons/calendar/calendars/123/view",

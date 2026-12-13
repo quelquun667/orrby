@@ -10,6 +10,18 @@ published.
 
 ## [Unreleased]
 
+### Added
+
+- Change the storage after setup, from the local disk to S3, back, or to another S3, while Orrby keeps running (Administration > Storage). A new S3 storage needs a folder in the bucket. Writes wait at the switch, usually a few seconds; reads never wait. The old storage is kept until you erase it or forget it ([Change storage](docs/files.md#change-storage)).
+- `orrby storage status` and `orrby storage cancel`.
+- The band shown to administrators asks the server once when the app opens, then every minute only while a change of storage is open or the reminder of the old storage is due. A change started from another browser shows at the next load of the page.
+
+### Changed
+
+- A backup and a change of storage exclude each other; the automatic backup waits an hour.
+- A restore can put an S3 backup's files on the local disk when its bucket does not answer, and it forgets any old storage that was kept.
+- This version migrates: schema 41 to 42, with a copy of the database first ([Upgrade](docs/upgrade.md#from-190-to-1100)).
+
 ## [1.9.0] - 2026-12-13
 
 Several calendars and lists of reminders for each person, shared with others

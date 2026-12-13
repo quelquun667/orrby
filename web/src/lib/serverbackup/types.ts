@@ -359,6 +359,12 @@ export interface RestoreRequest {
 	 * when it is not an address; ignored when ORRBY_BASE_URL is set.
 	 */
 	baseUrl?: string;
+	/**
+	 * POST /setup/restore only (1.10): `local` restores the files to this
+	 * machine's disk when the archive's S3 bucket does not answer. Only for
+	 * an archive that says `storage.kind = "s3"` (400 otherwise).
+	 */
+	storageFallback?: 'local';
 }
 
 export interface BackupStorageInfo {

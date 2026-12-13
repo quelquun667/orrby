@@ -42,6 +42,10 @@ import type {
 	RecentFile,
 	StorageAge,
 	AdminStorage,
+	StorageMove,
+	StorageMoveCheck,
+	StorageMoveStart,
+	StorageMoveTarget,
 	Api,
 	CopyRequest,
 	CopyResponse,
@@ -214,6 +218,8 @@ export interface MockOptions {
 	demoBackup?: BackupDemo;
 	/** 1.4: the restore at setup, `&restore=` (serverbackup/mock.ts). */
 	demoRestore?: RestoreDemo;
+	/** 1.10.0: the state of the storage move the page opens in, `&mockMove=` (mock-storage.ts). */
+	demoMove?: store.MoveDemo;
 	/**
 	 * Node ids hidden from the signed-in person by an access entry, for the
 	 * version history routes only (the mock has no access entries): what hangs
@@ -603,6 +609,51 @@ export function createMockApi(options: MockOptions = {}): Api {
 		return user;
 	}
 
+	/**
+	 * The state for a call about the storage move: the demo's move is put the
+	 * first time, and a move started from the page follows the clock.
+	 */
+	let moveSeeded = false;
+	function readMove(): State {
+		const state = read();
+		adminUser(state);
+		let changed = false;
+		if (!moveSeeded && options.demoMove) {
+			moveSeeded = true;
+			store.seedMove(state.storage, options.demoMove, now());
+			changed = true;
+		}
+		changed = store.advanceMove(state.storage, now()) || changed;
+		changed = store.advanceErase(state.storage, now()) || changed;
+		if (changed) write(state);
+		return state;
+	}
+
+	function moveRefused(state: State, request: StorageMoveTarget): StorageMoveCheck {
+		const fields: FieldErrors = {};
+		const target = request.target;
+		if (target.backend === 's3') {
+			for (const [key, code] of Object.entries(s3Fields(target.s3))) {
+				fields[`target.${key}`] = code;
+			}
+			if (!(target.s3?.prefix ?? '').replace(/^\/+|\/+$/g, '').trim()) {
+				fields['target.s3.prefix'] = 'required';
+			}
+		} else if (target.backend !== 'local') fields['target.backend'] = 'invalid';
+		if (Object.keys(fields).length > 0) throw validation(fields);
+		return store.moveCheck(state.storage, request, now());
+	}
+
+	/** An action on the move: refused with 409 `move_bad_state` when the move is not in the right state. */
+	function moveAct(action: Parameters<typeof store.moveAction>[1]): { move: StorageMove } {
+		const state = readMove();
+		if (!store.moveAction(state.storage, action, now()) || !state.storage.moving?.move) {
+			throw new ApiError(409, 'move_bad_state', 'The move is not in that state');
+		}
+		write(state);
+		return { move: state.storage.moving.move };
+	}
+
 	function newUser(
 		state: State,
 		fields: Partial<StoredUser> & { username: string; password: string }
@@ -989,8 +1040,7 @@ export function createMockApi(options: MockOptions = {}): Api {
 
 		async adminStorage() {
 			await delay();
-			const state = read();
-			adminUser(state);
+			const state = readMove();
 			return withMounts(state, store.adminStorage(state.storage));
 		},
 
@@ -1035,6 +1085,104 @@ export function createMockApi(options: MockOptions = {}): Api {
 			store.resetVault(state.storage);
 			write(state);
 			return withMounts(state, store.adminStorage(state.storage));
+		},
+
+		async storageMove() {
+			await delay();
+			const state = readMove();
+			return {
+				move: state.storage.moving?.move ?? null,
+				old: state.storage.moving?.old ?? null
+			};
+		},
+
+		async checkStorageMove(request: StorageMoveTarget) {
+			await delay();
+			return moveRefused(readMove(), request);
+		},
+
+		async startStorageMove(request: StorageMoveStart) {
+			await delay();
+			const state = readMove();
+			const open = state.storage.moving?.move;
+			if (open && !['cancelled', 'old_deleted', 'old_forgotten'].includes(open.state)) {
+				throw new ApiError(409, 'storage_move_running', 'A move is already running');
+			}
+			const check = moveRefused(state, request);
+			if (check.refusal) {
+				throw new ApiError(422, 'move_refused', 'This move is refused', {
+					details: { refusal: check.refusal }
+				});
+			}
+			if (check.historyCap && request.acceptHistoryCap !== true) {
+				throw new ApiError(409, 'move_history_cap', 'The cap of old versions changes');
+			}
+			const move = store.startMove(state.storage, request, now());
+			write(state);
+			return { move };
+		},
+
+		async pauseStorageMove() {
+			await delay();
+			return moveAct('pause');
+		},
+
+		async resumeStorageMove() {
+			await delay();
+			return moveAct('resume');
+		},
+
+		async retryStorageMove() {
+			await delay();
+			return moveAct('retry');
+		},
+
+		async cancelStorageMove() {
+			await delay();
+			return moveAct('cancel');
+		},
+
+		async approveStorageMove(problems: number) {
+			await delay();
+			const seen = readMove().storage.moving?.move?.problems;
+			if (seen !== undefined && seen !== problems) {
+				throw new ApiError(409, 'move_problems_changed', 'The list of problems changed');
+			}
+			return moveAct('approve');
+		},
+
+		async storageMoveProblems(cursor?: string) {
+			await delay();
+			const moving = readMove().storage.moving;
+			if (!moving?.move) throw new ApiError(404, 'not_found', 'No storage move');
+			const from = cursor ? Number(cursor) : 0;
+			const page = moving.problems.slice(from, from + 100);
+			return {
+				problems: page,
+				...(from + 100 < moving.problems.length ? { next: String(from + 100) } : {})
+			};
+		},
+
+		async eraseOldStorage() {
+			await delay();
+			return moveAct('erase');
+		},
+
+		async forgetOldStorage() {
+			await delay();
+			const { move } = moveAct('forget');
+			return { move, old: null };
+		},
+
+		async remindOldStorageLater() {
+			await delay();
+			const state = readMove();
+			const old = state.storage.moving?.old;
+			if (!old) throw new ApiError(409, 'move_bad_state', 'There is no old storage');
+			old.remind = false;
+			old.keptSince = new Date(now()).toISOString();
+			write(state);
+			return { old };
 		},
 
 		async addMount(request: AddMountRequest) {

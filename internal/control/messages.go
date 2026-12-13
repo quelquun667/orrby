@@ -32,6 +32,8 @@ var messages = map[string]map[string]string{
                                               (the file, else ORRBY_BACKUP_PASSPHRASE, else asked)
   orrby backup check --in <file> [--passphrase-file <file>]
                                               read and check a whole backup, without a server
+  orrby storage status                        show the move of the storage (Administration > Storage)
+  orrby storage cancel [--yes]                cancel the move of the storage: Orrby stays on the old one
 The commands ask the running Orrby through <data>/run/orrby.sock; with Orrby
 stopped, a change is saved and applied at the next start.
 With Docker: docker exec orrby orrby list (stopped: docker compose run --rm orrby list)
@@ -88,6 +90,10 @@ With Docker: docker exec orrby orrby list (stopped: docker compose run --rm orrb
 		"password_reset":           "Temporary password of %s (shown once, to change at the next sign-in): %s\nTheir sessions and API tokens have ended.",
 		"user_not_local":           "%s signs in through the directory or single sign-on: its password is changed there. Nothing was changed.",
 		"secrets_reset_usage":      "Write: orrby secrets reset [--yes].",
+		"storage_usage":            "Write: orrby storage status, or orrby storage cancel [--yes].",
+		"storage_move_none":        "No storage move to cancel. Nothing was changed.",
+		"storage_move_bad_state":   "The storage move has switched already: it cannot be cancelled. Nothing was changed.",
+		"storage_move_running":     "A storage move is running (or an old S3 storage is kept, for a reset of the secrets): try again once it is over. Nothing was changed.",
 		"sync_renew_usage":         "Write: orrby sync renew.",
 		"address_reset_usage":      "Write: orrby admin reset-address, with nothing after it.",
 		"address_reset":            "Orrby's saved address (%s) is cleared: Orrby accepts any address again.",
@@ -149,6 +155,8 @@ With Docker: docker exec orrby orrby list (stopped: docker compose run --rm orrb
                                               (le fichier, sinon ORRBY_BACKUP_PASSPHRASE, sinon demandée)
   orrby backup check --in <fichier> [--passphrase-file <fichier>]
                                               lit et vérifie toute une sauvegarde, sans serveur
+  orrby storage status                        montre le changement de stockage (Administration > Stockage)
+  orrby storage cancel [--yes]                annule le changement de stockage : Orrby reste sur l’ancien
   orrby uninstall <nom> [--erase [--confirm <nom>]]
                                               retire un composant ; ses données sont gardées, sauf avec --erase
 Les commandes passent par l'Orrby en marche, par <data>/run/orrby.sock ; Orrby
@@ -207,6 +215,10 @@ Avec Docker : docker exec orrby orrby list (arrêté : docker compose run --rm o
 		"password_reset":           "Mot de passe temporaire de %s (affiché une seule fois, à changer à la prochaine connexion) : %s\nSes sessions et ses jetons d'API sont fermés.",
 		"user_not_local":           "%s se connecte par l'annuaire ou la connexion unique : son mot de passe se change là-bas. Rien n'a été modifié.",
 		"secrets_reset_usage":      "Écrivez : orrby secrets reset [--yes].",
+		"storage_usage":            "Écrivez : orrby storage status, ou orrby storage cancel [--yes].",
+		"storage_move_none":        "Aucun changement de stockage à annuler. Rien n’a été changé.",
+		"storage_move_bad_state":   "Le changement de stockage a déjà basculé : il ne s’annule plus. Rien n’a été changé.",
+		"storage_move_running":     "Un changement de stockage est en cours (ou un ancien stockage S3 est gardé, pour une réinitialisation des secrets) : réessayez quand il sera fini. Rien n’a été changé.",
 		"sync_renew_usage":         "Écrivez : orrby sync renew.",
 		"address_reset_usage":      "Écrivez : orrby admin reset-address, sans rien après.",
 		"address_reset":            "L'adresse enregistrée d'Orrby (%s) est effacée : Orrby accepte de nouveau toute adresse.",

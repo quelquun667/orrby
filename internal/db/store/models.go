@@ -381,6 +381,46 @@ type Space struct {
 	DeletedAt         sql.NullInt64
 }
 
+type StorageMove struct {
+	ID               int64
+	State            string
+	SourceKind       string
+	SourceJson       string
+	TargetKind       string
+	TargetJson       string
+	StartedBy        sql.NullInt64
+	StartedAt        int64
+	UpdatedAt        int64
+	SwitchedAt       sql.NullInt64
+	EndedAt          sql.NullInt64
+	TotalObjects     int64
+	TotalBytes       int64
+	DoneObjects      int64
+	DoneBytes        int64
+	Passes           int64
+	FreezeTries      int64
+	Reason           string
+	ReasonKey        string
+	ProblemsCount    int64
+	ProblemsAccepted int64
+	OldErasedKeys    int64
+	RemindedAt       sql.NullInt64
+	FenceName        string
+}
+
+type StorageMoveKey struct {
+	MoveID    int64
+	ObjectKey string
+	Size      int64
+}
+
+type StorageMoveProblem struct {
+	MoveID    int64
+	ObjectKey string
+	Kind      string
+	FoundAt   int64
+}
+
 type Task struct {
 	ID           int64
 	OwnerID      int64

@@ -27,12 +27,15 @@ import type {
  * (its last copy failed: the overview's alert says so);
  * `&restore=` the restore at setup: `empty` (no file in the folder),
  * `running`, `failed`, `done`, `s3stopped` (a download from a bucket left
- * half-way by a restart: the keys are asked again).
+ * half-way by a restart: the keys are asked again), `storage_unreachable`
+ * (1.10: the archive's own bucket does not answer; "Restore to the local
+ * disk instead" then restores it).
  */
 
 export type BackupDemo =
 	'set' | 'failed' | 'running' | 'samedisk' | 'offsite' | 'offsitefailed' | 'offsitepaused';
-export type RestoreDemo = 'empty' | 'running' | 'failed' | 'done' | 's3stopped' | 's3failed';
+export type RestoreDemo =
+	'empty' | 'running' | 'failed' | 'done' | 's3stopped' | 's3failed' | 'storage_unreachable';
 
 export interface MockServerBackupContext {
 	delay(): Promise<void>;
@@ -394,7 +397,16 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 				orrby_version: '1.3.0',
 				schema: 38,
 				created_at: at(DAY),
-				storage: { kind: 'local' },
+				// `storage_unreachable` (1.10): an archive of an S3 server whose bucket does not answer.
+				storage:
+					restoreDemo === 'storage_unreachable'
+						? {
+								kind: 's3',
+								endpoint: 'https://s3.example.org',
+								bucket: 'orrby-files',
+								prefix: 'orrby/'
+							}
+						: { kind: 'local' },
 				accounts: 6,
 				spaces: 9,
 				objects: 41_230,
@@ -575,6 +587,13 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 				throw new ApiError(409, 'restore_running', 'A restore is running');
 			}
 			open(request);
+			if (restoreDemo === 'storage_unreachable' && request.storageFallback !== 'local') {
+				throw new ApiError(
+					502,
+					'restore_storage_unreachable',
+					'The bucket does not answer'
+				);
+			}
 			const name = 'folder' in request.source ? request.source.folder : request.source.upload;
 			restoreFails = name === MOCK_FAILING_ARCHIVE;
 			restoreStartedAt = context.now();

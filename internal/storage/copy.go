@@ -72,9 +72,13 @@ func CopyPlan(size int64, serverCopy bool) CopyMethod {
 
 // Copy lets the current storage copy the object itself when it can (local,
 // S3), and otherwise reads it and puts it back (streamCopy). A storage that
-// is not configured answers ErrUnavailable.
+// is not configured answers ErrUnavailable. Through the gate.
 func (h *Holder) Copy(ctx context.Context, srcKey, dstKey string) (int64, error) {
-	s := h.get()
+	s, release, err := h.BeginWrite(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer release()
 	if c, ok := s.(Copier); ok {
 		return c.Copy(ctx, srcKey, dstKey)
 	}
@@ -101,7 +105,7 @@ func streamCopy(ctx context.Context, s Storage, srcKey, dstKey string) (int64, e
 	}
 	defer obj.Close() //nolint:errcheck // read only
 	size := obj.Info().Size
-	n, err := s.Put(ctx, dstKey, &sizedReader{r: obj, left: size})
+	n, err := s.Put(ctx, dstKey, SizedReader(obj, size))
 	if err != nil {
 		return 0, err
 	}
@@ -113,9 +117,14 @@ func streamCopy(ctx context.Context, s Storage, srcKey, dstKey string) (int64, e
 	return n, nil
 }
 
-// sizedReader is an object being read, with how many bytes are left (Len),
-// so S3's Put knows the size and picks its part size (readerSize) instead
-// of stopping at 156.25 GiB.
+// SizedReader returns r, which holds size bytes, with how many bytes are
+// left (Len), so S3's Put knows the size and picks its part size
+// (readerSize) instead of stopping at 156.25 GiB. The move of the storage
+// reads its objects through it (163 MB of peak memory without the size, 46
+// with it: measured by the study of 1.10.0).
+func SizedReader(r io.Reader, size int64) io.Reader { return &sizedReader{r: r, left: size} }
+
+// sizedReader is an object being read, with how many bytes are left (Len).
 type sizedReader struct {
 	r    io.Reader
 	left int64

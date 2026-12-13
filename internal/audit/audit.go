@@ -191,6 +191,28 @@ const (
 	BackupRestore         Action = "backup.restore"
 	BackupOffsiteSettings Action = "backup.offsite_settings"
 	BackupOffsiteCopy     Action = "backup.offsite_copy"
+
+	// The move of the storage (1.10.0; target TargetStorage). Never an
+	// endpoint, a prefix nor a key of S3: the kind ("local" or "s3") and,
+	// for an S3 target, its bucket (storageMoveDetails).
+	// StorageMoveStarted: from, to, toBucket, objects, bytes.
+	// StorageMovePaused: reason (admin, outage, disk_full, no_space,
+	// freeze_timeout, vault_locked). StorageMoveResumed: a resume or a
+	// retry. StorageMoveProblemsApproved: problems, the count approved.
+	// StorageMoveCancelled: by (admin or command). StorageMoveFailed:
+	// reason, and key, the object's key alone (never a file's name).
+	// StorageMoveSwitched: from, to, objects, bytes, seconds, problems
+	// (approved). StorageOldErased and StorageOldForgotten: kind (the old
+	// storage's) and objects (erased, or left on it).
+	StorageMoveStarted          Action = "storage.move_started"
+	StorageMovePaused           Action = "storage.move_paused"
+	StorageMoveResumed          Action = "storage.move_resumed"
+	StorageMoveProblemsApproved Action = "storage.move_problems_approved"
+	StorageMoveCancelled        Action = "storage.move_cancelled"
+	StorageMoveFailed           Action = "storage.move_failed"
+	StorageMoveSwitched         Action = "storage.move_switched"
+	StorageOldErased            Action = "storage.old_erased"
+	StorageOldForgotten         Action = "storage.old_forgotten"
 )
 
 // Actions is every known action, in the order above. The web contract's
@@ -217,6 +239,8 @@ var Actions = []Action{
 	UploadRefused,
 	BackupDownload, BackupFolder, BackupSchedule, BackupArchiveDownload, BackupRestore,
 	BackupOffsiteSettings, BackupOffsiteCopy,
+	StorageMoveStarted, StorageMovePaused, StorageMoveResumed, StorageMoveProblemsApproved,
+	StorageMoveCancelled, StorageMoveFailed, StorageMoveSwitched, StorageOldErased, StorageOldForgotten,
 }
 
 // Area is the part of the action before the dot: the Journal's "Kind of
@@ -362,6 +386,64 @@ var DetailKeys = []string{
 	// written or restored, the archives a copy sent without one, and the
 	// schedule's choice.
 	"protection", "unprotected", "no_passphrase", "passphrase_removed",
+	// The move of the storage (storage.move_*, storage.old_*): the kinds
+	// and the target's bucket, who cancelled, the object a failure names,
+	// how long it took, the source problems approved.
+	"from", "to", "toBucket", "by", "key", "seconds", "problems",
+}
+
+// storageMoveDetails are the only detail keys each action of the move of
+// the storage may use: never an endpoint, a prefix nor an S3 key (R5).
+var storageMoveDetails = map[Action][]string{
+	StorageMoveStarted:          {"from", "to", "toBucket", "objects", "bytes"},
+	StorageMovePaused:           {"reason"},
+	StorageMoveResumed:          {},
+	StorageMoveProblemsApproved: {"problems"},
+	StorageMoveCancelled:        {"by"},
+	StorageMoveFailed:           {"reason", "key"},
+	StorageMoveSwitched:         {"from", "to", "objects", "bytes", "seconds", "problems"},
+	StorageOldErased:            {"kind", "objects"},
+	StorageOldForgotten:         {"kind", "objects"},
+}
+
+// objectKeyPattern is a key of the managed storage (storage.ValidKey): a
+// UUID, or thumbs/ and a UUID. A failure names its object by it, never by
+// a file's name.
+var objectKeyPattern = regexp.MustCompile(`^(thumbs/)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// checkStorageMove tells whether the details of an action of the move of
+// the storage keep to its keys and their values.
+func checkStorageMove(a Action, details map[string]any) error {
+	allowed, ok := storageMoveDetails[a]
+	if !ok {
+		return nil
+	}
+	for k, v := range details {
+		if !slices.Contains(allowed, k) {
+			return fmt.Errorf("%w: %q is not a detail of %s", ErrDetailKey, k, a)
+		}
+		s, isString := v.(string)
+		var good bool
+		switch k {
+		case "from", "to", "kind":
+			good = isString && (s == "local" || s == "s3")
+		case "by":
+			good = isString && (s == "admin" || s == "command")
+		case "key":
+			good = isString && objectKeyPattern.MatchString(s)
+		case "toBucket", "reason":
+			good = isString
+		default: // counts
+			switch v.(type) {
+			case int, int64, float64:
+				good = true
+			}
+		}
+		if !good {
+			return fmt.Errorf("%w: %q of %s", ErrDetailValue, k, a)
+		}
+	}
+	return nil
 }
 
 // ReasonUnknownName is the reason of a failed sign-in under a name no
@@ -448,6 +530,9 @@ func Check(ev Event) error {
 		default:
 			return fmt.Errorf("%w: %q is %T", ErrDetailValue, k, v)
 		}
+	}
+	if err := checkStorageMove(ev.Action, ev.Details); err != nil {
+		return err
 	}
 	_, hasOld := ev.Details["old"]
 	_, hasNew := ev.Details["new"]

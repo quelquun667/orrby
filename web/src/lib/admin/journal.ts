@@ -552,6 +552,72 @@ export function describeEvent(event: AuditEvent, locale: Locale = getLocale()): 
 				default:
 					return m.journal_storage_update({ actor }, o);
 			}
+
+		// 1.10.0, the move of the storage: the kinds and the target's bucket,
+		// never an endpoint, a prefix nor a key.
+		case 'storage.move_started':
+		case 'storage.move_paused':
+		case 'storage.move_resumed':
+		case 'storage.move_problems_approved':
+		case 'storage.move_cancelled':
+		case 'storage.move_failed':
+		case 'storage.move_switched':
+		case 'storage.old_erased':
+		case 'storage.old_forgotten': {
+			const kind = (value: unknown, bucket?: unknown): string => {
+				if (value === 'local') return m.journal_storage_kind_local({}, o);
+				if (value !== 's3') return text(value);
+				return text(bucket)
+					? m.journal_storage_kind_s3_bucket({ bucket: text(bucket) }, o)
+					: m.journal_storage_kind_s3({}, o);
+			};
+			const reasons: Record<string, () => string> = {
+				outage: () => m.journal_storage_reason_outage({}, o),
+				disk_full: () => m.journal_storage_reason_disk_full({}, o),
+				no_space: () => m.journal_storage_reason_no_space({}, o),
+				freeze_timeout: () => m.journal_storage_reason_freeze_timeout({}, o),
+				vault_locked: () => m.journal_storage_reason_vault_locked({}, o)
+			};
+			const reason = text(d.reason);
+			const why = reason ? m.journal_parens({ text: reasons[reason]?.() ?? reason }, o) : '';
+			const size =
+				typeof d.bytes === 'number'
+					? m.journal_parens({ text: formatBytes(d.bytes, locale) }, o)
+					: '';
+			switch (event.action) {
+				case 'storage.move_started':
+					return m.journal_storage_move_started(
+						{ actor, from: kind(d.from), to: kind(d.to, d.toBucket), detail: size },
+						o
+					);
+				case 'storage.move_paused':
+					return reason === 'admin'
+						? m.journal_storage_move_paused_admin({ actor }, o)
+						: m.journal_storage_move_paused({ detail: why }, o);
+				case 'storage.move_resumed':
+					return m.journal_storage_move_resumed({ actor }, o);
+				case 'storage.move_problems_approved':
+					return m.journal_storage_move_problems_approved(
+						{ actor, count: countOf(d.problems) },
+						o
+					);
+				case 'storage.move_cancelled':
+					return d.by === 'command'
+						? m.journal_storage_move_cancelled_command({}, o)
+						: m.journal_storage_move_cancelled({ actor }, o);
+				case 'storage.move_failed':
+					return m.journal_storage_move_failed({ detail: why }, o);
+				case 'storage.move_switched':
+					return m.journal_storage_move_switched(
+						{ from: kind(d.from), to: kind(d.to), detail: size },
+						o
+					);
+				case 'storage.old_erased':
+					return m.journal_storage_old_erased({ kind: kind(d.kind) }, o);
+				default:
+					return m.journal_storage_old_forgotten({ actor, kind: kind(d.kind) }, o);
+			}
+		}
 		case 'mount.add':
 			return (
 				m.journal_mount_add({ actor, target: text(d.name) || target }, o) +

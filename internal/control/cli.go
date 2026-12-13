@@ -152,6 +152,8 @@ func parse(args []string) (command, error) {
 		return c, nil
 	case "backup":
 		return parseBackup(args[1:])
+	case "storage":
+		return parseStorage(args[1:])
 	case "sync":
 		// orrby sync renew: nothing else.
 		if len(args) != 2 || args[1] != "renew" {
@@ -265,6 +267,9 @@ func Main(args []string, env Env) int {
 	}
 	if c.op == OpBackup || c.op == opBackupCheck {
 		return runBackupCommand(c, path, env, lang)
+	}
+	if c.op == OpStorageStatus || c.op == OpStorageCancel {
+		return runStorageCommand(c, path, env, lang)
 	}
 	if c.op == OpPasswordReset || c.op == OpSecretsReset || c.op == OpSyncRenew || c.op == OpAddressReset {
 		return resetAccess(c, path, env, lang)
@@ -773,6 +778,12 @@ func errorMessage(lang string, req Request, e *Error) string {
 		return msg(lang, "user_not_local", req.User)
 	case CodeUserDisabled:
 		return msg(lang, "user_disabled", req.User, req.User)
+	case CodeStorageMoveNone:
+		return msg(lang, "storage_move_none")
+	case CodeMoveBadState:
+		return msg(lang, "storage_move_bad_state")
+	case CodeStorageMoveRunning:
+		return msg(lang, "storage_move_running")
 	case CodeChangeFailed:
 		var b strings.Builder
 		b.WriteString(msg(lang, "failed", e.Failed))

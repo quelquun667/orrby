@@ -351,6 +351,17 @@ type Server struct {
 	// storageMu orders the changes of the storage keys and the vault reset.
 	// It is never held during an S3 test.
 	storageMu sync.Mutex
+	// mover is the engine of the storage move (storage_move.go); nil: the
+	// move's routes answer 503 and its loop only waits.
+	mover storageMover
+	// moveThroughput measures the rate of an S3 target for the move's
+	// check (storage.ProbeThroughput); nil: no rate.
+	moveThroughput func(ctx context.Context, cfg storage.S3Config, size int64) (float64, error)
+	// testHookMoveJudged runs between the start's judgement without a lock
+	// and the one under storageMu; testHookHistoryCap replaces the cap of
+	// the old versions of a storage kind (tests).
+	testHookMoveJudged func()
+	testHookHistoryCap func(kind string) int64
 	// proxyPeers counts the peers outside ORRBY_TRUSTED_PROXIES that sent
 	// proxy headers (proxy.trusted in the checkup).
 	proxyPeers proxyPeers
@@ -522,6 +533,13 @@ func NewServer(o Options) (*Server, error) {
 	if err := srv.tasks.Register(copyKind{s: srv}); err != nil {
 		srv.logger.Error("register the copy of files", "error", err.Error())
 	}
+	// The engine of the storage move (storage_move_engine.go): its loop runs
+	// with the core tasks (StorageMoveLoop); with no move ever opened it only
+	// reads the open move once a minute, so the server works as 1.9.0 did.
+	srv.mover = newEngineMover(srv)
+	// The rate of an S3 target, for the check's estimate: a 16 MiB put,
+	// deleted at once. Without it, no estimate for an S3 target.
+	srv.moveThroughput = storage.ProbeThroughput
 	if err := srv.loadBaseURL(context.Background()); err != nil {
 		return nil, fmt.Errorf("api: read Orrby's saved address: %w", err)
 	}
@@ -682,6 +700,8 @@ func (s *Server) routes(r chi.Router) {
 		r.Get("/storage", s.adminStorage)
 		r.Put("/storage/s3/keys", s.adminS3Keys)
 		r.Post("/storage/vault/reset", s.adminVaultReset)
+		// 1.10.0: the move of the storage (storage_move_routes.go).
+		s.storageMoveRoutes(r)
 		s.mountRoutes(r)
 		r.Get("/addons", s.listAddons)
 		r.Get("/addons/{id}/impact", s.addonImpact)
@@ -920,6 +940,8 @@ type apiError struct {
 	fields  map[string]string
 	// retryAfter, when set, is sent as Retry-After (seconds).
 	retryAfter string
+	// details, when set, is sent as error.details (move_refused).
+	details any
 }
 
 func (e *apiError) Error() string { return e.code }
@@ -941,7 +963,7 @@ func (s *Server) writeTxError(w http.ResponseWriter, r *http.Request, err error)
 		if ae.retryAfter != "" {
 			w.Header().Set("Retry-After", ae.retryAfter)
 		}
-		writeError(w, ae.status, ae.code, ae.message)
+		writeErrorBody(w, ae.status, errorDetail{Code: ae.code, Message: ae.message, Details: ae.details})
 		return
 	}
 	s.internalError(w, r, err)
