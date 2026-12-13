@@ -18,6 +18,8 @@ const local: AdminStorage = {
 	dataDir: '/var/lib/orrby',
 	mounts: [],
 	availableMounts: [],
+	move: null,
+	old: null,
 	vault: {
 		locked: false,
 		reason: '',

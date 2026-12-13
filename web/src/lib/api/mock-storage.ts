@@ -9,8 +9,15 @@ import type {
 	CheckFinding,
 	CheckId,
 	CheckupReport,
+	OldStorage,
 	S3Config,
 	StorageBackend,
+	StorageMove,
+	StorageMoveCheck,
+	StorageMoveProblem,
+	StorageMoveRefusal,
+	StorageMoveTarget,
+	StorageSide,
 	StorageState,
 	TestStorageResponse,
 	VaultEntry,
@@ -35,6 +42,8 @@ export interface MockStorage {
 	secrets: VaultEntry[];
 	/** The S3 service does not answer (MinIO stopped): the checkup fails and files are unavailable. */
 	down?: boolean;
+	/** 1.10.0: the last move of the storage and the old storage it keeps (see "A storage move" below). */
+	moving?: MockMove;
 }
 
 export const emptyStorage = (): MockStorage => ({
@@ -144,6 +153,8 @@ export function adminStorage(storage: MockStorage): AdminStorage {
 			: {}),
 		mounts: [],
 		availableMounts: [],
+		move: storage.moving?.move ?? null,
+		old: storage.moving?.old ?? null,
 		vault: {
 			locked: storage.locked !== '',
 			reason: storage.locked,
@@ -299,4 +310,333 @@ export function resetVault(storage: MockStorage): void {
 	storage.locked = '';
 	storage.accessKeySet = false;
 	storage.secretKeySet = false;
+}
+
+/* ---- A storage move (1.10.0) ---- */
+
+const MB = 1024 ** 2;
+const MOVE_OBJECTS = 48_213;
+const MOVE_BYTES = 112 * GB;
+/** A move started from the page takes this long, then switches by itself. */
+const MOVE_RUN_MS = 20_000;
+
+/** `?mockMove=`: the state the demo opens in (npm run dev:mock). */
+export type MoveDemo =
+	| 'none'
+	| 'copying'
+	| 'paused_outage'
+	| 'awaiting_approval'
+	| 'failed'
+	| 'switched'
+	| 'remind'
+	| 'old_deleting';
+
+/** The move, the old storage it keeps and what the mock needs to run it. */
+export interface MockMove {
+	move: StorageMove | null;
+	old: OldStorage | null;
+	problems: StorageMoveProblem[];
+	/** Epoch ms of a move started from the page: its progress follows the clock. */
+	startedMs?: number;
+}
+
+const LOCAL_SIDE: StorageSide = { backend: 'local' };
+const S3_SIDE: StorageSide = {
+	backend: 's3',
+	s3: {
+		endpoint: 'https://s3.example.org',
+		region: 'eu-west-3',
+		bucket: 'orrby-files',
+		prefix: 'orrby/',
+		pathStyle: false
+	}
+};
+
+const iso = (ms: number) => new Date(ms).toISOString();
+
+function mockProblems(count: number): StorageMoveProblem[] {
+	const names = ['Scan facture 2024.pdf', 'IMG_2231.jpg', 'Backup compta.zip'];
+	return Array.from({ length: count }, (_, i) => ({
+		kind: i === 1 ? ('source_mismatch' as const) : ('source_missing' as const),
+		what: i === 2 ? ('version' as const) : ('file' as const),
+		name: names[i % names.length]
+	}));
+}
+
+function baseMove(
+	state: StorageMove['state'],
+	from: StorageSide,
+	to: StorageSide,
+	nowMs: number,
+	done: number
+): StorageMove {
+	return {
+		id: 1,
+		state,
+		source: from,
+		target: to,
+		startedAt: iso(nowMs - 20 * 60_000),
+		totalObjects: MOVE_OBJECTS,
+		totalBytes: MOVE_BYTES,
+		doneObjects: Math.round(MOVE_OBJECTS * done),
+		doneBytes: Math.round(MOVE_BYTES * done),
+		reason: '',
+		problems: 0,
+		problemsAccepted: 0
+	};
+}
+
+function oldOf(side: StorageSide, nowMs: number, days: number, erased = 0): OldStorage {
+	return {
+		side,
+		objects: MOVE_OBJECTS,
+		bytes: MOVE_BYTES,
+		keptSince: iso(nowMs - days * 86_400_000),
+		remind: days >= 30,
+		erasedObjects: erased
+	};
+}
+
+/** The storage after a move switched: the target is now the one in use. */
+function adopt(storage: MockStorage, target: StorageSide): void {
+	storage.backend = target.backend;
+	if (target.backend === 's3' && target.s3) {
+		storage.s3 = { ...target.s3 };
+		storage.accessKeySet = true;
+		storage.secretKeySet = true;
+		storage.secrets = [
+			{ name: SECRET_ACCESS, updatedAt: iso(0) },
+			{ name: SECRET_SECRET, updatedAt: iso(0) }
+		];
+	} else {
+		delete storage.s3;
+		storage.accessKeySet = false;
+		storage.secretKeySet = false;
+		storage.secrets = [];
+	}
+}
+
+/** Puts the move of a demo (`none`: no move at all). From S3 the target is the local disk. */
+export function seedMove(storage: MockStorage, demo: MoveDemo, nowMs: number): void {
+	const fromS3 = storage.backend === 's3';
+	const from = fromS3 ? S3_SIDE : LOCAL_SIDE;
+	const to = fromS3 ? LOCAL_SIDE : S3_SIDE;
+	const moving: MockMove = { move: null, old: null, problems: [] };
+	switch (demo) {
+		case 'copying':
+			moving.move = {
+				...baseMove('copying', from, to, nowMs, 0.26),
+				bytesPerSec: 77 * MB,
+				secondsLeft: 1080
+			};
+			break;
+		case 'paused_outage':
+			moving.move = {
+				...baseMove('paused', from, to, nowMs, 0.26),
+				reason: 'outage'
+			};
+			break;
+		case 'awaiting_approval':
+			moving.move = { ...baseMove('awaiting_approval', from, to, nowMs, 1), problems: 3 };
+			moving.problems = mockProblems(3);
+			break;
+		case 'failed':
+			moving.move = {
+				...baseMove('failed', from, to, nowMs, 0.4),
+				reason: 'target_refused',
+				reasonName: 'Vacances 2025.mov'
+			};
+			break;
+		case 'switched':
+		case 'remind':
+		case 'old_deleting': {
+			const days = demo === 'remind' ? 31 : 0;
+			moving.move = {
+				...baseMove(
+					demo === 'old_deleting' ? 'old_deleting' : 'switched',
+					from,
+					to,
+					nowMs,
+					1
+				),
+				switchedAt: iso(nowMs - 60_000)
+			};
+			moving.old = oldOf(from, nowMs, days, demo === 'old_deleting' ? 14_700 : 0);
+			adopt(storage, to);
+			break;
+		}
+		default:
+			break;
+	}
+	storage.moving = moving;
+}
+
+/** The refusal of a target, in the server's order (the cases a demo can show). */
+function refusalOf(
+	storage: MockStorage,
+	target: StorageMoveTarget['target']
+): StorageMoveRefusal | '' {
+	if (storageUnavailable(storage)) return 'storage_unavailable';
+	if (storage.moving?.old) return 'old_storage_kept';
+	if (target.backend === storage.backend && target.backend === 'local') return 'same_storage';
+	const s3 = target.s3;
+	if (target.backend === 's3' && s3 && storage.s3) {
+		const same =
+			s3.endpoint.trim() === storage.s3.endpoint &&
+			s3.bucket.trim() === storage.s3.bucket &&
+			normalizePrefix(s3.prefix ?? '') === storage.s3.prefix;
+		if (same) return 'same_storage';
+		if (s3.bucket.trim() === 'full') return 'target_not_empty';
+		if (s3.bucket.trim() === 'gone') return 'target_unreachable';
+	}
+	return '';
+}
+
+/** The test of a target: what the checks find, the size and time of the move, the cap of old versions. */
+export function moveCheck(
+	storage: MockStorage,
+	request: StorageMoveTarget,
+	nowMs: number
+): StorageMoveCheck {
+	const target = request.target;
+	const findings = target.backend === 's3' && target.s3 ? testS3(target.s3).findings : [];
+	const refusal = refusalOf(storage, target);
+	const toLocal = target.backend === 'local';
+	return {
+		refusal,
+		findings,
+		estimate: toLocal
+			? {
+					objects: MOVE_OBJECTS,
+					bytes: MOVE_BYTES,
+					freeBytes: 340 * GB,
+					needBytes: MOVE_BYTES
+				}
+			: { objects: MOVE_OBJECTS, bytes: MOVE_BYTES, bytesPerSec: 77 * MB, seconds: 1500 },
+		...(storage.backend === 's3' && toLocal
+			? { historyCap: { from: 5 * GB, to: 50 * GB, prunedBytes: 0 } }
+			: storage.backend === 'local' && !toLocal
+				? { historyCap: { from: 50 * GB, to: 5 * GB, prunedBytes: 3.2 * GB } }
+				: {}),
+		lastBackupAt: iso(nowMs - 3 * 86_400_000)
+	};
+}
+
+/** A move started from the page: it copies for 20 seconds, then switches. */
+export function startMove(
+	storage: MockStorage,
+	request: StorageMoveTarget,
+	nowMs: number
+): StorageMove {
+	const from: StorageSide =
+		storage.backend === 's3' && storage.s3
+			? { backend: 's3', s3: { ...storage.s3 } }
+			: LOCAL_SIDE;
+	const t = request.target;
+	const to: StorageSide =
+		t.backend === 's3' && t.s3
+			? {
+					backend: 's3',
+					s3: {
+						endpoint: t.s3.endpoint.trim(),
+						region: t.s3.region.trim() || 'us-east-1',
+						bucket: t.s3.bucket.trim(),
+						prefix: normalizePrefix(t.s3.prefix ?? ''),
+						pathStyle: t.s3.pathStyle
+					}
+				}
+			: LOCAL_SIDE;
+	const move = { ...baseMove('copying', from, to, nowMs, 0), startedAt: iso(nowMs) };
+	storage.moving = { move, old: null, problems: [], startedMs: nowMs };
+	return move;
+}
+
+/** Moves a started move along the clock: copies, then switches and keeps the old storage. */
+export function advanceMove(storage: MockStorage, nowMs: number): boolean {
+	const moving = storage.moving;
+	const move = moving?.move;
+	if (!moving || !move || moving.startedMs === undefined) return false;
+	if (move.state !== 'copying' && move.state !== 'catching_up') return false;
+	const part = Math.min(1, (nowMs - moving.startedMs) / MOVE_RUN_MS);
+	move.doneObjects = Math.round(MOVE_OBJECTS * part);
+	move.doneBytes = Math.round(MOVE_BYTES * part);
+	move.bytesPerSec = 77 * MB;
+	move.secondsLeft = Math.round((1 - part) * 1500);
+	if (part < 1) return true;
+	move.state = 'switched';
+	move.switchedAt = iso(nowMs);
+	moving.old = oldOf(move.source, nowMs, 0);
+	moving.startedMs = undefined;
+	adopt(storage, move.target);
+	return true;
+}
+
+/** An action on the move: its new state, or null when the move is not in a state that allows it. */
+export function moveAction(
+	storage: MockStorage,
+	action: 'pause' | 'resume' | 'retry' | 'cancel' | 'approve' | 'erase' | 'forget',
+	nowMs: number
+): boolean {
+	const moving = storage.moving;
+	const move = moving?.move;
+	if (!moving || !move) return false;
+	const state = move.state;
+	switch (action) {
+		case 'pause':
+			if (state !== 'copying' && state !== 'catching_up') return false;
+			move.state = 'paused';
+			move.reason = 'admin';
+			if (moving.startedMs !== undefined) moving.startedMs = undefined;
+			return true;
+		case 'resume':
+		case 'retry':
+			if (state !== (action === 'resume' ? 'paused' : 'failed')) return false;
+			move.state = 'copying';
+			move.reason = '';
+			delete move.reasonName;
+			// The demo copy goes on from where it stands.
+			moving.startedMs = nowMs - Math.round((move.doneBytes / MOVE_BYTES) * MOVE_RUN_MS);
+			return true;
+		case 'cancel':
+			if (state === 'switched' || state === 'old_deleting' || state === 'cancelled')
+				return false;
+			if (state === 'freezing' || state === 'cancelling') return false;
+			move.state = 'cancelled';
+			moving.startedMs = undefined;
+			return true;
+		case 'approve':
+			if (state !== 'awaiting_approval') return false;
+			move.problemsAccepted = move.problems;
+			move.state = 'switched';
+			move.switchedAt = iso(nowMs);
+			moving.old = oldOf(move.source, nowMs, 0);
+			adopt(storage, move.target);
+			return true;
+		case 'erase':
+			if (state !== 'switched' || !moving.old) return false;
+			move.state = 'old_deleting';
+			moving.old.erasedObjects = 0;
+			moving.startedMs = nowMs;
+			return true;
+		case 'forget':
+			if (state !== 'switched' || !moving.old) return false;
+			move.state = 'old_forgotten';
+			moving.old = null;
+			return true;
+	}
+}
+
+/** An erase started from the page runs 10 seconds, then the old storage is gone. */
+export function advanceErase(storage: MockStorage, nowMs: number): boolean {
+	const moving = storage.moving;
+	if (!moving?.old || moving.move?.state !== 'old_deleting' || moving.startedMs === undefined) {
+		return false;
+	}
+	const part = Math.min(1, (nowMs - moving.startedMs) / 10_000);
+	moving.old.erasedObjects = Math.round(moving.old.objects * part);
+	if (part < 1) return true;
+	moving.move.state = 'old_deleted';
+	moving.old = null;
+	moving.startedMs = undefined;
+	return true;
 }

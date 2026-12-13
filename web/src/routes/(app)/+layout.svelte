@@ -5,6 +5,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import AddressBanner from '#lib/components/app/AddressBanner.svelte';
+	import MoveBanner from '#lib/components/storage/move/MoveBanner.svelte';
 	import AddMenu from '#lib/components/app/AddMenu.svelte';
 	import AddonParts from '#lib/components/app/AddonParts.svelte';
 	import Deferred from '#lib/components/app/Deferred.svelte';
@@ -306,6 +307,7 @@
 		<OfflineBanner />
 		<StaleBanner />
 		<AddressBanner />
+		<MoveBanner />
 		<PasswordNotice />
 		<main bind:this={pageArea} class="flex min-h-0 flex-1">
 			<!-- One explorer for all its routes, handed over by their chunks: from a folder to another, or back, the page stays and only its rows change (#199). Nothing until an explorer route was loaded; it draws nothing on the other routes. -->

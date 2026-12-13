@@ -26,6 +26,8 @@ function s3Storage(patch: Partial<AdminStorage> = {}, keys = { access: true, sec
 		},
 		mounts: [],
 		availableMounts: [],
+		move: null,
+		old: null,
 		vault: {
 			locked: false,
 			reason: '',
@@ -45,6 +47,8 @@ const local: AdminStorage = {
 	dataDir: '/var/lib/orrby',
 	mounts: [],
 	availableMounts: [],
+	move: null,
+	old: null,
 	vault: {
 		locked: false,
 		reason: '',
@@ -82,6 +86,8 @@ describe('S3 keys draft', () => {
 		const locked = s3Storage({
 			mounts: [],
 			availableMounts: [],
+			move: null,
+			old: null,
 			vault: {
 				locked: true,
 				reason: 'missing',

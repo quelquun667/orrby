@@ -84,6 +84,8 @@ export interface ErrorDetails {
 	 * who pays, sent in the error's `details`.
 	 */
 	owner?: string;
+	/** Only with `move_refused` (1.10.0): which rule refused the storage move (`StorageMoveRefusal`). */
+	refusal?: string;
 }
 
 /** The numbers and the reason of an error body, or undefined when it has none. */
@@ -99,6 +101,8 @@ function errorDetails(error: Record<string, unknown>): ErrorDetails | undefined 
 	if (typeof nested === 'object' && nested !== null) {
 		const owner = (nested as Record<string, unknown>).owner;
 		if (typeof owner === 'string' && owner !== '') details.owner = owner;
+		const refusal = (nested as Record<string, unknown>).refusal;
+		if (typeof refusal === 'string' && refusal !== '') details.refusal = refusal;
 	}
 	return Object.keys(details).length > 0 ? details : undefined;
 }
@@ -381,6 +385,25 @@ export function createHttpApi(
 		adminStorage: () => request('GET', '/admin/storage'),
 		saveS3Keys: (body) => request('PUT', '/admin/storage/s3/keys', body),
 		resetVault: (body) => request('POST', '/admin/storage/vault/reset', body),
+		storageMove: () => request('GET', '/admin/storage/move'),
+		checkStorageMove: (body) => request('POST', '/admin/storage/move/check', body),
+		startStorageMove: (body) => request('POST', '/admin/storage/move', body),
+		pauseStorageMove: () => request('POST', '/admin/storage/move/pause', {}),
+		resumeStorageMove: () => request('POST', '/admin/storage/move/resume', {}),
+		retryStorageMove: () => request('POST', '/admin/storage/move/retry', {}),
+		cancelStorageMove: () => request('POST', '/admin/storage/move/cancel', { confirm: true }),
+		approveStorageMove: (problems) =>
+			request('POST', '/admin/storage/move/approve', { problems }),
+		storageMoveProblems: (cursor) =>
+			request(
+				'GET',
+				cursor
+					? `/admin/storage/move/problems?cursor=${encodeURIComponent(cursor)}`
+					: '/admin/storage/move/problems'
+			),
+		eraseOldStorage: () => request('POST', '/admin/storage/old/erase', { confirm: true }),
+		forgetOldStorage: () => request('POST', '/admin/storage/old/forget', { confirm: true }),
+		remindOldStorageLater: () => request('POST', '/admin/storage/old/remind-later', {}),
 		addMount: (body) => request('POST', '/admin/storage/mounts', body),
 		updateMount: (id, body) => request('PATCH', `/admin/storage/mounts/${id}`, body),
 		removeMount: (id, body) => request('DELETE', `/admin/storage/mounts/${id}`, body),
