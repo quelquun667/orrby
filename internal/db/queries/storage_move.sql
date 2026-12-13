@@ -195,15 +195,19 @@ WHERE d.object_key > sqlc.arg(after) AND d.object_key NOT LIKE 'mthumbs/%'
 ORDER BY 1 LIMIT sqlc.arg(limit);
 
 -- name: StorageMoveTotals :one
--- The first inventory's totals (bytes of thumbnails unknown: counted at copy).
-SELECT
-  (SELECT count(*) FROM nodes WHERE object_key IS NOT NULL)
-  + (SELECT count(*) FROM thumbnails WHERE object_key NOT LIKE 'mthumbs/%')
-  + (SELECT count(DISTINCT object_key) FROM node_events WHERE object_key IS NOT NULL)
-  + (SELECT count(*) FROM history_blobs) + (SELECT count(*) FROM addon_blobs) AS objects,
-  (SELECT coalesce(sum(size), 0) FROM nodes WHERE object_key IS NOT NULL)
-  + (SELECT coalesce(sum(size), 0) FROM history_blobs)
-  + (SELECT coalesce(sum(size), 0) FROM addon_blobs) AS bytes;
+-- The first inventory's totals, as the copy counts them: each key once,
+-- though a key may be in several tables (a file's content in nodes and
+-- node_events, an old version in history_blobs and node_events), and its
+-- size once, the largest a table gives (thumbnails give none: their bytes
+-- are counted at copy).
+SELECT count(*) AS objects, CAST(coalesce(sum(k.size), 0) AS INTEGER) AS bytes FROM (
+    SELECT u.object_key, max(u.size) AS size FROM (
+        SELECT object_key, size FROM nodes WHERE object_key IS NOT NULL
+        UNION ALL SELECT object_key, CAST(NULL AS INTEGER) FROM thumbnails WHERE object_key NOT LIKE 'mthumbs/%'
+        UNION ALL SELECT object_key, size FROM node_events WHERE object_key IS NOT NULL
+        UNION ALL SELECT object_key, size FROM history_blobs
+        UNION ALL SELECT object_key, size FROM addon_blobs) u
+    GROUP BY u.object_key) k;
 
 -- name: StorageMoveUnnamedKeys :many
 -- After the switch: the keys copied that nothing names or announces any more.

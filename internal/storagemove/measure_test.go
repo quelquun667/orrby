@@ -151,3 +151,40 @@ SELECT printf('n%d', i), 1, printf('f%d', i), 0, 10, printf('%08x-0000-4000-8000
 	t.Logf("measured: freeze over %d keys, no write running: writes held %v (from the freeze to the first write let through); freeze() took %v, outcome %v, state %s",
 		n, gate.Round(time.Millisecond), took.Round(time.Millisecond), out, v.move().State)
 }
+
+// TestMeasureTotals: StorageMoveTotals, each key once, on ORRBY_MOVE_MEASURE_N
+// nodes (1 million by default), each also named by an event, plus a version
+// for one node in five and a thumbnail for one in ten; and the former sum
+// of counts beside it.
+func TestMeasureTotals(t *testing.T) {
+	measureOnly(t)
+	n := 1_000_000
+	if s := os.Getenv("ORRBY_MOVE_MEASURE_N"); s != "" {
+		n, _ = strconv.Atoi(s)
+	}
+	v := newEnv(t, nil, storage.Status{})
+	v.exec(`WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < ?)
+INSERT INTO nodes (id, space_id, name, is_dir, size, object_key)
+SELECT printf('n%d', i), 1, printf('f%d', i), 0, 10, printf('%08x-0000-4000-8000-%012x', i, i) FROM c`, n)
+	v.exec(`INSERT INTO node_events (node_id, space_id, type, object_key, size) SELECT id, 1, 'create', object_key, size FROM nodes`)
+	v.exec(`INSERT INTO history_blobs (object_key, node_id, space_id, size, released_at)
+SELECT printf('%08x-0000-4000-9000-%012x', rowid, rowid), id, 1, 10, 0 FROM nodes WHERE rowid % 5 = 0`)
+	v.exec(`INSERT INTO thumbnails (node_id, size, object_key)
+SELECT id, 256, printf('thumbs/%08x-0000-4000-a000-%012x', rowid, rowid) FROM nodes WHERE rowid % 10 = 0`)
+	t0 := time.Now()
+	tot, err := v.h.q.StorageMoveTotals(v.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("measured: StorageMoveTotals over %d nodes: %v (%+v)", n, time.Since(t0).Round(time.Millisecond), tot)
+	t1 := time.Now()
+	var former int64
+	if err := v.h.db.QueryRowContext(v.ctx, `SELECT
+  (SELECT count(*) FROM nodes WHERE object_key IS NOT NULL)
+  + (SELECT count(*) FROM thumbnails WHERE object_key NOT LIKE 'mthumbs/%')
+  + (SELECT count(DISTINCT object_key) FROM node_events WHERE object_key IS NOT NULL)
+  + (SELECT count(*) FROM history_blobs) + (SELECT count(*) FROM addon_blobs)`).Scan(&former); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("measured: the former sum of counts: %v (%d objects)", time.Since(t1).Round(time.Millisecond), former)
+}
