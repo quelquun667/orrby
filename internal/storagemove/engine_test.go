@@ -659,10 +659,28 @@ func TestMoveFreezeWithPreviewWaiting(t *testing.T) {
 			<-held
 		})
 	}
+	// A key named during the last pass: the pass has a lot to copy while the
+	// preview holds the slot and waits for the gate. A lot that asked for
+	// the slot under the freeze would wait for the end of the last pass.
+	late := uuid.NewString()
+	var lateOnce sync.Once
+	v.e.t.lastPass = 3 * time.Second
+	v.e.hooks.lastPassQuery = func(list string) error {
+		if list == "queued" {
+			lateOnce.Do(func() {
+				v.put(v.src, late, []byte("late"))
+				v.exec(`INSERT INTO nodes (id, space_id, name, is_dir, size, object_key) VALUES (?, 1, 'late', 0, 4, ?)`, uuid.NewString(), late)
+			})
+		}
+		return nil
+	}
 	v.start()
 	m := v.run(in(Switched))
 	if err := <-written; err != nil {
 		t.Fatal(err)
+	}
+	if string(v.read(v.target(), late)) != "late" {
+		t.Fatal("the key named during the last pass is not on the target")
 	}
 	if m.FreezeTries != 0 || v.e.freezes.Load() != 1 {
 		t.Fatalf("%d freezes given up, %d tried: want the first to switch", m.FreezeTries, v.e.freezes.Load())
