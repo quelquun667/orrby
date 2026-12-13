@@ -9,6 +9,7 @@ import (
 
 	"github.com/quelquun667/orrby/internal/audit"
 	"github.com/quelquun667/orrby/internal/db/store"
+	"github.com/quelquun667/orrby/internal/inflight"
 	"github.com/quelquun667/orrby/internal/storage"
 )
 
@@ -123,6 +124,11 @@ func (e *Engine) ForgetOld(ctx context.Context, by int64) (store.StorageMove, er
 // closeOld ends the move in to and forgets the old storage's settings and
 // keys, in one transaction; then the rows of storage_move_keys go.
 func (e *Engine) closeOld(ctx context.Context, id int64, from, to State) error {
+	// The forgetting runs on a request's context: one whose session ended
+	// forgets nothing (#352).
+	if err := inflight.Cause(ctx); err != nil {
+		return err
+	}
 	tx, err := e.h.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return err

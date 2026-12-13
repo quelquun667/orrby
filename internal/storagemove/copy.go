@@ -14,6 +14,7 @@ import (
 
 	"github.com/quelquun667/orrby/internal/audit"
 	"github.com/quelquun667/orrby/internal/db/store"
+	"github.com/quelquun667/orrby/internal/inflight"
 	"github.com/quelquun667/orrby/internal/storage"
 )
 
@@ -244,6 +245,11 @@ func (e *Engine) listProblem(ctx context.Context, r *run, key string, kind Probl
 
 // inTx runs fn in a transaction (BEGIN IMMEDIATE: the database's DSN).
 func (e *Engine) inTx(ctx context.Context, fn func(q *store.Queries) error) error {
+	// The engine's own loop context never ends with a request: the question
+	// is asked like every write transaction does (#352).
+	if err := inflight.Cause(ctx); err != nil {
+		return err
+	}
 	tx, err := e.h.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return err

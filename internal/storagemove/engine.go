@@ -15,6 +15,7 @@ import (
 
 	"github.com/quelquun667/orrby/internal/audit"
 	"github.com/quelquun667/orrby/internal/db/store"
+	"github.com/quelquun667/orrby/internal/inflight"
 	"github.com/quelquun667/orrby/internal/secrets"
 	"github.com/quelquun667/orrby/internal/storage"
 )
@@ -242,6 +243,9 @@ func (e *Engine) localRoot() string { return filepath.Join(e.h.DataDir(), "files
 
 // Run is the loop: it resumes the open move, then waits for work.
 func (e *Engine) Run(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
 	e.restart(ctx)
 	for {
 		next := e.step(ctx)
@@ -267,7 +271,7 @@ func (e *Engine) restart(ctx context.Context) {
 	m, err := e.h.Queries().GetOpenStorageMove(ctx)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
-			e.log().Error("storage move: read the open move", "err", err)
+			e.logReadError(ctx, err)
 		}
 		return
 	}
@@ -275,6 +279,16 @@ func (e *Engine) restart(ctx context.Context) {
 	if ok && to != State(m.State) {
 		e.setState(ctx, m.ID, State(m.State), to, "", "")
 	}
+}
+
+// logReadError writes a failed read of the open move as an error, except
+// when it failed because Orrby is stopping (ctx ended, and the error is
+// that end): a normal stop is not a fault.
+func (e *Engine) logReadError(ctx context.Context, err error) {
+	if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+		return
+	}
+	e.log().Error("storage move: read the open move", "err", err)
 }
 
 // step does the open move's work until it has to wait; it returns when to
@@ -285,7 +299,7 @@ func (e *Engine) step(ctx context.Context) time.Duration {
 		return 0
 	}
 	if err != nil {
-		e.log().Error("storage move: read the open move", "err", err)
+		e.logReadError(ctx, err)
 		return time.Minute
 	}
 	switch State(m.State) {
@@ -375,6 +389,11 @@ func (e *Engine) Start(ctx context.Context, by int64, target Target, keys *S3Key
 		return store.StorageMove{}, err
 	}
 	now := e.now()
+	// ctx is the request's, maybe detached from it: a request whose session
+	// ended opens no move (#352).
+	if err := inflight.Cause(ctx); err != nil {
+		return store.StorageMove{}, err
+	}
 	tx, err := e.h.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return store.StorageMove{}, err

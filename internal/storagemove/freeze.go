@@ -11,6 +11,7 @@ import (
 
 	"github.com/quelquun667/orrby/internal/audit"
 	"github.com/quelquun667/orrby/internal/db/store"
+	"github.com/quelquun667/orrby/internal/inflight"
 	"github.com/quelquun667/orrby/internal/secrets"
 	"github.com/quelquun667/orrby/internal/storage"
 )
@@ -201,6 +202,12 @@ func (e *Engine) switchTx(ctx context.Context, r *run, m store.StorageMove, thaw
 	if l, ok := e.h.(StorageLocker); ok {
 		unlock := l.LockStorage()
 		defer unlock()
+	}
+	// Asked before BEGIN IMMEDIATE, so that the check of the switch (B1) stays
+	// the first thing the transaction does (#352).
+	if cause := inflight.Cause(ctx); cause != nil {
+		e.log().Warn("storage move: the request ended before the switch", "err", cause)
+		return switchFailed
 	}
 	tx, err := e.h.DB().BeginTx(ctx, nil)
 	if err != nil {
