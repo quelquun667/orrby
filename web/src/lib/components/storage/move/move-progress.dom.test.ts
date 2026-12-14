@@ -47,6 +47,23 @@ describe('the figures', () => {
 });
 
 describe('buttons', () => {
+	it('says a pause the administrator asked for plainly, and a pause Orrby made as an alert', () => {
+		show({ state: 'paused', reason: 'admin' });
+		expect(document.body.textContent).toContain(m.move_reason_admin());
+		expect(document.querySelector('[role="alert"]')).toBeNull();
+		expect(document.querySelector('[data-testid="move-paused-by-admin"]')?.textContent).toBe(
+			m.move_reason_admin()
+		);
+		for (const component of mounted) void unmount(component);
+		mounted = [];
+		document.body.innerHTML = '';
+		show({ state: 'paused', reason: 'outage' });
+		expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+			m.move_reason_outage()
+		);
+		expect(document.querySelector('[data-testid="move-paused-by-admin"]')).toBeNull();
+	});
+
 	it('pauses a running copy, and only then', () => {
 		const actions = show();
 		expect(button(m.move_resume())).toBeUndefined();
