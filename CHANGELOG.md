@@ -10,16 +10,24 @@ published.
 
 ## [Unreleased]
 
-### Added
+## [1.10.0] - 2026-12-14
 
-- Change the storage after setup, from the local disk to S3, back, or to another S3, while Orrby keeps running (Administration > Storage). A new S3 storage needs a folder in the bucket. Writes wait at the switch, usually a few seconds; reads never wait. The old storage is kept until you erase it or forget it ([Change storage](docs/files.md#change-storage)).
-- `orrby storage status` and `orrby storage cancel`.
-- The band shown to administrators asks the server once when the app opens, then every minute only while a change of storage is open or the reminder of the old storage is due. A change started from another browser shows at the next load of the page.
+Change the storage after setup, from the local disk to S3, back to the local
+disk, or from one S3 to another, while Orrby keeps running. This version
+migrates: the schema goes from 41 to 42, after a copy of the database; going
+back to 1.9.0 needs that copy, and is no longer possible once the old storage
+is erased ([Upgrade from 1.9.0](docs/upgrade.md#from-190-to-1100)).
+
+### New
+
+- Change the storage after setup, from the local disk to S3, back to the local disk, or to another S3, while Orrby keeps running (Administration > Storage). A new S3 storage needs a folder in the bucket. Writes wait during the switch, usually a few seconds; reads never wait. The old storage is kept until you erase it or forget it ([Change storage](docs/files.md#change-storage)).
+- `orrby storage status` tells where a change of storage stands, and `orrby storage cancel` cancels it before the switch.
+- Administrators see a band at the top of the pages while a change of storage is open, or when the reminder about the old storage is due. The app asks the server once when it opens, then every minute only while one of them is open. A change started from another browser shows at the next load of the page.
 
 ### Changed
 
-- A backup and a change of storage exclude each other; the automatic backup waits an hour.
-- A restore can put an S3 backup's files on the local disk when its bucket does not answer, and it forgets any old storage that was kept.
+- A backup and a change of storage do not run at the same time; the automatic backup waits an hour and tries again.
+- A restore can put the files of an S3 backup on the local disk when its bucket does not answer, and it forgets any old storage that was kept.
 - This version migrates: schema 41 to 42, with a copy of the database first ([Upgrade](docs/upgrade.md#from-190-to-1100)).
 
 ## [1.9.0] - 2026-12-13
@@ -1039,7 +1047,8 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/quelquun667/orrby/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/quelquun667/orrby/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/quelquun667/orrby/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/quelquun667/orrby/compare/v1.7.0...v1.7.1

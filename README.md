@@ -4,7 +4,7 @@ Lightweight self-hosted cloud: what most people use in Nextcloud, for a fraction
 
 https://github.com/user-attachments/assets/65468474-8a11-4220-a125-022d77e51f47
 
-**v1.9.0**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); 1.9.0 gives each person several calendars and lists of reminders, and shares them with other people or groups, to read or to edit, in Orrby and on the phones and computers that sync. [What changed](CHANGELOG.md) · [Upgrade from 1.8.0](docs/upgrade.md#from-180-to-190)
+**v1.10.0**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); 1.10.0 lets an administrator move all the files to another storage after setup, from the local disk to S3, back, or from one S3 to another, while Orrby keeps running. [What changed](CHANGELOG.md) · [Upgrade from 1.9.0](docs/upgrade.md#from-190-to-1100)
 
 ## What it does
 
