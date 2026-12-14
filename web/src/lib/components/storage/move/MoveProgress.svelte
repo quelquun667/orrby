@@ -56,7 +56,10 @@
 		<p class="text-sm text-muted-foreground" data-testid="move-progress-text">
 			{percent} % · {progressText(move, locale)}
 		</p>
-		{#if why}
+		{#if why && move.reason === 'admin'}
+			<!-- A pause the administrator asked for is no problem: said plainly, not as an alert. -->
+			<p class="text-sm text-muted-foreground" data-testid="move-paused-by-admin">{why}</p>
+		{:else if why}
 			<p role="alert" class="flex items-start gap-1.5 text-sm text-destructive">
 				<CircleAlertIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
 				<span>{why}</span>

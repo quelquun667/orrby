@@ -178,6 +178,13 @@ describe('refusals and errors', () => {
 describe('banner text', () => {
 	it('says the copy in the home page, or the old storage kept for a month', () => {
 		expect(moveBannerText(move(), null, 'en')).toMatch(/31\sGB \/ 112\sGB/);
+		expect(moveBannerText(move(), null, 'en')).toMatch(/in progress/);
+		expect(moveBannerText(move({ state: 'paused', reason: 'admin' }), null, 'en')).toMatch(
+			/^Storage change paused: 31\sGB \/ 112\sGB\.$/
+		);
+		expect(m.move_banner_paused({ done: '1', total: '2' }, { locale: 'fr' })).toBe(
+			'Changement de stockage en pause\u00a0: 1 / 2.'
+		);
 		expect(moveBannerText(null, old({ remind: true }), 'en')).toMatch(/30 days/);
 		expect(moveBannerText(null, old(), 'en')).toBeNull();
 		expect(moveBannerText(move({ state: 'failed' }), null, 'en')).toBeNull();
