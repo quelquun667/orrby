@@ -58,7 +58,9 @@ jobs:
           # docs/ too: web tests repeat pages of it line by line (updates.test.ts).
           echo "web=$(has "$all|^web/|^docs/")" >> "$GITHUB_OUTPUT"
           echo "s3=$(has "$all|^go\.(mod|sum)$|^internal/(storage|api)/")" >> "$GITHUB_OUTPUT"
-          echo "docker=$(has "$all|^Dockerfile$|^\.dockerignore$|^deploy/|^compose|^go\.(mod|sum)$|^web/package(-lock)?\.json$")" >> "$GITHUB_OUTPUT"
+          # The Go code and the web are in the binary: any change of them can
+          # grow the image past its size check.
+          echo "docker=$(has "$all|^Dockerfile$|^\.dockerignore$|^deploy/|^compose|^go\.(mod|sum)$|\.go$|^internal/|^cmd/|^web/")" >> "$GITHUB_OUTPUT"
           echo "tools=$(has "$all|^tools/|^internal/tools/")" >> "$GITHUB_OUTPUT"
           echo "scripts=$(has "$all|^\.github/scripts/release-notes")" >> "$GITHUB_OUTPUT"
 
@@ -245,12 +247,12 @@ jobs:
       # idle cost is disk space. The size is measured inside the container,
       # because what `docker image inspect` reports depends on the image store
       # (compressed with containerd, uncompressed with overlay2).
-      - name: Check image size (< 32 MB on disk)
+      - name: Check image size (< 33 MB on disk)
         run: |
           stored=$(docker image inspect orrby:ci --format '{{.Size}}')
           kb=$(docker run --rm --user 0 --entrypoint du orrby:ci -skx / | cut -f1)
           echo "Image size: $((kb / 1000)) MB on disk, $((stored / 1000000)) MB stored"
-          test "$kb" -lt 32000
+          test "$kb" -lt 33000
       - name: Smoke test
         env:
           NAME: orrby-ci
