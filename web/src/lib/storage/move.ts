@@ -311,10 +311,11 @@ export function moveBannerText(
 	locale: Locale
 ): string | null {
 	if (move != null && isOpen(move) && move.state !== 'failed') {
-		return m.move_banner_running({
+		const sizes = {
 			done: formatBytes(move.doneBytes, locale),
 			total: formatBytes(move.totalBytes, locale)
-		});
+		};
+		return move.state === 'paused' ? m.move_banner_paused(sizes) : m.move_banner_running(sizes);
 	}
 	if (old?.remind) return m.move_banner_old();
 	return null;
