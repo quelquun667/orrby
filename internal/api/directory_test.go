@@ -64,6 +64,8 @@ func (f *fakeDirectory) Finish(_ context.Context, l addon.LoginFinish) (addon.Id
 }
 
 func (f *fakeDirectory) PasswordVerifier() (addon.PasswordVerifier, bool) { return f, f.verify != nil }
+func (f *fakeDirectory) EntraLinker() (addon.TenantLinker, bool)          { return nil, false }
+
 func (f *fakeDirectory) ExternalLogin() (addon.ExternalLogin, bool) {
 	if f.inError && !f.noLogin {
 		return nil, true

@@ -170,6 +170,10 @@ func (r *Registry) ApplyChanges(ctx context.Context, actor string, changes []api
 		return nil, fmt.Errorf("%w: %w", api.ErrAddonBusy, ErrBusy)
 	}
 	defer r.applying.Unlock()
+	if err := r.checkOneDirectory(ctx, plan); err != nil {
+		r.logger.Warn("addon change refused", "by", actor, "changes", what, "error", err.Error())
+		return nil, err
+	}
 	r.logger.Info("addon change requested", "by", actor, "changes", what)
 	out, err := r.applyHeld(ctx, plan)
 	if err != nil {
@@ -205,6 +209,34 @@ func (r *Registry) ApplyChanges(ctx context.Context, actor string, changes []api
 	r.logger.Info("addon change applied", "by", actor, "changes", what,
 		"results", describeResults(out.Results), "backup", out.Backup)
 	return r.Catalog(context.WithoutCancel(ctx))
+}
+
+// checkOneDirectory refuses plan when, once applied, the ldap and entra
+// addons would both be added (addon.TwoDirectories): the addons added now,
+// less the plan's removals, plus its additions. Removing one and adding the
+// other in one plan is allowed. r.applying is held.
+func (r *Registry) checkOneDirectory(ctx context.Context, plan Plan) error {
+	rows, err := r.q.ListAddedAddons(ctx)
+	if err != nil {
+		return fmt.Errorf("addons: list the added addons: %w", err)
+	}
+	final := map[string]bool{}
+	for _, row := range rows {
+		final[row.ID] = true
+	}
+	for _, c := range plan.Changes {
+		final[c.ID] = !c.Remove
+	}
+	ids := make([]string, 0, len(final))
+	for id, added := range final {
+		if added {
+			ids = append(ids, id)
+		}
+	}
+	if addon.TwoDirectories(ids) {
+		return fmt.Errorf("%w: %w", api.ErrAddonOneDirectory, ErrTwoDirectories)
+	}
+	return nil
 }
 
 // failure says what an apply that failed did: the change that failed (the

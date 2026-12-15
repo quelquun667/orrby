@@ -314,7 +314,21 @@ func (r *Registry) Boot(ctx context.Context, core Core) error {
 	// One copy before the addons already installed migrate, taken before
 	// any of them starts and outside their start timeout (#28).
 	prior := r.copyForUpdates(ctx, starting)
+	// One directory at a time (owner's decision, 2026-12-15): when the ldap
+	// and entra addons are both added (a database edited by hand, or one of
+	// another version), the second in the order of all.go stays in error.
+	directory := ""
 	for _, e := range starting {
+		if e.id == "ldap" || e.id == addon.DirectoryKindEntra {
+			if directory != "" {
+				msg := "one_directory: " + directory + " is added too; one directory at a time"
+				r.logger.Error("addon in error: Orrby goes on without it", "addon", e.id, "step", "one_directory", "error", msg)
+				e.cur.Store(&running{state: api.AddonInError, reason: cutError(msg)})
+				r.recordError(e.id, msg)
+				continue
+			}
+			directory = e.id
+		}
 		r.startLocked(ctx, e, settings[e.id], prior)
 	}
 	r.pruneUpdateCopies(ctx, prior, starting)

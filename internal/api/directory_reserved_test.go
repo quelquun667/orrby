@@ -18,7 +18,8 @@ import (
 func TestConflictWithoutLocalAccountOnlyIgnores(t *testing.T) {
 	e, admin := newDirEnv(t, &fakeDirectory{})
 	if err := e.srv.q.UpsertDirectoryConflict(context.Background(), store.UpsertDirectoryConflictParams{Kind: "user",
-		Source: directory.SourceLDAP, ExternalID: "g-root", WantedName: "root", FoundAt: time.Now().Unix()}); err != nil {
+		Source: directory.SourceLDAP, ExternalID: "g-root", WantedName: "root", FoundAt: time.Now().Unix(),
+		DirectoryKind: directory.KindLDAP}); err != nil {
 		t.Fatal(err)
 	}
 	id := e.count(`SELECT id FROM directory_conflicts WHERE wanted_name = 'root'`)

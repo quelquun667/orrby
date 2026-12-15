@@ -156,6 +156,9 @@ var tokenRefusedRoutes = []struct {
 	// never takes all of a person's data out (owner's decision,
 	// 2026-12-04). The addons' other routes stay open to tokens.
 	{"", regexp.MustCompile(`^/addons/[^/]+/export/?$`)},
+	// The Entra ID addon's client secret (1.11.0): a confirmed route
+	// already refuses a token; this is the second lock.
+	{"", regexp.MustCompile(`^/addons/entra/secret/?$`)},
 	// The export of one calendar or list, and who it is shared with (1.9.0):
 	// the same two rules, a person's data and who has access to what.
 	{"", regexp.MustCompile(`^/addons/(calendar|reminders)/(calendars|lists)/[^/]+/(export|shares)(/.*)?$`)},

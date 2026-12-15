@@ -480,6 +480,7 @@ func (beginFails) Begin(context.Context, addon.LoginStart) (string, error) {
 	return "", addon.ErrDirectoryUnavailable
 }
 
+func (beginFails) EntraLinker() (addon.TenantLinker, bool)      { return nil, false }
 func (b beginFails) ExternalLogin() (addon.ExternalLogin, bool) { return b, true }
 
 // Point 4: a refusal names the person when the token was valid, and a name

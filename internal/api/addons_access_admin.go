@@ -49,6 +49,8 @@ type addonAccessGroupJSON struct {
 	ID     int64  `json:"id"`
 	Name   string `json:"name"`
 	Source string `json:"source"`
+	// DirectoryKind is a directory group's kind of directory.
+	DirectoryKind string `json:"directoryKind,omitempty"`
 	// DirectoryMissingSince: a directory group absent at the last sync,
 	// kept in the rule, without effect while empty.
 	DirectoryMissingSince string `json:"directoryMissingSince,omitempty"`
@@ -147,7 +149,7 @@ func loadAccessDirectoryOf(ctx context.Context, q *store.Queries, users, groups 
 		}
 		for _, g := range rows {
 			d.groups[g.ID] = store.ListGroupsRow{ID: g.ID, Name: g.Name, Source: g.Source,
-				DirectoryMissingSince: g.DirectoryMissingSince}
+				DirectoryMissingSince: g.DirectoryMissingSince, DirectoryKind: g.DirectoryKind}
 		}
 	}
 	if withEnabled {
@@ -263,7 +265,7 @@ func (d accessDirectory) accessJSON(ctx context.Context, q *store.Queries, r add
 		}
 		for _, id := range r.Groups {
 			g, ok := d.groups[id]
-			j := addonAccessGroupJSON{ID: id, Name: g.Name, Source: g.Source,
+			j := addonAccessGroupJSON{ID: id, Name: g.Name, Source: g.Source, DirectoryKind: groupKind(g.Source, g.DirectoryKind),
 				DirectoryMissingSince: groupMissingSince(g.Source, g.DirectoryMissingSince)}
 			if !ok {
 				j.Name, j.Source = "#"+strconv.FormatInt(id, 10), "local"

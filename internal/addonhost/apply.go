@@ -55,6 +55,10 @@ var (
 	// say an erase chosen on a removed addon added again since (409
 	// addon_changed). The whole plan is refused, nothing copied.
 	ErrChanged = errors.New("addons: the addon was added or removed since the change was chosen")
+	// ErrTwoDirectories: once applied, the plan would leave the ldap and
+	// entra addons added together (owner's decision, 2026-12-15: one
+	// directory at a time).
+	ErrTwoDirectories = errors.New("addons: the ldap and entra addons are never added together")
 )
 
 // Change is one change of a Plan.

@@ -265,6 +265,7 @@ type recordingDirectory struct {
 	reps []addon.SyncReport
 }
 
+func (d *recordingDirectory) EntraLinker() (addon.TenantLinker, bool)          { return nil, false }
 func (d *recordingDirectory) PasswordVerifier() (addon.PasswordVerifier, bool) { return d, true }
 
 func (d *recordingDirectory) RecordAppliedSync(at time.Time, rep addon.SyncReport) {

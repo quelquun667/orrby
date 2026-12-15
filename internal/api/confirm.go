@@ -93,7 +93,7 @@ var confirmedRoutes = map[string]bool{
 // confirmedAddonSettings are the addons whose settings decide who signs
 // in and who becomes an administrator: PUT /admin/addons/{id}/settings
 // asks a confirmation for them only.
-var confirmedAddonSettings = map[string]bool{"ldap": true, "sso": true}
+var confirmedAddonSettings = map[string]bool{"ldap": true, "sso": true, "entra": true}
 
 // addonRoute is the router's pattern of the addons' own APIs (serveAddon):
 // chi sees no route of theirs (they answer in their own handler), so
@@ -107,6 +107,10 @@ const addonRoute = "/addons/{id}/*"
 var confirmedAddonWrites = map[string]bool{
 	"PUT ldap /password": true,
 	"PUT sso /secret":    true,
+	// The Entra ID addon's client secret, set or erased (owner's
+	// decision, 2026-12-15).
+	"PUT entra /secret":    true,
+	"DELETE entra /secret": true,
 	// An import that replaces the caller's own notes (issue #8).
 	"POST notes /import/replace": true,
 	// An import that replaces the caller's own events or reminders.
@@ -207,7 +211,7 @@ func confirmMethodOf(a directory.Account, ssoRequired bool) string {
 	switch {
 	case ssoRequired:
 		return confirmBySSO
-	case a.Source == directory.SourceLDAP:
+	case directory.HasDirectoryPassword(a):
 		return confirmByPassword
 	case !a.HasPassword:
 		return confirmBySSO

@@ -55,6 +55,7 @@ type groupJSON struct {
 	ID             int64         `json:"id"`
 	Name           string        `json:"name"`
 	Source         string        `json:"source"`
+	DirectoryKind  string        `json:"directoryKind,omitempty"`
 	MemberCount    int64         `json:"memberCount"`
 	Quota          teamQuotaJSON `json:"quota"`
 	LinkPermission string        `json:"linkPermission"`
@@ -66,6 +67,15 @@ type groupJSON struct {
 
 // groupMissingSince is the directoryMissingSince of a group: only a synced
 // group the directory no longer lists has one. Pure.
+// groupKind is the kind of directory of a directory's group ("ldap",
+// "entra"), "" for a local one.
+func groupKind(source, kind string) string {
+	if source != "ldap" {
+		return ""
+	}
+	return kind
+}
+
 func groupMissingSince(source string, since sql.NullInt64) string {
 	if source != "ldap" || !since.Valid {
 		return ""
@@ -117,7 +127,7 @@ func groupOf(ctx context.Context, q *store.Queries, g store.Group, members int64
 		return groupJSON{}, err
 	}
 	return groupJSON{
-		ID: g.ID, Name: g.Name, Source: g.Source, MemberCount: members,
+		ID: g.ID, Name: g.Name, Source: g.Source, DirectoryKind: groupKind(g.Source, g.DirectoryKind), MemberCount: members,
 		Quota:          teamQuotaOf(g.QuotaBytes, g.QuotaUnlimited, g.QuotaAlertPercent, g.QuotaFullMode),
 		LinkPermission: link, CreatedAt: isoTime(g.CreatedAt),
 		DirectoryMissingSince: groupMissingSince(g.Source, g.DirectoryMissingSince),
@@ -198,7 +208,7 @@ func (s *Server) listGroups(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]groupJSON, 0, len(rows))
 	for _, row := range rows {
-		g := store.Group{ID: row.ID, Name: row.Name, Source: row.Source, CreatedAt: row.CreatedAt,
+		g := store.Group{ID: row.ID, Name: row.Name, Source: row.Source, DirectoryKind: row.DirectoryKind, CreatedAt: row.CreatedAt,
 			QuotaBytes: row.QuotaBytes, QuotaUnlimited: row.QuotaUnlimited,
 			QuotaAlertPercent: row.QuotaAlertPercent, QuotaFullMode: row.QuotaFullMode,
 			DirectoryMissingSince: row.DirectoryMissingSince}

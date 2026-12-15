@@ -511,8 +511,8 @@ func (s *Server) reauth(w http.ResponseWriter, r *http.Request, password string)
 	hits := []limitHit{bySession[0], byUser[0]}
 	match := false
 	switch {
-	case user.Source == directory.SourceLDAP:
-		// A directory account's password is its directory's (#303): the
+	case directory.HasDirectoryPassword(directory.AccountOf(user)):
+		// An LDAP account's password is its directory's (#303): the
 		// link of an SSO identity asks it (owner's decision, 2026-11-27).
 		switch s.directoryReauth(r.Context(), user, password) {
 		case directory.OutcomeOK:

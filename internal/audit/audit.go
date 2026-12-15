@@ -163,6 +163,20 @@ const (
 	DirectoryLDAPTested        Action = "directory.ldap_tested"
 	DirectoryLDAPSecretSet     Action = "directory.ldap_secret_set"     //nolint:gosec // an action name, not a credential
 	DirectoryLDAPSecretCleared Action = "directory.ldap_secret_cleared" //nolint:gosec // an action name, not a credential
+	// DirectorySSOLinkedAuto: an SSO identity linked at its first sign-in
+	// to the account an Entra ID sync created, by the token's oid (owner's
+	// decision, 2026-12-15; target the account, details name and issuer,
+	// never the oid nor the sub).
+	DirectorySSOLinkedAuto Action = "directory.sso_linked_auto"
+	// The entra addon's connection: "Test the connection" (details target,
+	// the cloud, and reason, the result), its client secret set (target)
+	// or cleared (reason "by_hand" or "settings_changed"), and a secret
+	// that expires soon or expired (target, the date; reason "soon" or
+	// "expired"). Never the secret, the tenant nor the client id.
+	DirectoryEntraTested         Action = "directory.entra_tested"
+	DirectoryEntraSecretSet      Action = "directory.entra_secret_set"      //nolint:gosec // an action name, not a credential
+	DirectoryEntraSecretCleared  Action = "directory.entra_secret_cleared"  //nolint:gosec // an action name, not a credential
+	DirectoryEntraSecretExpiring Action = "directory.entra_secret_expiring" //nolint:gosec // an action name, not a credential
 	// The accounts' password rule followed the directory's and changed
 	// (#307; details old and new, as "min_length=12 min_kinds=3").
 	DirectoryPasswordRule Action = "directory.password_rule"
@@ -235,6 +249,8 @@ var Actions = []Action{
 	DirectoryRightsImported,
 	DirectorySSORefused, DirectorySSOLinked, DirectorySSOUnlinked,
 	DirectoryLDAPTested, DirectoryLDAPSecretSet, DirectoryLDAPSecretCleared,
+	DirectorySSOLinkedAuto,
+	DirectoryEntraTested, DirectoryEntraSecretSet, DirectoryEntraSecretCleared, DirectoryEntraSecretExpiring,
 	DirectoryPasswordRule,
 	UploadRefused,
 	BackupDownload, BackupFolder, BackupSchedule, BackupArchiveDownload, BackupRestore,
@@ -390,6 +406,9 @@ var DetailKeys = []string{
 	// and the target's bucket, who cancelled, the object a failure names,
 	// how long it took, the source problems approved.
 	"from", "to", "toBucket", "by", "key", "seconds", "problems",
+	// The automatic link of an Entra ID account (1.11.0): the provider's
+	// issuer (directory.sso_linked_auto).
+	"issuer",
 }
 
 // storageMoveDetails are the only detail keys each action of the move of

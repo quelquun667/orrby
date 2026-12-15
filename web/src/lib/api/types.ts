@@ -5014,6 +5014,11 @@ export type AuditAction =
 	| 'directory.ldap_tested'
 	| 'directory.ldap_secret_set'
 	| 'directory.ldap_secret_cleared'
+	| 'directory.sso_linked_auto'
+	| 'directory.entra_tested'
+	| 'directory.entra_secret_set'
+	| 'directory.entra_secret_cleared'
+	| 'directory.entra_secret_expiring'
 	| 'directory.password_rule'
 	| 'upload.refused'
 	| 'backup.download'
@@ -5172,7 +5177,8 @@ export type AuditDetailKey =
 	| 'by'
 	| 'key'
 	| 'seconds'
-	| 'problems';
+	| 'problems'
+	| 'issuer';
 
 export interface AuditResponse {
 	events: AuditEvent[];

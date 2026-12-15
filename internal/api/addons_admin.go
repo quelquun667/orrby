@@ -45,6 +45,10 @@ var (
 	// addon that another admin or the command added again since: erasing
 	// would delete what was added meanwhile (409 addon_changed).
 	ErrAddonChanged = errors.New("addons: the component was added or removed since the change was chosen")
+	// ErrAddonOneDirectory: the change would leave the AD/LDAP directory
+	// and Entra ID added together (409 addon_one_directory; owner's
+	// decision, 2026-12-15).
+	ErrAddonOneDirectory = errors.New("addons: one directory at a time")
 	// ErrAddonUnknownTables: an erase of an addon whose prefix names tables
 	// (or views, indexes, triggers) that its manifest does not own, left by
 	// another version or made by hand: erasing would leave them or drop what
@@ -530,6 +534,9 @@ func writeAddonChangeError(w http.ResponseWriter, r *http.Request, s *Server, er
 	case errors.Is(err, ErrAddonChanged):
 		writeError(w, http.StatusConflict, "addon_changed",
 			"A component was added or removed since its change was chosen (another administrator, or the orrby command). Nothing was changed. Read the list again, then choose again.")
+	case errors.Is(err, ErrAddonOneDirectory):
+		writeError(w, http.StatusConflict, "addon_one_directory",
+			"One directory at a time: remove the AD/LDAP directory or Entra ID first. With Entra Connect, the AD/LDAP directory already reads your accounts. Nothing was changed.")
 	case errors.Is(err, ErrAddonUnknownTables):
 		writeError(w, http.StatusConflict, "addon_unknown_tables",
 			"The database holds tables named like a component to erase that it does not own (left by another version of it, or made by hand): the server log names them. Nothing was changed or erased. Remove it with its data kept for now; to erase it, those tables have to go first, with Orrby stopped and the database backed up.")

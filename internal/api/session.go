@@ -370,9 +370,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	// dirAccount: an account the directory brought; unavailable: the
 	// directory did not answer this sign-in (directory.RefusalFor).
 	v := s.passwordVerifier()
-	dirAccount := exists && user.Source == directory.SourceLDAP
+	dirAccount := exists && directory.HasDirectoryPassword(directory.AccountOf(user))
 	unavailable := false
-	switch directory.LoginRoute(exists, user.Source, v != nil) {
+	switch directory.LoginRoute(exists, user.Source, user.DirectoryKind, v != nil) {
 	case directory.RouteDirectory:
 		var out directory.Outcome
 		user, out, err = s.checkDirectoryPassword(r, v, user, exists, req)

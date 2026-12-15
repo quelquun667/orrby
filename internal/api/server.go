@@ -1000,6 +1000,9 @@ type userJSON struct {
 	DisabledBy            string `json:"disabledBy,omitempty"`
 	DirectoryMissingSince string `json:"directoryMissingSince,omitempty"`
 	MustChangePassword    bool   `json:"mustChangePassword,omitempty"`
+	// DirectoryKind (1.11.0): the kind of directory of a directory's
+	// account ("ldap", "entra"), absent for any other.
+	DirectoryKind string `json:"directoryKind,omitempty"`
 }
 
 func toUserJSON(u store.User, used int64) userJSON {
@@ -1024,6 +1027,9 @@ func toUserJSON(u store.User, used int64) userJSON {
 	}
 	if u.DirectoryMissingSince.Valid {
 		j.DirectoryMissingSince = isoTime(u.DirectoryMissingSince.Int64)
+	}
+	if u.Source == directory.SourceLDAP {
+		j.DirectoryKind = u.DirectoryKind
 	}
 	if u.QuotaBytes.Valid {
 		j.QuotaBytes = &u.QuotaBytes.Int64

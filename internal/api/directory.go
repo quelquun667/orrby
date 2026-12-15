@@ -31,6 +31,9 @@ import (
 type DirectoryAddons interface {
 	PasswordVerifier() (v addon.PasswordVerifier, ok bool)
 	ExternalLogin() (l addon.ExternalLogin, ok bool)
+	// EntraLinker is the added Entra ID addon (addon.TenantLinker); nil
+	// with ok while it is in error or stopping.
+	EntraLinker() (l addon.TenantLinker, ok bool)
 }
 
 // ssoCookie keeps the id of an SSO sign-in in flight, on the SSO routes only.
@@ -58,6 +61,15 @@ var (
 		message: "The account or group changed meanwhile; the next sync lists it again."}
 	errLinkFromSettings = &apiError{status: http.StatusConflict, code: "link_from_settings",
 		message: "An SSO identity is linked by the person, from Settings, once signed in."}
+	// errDirectoryRemoved: the row comes from a kind of directory that is
+	// not the one added (owner's decision, 2026-12-15), or a held Entra ID
+	// sync from another tenant than the one set.
+	errDirectoryRemoved = &apiError{status: http.StatusConflict, code: "conflict_directory_removed",
+		message: "This row comes from a directory that is no longer added: link it after adding that directory again, or ignore it."}
+	// errGuestAdmin: an administrator's account is never linked to an
+	// Entra ID guest's row, whose name the guest chose (its mail).
+	errGuestAdmin = &apiError{status: http.StatusConflict, code: "conflict_guest_admin",
+		message: "An administrator account cannot be linked to a guest: a guest chooses their own email, hence this name."}
 )
 
 // passwordVerifier is the directory that checks passwords, or nil.
@@ -194,12 +206,12 @@ func (s *Server) checkDirectoryPassword(r *http.Request, v addon.PasswordVerifie
 		// Never an administrator here (OnTheFlyAccount, #329); a SID
 		// another account carries is listed "To link", as by a sync, and
 		// the sign-in refused.
-		id, conflict, err := directory.CreateAccount(ctx, tx, u, s.now())
+		id, conflict, err := directory.CreateAccount(ctx, tx, directory.KindLDAP, u, s.now())
 		if err != nil {
 			return err
 		}
 		if conflict != nil {
-			return directory.RecordConflict(ctx, q, *conflict, s.now().Unix())
+			return directory.RecordConflict(ctx, q, directory.KindLDAP, *conflict, s.now().Unix())
 		}
 		if err := accounts.AfterCreate(ctx, q, id, name, s.now()); err != nil {
 			return err
@@ -223,18 +235,48 @@ func (s *Server) checkDirectoryPassword(r *http.Request, v addon.PasswordVerifie
 
 func nullStr(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
 
-// DirectoryLayer is the core's identity layer as Host.Directory gives it to
-// the addons granted it.
-func (s *Server) DirectoryLayer() addon.Directory { return directoryLayer{s: s} }
+// DirectoryLayer is the core's identity layer of the LDAP directory
+// (DirectoryLayerFor(directory.KindLDAP)).
+func (s *Server) DirectoryLayer() addon.Directory { return s.DirectoryLayerFor(directory.KindLDAP) }
 
-type directoryLayer struct{ s *Server }
+// DirectoryLayerFor is the core's identity layer as Host.Directory gives it
+// to an addon granted it, for its kind of directory (addon.DirectoryKindOf
+// of its id): a sync only touches the accounts and groups of that kind.
+func (s *Server) DirectoryLayerFor(kind string) addon.Directory {
+	if kind != directory.KindEntra {
+		kind = directory.KindLDAP
+	}
+	return directoryLayer{s: s, kind: kind}
+}
+
+type directoryLayer struct {
+	s    *Server
+	kind string
+}
+
+// SSOStatus is what the sso addon is set to (addon.SSOStatusReader), for
+// the entra addon's test.
+func (d directoryLayer) SSOStatus(context.Context) (addon.SSOStatus, error) {
+	el := d.s.externalLogin()
+	if el == nil {
+		return addon.SSOStatus{}, nil
+	}
+	st := addon.SSOStatus{Issuer: el.Issuer()}
+	if _, down := el.(unavailableDirectory); !down {
+		st.Added = true
+	}
+	if sr, ok := el.(addon.ScopeReporter); ok {
+		st.Profile = sr.HasScope("profile")
+	}
+	return st, nil
+}
 
 // ApplySync runs one sync (directory.Apply). A held one is kept by the core
 // (dirHeld) and written to the journal; only an administrator applies it
 // anyway (applyHeldSync). A sync that applies forgets the held one.
 func (d directoryLayer) ApplySync(ctx context.Context, snap addon.Snapshot) (addon.SyncReport, error) {
 	now := d.s.now()
-	rep, err := d.s.applySync(ctx, snap, now, false)
+	rep, err := d.s.applySync(ctx, d.kind, snap, now, false)
 	if err != nil {
 		return addon.SyncReport{}, err
 	}
@@ -242,7 +284,7 @@ func (d directoryLayer) ApplySync(ctx context.Context, snap addon.Snapshot) (add
 		d.s.dirHeld.Set(nil)
 		return rep, nil
 	}
-	d.s.dirHeld.Set(&directory.HeldSync{At: now, Report: rep, Snapshot: snap})
+	d.s.dirHeld.Set(&directory.HeldSync{At: now, Report: rep, Snapshot: snap, Kind: d.kind})
 	d.s.logger.WarnContext(ctx, "directory sync held", "reasons", strings.Join(rep.HeldFor, ","),
 		"would_disable", rep.WouldDisable, "admins_granted", rep.AdminsGranted)
 	err = d.s.withTx(ctx, func(q *store.Queries) error {
@@ -252,12 +294,13 @@ func (d directoryLayer) ApplySync(ctx context.Context, snap addon.Snapshot) (add
 	return rep, err
 }
 
-// applySync runs directory.Apply in one write transaction.
-func (s *Server) applySync(ctx context.Context, snap addon.Snapshot, now time.Time, force bool) (addon.SyncReport, error) {
+// applySync runs directory.Apply for the kind of directory kind in one
+// write transaction.
+func (s *Server) applySync(ctx context.Context, kind string, snap addon.Snapshot, now time.Time, force bool) (addon.SyncReport, error) {
 	var rep addon.SyncReport
 	err := s.withSQLTx(ctx, func(tx *sql.Tx, _ *store.Queries) error {
 		var err error
-		rep, err = directory.Apply(ctx, s.gate, tx, snap, now, force)
+		rep, err = directory.Apply(ctx, s.gate, tx, kind, snap, now, force)
 		return err
 	})
 	return rep, err
@@ -274,6 +317,11 @@ var directoryActions = map[addon.DirectoryAction]audit.Action{
 	addon.DirectoryLDAPSecretSet:     audit.DirectoryLDAPSecretSet,
 	addon.DirectoryLDAPSecretCleared: audit.DirectoryLDAPSecretCleared,
 	addon.DirectorySyncRun:           audit.DirectorySyncRun,
+	// The entra addon's (owner's decision, 2026-12-15).
+	addon.DirectoryEntraTested:         audit.DirectoryEntraTested,
+	addon.DirectoryEntraSecretSet:      audit.DirectoryEntraSecretSet,
+	addon.DirectoryEntraSecretCleared:  audit.DirectoryEntraSecretCleared,
+	addon.DirectoryEntraSecretExpiring: audit.DirectoryEntraSecretExpiring,
 }
 
 // directoryAuditEvent is the journal's line for e, false for an action the
@@ -405,7 +453,7 @@ func (s *Server) ssoInfo(w http.ResponseWriter, r *http.Request) {
 	// minute): the answer of the last success outlives a 429 or a failure
 	// (owner's decision, 2026-11-26).
 	w.Header().Set("Cache-Control", "private, max-age=60")
-	writeJSON(w, http.StatusOK, directory.PublicSSOOf(s.externalLogin()))
+	writeJSON(w, http.StatusOK, s.ssoPublic())
 }
 
 // ssoRedirectURL is the address the provider sends the browser back to, from
@@ -483,11 +531,19 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, "unavailable")
 		return
 	}
-	if !id.Allowed {
+	// A sign-in's refusal by the SSO's gate is written by ssoAccount, once
+	// it knows the account (owner's decision, 2026-12-15): an Entra ID
+	// account does not pass that gate. A link or a confirmation writes it
+	// here, as before.
+	signIn := !p.Confirm && p.LinkUser == 0
+	if !id.Allowed && !signIn {
 		s.ssoRefused(r, cmp.Or(id.Refusal, addon.SSORefusalAccessGroup), nil, &id)
 	}
 	if !directory.SameNonce(p.Nonce, id.Nonce) || id.Subject == "" ||
 		!directory.SameIssuer(p.Issuer, id.Issuer) || !directory.SameIssuer(el.Issuer(), id.Issuer) {
+		if !id.Allowed && signIn {
+			s.ssoRefused(r, cmp.Or(id.Refusal, addon.SSORefusalAccessGroup), nil, &id)
+		}
 		fail(w, r, "failed")
 		return
 	}
@@ -627,12 +683,18 @@ func ssoRefusedName(id *addon.Identity) string {
 
 // ssoAccount finds the account of a verified identity, by (issuer,
 // subject) only, or creates one (source oidc, never an administrator);
-// a taken name is recorded "To link" and refused.
+// a taken name is recorded "To link" and refused. An identity no account
+// links yet may be linked to an Entra ID account by its oid
+// (entraAutoLink, owner's decision, 2026-12-15). A refused sign-in is
+// written to the journal once (directory.sso_refused).
 func (s *Server) ssoAccount(r *http.Request, id addon.Identity) (store.User, error) {
 	ctx := r.Context()
 	var user store.User
 	conflict := false
+	refusal := ""
+	gate := s.entraGate()
 	err := s.withTx(ctx, func(q *store.Queries) error {
+		refusal = ""
 		linked, err := q.GetUserByIdentity(ctx, store.GetUserByIdentityParams{Issuer: id.Issuer, Subject: id.Subject})
 		var la *directory.Account
 		switch {
@@ -641,6 +703,18 @@ func (s *Server) ssoAccount(r *http.Request, id addon.Identity) (store.User, err
 			la = &a
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
+		default:
+			u, out, err := s.entraAutoLink(ctx, q, r, id)
+			switch {
+			case err != nil:
+				return err
+			case out.Linked:
+				user = u
+				return nil
+			case out.Refusal != "":
+				refusal = "entra_" + out.Refusal
+				return errSSORefused
+			}
 		}
 		name, _ := directory.NormalizeName(id.Username)
 		holder, err := q.GetUserByUsername(ctx, name)
@@ -649,7 +723,7 @@ func (s *Server) ssoAccount(r *http.Request, id addon.Identity) (store.User, err
 			return err
 		}
 		now := s.now().Unix()
-		switch directory.DecideSSO(id, la, taken) {
+		switch directory.DecideSSO(id, la, taken, gate) {
 		case directory.SSOSignIn:
 			user = linked
 			return q.TouchUserIdentity(ctx, store.TouchUserIdentityParams{
@@ -675,15 +749,25 @@ func (s *Server) ssoAccount(r *http.Request, id addon.Identity) (store.User, err
 			// offers "Ignore" (owner's decision, 2026-11-26).
 			if err := q.UpsertDirectoryConflict(ctx, store.UpsertDirectoryConflictParams{Kind: "user",
 				Source: directory.SourceOIDC, ExternalID: directory.OIDCExternalID(id.Issuer, id.Subject),
-				WantedName: name, LocalID: sql.NullInt64{Int64: holder.ID, Valid: taken && !directory.ReservedName(name)}, FoundAt: now}); err != nil {
+				WantedName: name, LocalID: sql.NullInt64{Int64: holder.ID, Valid: taken && !directory.ReservedName(name)}, FoundAt: now,
+				// An SSO row's kind reads ldap, with no meaning (migration 43).
+				DirectoryKind: directory.KindLDAP}); err != nil {
 				return err
 			}
 			conflict = true // committed, then refused
 			return nil
 		default:
+			if code := directory.EntraSSORefusal(id, la, gate); code != "" {
+				refusal = "entra_" + code
+			} else if !id.Allowed {
+				refusal = cmp.Or(id.Refusal, addon.SSORefusalAccessGroup)
+			}
 			return errSSORefused
 		}
 	})
+	if errors.Is(err, errSSORefused) && refusal != "" {
+		s.ssoRefused(r, refusal, nil, &id)
+	}
 	if err == nil && conflict {
 		return store.User{}, errSSOToLink
 	}
@@ -707,6 +791,12 @@ type directoryConflictJSON struct {
 	Local   *conflictLocalJSON `json:"local"`
 	FoundAt string             `json:"foundAt"`
 	Ignored bool               `json:"ignored"`
+	// DirectoryKind is the kind of directory of a directory's row ("ldap",
+	// "entra"), absent for an SSO row; Guest and Origin an Entra ID
+	// guest's row and the mail its name came from.
+	DirectoryKind string `json:"directoryKind,omitempty"`
+	Guest         bool   `json:"guest,omitempty"`
+	Origin        string `json:"origin,omitempty"`
 	// SIDTaken: the directory entry was not created because Local, another
 	// directory account or group, already carries its SID; Link and Rename
 	// cannot help (directory.SIDTaken, #9).
@@ -723,6 +813,9 @@ type conflictLocalJSON struct {
 	// Directory: it already is the directory's (a sync made it), so Link
 	// always answers 409 conflict_stale (directory.HeldByDirectory, #9).
 	Directory bool `json:"directory"`
+	// DirectoryKind is the account's kind of directory when its source is
+	// ldap.
+	DirectoryKind string `json:"directoryKind,omitempty"`
 }
 
 func (s *Server) directoryRoutes(r chi.Router) {
@@ -770,7 +863,8 @@ func (s *Server) getHeldSync(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"held": nil})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"held": map[string]any{"heldAt": heldAt(h.At), "report": syncReportOf(h.Report)}})
+	writeJSON(w, http.StatusOK, map[string]any{"held": map[string]any{"heldAt": heldAt(h.At), "report": syncReportOf(h.Report),
+		"kind": cmp.Or(h.Kind, directory.KindLDAP)}})
 }
 
 type applyHeldRequest struct {
@@ -800,8 +894,19 @@ func (s *Server) applyHeldSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	kind := cmp.Or(h.Kind, directory.KindLDAP)
+	// A held Entra ID sync applies only to the tenant set now (owner's
+	// decision, 2026-12-15): the Entra ID addon removed, or set for another
+	// tenant since, refuses it.
+	if kind == directory.KindEntra {
+		if g := s.entraLinkTenant(); g == "" || !strings.EqualFold(g, h.Snapshot.TenantID) {
+			s.dirHeld.Restore(h)
+			s.writeTxError(w, r, errDirectoryRemoved)
+			return
+		}
+	}
 	now := s.now()
-	rep, err := s.applySync(ctx, h.Snapshot, now, true)
+	rep, err := s.applySync(ctx, kind, h.Snapshot, now, true)
 	if err == nil {
 		err = s.withTx(ctx, func(q *store.Queries) error {
 			return s.audit(ctx, q, r, audit.Event{Action: audit.DirectorySyncForced,
@@ -844,12 +949,18 @@ func (s *Server) listDirectoryConflicts(w http.ResponseWriter, r *http.Request) 
 	out := make([]directoryConflictJSON, 0, len(rows))
 	for _, c := range rows {
 		j := directoryConflictJSON{ID: c.ID, Kind: c.Kind, Source: c.Source, WantedName: c.WantedName,
-			FoundAt: isoTime(c.FoundAt), Ignored: c.IgnoredAt.Valid}
+			FoundAt: isoTime(c.FoundAt), Ignored: c.IgnoredAt.Valid, Guest: c.Guest == 1, Origin: c.Origin}
+		if c.Source == directory.SourceLDAP {
+			j.DirectoryKind = c.DirectoryKind
+		}
 		if c.LocalID.Valid {
 			var h directory.Holder
 			if c.Kind == "user" {
 				if u, err := s.q.GetUserByID(ctx, c.LocalID.Int64); err == nil {
 					j.Local = &conflictLocalJSON{ID: u.ID, Name: u.Username, IsAdmin: u.IsAdmin, Source: u.Source}
+					if u.Source == directory.SourceLDAP {
+						j.Local.DirectoryKind = u.DirectoryKind
+					}
 					h = directory.Holder{Name: u.Username, Source: u.Source, HasSID: u.DirectorySid.String != ""}
 				}
 			} else if g, err := s.q.GetGroup(ctx, c.LocalID.Int64); err == nil {
@@ -904,6 +1015,12 @@ func (s *Server) linkDirectoryConflict(w http.ResponseWriter, r *http.Request) {
 		if c.Source != directory.SourceLDAP {
 			return errLinkFromSettings
 		}
+		// A row of a kind of directory that is not the one added: linking
+		// it would make an account that no sync connects (owner's decision,
+		// 2026-12-15). Rename and Ignore stay.
+		if c.DirectoryKind != s.directoryKindAdded() {
+			return errDirectoryRemoved
+		}
 		if !c.LocalID.Valid {
 			return errConflictStale
 		}
@@ -913,7 +1030,7 @@ func (s *Server) linkDirectoryConflict(w http.ResponseWriter, r *http.Request) {
 			if g, err := q.GetGroup(ctx, c.LocalID.Int64); err != nil || !directory.SameName(c.WantedName, g.Name) {
 				return errConflictStale
 			}
-			n, err := q.LinkLocalGroup(ctx, store.LinkLocalGroupParams{ExternalID: ext, ID: c.LocalID.Int64})
+			n, err := q.LinkLocalGroup(ctx, store.LinkLocalGroupParams{DirectoryKind: c.DirectoryKind, ExternalID: ext, ID: c.LocalID.Int64})
 			if err != nil {
 				return err
 			}
@@ -959,15 +1076,20 @@ func (s *Server) linkDirectoryConflict(w http.ResponseWriter, r *http.Request) {
 			_, rescue = countsLeft(0, rescue, target.ID, pending)
 			before := directory.AccountOf(target)
 			after := before
-			after.Source, after.HasPassword = directory.SourceLDAP, false
+			after.Source, after.Kind, after.HasPassword = directory.SourceLDAP, c.DirectoryKind, false
 			if !directory.KeepsRescueAdmin(rescue, before, &after) {
 				return errRescueAdmin
+			}
+			// A guest chose the mail its name comes from: never an
+			// administrator's account (owner's decision, 2026-12-15).
+			if target.IsAdmin && c.Guest == 1 {
+				return errGuestAdmin
 			}
 			if target.IsAdmin && req.ConfirmName != target.Username {
 				return errConfirmName
 			}
-			if _, err := q.LinkLocalUser(ctx, store.LinkLocalUserParams{Source: directory.SourceLDAP, ExternalID: ext,
-				ID: target.ID}); err != nil {
+			if _, err := q.LinkLocalUser(ctx, store.LinkLocalUserParams{Source: directory.SourceLDAP,
+				DirectoryKind: c.DirectoryKind, ExternalID: ext, ID: target.ID}); err != nil {
 				return err
 			}
 			// An account the SSO created loses its SSO identities: whoever
@@ -976,9 +1098,11 @@ func (s *Server) linkDirectoryConflict(w http.ResponseWriter, r *http.Request) {
 			// their directory password (owner's decision, 2026-11-27).
 			// No unique (user, issuer) index: the transactions are
 			// BEGIN IMMEDIATE and finishSSOLink checks IssuerLinked in its
-			// own, which is enough.
+			// own, which is enough. Linked to an Entra ID row, every SSO identity goes, a local
+			// account's too: the sync's own one is linked by its oid at the
+			// next sign-in, and nobody else's identity stays on it.
 			var unlinked int64
-			if target.Source == directory.SourceOIDC {
+			if target.Source == directory.SourceOIDC || c.DirectoryKind == directory.KindEntra {
 				if unlinked, err = q.DeleteUserIdentities(ctx, target.ID); err != nil {
 					return err
 				}

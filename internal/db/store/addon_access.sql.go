@@ -144,7 +144,7 @@ func (q *Queries) ListAddonAccessEntries(ctx context.Context, addonID string) ([
 }
 
 const listAddonAccessGroups = `-- name: ListAddonAccessGroups :many
-SELECT id, name, source, directory_missing_since FROM groups WHERE id IN (/*SLICE:ids*/?)
+SELECT id, name, source, directory_missing_since, directory_kind FROM groups WHERE id IN (/*SLICE:ids*/?)
 `
 
 type ListAddonAccessGroupsRow struct {
@@ -152,6 +152,7 @@ type ListAddonAccessGroupsRow struct {
 	Name                  string
 	Source                string
 	DirectoryMissingSince sql.NullInt64
+	DirectoryKind         string
 }
 
 func (q *Queries) ListAddonAccessGroups(ctx context.Context, ids []int64) ([]ListAddonAccessGroupsRow, error) {
@@ -178,6 +179,7 @@ func (q *Queries) ListAddonAccessGroups(ctx context.Context, ids []int64) ([]Lis
 			&i.Name,
 			&i.Source,
 			&i.DirectoryMissingSince,
+			&i.DirectoryKind,
 		); err != nil {
 			return nil, err
 		}

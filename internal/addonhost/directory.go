@@ -45,6 +45,13 @@ func (r *Registry) ExternalLogin() (addon.ExternalLogin, bool) {
 	return directoryAddon[addon.ExternalLogin](r, addon.OpExternalLogin)
 }
 
+// EntraLinker is the added Entra ID addon (OpLinkByObjectID), which the
+// core asks for its tenant before linking an SSO identity by its oid
+// (owner's decision, 2026-12-15).
+func (r *Registry) EntraLinker() (addon.TenantLinker, bool) {
+	return directoryAddon[addon.TenantLinker](r, addon.OpLinkByObjectID)
+}
+
 // scopedDirectory is the directory layer as one addon sees it: each method
 // answers addon.ErrNoDirectory unless the addon's id is allowed it
 // (addon.DirectoryOpAllowed, read from its manifest before it started).
@@ -86,4 +93,17 @@ func (d scopedDirectory) ResolveSIDs(ctx context.Context, sids []string) (map[st
 		return nil, addon.ErrNoDirectory
 	}
 	return d.inner.ResolveSIDs(ctx, sids)
+}
+
+// SSOStatus is what the sso addon is set to (addon.SSOStatusReader), for
+// the entra addon only (OpSSOStatus).
+func (d scopedDirectory) SSOStatus(ctx context.Context) (addon.SSOStatus, error) {
+	if !d.allowed(addon.OpSSOStatus) {
+		return addon.SSOStatus{}, addon.ErrNoDirectory
+	}
+	r, ok := d.inner.(addon.SSOStatusReader)
+	if !ok {
+		return addon.SSOStatus{}, addon.ErrNoDirectory
+	}
+	return r.SSOStatus(ctx)
 }
