@@ -2,14 +2,7 @@ import { mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '#lib/api/index.ts';
 import type { EntraTestReport } from '#lib/api/types.ts';
-import {
-	buttonNamed,
-	G1,
-	G2,
-	settle,
-	spyClient,
-	type as typeInto
-} from '#lib/directory/entra-testkit.ts';
+import { buttonNamed, G1, G2, settle, spyClient } from '#lib/directory/entra-testkit.ts';
 import * as m from '#lib/paraglide/messages.js';
 import { overwriteGetLocale } from '#lib/paraglide/runtime.js';
 import Form from './EntraSettingsForm.svelte';

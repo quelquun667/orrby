@@ -2,7 +2,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import { toast } from 'svelte-sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError } from '#lib/api/index.ts';
-import { buttonNamed, settle, status } from '#lib/directory/entra-testkit.ts';
+import { buttonNamed, status } from '#lib/directory/entra-testkit.ts';
 import * as m from '#lib/paraglide/messages.js';
 import { overwriteGetLocale } from '#lib/paraglide/runtime.js';
 import Panel from './DirectorySyncPanel.svelte';
