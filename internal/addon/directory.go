@@ -590,6 +590,12 @@ type Identity struct {
 	TenantID string
 	// ObjectID is the token's oid claim, "" when absent or not a string.
 	ObjectID string
+	// Claimed is the name as the provider gives it (the name claim, else
+	// the email claim, verified or not), at most 128 bytes and without a
+	// control character, "" otherwise: only for the journal to say who was
+	// refused when Username and Email say nothing (a guest's UPN). Never
+	// used to find, name or link an account.
+	Claimed string
 }
 
 // The reasons an SSO sign-in is refused, as short codes for the core's

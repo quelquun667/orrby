@@ -312,3 +312,24 @@ func TestSSOValidateGated(t *testing.T) {
 		t.Errorf("http issuer with Entra ID: %v", err)
 	}
 }
+
+// claimedName: the name claim as given, else the email claim, bounded and
+// without a control character; never the sub, oid nor tid.
+func TestClaimedName(t *testing.T) {
+	upn := "eli_example.net#EXT#@contoso.example"
+	for _, tc := range []struct {
+		claims map[string]any
+		want   string
+	}{
+		{map[string]any{"preferred_username": upn, "email": "eli@example.net"}, upn},
+		{map[string]any{"email": "eli@example.net", "sub": "s", "oid": "o", "tid": "t"}, "eli@example.net"},
+		{map[string]any{"preferred_username": "eli\x01", "email": "eli@example.net"}, "eli@example.net"},
+		{map[string]any{"preferred_username": strings.Repeat("e", 129)}, ""},
+		{map[string]any{"preferred_username": strings.Repeat("e", 128)}, strings.Repeat("e", 128)},
+		{map[string]any{"preferred_username": 7, "sub": "s", "oid": "o"}, ""},
+	} {
+		if got := claimedName(tc.claims, "preferred_username"); got != tc.want {
+			t.Errorf("claimedName(%v) = %q, want %q", tc.claims, got, tc.want)
+		}
+	}
+}

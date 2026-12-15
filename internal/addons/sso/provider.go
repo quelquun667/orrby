@@ -331,6 +331,7 @@ func checkToken(s Settings, tok *oidc.IDToken, c claims, all map[string]any, non
 	}
 	id.Username = usernameOf(all, s.UsernameClaim, id.Email, s.AllowedDomains)
 	id.TenantID, id.ObjectID = claimID(all["tid"]), claimID(all["oid"])
+	id.Claimed = claimedName(all, s.UsernameClaim)
 	id.Allowed, id.Refusal = admit(s, all, id)
 	return id, nil
 }
@@ -349,6 +350,21 @@ func claimID(v any) string {
 	}
 	return s
 }
+
+// claimedName is Identity.Claimed: the name claim as the provider gives
+// it, else the email claim, when a string of 1 to maxClaimed bytes without
+// a control character; "" otherwise. Never sub, oid, tid nor a token. Pure.
+func claimedName(all map[string]any, nameClaim string) string {
+	for _, key := range []string{nameClaim, "email"} {
+		if v, ok := all[key].(string); ok && v != "" && len(v) <= maxClaimed && !hasControl(v) {
+			return v
+		}
+	}
+	return ""
+}
+
+// maxClaimed bounds Identity.Claimed.
+const maxClaimed = 128
 
 // admit is the addon's gate, closed by default (owner's decision,
 // 2026-11-26): without an access group nor accepted domains nobody gets
