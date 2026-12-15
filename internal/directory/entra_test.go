@@ -190,6 +190,9 @@ func TestIsFirstEntra(t *testing.T) {
 		{"1700000000", "t1", "t1", false},
 		{"1700000000", "t1", "t2", true},
 		{"1700000000", "", "t1", true},
+		// A preview from before the tenant was kept stays in doubt, even for
+		// a read that names no tenant.
+		{"1700000000", "", "", true},
 	} {
 		if got := IsFirstEntra(c.at, c.stored, c.tenant); got != c.want {
 			t.Errorf("IsFirstEntra(%q, %q, %q) = %v, want %v", c.at, c.stored, c.tenant, got, c.want)

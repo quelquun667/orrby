@@ -49,6 +49,7 @@ GET /api/v1/admin/addons response .addons[].access object nullable
 GET /api/v1/admin/addons response .addons[].access.everyone boolean
 GET /api/v1/admin/addons response .addons[].access.groups array
 GET /api/v1/admin/addons response .addons[].access.groups[] object
+GET /api/v1/admin/addons response .addons[].access.groups[].directoryKind string optional
 GET /api/v1/admin/addons response .addons[].access.groups[].directoryMissingSince string optional
 GET /api/v1/admin/addons response .addons[].access.groups[].id number
 GET /api/v1/admin/addons response .addons[].access.groups[].name string
@@ -79,6 +80,7 @@ GET /api/v1/admin/addons/{id}/access response .access object
 GET /api/v1/admin/addons/{id}/access response .access.everyone boolean
 GET /api/v1/admin/addons/{id}/access response .access.groups array
 GET /api/v1/admin/addons/{id}/access response .access.groups[] object
+GET /api/v1/admin/addons/{id}/access response .access.groups[].directoryKind string optional
 GET /api/v1/admin/addons/{id}/access response .access.groups[].directoryMissingSince string optional
 GET /api/v1/admin/addons/{id}/access response .access.groups[].id number
 GET /api/v1/admin/addons/{id}/access response .access.groups[].name string
@@ -220,16 +222,20 @@ GET /api/v1/admin/backup response .schedule.weekday number
 GET /api/v1/admin/directory/conflicts response . object
 GET /api/v1/admin/directory/conflicts response .conflicts array
 GET /api/v1/admin/directory/conflicts response .conflicts[] object
+GET /api/v1/admin/directory/conflicts response .conflicts[].directoryKind string optional
 GET /api/v1/admin/directory/conflicts response .conflicts[].foundAt string
+GET /api/v1/admin/directory/conflicts response .conflicts[].guest boolean optional
 GET /api/v1/admin/directory/conflicts response .conflicts[].id number
 GET /api/v1/admin/directory/conflicts response .conflicts[].ignored boolean
 GET /api/v1/admin/directory/conflicts response .conflicts[].kind string
 GET /api/v1/admin/directory/conflicts response .conflicts[].local object nullable
 GET /api/v1/admin/directory/conflicts response .conflicts[].local.directory boolean
+GET /api/v1/admin/directory/conflicts response .conflicts[].local.directoryKind string optional
 GET /api/v1/admin/directory/conflicts response .conflicts[].local.id number
 GET /api/v1/admin/directory/conflicts response .conflicts[].local.isAdmin boolean
 GET /api/v1/admin/directory/conflicts response .conflicts[].local.name string
 GET /api/v1/admin/directory/conflicts response .conflicts[].local.source string optional
+GET /api/v1/admin/directory/conflicts response .conflicts[].origin string optional
 GET /api/v1/admin/directory/conflicts response .conflicts[].sidTaken boolean
 GET /api/v1/admin/directory/conflicts response .conflicts[].source string
 GET /api/v1/admin/directory/conflicts response .conflicts[].wantedName string
@@ -269,6 +275,7 @@ GET /api/v1/admin/groups response . object
 GET /api/v1/admin/groups response .groups array
 GET /api/v1/admin/groups response .groups[] object
 GET /api/v1/admin/groups response .groups[].createdAt string
+GET /api/v1/admin/groups response .groups[].directoryKind string optional
 GET /api/v1/admin/groups response .groups[].directoryMissingSince string optional
 GET /api/v1/admin/groups response .groups[].id number
 GET /api/v1/admin/groups response .groups[].linkPermission string
@@ -289,6 +296,7 @@ GET /api/v1/admin/groups/{id} response .access[].path string
 GET /api/v1/admin/groups/{id} response .access[].spaceId number
 GET /api/v1/admin/groups/{id} response .access[].spaceName string
 GET /api/v1/admin/groups/{id} response .createdAt string
+GET /api/v1/admin/groups/{id} response .directoryKind string optional
 GET /api/v1/admin/groups/{id} response .directoryMissingSince string optional
 GET /api/v1/admin/groups/{id} response .id number
 GET /api/v1/admin/groups/{id} response .linkPermission string
@@ -635,6 +643,7 @@ GET /api/v1/admin/users response . object
 GET /api/v1/admin/users response .users array
 GET /api/v1/admin/users response .users[] object
 GET /api/v1/admin/users response .users[].createdAt string
+GET /api/v1/admin/users response .users[].directoryKind string optional
 GET /api/v1/admin/users response .users[].directoryMissingSince string optional
 GET /api/v1/admin/users response .users[].disabled boolean
 GET /api/v1/admin/users response .users[].disabledBy string optional
@@ -702,6 +711,7 @@ GET /api/v1/auth/me response .update.current string
 GET /api/v1/auth/me response .update.latest string
 GET /api/v1/auth/me response .user object
 GET /api/v1/auth/me response .user.createdAt string
+GET /api/v1/auth/me response .user.directoryKind string optional
 GET /api/v1/auth/me response .user.directoryMissingSince string optional
 GET /api/v1/auth/me response .user.disabled boolean
 GET /api/v1/auth/me response .user.disabledBy string optional
@@ -1588,6 +1598,7 @@ PATCH /api/v1/admin/groups/{id} response .access[].path string
 PATCH /api/v1/admin/groups/{id} response .access[].spaceId number
 PATCH /api/v1/admin/groups/{id} response .access[].spaceName string
 PATCH /api/v1/admin/groups/{id} response .createdAt string
+PATCH /api/v1/admin/groups/{id} response .directoryKind string optional
 PATCH /api/v1/admin/groups/{id} response .directoryMissingSince string optional
 PATCH /api/v1/admin/groups/{id} response .id number
 PATCH /api/v1/admin/groups/{id} response .linkPermission string
@@ -1740,6 +1751,7 @@ PATCH /api/v1/admin/users/{id} request .twoFactor boolean nullable
 PATCH /api/v1/admin/users/{id} response . object
 PATCH /api/v1/admin/users/{id} response .user object
 PATCH /api/v1/admin/users/{id} response .user.createdAt string
+PATCH /api/v1/admin/users/{id} response .user.directoryKind string optional
 PATCH /api/v1/admin/users/{id} response .user.directoryMissingSince string optional
 PATCH /api/v1/admin/users/{id} response .user.disabled boolean
 PATCH /api/v1/admin/users/{id} response .user.disabledBy string optional
@@ -1916,6 +1928,7 @@ POST /api/v1/admin/addons/apply response .addons[].access object nullable
 POST /api/v1/admin/addons/apply response .addons[].access.everyone boolean
 POST /api/v1/admin/addons/apply response .addons[].access.groups array
 POST /api/v1/admin/addons/apply response .addons[].access.groups[] object
+POST /api/v1/admin/addons/apply response .addons[].access.groups[].directoryKind string optional
 POST /api/v1/admin/addons/apply response .addons[].access.groups[].directoryMissingSince string optional
 POST /api/v1/admin/addons/apply response .addons[].access.groups[].id number
 POST /api/v1/admin/addons/apply response .addons[].access.groups[].name string
@@ -2171,6 +2184,7 @@ POST /api/v1/admin/groups response .access[].path string
 POST /api/v1/admin/groups response .access[].spaceId number
 POST /api/v1/admin/groups response .access[].spaceName string
 POST /api/v1/admin/groups response .createdAt string
+POST /api/v1/admin/groups response .directoryKind string optional
 POST /api/v1/admin/groups response .directoryMissingSince string optional
 POST /api/v1/admin/groups response .id number
 POST /api/v1/admin/groups response .linkPermission string
@@ -2778,6 +2792,7 @@ POST /api/v1/admin/users request .username string
 POST /api/v1/admin/users response . object
 POST /api/v1/admin/users response .user object
 POST /api/v1/admin/users response .user.createdAt string
+POST /api/v1/admin/users response .user.directoryKind string optional
 POST /api/v1/admin/users response .user.directoryMissingSince string optional
 POST /api/v1/admin/users response .user.disabled boolean
 POST /api/v1/admin/users response .user.disabledBy string optional
@@ -2839,6 +2854,7 @@ POST /api/v1/auth/login response .twoFactor.expiresIn number
 POST /api/v1/auth/login response .twoFactor.token string
 POST /api/v1/auth/login response .user object
 POST /api/v1/auth/login response .user.createdAt string
+POST /api/v1/auth/login response .user.directoryKind string optional
 POST /api/v1/auth/login response .user.directoryMissingSince string optional
 POST /api/v1/auth/login response .user.disabled boolean
 POST /api/v1/auth/login response .user.disabledBy string optional
@@ -2868,6 +2884,7 @@ POST /api/v1/auth/login/2fa request .token string
 POST /api/v1/auth/login/2fa response . object
 POST /api/v1/auth/login/2fa response .user object
 POST /api/v1/auth/login/2fa response .user.createdAt string
+POST /api/v1/auth/login/2fa response .user.directoryKind string optional
 POST /api/v1/auth/login/2fa response .user.directoryMissingSince string optional
 POST /api/v1/auth/login/2fa response .user.disabled boolean
 POST /api/v1/auth/login/2fa response .user.disabledBy string optional
@@ -3046,6 +3063,7 @@ POST /api/v1/setup request .storage.s3.secretKey string
 POST /api/v1/setup response . object
 POST /api/v1/setup response .user object
 POST /api/v1/setup response .user.createdAt string
+POST /api/v1/setup response .user.directoryKind string optional
 POST /api/v1/setup response .user.directoryMissingSince string optional
 POST /api/v1/setup response .user.disabled boolean
 POST /api/v1/setup response .user.disabledBy string optional
@@ -3235,6 +3253,7 @@ PUT /api/v1/admin/addons/{id}/access response .access object
 PUT /api/v1/admin/addons/{id}/access response .access.everyone boolean
 PUT /api/v1/admin/addons/{id}/access response .access.groups array
 PUT /api/v1/admin/addons/{id}/access response .access.groups[] object
+PUT /api/v1/admin/addons/{id}/access response .access.groups[].directoryKind string optional
 PUT /api/v1/admin/addons/{id}/access response .access.groups[].directoryMissingSince string optional
 PUT /api/v1/admin/addons/{id}/access response .access.groups[].id number
 PUT /api/v1/admin/addons/{id}/access response .access.groups[].name string
@@ -3644,6 +3663,7 @@ error addon_no_data
 error addon_not_added
 error addon_not_configurable
 error addon_not_found
+error addon_one_directory
 error addon_unknown_tables
 error already_enabled
 error archive_gone
@@ -3698,6 +3718,8 @@ error confirm_mismatch
 error confirm_required
 error conflict
 error conflict_changed
+error conflict_directory_removed
+error conflict_guest_admin
 error conflict_stale
 error copy_too_large
 error cross_site
@@ -3810,6 +3832,7 @@ map (*Server).getAdminFileTypes refused30d
 map (*Server).getAdminFileTypes rules
 map (*Server).getHeldSync held
 map (*Server).getHeldSync held.heldAt
+map (*Server).getHeldSync held.kind
 map (*Server).getHeldSync held.report
 map (*Server).linkReceived cursor
 map (*Server).linkReceived files
