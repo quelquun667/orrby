@@ -68,7 +68,7 @@ Without a limit, anyone your provider knows could create an account in Orrby: a 
 - **Access group**: only the people whose `groups` claim holds this exact value get in. With Dex reading Active Directory, the claim holds the short names of the groups, nested groups included.
 - **Accepted domains**: only the people whose email is verified by the provider and ends with one of these domains get in.
 
-Saving the settings without either is refused with "Enter an access group or at least one accepted domain: without either, nobody can sign in." **Test** says "No access group nor accepted domain: nobody can sign in."
+Saving the settings without either is refused with "Enter an access group or at least one accepted domain: without either, nobody can sign in.", unless the Entra ID component is added, or added by the same **Save**: its sync is then the door ([SSO and Entra ID](#sso-and-entra-id)). **Test** says "No access group nor accepted domain: nobody can sign in."
 
 ## What the lab showed
 
@@ -150,7 +150,7 @@ Orrby never links two accounts by their name or their email. One exception (1.11
 
 When the SSO application changes, an Entra ID account whose only identity of this issuer came from the old application is moved to the new one at its next sign-in, when the token's `tid` and `oid` are the account's. Each move is in the journal (`directory.sso_relinked_auto`).
 
-With Entra ID, the sync is the door of the SSO: leave **Access group** and **Accepted domains** empty, and the button still shows. If Entra ID is in error or removed, the SSO's own door applies again to the people of the tenant ([The door of the SSO](entra.md#the-door-of-the-sso)). An Entra ID account has no **Link** or **Unlink** in **My account**: it links itself. The lines of the journal name the issuer, which contains the tenant's id, and never the `sub`, the `oid` or a token.
+With Entra ID, the sync is the door of the SSO: leave **Access group** and **Accepted domains** empty, and the button still shows. Orrby takes these settings only while Entra ID is added (or added by the same **Save**), and the SSO alone still lets nobody in by them. If Entra ID is in error or removed, the SSO's own door applies again to the people of the tenant ([The door of the SSO](entra.md#the-door-of-the-sso)). An Entra ID account has no **Link** or **Unlink** in **My account**: it links itself. The lines of the journal name the issuer, which contains the tenant's id, and never the `sub`, the `oid` or a token.
 
 Not tried on a real Entra tenant: see [the first lines of the page](entra.md).
 
