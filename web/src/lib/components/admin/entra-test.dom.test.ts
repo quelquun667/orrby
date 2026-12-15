@@ -37,7 +37,7 @@ async function run(answer: EntraTestReport | ApiError) {
 	return client;
 }
 const result = () =>
-	document.querySelector('[data-test-result]')!.textContent!.replace(/\s+/g, ' ');
+	document.querySelector('[data-test-result]')!.textContent!.replace(/[ \t\r\n]+/g, ' ');
 
 beforeEach(() => overwriteGetLocale(() => 'fr'));
 afterEach(() => {
