@@ -5122,6 +5122,7 @@ export type AuditAction =
 	| 'directory.ldap_secret_set'
 	| 'directory.ldap_secret_cleared'
 	| 'directory.sso_linked_auto'
+	| 'directory.sso_relinked_auto'
 	| 'directory.entra_tested'
 	| 'directory.entra_secret_set'
 	| 'directory.entra_secret_cleared'

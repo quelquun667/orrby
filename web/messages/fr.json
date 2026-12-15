@@ -3700,6 +3700,7 @@
 	"journal_directory_entra_secret_expiring": "Le secret client d’Entra ID expire le {date}",
 	"journal_directory_entra_secret_expired": "Le secret client d’Entra ID a expiré le {date}",
 	"journal_directory_sso_linked_auto": "{target} a été lié à son identité Entra ID à sa première connexion",
+	"journal_directory_sso_relinked_auto": "{target} a été relié à sa nouvelle identité Entra ID {name} (à la place de {oldName})",
 	"journal_sso_reason_entra_disabled": "le compte Entra ID est désactivé",
 	"journal_sso_reason_entra_gone": "le compte Entra ID est parti de l’annuaire",
 	"journal_sso_reason_entra_account_linked": "le compte Entra ID est déjà lié à une autre identité",

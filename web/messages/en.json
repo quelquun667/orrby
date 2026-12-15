@@ -3646,6 +3646,7 @@
 	"journal_directory_entra_secret_expiring": "The Entra ID client secret expires on {date}",
 	"journal_directory_entra_secret_expired": "The Entra ID client secret expired on {date}",
 	"journal_directory_sso_linked_auto": "{target} was linked to their Entra ID identity at their first sign-in",
+	"journal_directory_sso_relinked_auto": "{target} was linked to their new Entra ID identity {name} (replacing {oldName})",
 	"journal_sso_reason_entra_disabled": "the Entra ID account is disabled",
 	"journal_sso_reason_entra_gone": "the Entra ID account is gone from the directory",
 	"journal_sso_reason_entra_account_linked": "the Entra ID account is already linked to another identity",

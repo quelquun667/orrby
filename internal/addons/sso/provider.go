@@ -330,8 +330,24 @@ func checkToken(s Settings, tok *oidc.IDToken, c claims, all map[string]any, non
 		id.Email = c.Email
 	}
 	id.Username = usernameOf(all, s.UsernameClaim, id.Email, s.AllowedDomains)
+	id.TenantID, id.ObjectID = claimID(all["tid"]), claimID(all["oid"])
 	id.Allowed, id.Refusal = admit(s, all, id)
 	return id, nil
+}
+
+// maxClaimID bounds the tid and oid claims (an Entra ID GUID has 36).
+const maxClaimID = 64
+
+// claimID reads an Entra ID tenant or object id claim (tid, oid): the
+// value when it is a string of 1 to maxClaimID bytes without a control
+// character, "" otherwise. Never an error: a provider that is not Entra ID
+// has neither, and the core then never links by oid. Pure.
+func claimID(v any) string {
+	s, ok := v.(string)
+	if !ok || s == "" || len(s) > maxClaimID || hasControl(s) {
+		return ""
+	}
+	return s
 }
 
 // admit is the addon's gate, closed by default (owner's decision,
