@@ -436,7 +436,7 @@ func TestApplyFirstSetting(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	snap := addon.Snapshot{TenantID: testTenant, Users: []addon.DirectoryUser{{ExternalID: "e-x", Username: "xia"}}}
 	rep := applyKindAt(t, conn, KindEntra, snap, now, false)
-	if !rep.Held || !slices.Equal(rep.HeldFor, []string{addon.HoldFirst}) || rep.Created != 0 {
+	if !rep.Held || !slices.Equal(rep.HeldFor, []string{addon.HoldFirst}) || rep.Created != 1 { // the preview: what applying it creates
 		t.Fatalf("first entra sync: %+v", rep)
 	}
 	if _, err := q.GetSetting(ctx, FirstAppliedSetting); !errors.Is(err, sql.ErrNoRows) {
