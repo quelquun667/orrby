@@ -3,6 +3,7 @@ package addonhost
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -137,6 +138,82 @@ func TestDirectoryKindOfHost(t *testing.T) {
 		l, ok := reg.EntraLinker()
 		if c.status != (ok && l != nil) {
 			t.Errorf("%s: EntraLinker %v, %v", c.id, l, ok)
+		}
+	}
+}
+
+// failingRemoval makes the removal of a directory addon fail (its Removed
+// hook returns an error) and records the events of the plan in order.
+type failingRemoval struct {
+	addon.Addon
+	fail bool
+	log  *[]string
+}
+
+func (f failingRemoval) Manifest() addon.Manifest {
+	m := f.Addon.Manifest()
+	m.Removed = func(context.Context, addon.Host) error {
+		*f.log = append(*f.log, "remove "+m.ID)
+		if f.fail {
+			return errors.New("the removal fails")
+		}
+		return nil
+	}
+	return m
+}
+
+func (f failingRemoval) Start(ctx context.Context, h addon.Host) error {
+	*f.log = append(*f.log, "start "+f.Manifest().ID)
+	return f.Addon.Start(ctx, h)
+}
+
+// TestApplyRemovesTheOtherDirectoryFirst: in a plan that removes one
+// directory and adds the other, the removal comes first, whatever the order
+// of the plan, in both directions; when it fails, the other directory is not
+// added (owner's decision, 2026-12-15).
+func TestApplyRemovesTheOtherDirectoryFirst(t *testing.T) {
+	for _, c := range []struct{ from, to string }{{"ldap", "entra"}, {"entra", "ldap"}} {
+		for _, fail := range []bool{false, true} {
+			t.Run(c.from+"->"+c.to+map[bool]string{false: "", true: " failing"}[fail], func(t *testing.T) {
+				database := testDB(t)
+				markAdded(t, database, c.from)
+				var log []string
+				mk := func(id string, fail bool) addon.Addon {
+					var a addon.Addon = newDirSpy(id)
+					if id == "entra" {
+						a = entraSpy{newDirSpy(id)}
+					}
+					return failingRemoval{Addon: a, fail: fail, log: &log}
+				}
+				reg, _ := newRegistry(t, database, mk("ldap", c.from == "ldap" && fail), mk("entra", c.from == "entra" && fail))
+				reg.backups = t.TempDir()
+				if err := reg.Boot(t.Context(), &dirCore{}); err != nil {
+					t.Fatal(err)
+				}
+				log = nil
+				// The add is listed first.
+				_, err := reg.ApplyChanges(t.Context(), "admin",
+					[]api.AddonChange{{ID: c.to, Action: "add"}, {ID: c.from, Action: "remove"}})
+				toState, _ := addonState(t, reg, c.to)
+				if fail {
+					if err == nil {
+						t.Fatal("the plan succeeded though the removal failed")
+					}
+					if toState == api.AddonRunning || slices.Contains(log, "start "+c.to) {
+						t.Fatalf("%s started after the failed removal of %s: %v", c.to, c.from, log)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if want := []string{"remove " + c.from, "start " + c.to}; !slices.Equal(log, want) {
+					t.Fatalf("events %v, want %v", log, want)
+				}
+				if toState != api.AddonRunning {
+					t.Fatalf("%s: %v", c.to, toState)
+				}
+			})
 		}
 	}
 }

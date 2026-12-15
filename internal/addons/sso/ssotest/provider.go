@@ -114,10 +114,22 @@ func New(t testing.TB) *Provider {
 	mux.HandleFunc("GET /authorize", p.authorize)
 	mux.HandleFunc("POST /token", p.token)
 	mux.HandleFunc("GET /jwks", p.jwks)
+	// The same endpoints under /<tid>/v2.0, the shape of an Entra ID issuer
+	// (see UseTenantPath).
+	mux.HandleFunc("GET /{tid}/v2.0/.well-known/openid-configuration", p.discovery)
+	mux.HandleFunc("GET /{tid}/v2.0/authorize", p.authorize)
+	mux.HandleFunc("POST /{tid}/v2.0/token", p.token)
+	mux.HandleFunc("GET /{tid}/v2.0/jwks", p.jwks)
 	p.Server = httptest.NewTLSServer(mux)
 	p.Issuer = p.Server.URL
 	t.Cleanup(p.Server.Close)
 	return p
+}
+
+// UseTenantPath gives the provider the issuer of an Entra ID tenant,
+// <server>/<tid>/v2.0, as the real one has: the tid is in the issuer.
+func (p *Provider) UseTenantPath(tid string) {
+	p.Issuer = p.Server.URL + "/" + tid + "/v2.0"
 }
 
 // Set changes the provider's knobs under its lock.

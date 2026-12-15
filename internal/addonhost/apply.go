@@ -342,11 +342,17 @@ func (r *Registry) checkPlan(p Plan) error {
 // RequiresAny: every one of the list the plan adds), so that the
 // plan [dep, base] starts base first. The other changes keep their order. A
 // cycle is cut where it closes: the addon started before the one it requires
-// then fails on its Requires, as at boot.
+// then fails on its Requires, as at boot. The add of the ldap or the entra
+// addon comes after the removal, in the same plan, of the other one (owner's
+// decision, 2026-12-15: one directory at a time): if that removal fails, the
+// other directory is not started.
 func (r *Registry) ordered(p Plan) []Change {
 	adds := make(map[string]Change, len(p.Changes))
+	removes := make(map[string]Change, len(p.Changes))
 	for _, c := range p.Changes {
-		if !c.Remove {
+		if c.Remove {
+			removes[c.ID] = c
+		} else {
 			adds[c.ID] = c
 		}
 	}
@@ -359,6 +365,11 @@ func (r *Registry) ordered(p Plan) []Change {
 		}
 		seen[c.ID] = true
 		if !c.Remove {
+			if other, ok := otherDirectory(c.ID); ok {
+				if d, ok := removes[other]; ok {
+					visit(d)
+				}
+			}
 			e := r.byID[c.ID]
 			var m addon.Manifest
 			// A manifest that panics requires nothing here; its start fails.
@@ -375,6 +386,18 @@ func (r *Registry) ordered(p Plan) []Change {
 		visit(c)
 	}
 	return out
+}
+
+// otherDirectory is the directory addon that cannot run beside id ("ldap"
+// and "entra" are one directory at a time).
+func otherDirectory(id string) (string, bool) {
+	switch id {
+	case "ldap":
+		return addon.DirectoryKindEntra, true
+	case addon.DirectoryKindEntra:
+		return "ldap", true
+	}
+	return "", false
 }
 
 // prepare reads what each change has to do and checks every erase against

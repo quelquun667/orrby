@@ -50,7 +50,17 @@ const (
 // The provider's next tokens carry the tenant's tid and oidAlex.
 func newEntraSSOEnv(t *testing.T, edit func(map[string]any)) (*testEnv, *ssotest.Provider, *entraSSO) {
 	t.Helper()
+	return newEntraSSOEnvAt(t, edit, false)
+}
+
+// newEntraSSOEnvAt is newEntraSSOEnv; with tenantPath the provider's issuer
+// has the shape of a real one, <server>/<tid>/v2.0.
+func newEntraSSOEnvAt(t *testing.T, edit func(map[string]any), tenantPath bool) (*testEnv, *ssotest.Provider, *entraSSO) {
+	t.Helper()
 	p := ssotest.New(t)
+	if tenantPath {
+		p.UseTenantPath(entraTenant)
+	}
 	e := newEnv(t)
 	e.setupAdmin()
 	e.useBaseURL("https://orrby.example")
@@ -530,9 +540,15 @@ func TestSSOEntraRelinkOtherOID(t *testing.T) {
 	}
 }
 
-// No sub, oid, tid nor token in any journal line (R3, R5).
+// No sub, oid nor token in any journal line, and the tid only in the issuer
+// field of the two auto-link lines (R3, R5; owner's decision, 2026-12-15:
+// the issuer, <tid>/v2.0, is kept, the administrators see it in the settings).
+// The provider has the issuer of a real tenant, so that the tid is there.
 func TestSSOEntraJournalNoIDs(t *testing.T) {
-	e, p, _ := newEntraSSOEnv(t, nil)
+	e, p, _ := newEntraSSOEnvAt(t, nil, true)
+	if !strings.Contains(p.Issuer, "/"+entraTenant+"/v2.0") {
+		t.Fatalf("the test's issuer %q has not the shape of a real one", p.Issuer)
+	}
 	p.Set(func(p *ssotest.Provider) { p.Subject = "sub-secret-first" })
 	ssoTry(t, e, p) // linked
 	p.Set(func(p *ssotest.Provider) { p.Subject = "sub-secret-second" })
@@ -547,6 +563,7 @@ func TestSSOEntraJournalNoIDs(t *testing.T) {
 		t.Fatal("the journal lines are not those expected")
 	}
 	rows, err := e.db.QueryContext(t.Context(), `SELECT * FROM audit_log`)
+	issuerLines := 0
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -566,6 +583,14 @@ func TestSSOEntraJournalNoIDs(t *testing.T) {
 			line.WriteString(v.String + " ")
 		}
 		low := strings.ToLower(line.String())
+		// The issuer field of an auto-link line is the only place of the tid.
+		if strings.Contains(low, "directory.sso_linked_auto") || strings.Contains(low, "directory.sso_relinked_auto") {
+			if !strings.Contains(low, `"issuer":"`+strings.ToLower(p.Issuer)+`"`) {
+				t.Errorf("an auto-link line has not the issuer field: %s", line.String())
+			}
+			issuerLines++
+			low = strings.ReplaceAll(low, strings.ToLower(p.Issuer), "")
+		}
 		for _, bad := range []string{"sub-secret", oidAlex, oidUnknown, entraTenant, "eyj"} {
 			if strings.Contains(low, bad) {
 				t.Errorf("a journal line holds %q: %s", bad, line.String())
@@ -574,5 +599,8 @@ func TestSSOEntraJournalNoIDs(t *testing.T) {
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
+	}
+	if issuerLines != 2 {
+		t.Fatalf("%d auto-link lines read, want 2", issuerLines)
 	}
 }
