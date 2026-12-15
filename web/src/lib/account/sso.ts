@@ -36,6 +36,9 @@ export function ssoBackMessage(code: string): string {
 /** The dialog's message for the error code of POST /account/sso/link or /unlink. */
 export function ssoErrorMessage(code: string): string {
 	switch (code) {
+		// 1.11.0: an account of the Entra ID sync links itself and cannot be unlinked.
+		case 'entra_account':
+			return m.account_sso_entra_account();
 		case 'wrong_password':
 			return m.account_sso_err_password();
 		case 'invalid_code':

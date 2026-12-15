@@ -1,4 +1,5 @@
 import { ApiError } from './client.ts';
+import { mockEntra, type EntraDemo } from './mock-entra.ts';
 import type {
 	DirectoryApi,
 	DirectoryConflict,
@@ -36,6 +37,8 @@ export interface MockDirectoryContext {
 	ssoLinkedAt?: { get(): string | null; set(at: string | null): void };
 	/** #325: the sso settings' linkedNoPassword is on (absent: off). */
 	ssoPasswordOff?: () => boolean;
+	/** 1.11.0, `&mockEntra=`: the Entra ID component is added (mock-entra.ts); its client secret is saved. */
+	entra?: { demo: EntraDemo; secretSet: { get(): boolean; set(set: boolean): void } };
 	/** The signed-in administrator; 401 without a session, 403 `forbidden` for anyone else. */
 	admin(): User;
 	users(): readonly User[];
@@ -173,6 +176,25 @@ export function mockDirectory(context: MockDirectoryContext): DirectoryApi {
 		ldap.report = { ...held.report, conflicts: conflicts.length };
 	}
 
+	const entra = context.entra
+		? mockEntra({
+				demo: context.entra.demo,
+				delay: () => context.delay(),
+				now: () => context.now(),
+				admin: () => context.admin(),
+				secretSet: context.entra.secretSet
+			})
+		: null;
+	if (entra) {
+		held = entra.held();
+		conflicts = entra.conflicts(context.users());
+		ldap = { ...ldap, report: held?.report ?? null };
+	}
+	const entraOnly = () => {
+		if (!entra) throw new ApiError(404, 'addon_not_found', 'No such component.');
+		return entra;
+	};
+
 	const stale = () =>
 		new ApiError(409, 'conflict_stale', 'The account changed meanwhile, read the list again');
 
@@ -189,6 +211,25 @@ export function mockDirectory(context: MockDirectoryContext): DirectoryApi {
 			const conflict = conflicts.find((c) => c.id === id);
 			if (!conflict) throw new ApiError(404, 'not_found', 'No such name to link');
 			if (!conflict.local && decision.kind !== 'ignore') throw stale();
+			// 1.11.0: a row of a directory that is no longer the one added is only renamed or ignored.
+			if (
+				decision.kind === 'link' &&
+				conflict.source === 'ldap' &&
+				(conflict.directoryKind ?? 'ldap') !== (entra ? 'entra' : 'ldap')
+			) {
+				throw new ApiError(
+					409,
+					'conflict_directory_removed',
+					'This directory is no longer added'
+				);
+			}
+			if (decision.kind === 'link' && conflict.guest && conflict.local?.isAdmin) {
+				throw new ApiError(
+					409,
+					'conflict_guest_admin',
+					'An administrator is not linked to a guest'
+				);
+			}
 			if (decision.kind === 'ignore') {
 				conflict.ignored = true;
 			} else if (decision.kind === 'rename') {
@@ -386,6 +427,13 @@ export function mockDirectory(context: MockDirectoryContext): DirectoryApi {
 			context.ldapPasswordSet.set(false);
 		},
 
+		entraStatus: () => entraOnly().entraStatus(),
+		entraSync: () => entraOnly().entraSync(),
+		testEntra: (settings, secret) => entraOnly().testEntra(settings, secret),
+		searchEntraGroups: (q) => entraOnly().searchEntraGroups(q),
+		setEntraSecret: (secret) => entraOnly().setEntraSecret(secret),
+		clearEntraSecret: () => entraOnly().clearEntraSecret(),
+
 		async heldSync() {
 			await context.delay();
 			context.admin();
@@ -407,13 +455,14 @@ export function mockDirectory(context: MockDirectoryContext): DirectoryApi {
 			});
 			held = null;
 			ldap = { ...ldap, report: done };
+			entra?.applied(done);
 			return structuredClone(done);
 		},
 
 		async ssoInfo() {
 			await context.delay();
 			// The server always answers: no button outside the demo.
-			return context.demo
+			return context.demo || entra
 				? { enabled: true, label: 'Entra ID' }
 				: { enabled: false, label: '' };
 		},
@@ -425,6 +474,20 @@ export function mockDirectory(context: MockDirectoryContext): DirectoryApi {
 			// The mock does not model the rescue administrator: the option
 			// applies to whoever is signed in.
 			const passwordOff = context.ssoPasswordOff?.() === true;
+			// 1.11.0: an account of the Entra ID sync links itself, nothing to do here.
+			if (entra) {
+				return {
+					enabled: true,
+					label: 'Entra ID',
+					linked: true,
+					linkedAt: new Date(context.now() - 2 * DAY).toISOString(),
+					identity: 'alex@contoso.example',
+					canLink: false,
+					canUnlink: false,
+					needsCode: false,
+					passwordOff: false
+				};
+			}
 			return context.demo
 				? {
 						enabled: true,

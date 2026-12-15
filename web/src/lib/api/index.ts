@@ -1,5 +1,6 @@
 import { createHttpApi } from './client.ts';
 import { createMockApi } from './mock.ts';
+import { ENTRA_DEMOS, type EntraDemo } from './mock-entra.ts';
 import type { MoveDemo } from './mock-storage.ts';
 import type { Api } from './types.ts';
 
@@ -26,6 +27,7 @@ export const api: Api = MOCK_API
 			demoBackup: demoBackupFromUrl(),
 			demoRestore: demoRestoreFromUrl(),
 			demoMove: demoMoveFromUrl(),
+			demoEntra: demoEntraFromUrl(),
 			demoAccess: new URLSearchParams(globalThis.location?.search).get('mock') === 'access'
 		})
 	: createHttpApi();
@@ -113,6 +115,12 @@ function demoMoveFromUrl(): MoveDemo | undefined {
 		value === 'old_deleting'
 		? value
 		: undefined;
+}
+
+/** `&mockEntra=empty`, `ready`, `first`, `running`, `throttled`, `soon`, `expired` or `onedirectory`: the Entra ID screens in each state (dev:mock only). */
+function demoEntraFromUrl(): EntraDemo | undefined {
+	const value = new URLSearchParams(globalThis.location?.search).get('mockEntra');
+	return ENTRA_DEMOS.find((demo) => demo === value);
 }
 
 /** `&storage=s3`, `s3-locked` or `s3-down` sets the demo up on S3 (dev:mock only). */

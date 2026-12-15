@@ -6,6 +6,7 @@
  * demo data is fictional: Alex's notes, in French and English.
  */
 import { ApiError } from './client.ts';
+import { draftOf as entraDraftOf, validate as validateEntra } from '#lib/directory/entra.ts';
 import * as tree from './mock-files.ts';
 import { HISTORY_UNQUOTED_MAX_BYTES, HISTORY_UNQUOTED_MIN_BYTES } from './types.ts';
 import type {
@@ -143,11 +144,14 @@ export interface V02State {
 		| 'directory'
 		| 'ntfsimport'
 		| 'checking'
-		| 'unneeded';
+		| 'unneeded'
+		| 'entra';
 	/** The ldap service account's password is saved (PUT /addons/ldap/password); the settings never carry it. */
 	ldapPasswordSet?: boolean;
 	/** The sso client secret is saved (PUT /addons/sso/secret); the settings never carry it. */
 	ssoSecretSet?: boolean;
+	/** 1.11.0: the entra client secret is saved (PUT /addons/entra/secret); the settings never carry it. */
+	entraSecretSet?: boolean;
 	/** When the signed-in account linked its SSO identity (My account), null when not. */
 	ssoLinkedAt?: string | null;
 	/** 1.7.0: who can use a component, by id; absent: everyone. An entry with no id: nobody. */
@@ -158,7 +162,15 @@ export interface V02State {
 export function emptyV02(
 	nowMs: number,
 	demo?:
-		'error' | 'busy' | 'fail' | 'devices' | 'directory' | 'ntfsimport' | 'checking' | 'unneeded'
+		| 'error'
+		| 'busy'
+		| 'fail'
+		| 'devices'
+		| 'directory'
+		| 'ntfsimport'
+		| 'checking'
+		| 'unneeded'
+		| 'entra'
 ): V02State {
 	return {
 		addons: [
@@ -220,7 +232,16 @@ export function emptyV02(
 				: []),
 			// `&addons=directory` (dev only): the directory and single sign-on components are added.
 			...(demo === 'directory'
-				? DIRECTORY_CATALOG.map((addon) => ({
+				? DIRECTORY_CATALOG.filter((addon) => addon.id !== 'entra').map((addon) => ({
+						id: addon.id,
+						state: 'added' as const,
+						lastError: null,
+						addedAt: new Date(nowMs - 3 * DAY_MS).toISOString()
+					}))
+				: []),
+			// `&mockEntra=` (dev only): single sign-on and Entra ID are added, the AD/LDAP directory is not.
+			...(demo === 'entra'
+				? DIRECTORY_CATALOG.filter((addon) => addon.id !== 'ldap').map((addon) => ({
 						id: addon.id,
 						state: 'added' as const,
 						lastError: null,
@@ -339,6 +360,14 @@ export const DIRECTORY_CATALOG: readonly CatalogAddon[] = [
 		needsTools: false,
 		menu: [],
 		links: false
+	},
+	{
+		id: 'entra',
+		version: '0.1.0',
+		idleCost: { memoryBytes: 3 * MIB, tasks: 1 },
+		needsTools: false,
+		menu: [],
+		links: false
 	}
 ];
 
@@ -370,7 +399,10 @@ export function adminAddons(
 	v02: V02State,
 	dir: AccessDirectory = NO_DIRECTORY
 ): AdminAddonsResponse {
-	const catalog = [...ADDON_CATALOG, ...(v02.demo === 'directory' ? DIRECTORY_CATALOG : [])];
+	const catalog = [
+		...ADDON_CATALOG,
+		...(v02.demo === 'directory' || v02.demo === 'entra' ? DIRECTORY_CATALOG : [])
+	];
 	return {
 		addons: catalog.map((addon): AdminAddon => {
 			const row = v02.addons.find((r) => r.id === addon.id);
@@ -435,7 +467,7 @@ export function addonImpact(caller: Caller, id: AddonId): AddonImpact {
 }
 
 /** The addons that have settings, as the server's `Configurable` ones. */
-const CONFIGURABLE: readonly AddonId[] = ['history', 'ldap', 'sso'];
+const CONFIGURABLE: readonly AddonId[] = ['history', 'ldap', 'sso', 'entra'];
 
 /** The state of a configurable addon, or the refusal the server gives (404, 409, 409). */
 function configurable(v02: V02State, id: AddonId): void {
@@ -467,6 +499,7 @@ export function saveAddonSettings(
 		throw badRequest('The settings are not a JSON object');
 	}
 	if (id === 'ldap' || id === 'sso') return saveDirectorySettings(v02, id, body);
+	if (id === 'entra') return saveEntraSettings(v02, body);
 	const settings = body as Record<string, unknown>;
 	const fields: FieldErrors = {};
 	const days = settings.retentionDays;
@@ -553,6 +586,24 @@ function saveDirectorySettings(
 	}
 	v02.settings = { ...v02.settings, [id]: settings };
 	return { id, settings: { ...settings } };
+}
+
+/**
+ * PUT /admin/addons/entra/settings: the server's rules (internal/addons/entra
+ * settings.go). Another cloud, tenant or application erases the saved secret.
+ */
+function saveEntraSettings(v02: V02State, body: object): AddonSettingsResponse {
+	const settings = { ...(body as Record<string, unknown>) };
+	const before = v02.settings?.entra ?? {};
+	const draft = entraDraftOf(settings);
+	const fields = validateEntra(draft) as unknown as FieldErrors;
+	if (Object.keys(fields).length > 0) {
+		throw new ApiError(422, 'validation', 'Some settings are not valid', { fields });
+	}
+	const keys = ['cloud', 'tenantId', 'clientId'] as const;
+	if (keys.some((k) => (settings[k] ?? '') !== (before[k] ?? ''))) v02.entraSecretSet = false;
+	v02.settings = { ...v02.settings, entra: settings };
+	return { id: 'entra', settings: { ...settings } };
 }
 
 /** Checks the whole request before changing anything, like the server. */
@@ -646,6 +697,19 @@ export function applyAddons(
 				'A component was added or removed since its change was chosen (another administrator, or the orrby command). Nothing was changed. Read the list again, then choose again.'
 			);
 		}
+	}
+	// One directory at a time (1.11.0, R1): nothing is changed when the plan would add both.
+	const after = new Set(addedAddons(v02).map(({ addon }) => addon.id as string));
+	for (const change of request.changes) {
+		if (change.action === 'add') after.add(change.id);
+		else after.delete(change.id);
+	}
+	if (after.has('ldap') && after.has('entra')) {
+		throw new ApiError(
+			409,
+			'addon_one_directory',
+			'One directory at a time. Nothing was changed.'
+		);
 	}
 	for (const change of request.changes) {
 		const addon = catalogAddon(change.id);
@@ -970,7 +1034,7 @@ export function listArchive(caller: Caller, id: string): ArchiveListing {
 // ---- 1.7.0: who can use each component (#78) ----
 
 /** The components that serve the server: no "Who can use it". */
-export const SERVER_ADDONS: readonly AddonId[] = ['ldap', 'sso', 'ntfsimport'];
+export const SERVER_ADDONS: readonly AddonId[] = ['ldap', 'sso', 'ntfsimport', 'entra'];
 
 /** Who a rule can name: the accounts and the groups of the mock, with their members (mock.ts gathers them). */
 export interface AccessDirectory {

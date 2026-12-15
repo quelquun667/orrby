@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type { DirectoryConflict } from '#lib/api/types.ts';
 import * as m from '#lib/paraglide/messages.js';
 import { ApiError } from '#lib/api/client.ts';
-import { actionsOf, refusalOf, refusalText, rowText } from './conflicts.ts';
+import {
+	actionsOf,
+	activeDirectory,
+	linkRemoved,
+	refusalOf,
+	refusalText,
+	rowText,
+	sourceWordOf
+} from './conflicts.ts';
 
 const conflict = (over: Partial<DirectoryConflict>): DirectoryConflict => ({
 	id: 1,
@@ -124,5 +132,50 @@ describe('a link refused while an account is being deleted (#329)', () => {
 	it('keeps the rescue administrator and the other refusals as they were', () => {
 		expect(refusalOf(new ApiError(409, 'rescue_admin', ''))).toBe('rescue');
 		expect(refusalOf(new ApiError(409, 'conflict', ''))).toBe('other');
+	});
+});
+
+describe('the rows of an Entra ID sync (1.11.0)', () => {
+	const entra = conflict({ directoryKind: 'entra' });
+
+	it('names the directory of a row, Entra ID or the AD/LDAP one', () => {
+		expect(sourceWordOf(entra, 'L’annuaire')).toBe(m.directory_source_entra());
+		expect(sourceWordOf(conflict({}), 'L’annuaire')).toBe('L’annuaire');
+		expect(sourceWordOf(conflict({ source: 'oidc' }), 'L’annuaire')).toBe(
+			m.directory_source_oidc()
+		);
+	});
+
+	it('knows the directory that is added', () => {
+		expect(activeDirectory(['notes', 'entra', 'sso'])).toBe('entra');
+		expect(activeDirectory(['ldap'])).toBe('ldap');
+		expect(activeDirectory(['notes'])).toBeNull();
+	});
+
+	it('cannot link a row of a directory that is no longer the one added, but can with none to say', () => {
+		expect(linkRemoved(conflict({}), 'entra')).toBe(true);
+		expect(linkRemoved(entra, 'ldap')).toBe(true);
+		expect(linkRemoved(entra, 'entra')).toBe(false);
+		expect(linkRemoved(conflict({}), 'ldap')).toBe(false);
+		expect(linkRemoved(entra, null)).toBe(false);
+		expect(linkRemoved(conflict({ source: 'oidc' }), 'entra')).toBe(false);
+	});
+
+	it('says where a guest name comes from', () => {
+		const guest = conflict({
+			directoryKind: 'entra',
+			guest: true,
+			origin: 'visiteur@gmail.com'
+		});
+		expect(rowText(guest, m.directory_source_entra(), 'un compte local')).toContain(
+			m.directory_conflict_guest({ origin: 'visiteur@gmail.com' })
+		);
+	});
+
+	it('tells the two new refusals in words', () => {
+		const removed = new ApiError(409, 'conflict_directory_removed', 'x');
+		const guest = new ApiError(409, 'conflict_guest_admin', 'x');
+		expect(refusalText(refusalOf(removed))).toBe(m.conflict_directory_removed());
+		expect(refusalText(refusalOf(guest))).toBe(m.conflict_guest_admin());
 	});
 });

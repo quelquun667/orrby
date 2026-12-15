@@ -1,5 +1,5 @@
 import { ApiError } from '#lib/api/client.ts';
-import type { DirectoryConflict, DirectoryDecision } from '#lib/api/types.ts';
+import type { DirectoryConflict, DirectoryDecision, DirectoryKind } from '#lib/api/types.ts';
 import { validateUsername } from '#lib/auth/rules.ts';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -31,6 +31,32 @@ export function actionsOf(conflict: DirectoryConflict): ConflictAction[] {
 	return ['link', 'rename', 'ignore'];
 }
 
+/**
+ * 1.11.0: a row of a directory that is no longer the one added cannot be
+ * linked (409 `conflict_directory_removed`): "Link" stays but is off, with
+ * its reason. `active` is the kind of the directory added, null when none is
+ * (nothing is said then: the server decides).
+ */
+export function linkRemoved(conflict: DirectoryConflict, active: DirectoryKind | null): boolean {
+	return (
+		conflict.source === 'ldap' &&
+		active !== null &&
+		(conflict.directoryKind ?? 'ldap') !== active
+	);
+}
+
+/** The kind of directory added, from the ids of the components added to this server. */
+export function activeDirectory(addonIds: readonly string[]): DirectoryKind | null {
+	if (addonIds.includes('entra')) return 'entra';
+	return addonIds.includes('ldap') ? 'ldap' : null;
+}
+
+/** The words of a row's directory: "Entra ID" for Entra ID, else the caller's word for the AD/LDAP directory. */
+export function sourceWordOf(conflict: DirectoryConflict, ldapWord: string): string {
+	if (conflict.source === 'oidc') return m.directory_source_oidc();
+	return conflict.directoryKind === 'entra' ? m.directory_source_entra() : ldapWord;
+}
+
 /** The sentence of a conflict; `source` and `kind` are its words ("The directory", "a local account"). */
 export function rowText(conflict: DirectoryConflict, source: string, kind: string): string {
 	const name = conflict.wantedName;
@@ -44,6 +70,14 @@ export function rowText(conflict: DirectoryConflict, source: string, kind: strin
 		return conflict.kind === 'user'
 			? m.directory_row_sid_taken({ source, name, holder: conflict.local.name })
 			: m.directory_row_sid_taken_group({ source, name, holder: conflict.local.name });
+	// A guest chooses their own mail, hence this name: say where it came from.
+	if (conflict.guest && conflict.origin) {
+		return (
+			m.directory_row({ source, name, kind }) +
+			' ' +
+			m.directory_conflict_guest({ origin: conflict.origin })
+		);
+	}
 	if (conflict.local?.directory)
 		return m.directory_row_held_by_directory({ source, name, holder: conflict.local.name });
 	// An account the SSO created: linking it erases its SSO identities.
@@ -90,7 +124,16 @@ export function stepsOf(
 }
 
 export type Refusal =
-	'rescue' | 'deleting' | 'stale' | 'fromSettings' | 'taken' | 'other' | 'session' | 'cancelled';
+	| 'rescue'
+	| 'deleting'
+	| 'stale'
+	| 'fromSettings'
+	| 'taken'
+	| 'other'
+	| 'session'
+	| 'cancelled'
+	| 'directoryRemoved'
+	| 'guestAdmin';
 
 /** What a refusal of the server is, to tell it in words. */
 export function refusalOf(error: unknown): Refusal {
@@ -102,6 +145,8 @@ export function refusalOf(error: unknown): Refusal {
 	if (error.code === 'user_deletion_running') return 'deleting';
 	if (error.code === 'conflict_stale' || error.status === 404) return 'stale';
 	if (error.code === 'link_from_settings') return 'fromSettings';
+	if (error.code === 'conflict_directory_removed') return 'directoryRemoved';
+	if (error.code === 'conflict_guest_admin') return 'guestAdmin';
 	if (error.status === 422 && error.fields?.name) return 'taken';
 	return 'other';
 }
@@ -118,6 +163,10 @@ export function refusalText(refusal: Refusal): string {
 			return m.directory_stale();
 		case 'fromSettings':
 			return m.directory_from_settings();
+		case 'directoryRemoved':
+			return m.conflict_directory_removed();
+		case 'guestAdmin':
+			return m.conflict_guest_admin();
 		case 'taken':
 			return m.directory_rename_taken();
 		default:
