@@ -4,7 +4,7 @@ Last checked: 2026-11-29, against `main` (9ce2cfe, binary built with `make build
 
 ## What the component does
 
-If your people are in Microsoft Entra ID and you have no Active Directory, use the **Entra ID** component instead: [Connect Microsoft Entra ID](entra.md). **One directory at a time**: Directory (AD/LDAP) and Entra ID cannot be added together (`409 addon_one_directory`); remove one before you add the other. With Entra Connect, your Active Directory already holds the accounts of Entra ID: this page is the right one.
+If your people are in Microsoft Entra ID and you have no Active Directory, use the **Entra ID** component instead: [Connect Microsoft Entra ID](entra.md). **One directory at a time**: Directory (AD/LDAP) and Entra ID cannot be added together (`409 addon_one_directory`); remove one before you add the other. With Entra Connect, where your Active Directory feeds Entra ID, this page is the right one: Orrby reads your accounts from the Active Directory.
 
 With the **Directory (AD/LDAP)** component, the people of your Active Directory, or of another LDAP server, sign in to Orrby with their usual password. You choose which groups of the directory get in. Orrby then:
 

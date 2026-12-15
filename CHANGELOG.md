@@ -10,6 +10,18 @@ published.
 
 ## [Unreleased]
 
+People and groups from Microsoft Entra ID, for an organization without an Active Directory. Not tried on a real Entra tenant. This version migrates: the schema goes from 42 to 43, after a copy of the database ([Upgrade from 1.10.0](docs/upgrade.md#from-1100-to-1110)).
+
+### New
+
+- A component **Entra ID** that copies the accounts and groups of chosen Entra ID groups through Microsoft Graph, like Directory (AD/LDAP) does for an Active Directory: administrators from a group, accounts disabled when people leave, a first sync held for a look, a warning before the client secret expires ([Connect Microsoft Entra ID](docs/entra.md)). One directory at a time: it cannot be added with Directory (AD/LDAP).
+- People of your tenant are linked to their synced account at their first single sign-on, by the object id of the token and never by name or email; each link is in the Journal. A person without a synced account is refused ([SSO and Entra ID](docs/sso.md#sso-and-entra-id)).
+
+### Changed
+
+- When the single sign-on refuses someone because Entra ID sent too many groups, the Journal now points to the Entra ID component, which reads the groups through Graph.
+- The SSO button shows with an empty access group when Entra ID is set up: the sync is the door.
+
 ## [1.10.0] - 2026-12-14
 
 Change the storage after setup, from the local disk to S3, back to the local

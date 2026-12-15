@@ -2,6 +2,23 @@
 
 Last checked: 2026-12-14, with Docker Compose and the `deploy/docker-compose.yml` of `main` at 9ee7c05: the published image of 1.9.0 (schema 41) updated to an image of 1.10.0 built from `main` (schema 42, a migration) on two servers; on the first one the files were then moved to an S3 storage and back, in the container; the second one was started once more on the migrated database with the image of 1.9.0 alone (refused), put back to 1.9.0 with the copy of the database, then updated again; the published image was tagged locally, so there was no `docker compose pull`. The trial used the project names `rel1100a` and `rel1100b` (volumes `rel1100a_data` and `rel1100b_data`, where yours is `orrby_data`), the container names `rel1100a-orrby` and `rel1100b-orrby` and the ports 18900 and 18901 in place of `orrby` and 8080. "Without Docker" was not run on these images (the section of 1.10.0 also tells what was seen with the binaries). The sections "From X to Y" below keep the date and the trial of their own update: they were not run again.
 
+## From 1.10.0 to 1.11.0
+
+Not tried on a real Entra tenant, and the update itself was not run on the images: what follows comes from the code of 1.11.0 and its tests (the migration, on a database of 1.10.0 that holds an LDAP account, an SSO account and a local account), not from a trial with Docker Compose.
+
+You can now sync the people and groups of Microsoft Entra ID ([Connect Microsoft Entra ID](entra.md)). **This update migrates**, and only adds: the schema goes from 42 to 43 (a column that says which kind of directory made an account or a group, and a few for the guests of Entra ID; no existing row is rewritten, and every account and group of today reads LDAP). Orrby takes a copy of the database first, as for any migration. **If you use Directory (AD/LDAP) or the SSO, nothing changes for you and there is nothing to do.** Entra ID is a component: it does nothing until an administrator adds it.
+
+1. Back up first ([Back up and restore](backup-restore.md)) and note that you run 1.10.0.
+2. The Compose file does not change: set `ORRBY_IMAGE_TAG=1.11.0`, then `docker compose pull` and `docker compose up -d`.
+3. Read the log: `docker logs orrby | grep -E 'copying|copied|database ready|listening'`. You should see the copy `orrby-42-to-43-<date>.db`, then `database ready` with `schema_version` 43.
+
+**Going back to 1.10.0 needs the copy** of the database (`orrby-42-to-43-<date>.db`), as for any migration: the image alone refuses a database at schema 43. Follow [Roll back](#roll-back). If you already added Entra ID, know what 1.10.0 does with it:
+
+- the component stays added and asleep: 1.10.0 does not know it, writes a warning in the server's log, and does not list it on the page **Components**;
+- the new column stays in the database, and 1.10.0 ignores it. An Entra ID account then looks like an LDAP account without a password: its password sign-in is refused with the usual message, and **Confirm it is you** asks for a password checked by a directory that is not there (it answers `503`), so that person can no longer do a sensitive action until Entra ID is back;
+- the people already linked can sign in through the SSO only if the SSO's own access rule lets them in. With the access group and the domains left empty, as Entra ID asks, none of them can sign in until you set a rule or update again ("After going back, Entra ID accounts sign in through SSO only if the SSO's access rule lets them in");
+- do not add **Directory (AD/LDAP)** on 1.10.0 after going back: it would take the Entra ID accounts for people who left the directory and mark them gone. The brake holds such a sync (more than 10 % of the accounts), but **Apply anyway** would disable them all.
+
 ## From 1.9.0 to 1.10.0
 
 Last checked: 2026-12-13, without Docker, with the published binary of 1.9.0 (linux amd64) replaced by a binary built from the branch of this version, on the same data folder: the copy of the database before the migration was made (`orrby-41-to-42-<date>.db`, schema 41 to 42) and every file read the same, on the local disk; the files were then moved to an S3 storage (MinIO). Before the old storage was erased, 1.9.0 was put back with that copy: it read every file of before the update from the local disk, held its sweep and erased nothing, on the disk or in the bucket; then 1.10.0 was started again on its own database, and every file read the same.

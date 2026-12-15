@@ -25,6 +25,7 @@ What Orrby does today:
   - import the folder permissions of a Windows share, never above what Windows gives ([Import the rights of a Windows share](docs/windows-rights.md))
   - an overview for administrators: the disk, who takes the most room, the quotas near their limit, the refused uploads
   - sign in with Active Directory or LDAP: the people of the groups you choose, administrators from a group, accounts disabled when they leave ([Connect Active Directory or LDAP](docs/directory.md))
+  - sync the people and groups of Microsoft Entra ID, without an Active Directory ([Connect Microsoft Entra ID](docs/entra.md), not tried on a real tenant)
   - sign in with single sign-on (OpenID Connect: Entra ID, Keycloak, Authentik…), closed until you choose an access group or email domains ([Sign in with single sign-on (SSO)](docs/sso.md))
 - Back up the whole server in one encrypted file, with a passphrase (or, if you choose, without one), from **Administration** > **Backup** or with `orrby backup`, by hand or on a schedule you choose (off by default), and restore it on a new server from the setup wizard ([Back up and restore](docs/backup-restore.md))
 - Export everything you own in one archive (your personal files, notes, calendar and reminders), protected by a passphrase if you want, and bring it back into this server or another; export and import the file of Notes, Calendar or Reminders ([Export and import your data](docs/export-import.md))
