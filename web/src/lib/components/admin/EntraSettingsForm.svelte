@@ -118,7 +118,7 @@
 					const found = validate(draft);
 					const typed = draft.secret;
 					return {
-						body: Object.keys(found).length > 0 ? null : { ...bodyOf(draft), secret: draft.secret },
+						body: Object.keys(found).length > 0 ? null : { ...bodyOf(draft) },
 						errors: { ...found } as unknown as FieldErrors,
 						...(typed === '' ? {} : { after: () => saveSecret(typed) })
 					};
