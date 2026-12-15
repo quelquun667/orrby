@@ -208,4 +208,16 @@ describe('the Users page with a directory', () => {
 		await openUsers([person(1, { username: 'admin', isAdmin: true })]);
 		expect(names()).toContain(m.users_badge_rescue());
 	});
+
+	it('says on the page why "Link" is off, not only in a tooltip (a phone has none)', async () => {
+		session.addons = [{ id: 'entra', state: 'added' }] as typeof session.addons;
+		await openToLink([conflict(1), conflict(2, { source: 'oidc' })]);
+		const link = button(m.directory_action_link(), row(1));
+		expect(link.disabled).toBe(true);
+		expect(row(1).querySelector('[data-link-removed]')!.textContent!.trim()).toBe(
+			m.conflict_directory_removed()
+		);
+		expect(row(2).querySelector('[data-link-removed]')).toBeNull();
+		session.addons = [];
+	});
 });

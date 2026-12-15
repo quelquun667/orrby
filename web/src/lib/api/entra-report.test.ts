@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createMockApi } from './mock.ts';
 import { mockEntra, type EntraDemo } from './mock-entra.ts';
 import type { User } from './types.ts';
 
@@ -50,5 +51,22 @@ describe('the report of an Entra ID sync', () => {
 		expect(status.report?.held).toBe(true);
 		expect(status.report?.heldFor).toEqual(['first']);
 		expect(status.history[0]?.report?.heldFor).toEqual(['first']);
+	});
+
+	it('the demo of the first sync has its secret saved, and names the administrators group', async () => {
+		for (const demoEntra of ['first', 'ready'] as const) {
+			let saved: string | null = null;
+			const api = createMockApi({
+				latencyMs: 0,
+				preset: 'ready',
+				demoEntra,
+				storage: { getItem: () => saved, setItem: (_key, value) => (saved = value) }
+			});
+			await api.setupStatus(); // the first call after a preset signs the administrator in
+			const status = await api.directory.entraStatus();
+			expect(status.secretSet, demoEntra).toBe(true);
+		}
+		expect((await statusOf('ready')).adminGroup?.name).toBe('Administrateurs Orrby');
+		expect((await statusOf('empty')).adminGroup).toBeNull();
 	});
 });

@@ -178,6 +178,7 @@ export function mockEntra(context: MockEntraContext): MockEntra {
 						}
 					],
 		groups: demo === 'first' || !set ? [] : readGroups([GROUPS[0].id, GROUPS[1].id]),
+		adminGroup: demo === 'first' || !set ? null : readGroups([GROUPS[5].id])[0],
 		guestsSkipped
 	};
 	let held: DirectoryHeldSync | null = null;
@@ -226,7 +227,8 @@ export function mockEntra(context: MockEntraContext): MockEntra {
 					})
 				}
 			],
-			groups: readGroups([GROUPS[0].id, GROUPS[1].id])
+			groups: readGroups([GROUPS[0].id, GROUPS[1].id]),
+			adminGroup: readGroups([GROUPS[5].id])[0]
 		};
 	}
 	if (demo === 'running') status.running = true;

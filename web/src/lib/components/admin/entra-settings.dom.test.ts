@@ -199,4 +199,14 @@ describe('the dialog that erases the secret', () => {
 		expect(client.clearSecret).toHaveBeenCalledOnce();
 		expect(document.getElementById('entra-secret')).not.toBeNull();
 	});
+
+	it('names the administrators group after a reload, not only by its identifier', async () => {
+		const admins = '3f6a2e94-7c18-4b05-a9d3-8e0c41b6f257';
+		await open(
+			{ ...SAVED, adminGroup: admins },
+			{ adminGroup: { id: admins, name: 'Administrateurs Orrby', people: 2, missing: false } }
+		);
+		const picker = document.querySelector('[data-group-picker="entra-admin-group"]')!;
+		expect(picker.textContent).toContain('Administrateurs Orrby');
+	});
 });

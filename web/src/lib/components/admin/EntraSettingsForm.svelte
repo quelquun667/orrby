@@ -70,6 +70,8 @@
 	let replacing = $state(false);
 	let testing = $state(false);
 	let result = $state.raw<EntraTestReport | 'error' | 'busy' | null>(null);
+	// The sentence of a refused test (422, 503); null for a failure with no sentence of its own.
+	let testText = $state<string | null>(null);
 	let clearOpen = $state(false);
 	let clearing = $state(false);
 	let clearButton = $state<HTMLButtonElement | null>(null);
@@ -89,6 +91,8 @@
 			// The names of the groups come from the last read; before it, the ids only.
 			const names: Record<string, string> = {};
 			for (const g of status.groups) names[g.id] = g.name;
+			// The administrators group is not among the synced ones: its own key.
+			if (status.adminGroup) names[status.adminGroup.id] = status.adminGroup.name;
 			if (saved !== null) {
 				errors = {};
 				note = null;
@@ -98,6 +102,7 @@
 			draft = draftOf(answer.settings, names);
 			replacing = false;
 			result = null;
+			testText = null;
 			loadState = 'ready';
 		} catch (error) {
 			if (error instanceof ApiError && error.status === 401) await expired();
@@ -157,6 +162,7 @@
 		delete errors[key];
 		note = null;
 		result = null;
+		testText = null;
 	}
 
 	const moved = $derived(saved !== null && secretSet && secretMoved(draft, saved));
@@ -172,6 +178,7 @@
 		}
 		testing = true;
 		result = null;
+		testText = null;
 		try {
 			result = await api.directory.testEntra(
 				{ ...bodyOf(draft) },
@@ -180,10 +187,23 @@
 		} catch (error) {
 			if (error instanceof ApiError && error.status === 401) await expired();
 			else if (error instanceof ApiError && error.status === 429) result = 'busy';
-			else result = 'error';
+			else {
+				result = 'error';
+				testText = refusalText(error);
+			}
 		} finally {
 			testing = false;
 		}
+	}
+
+	/** The sentence of a test the server refused: a 422 names the field, a 503 says the component stopped. */
+	function refusalText(error: unknown): string | null {
+		if (!(error instanceof ApiError)) return null;
+		if (error.status === 422) {
+			const fields = error.fields ? Object.values(error.fields) : [];
+			return fields.length > 0 ? problem(fields[0]) : textOf(error.code, '');
+		}
+		return error.status === 503 ? m.addons_error_title() : null;
 	}
 
 	async function clearSecret() {
@@ -413,7 +433,7 @@
 			<div aria-live="polite" data-test-result>
 				{#if result === 'error'}
 					<p role="alert" class="text-sm text-destructive">
-						{m.addon_directory_test_error()}
+						{testText || m.addon_directory_test_error()}
 					</p>
 				{:else if result === 'busy'}
 					<p role="alert" class="text-sm text-destructive">{m.addon_entra_test_busy()}</p>

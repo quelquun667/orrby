@@ -288,6 +288,11 @@
 							</Button>
 						{/if}
 					</div>
+					{#if !decision && actionsOf(c).includes('link') && linkRemoved(c, active)}
+						<p class="text-sm text-muted-foreground" data-link-removed>
+							{m.conflict_directory_removed()}
+						</p>
+					{/if}
 				</li>
 			{/each}
 			{#each ignored as c (c.id)}

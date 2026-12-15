@@ -3825,7 +3825,7 @@
 	"addon_directory_test": "Tester",
 	"addon_directory_testing": "Essai en cours…",
 	"addon_directory_test_ok": "L’essai a réussi.",
-	"addon_directory_test_failed": "L’essai a échoué.",
+	"addon_directory_test_failed": "Le test a échoué.",
 	"addon_directory_test_error": "L’essai n’a pas pu se faire.",
 	"addon_directory_test_users": "{count} personnes trouvées.",
 	"addon_directory_test_certificate": "Le serveur a présenté un certificat émis par {issuer} pour {names}, valable jusqu’au {date}. Si vous lui faites confiance, collez son autorité dans le champ « Autorité de certification ».",
@@ -3848,6 +3848,7 @@
 	"addon_ldap_held_title": "Synchronisation retenue : {count} comptes seraient désactivés",
 	"addon_ldap_held_none": "Synchronisation retenue : l’annuaire n’a rendu aucun compte",
 	"addon_ldap_held_text": "Orrby s’est arrêté avant de rien changer, au cas où un filtre serait mal saisi ou un dossier déplacé. Rien n’a été modifié. Retenue le {date}.",
+	"addon_entra_held_text": "Orrby s’est arrêté avant de rien changer, au cas où un groupe aurait été vidé ou supprimé dans Entra ID. Rien n’a été modifié. Retenue le {date}.",
 	"addon_ldap_held_see": "Voir",
 	"addon_ldap_held_hide": "Masquer",
 	"addon_ldap_held_apply": "Appliquer quand même",
@@ -5210,36 +5211,155 @@
 	"addon_entra_settings_group_invalid": "Ce groupe n’est pas valide.",
 	"addon_entra_settings_interval_range": "Saisissez un nombre de minutes de 15 à 1 440.",
 	"addon_entra_secret_invalid": "Saisissez le secret client (de 1 à 1 024 caractères).",
-	"addon_entra_test_ok": "Le test a réussi. {people} personnes dans {groups} groupes.",
-	"addon_entra_test_ok_at_least": "Le test a réussi. Au moins {people} personnes dans {groups} groupes.",
+	"addon_entra_test_ok": [
+		{
+			"declarations": [
+				"input people",
+				"input groups",
+				"local peoplePlural = people: plural",
+				"local groupsPlural = groups: plural",
+				"local peopleText = people: number",
+				"local groupsText = groups: number"
+			],
+			"selectors": ["peoplePlural", "groupsPlural"],
+			"match": {
+				"peoplePlural=one, groupsPlural=one": "Le test a réussi. {peopleText} personne dans {groupsText} groupe.",
+				"peoplePlural=one, groupsPlural=other": "Le test a réussi. {peopleText} personne dans {groupsText} groupes.",
+				"peoplePlural=other, groupsPlural=one": "Le test a réussi. {peopleText} personnes dans {groupsText} groupe.",
+				"peoplePlural=other, groupsPlural=other": "Le test a réussi. {peopleText} personnes dans {groupsText} groupes."
+			}
+		}
+	],
+	"addon_entra_test_ok_at_least": [
+		{
+			"declarations": [
+				"input people",
+				"input groups",
+				"local peoplePlural = people: plural",
+				"local groupsPlural = groups: plural",
+				"local peopleText = people: number",
+				"local groupsText = groups: number"
+			],
+			"selectors": ["peoplePlural", "groupsPlural"],
+			"match": {
+				"peoplePlural=one, groupsPlural=one": "Le test a réussi. Au moins {peopleText} personne dans {groupsText} groupe.",
+				"peoplePlural=one, groupsPlural=other": "Le test a réussi. Au moins {peopleText} personne dans {groupsText} groupes.",
+				"peoplePlural=other, groupsPlural=one": "Le test a réussi. Au moins {peopleText} personnes dans {groupsText} groupe.",
+				"peoplePlural=other, groupsPlural=other": "Le test a réussi. Au moins {peopleText} personnes dans {groupsText} groupes."
+			}
+		}
+	],
 	"addon_entra_test_step": "Étape {step} sur 4",
 	"addon_entra_test_busy": "Trop d’essais : patientez un instant.",
 	"addon_entra_warning_group_public": "Le groupe {group} est public : toute personne du locataire peut le rejoindre et recevoir un compte.",
 	"addon_entra_groups_read_title": "Groupes lus",
-	"addon_entra_groups_read_line": "{count} personnes",
+	"addon_entra_groups_read_line": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} personne",
+				"countPlural=other": "{countText} personnes"
+			}
+		}
+	],
 	"addon_entra_groups_read_missing": "introuvable dans Entra ID",
+	"addon_entra_admin_group_read": "Administrateurs : {name}",
+	"addon_entra_run_first": "Première synchronisation : en attente de votre accord",
 	"addon_entra_sync_started": "Synchronisation lancée.",
 	"addon_entra_sync_not_configured": "Enregistrez d’abord les réglages et le secret client.",
 	"addon_entra_sync_last_error": "La dernière synchronisation a échoué : {reason}",
 	"addon_entra_first_title": "Ce qui va se passer",
 	"addon_entra_first_text": "C’est la première synchronisation de ce locataire. Rien n’a été changé : vérifiez les chiffres, puis appliquez-la. Retenue le {date}.",
-	"addon_entra_first_created": "{count} comptes seront créés",
-	"addon_entra_first_conflicts": "{count} noms à relier",
-	"addon_entra_first_admins": "{count} administrateurs",
-	"addon_entra_first_groups": "{count} groupes seront créés",
-	"addon_entra_first_guests": "{count} invités laissés de côté",
+	"addon_entra_first_created": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} compte sera créé",
+				"countPlural=other": "{countText} comptes seront créés"
+			}
+		}
+	],
+	"addon_entra_first_conflicts": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} nom à relier",
+				"countPlural=other": "{countText} noms à relier"
+			}
+		}
+	],
+	"addon_entra_first_admins": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} deviendra administrateur",
+				"countPlural=other": "{countText} deviendront administrateurs"
+			}
+		}
+	],
+	"addon_entra_first_groups": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} groupe sera créé",
+				"countPlural=other": "{countText} groupes seront créés"
+			}
+		}
+	],
+	"addon_entra_first_guests": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} invité laissé de côté",
+				"countPlural=other": "{countText} invités laissés de côté"
+			}
+		}
+	],
 	"addon_entra_first_apply": "Appliquer",
 	"addon_entra_first_confirm_title": "Appliquer la première synchronisation d’Entra ID ?",
 	"addon_entra_first_confirm_text": "Les comptes et les groupes de cet aperçu sont créés maintenant. Personne n’est désactivé.",
 	"addon_entra_banner_soon": "Le secret client d’Entra ID expire le {date}. Créez-en un nouveau dans Entra ID et saisissez-le ici avant cette date.",
+	"addon_entra_banner_soon_elsewhere": "Le secret client d’Entra ID expire le {date}. Créez-en un nouveau dans Entra ID et saisissez-le dans Composants > Entra ID avant cette date.",
 	"addon_entra_banner_expired": "Le secret client d’Entra ID a expiré le {date} : les synchronisations sont arrêtées, personne n’est désactivé.",
+	"addon_entra_banner_expired_todo": "Créez un nouveau secret dans Entra ID, saisissez-le dans Composants > Entra ID, puis enregistrez.",
+	"addon_entra_banner_link": "Ouvrir Composants",
 	"addon_entra_banner_sso": "Si la connexion unique (SSO) utilise la même application, son secret est peut-être à remplacer aussi.",
 	"admin_source_entra": "Entra ID",
 	"directory_source_entra": "Entra ID",
 	"addon_one_directory": "Un seul annuaire à la fois : retirez d’abord l’Annuaire (AD/LDAP) ou Entra ID. Avec Entra Connect, l’Annuaire (AD/LDAP) lit déjà vos comptes. Rien n’a changé.",
 	"conflict_directory_removed": "Cette ligne vient d’un annuaire qui n’est plus ajouté : liez-la après l’avoir ajouté de nouveau, ou ignorez-la.",
 	"account_sso_entra_account": "Votre compte se lie tout seul à votre première connexion par Entra ID.",
-	"account_sso_entra_linked": "Votre compte vient d’Entra ID : il se connecte par {name}, lié par la synchronisation.",
+	"account_sso_entra_linked": "Votre compte vient d’Entra ID : il se connecte par {name}, lié à votre première connexion.",
 	"conflict_guest_admin": "Un compte administrateur ne peut pas être lié à un invité : un invité choisit lui-même son e-mail, donc ce nom.",
 	"directory_conflict_guest": "Invité : {origin}",
 	"entra_problem_tenant_unknown": "Locataire inconnu : vérifiez l’ID du locataire.",

@@ -275,23 +275,25 @@ func (r *reader) keep(users []GraphUser) error {
 
 // read is one full read: the administrators group first (it must exist
 // and be closed), then the synced groups, 4 requests at once at most. Any
-// failure fails the whole read: nothing of it is returned.
-func (r *reader) read(ctx context.Context, s Settings) (groups []GraphGroup, adminIDs []string, err error) {
+// failure fails the whole read: nothing of it is returned. admin is the
+// administrators group as read (its name and size), nil without one.
+func (r *reader) read(ctx context.Context, s Settings) (groups []GraphGroup, adminIDs []string, admin *GroupState, err error) {
 	if s.AdminGroup != "" {
 		info, found, err := r.groupInfo(ctx, s.AdminGroup)
 		switch {
 		case err != nil:
-			return nil, nil, err
+			return nil, nil, nil, err
 		case !found:
-			return nil, nil, fail(keyAdminMissing)
+			return nil, nil, nil, fail(keyAdminMissing)
 		case info.hidden():
-			return nil, nil, &problemErr{key: keyGroupHidden, group: s.AdminGroup}
+			return nil, nil, nil, &problemErr{key: keyGroupHidden, group: s.AdminGroup}
 		case !AdminGroupClosed(info):
-			return nil, nil, &problemErr{key: keyAdminOpen, group: s.AdminGroup}
+			return nil, nil, nil, &problemErr{key: keyAdminOpen, group: s.AdminGroup}
 		}
 		if adminIDs, _, err = r.members(ctx, s.AdminGroup, false); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
+		admin = &GroupState{ID: s.AdminGroup, Name: info.DisplayName, People: len(adminIDs)}
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -310,14 +312,14 @@ func (r *reader) read(ctx context.Context, s Settings) (groups []GraphGroup, adm
 	}
 	wg.Wait()
 	if err := firstError(errs); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	for _, g := range out {
 		if g != nil {
 			groups = append(groups, *g)
 		}
 	}
-	return groups, adminIDs, nil
+	return groups, adminIDs, admin, nil
 }
 
 // readGroup reads one synced group: nil for a 404 (missing in the core).

@@ -44,6 +44,8 @@ describe('the single sign-on card of an Entra ID account', () => {
 	it('entra card: says the account comes from Entra ID, never "sso only"', async () => {
 		await open('entra');
 		expect(intro()).toBe(m.account_sso_entra_linked({ name: 'Entra ID' }));
+		expect(intro()).toContain('linked at your first sign-in');
+		expect(intro()).not.toContain('by the sync');
 		expect(intro()).not.toBe(m.account_sso_sso_only({ name: 'Entra ID' }));
 		expect(document.querySelector('[data-sso-link]')).toBeNull();
 		expect(document.querySelector('[data-sso-unlink]')).toBeNull();

@@ -993,6 +993,8 @@ export interface EntraStatus {
 	report: EntraSyncReport | null;
 	history: EntraSyncRun[];
 	groups: { id: string; name: string; people: number; missing: boolean }[];
+	/** The administrators group of the last read, apart from `groups`; null without one, or before any read. */
+	adminGroup: { id: string; name: string; people: number; missing: boolean } | null;
 	guestsSkipped: number;
 }
 

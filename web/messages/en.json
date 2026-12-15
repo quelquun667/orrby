@@ -3794,6 +3794,7 @@
 	"addon_ldap_held_title": "Sync held: {count} accounts would be disabled",
 	"addon_ldap_held_none": "Sync held: the directory returned no account",
 	"addon_ldap_held_text": "Orrby stopped before changing anything, in case a filter was mistyped or a folder moved. Nothing was changed. Held on {date}.",
+	"addon_entra_held_text": "Orrby stopped before changing anything, in case a group was emptied or deleted in Entra ID. Nothing was changed. Held on {date}.",
 	"addon_ldap_held_see": "See",
 	"addon_ldap_held_hide": "Hide",
 	"addon_ldap_held_apply": "Apply anyway",
@@ -5132,36 +5133,155 @@
 	"addon_entra_settings_group_invalid": "This group is not valid.",
 	"addon_entra_settings_interval_range": "Enter a number of minutes from 15 to 1,440.",
 	"addon_entra_secret_invalid": "Enter the client secret (1 to 1,024 characters).",
-	"addon_entra_test_ok": "The test worked. {people} people in {groups} groups.",
-	"addon_entra_test_ok_at_least": "The test worked. At least {people} people in {groups} groups.",
+	"addon_entra_test_ok": [
+		{
+			"declarations": [
+				"input people",
+				"input groups",
+				"local peoplePlural = people: plural",
+				"local groupsPlural = groups: plural",
+				"local peopleText = people: number",
+				"local groupsText = groups: number"
+			],
+			"selectors": ["peoplePlural", "groupsPlural"],
+			"match": {
+				"peoplePlural=one, groupsPlural=one": "The test worked. {peopleText} person in {groupsText} group.",
+				"peoplePlural=one, groupsPlural=other": "The test worked. {peopleText} person in {groupsText} groups.",
+				"peoplePlural=other, groupsPlural=one": "The test worked. {peopleText} people in {groupsText} group.",
+				"peoplePlural=other, groupsPlural=other": "The test worked. {peopleText} people in {groupsText} groups."
+			}
+		}
+	],
+	"addon_entra_test_ok_at_least": [
+		{
+			"declarations": [
+				"input people",
+				"input groups",
+				"local peoplePlural = people: plural",
+				"local groupsPlural = groups: plural",
+				"local peopleText = people: number",
+				"local groupsText = groups: number"
+			],
+			"selectors": ["peoplePlural", "groupsPlural"],
+			"match": {
+				"peoplePlural=one, groupsPlural=one": "The test worked. At least {peopleText} person in {groupsText} group.",
+				"peoplePlural=one, groupsPlural=other": "The test worked. At least {peopleText} person in {groupsText} groups.",
+				"peoplePlural=other, groupsPlural=one": "The test worked. At least {peopleText} people in {groupsText} group.",
+				"peoplePlural=other, groupsPlural=other": "The test worked. At least {peopleText} people in {groupsText} groups."
+			}
+		}
+	],
 	"addon_entra_test_step": "Step {step} of 4",
 	"addon_entra_test_busy": "Too many tests: wait a moment.",
 	"addon_entra_warning_group_public": "The group {group} is public: anyone in the tenant can join it and get an account.",
 	"addon_entra_groups_read_title": "Groups read",
-	"addon_entra_groups_read_line": "{count} people",
+	"addon_entra_groups_read_line": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} person",
+				"countPlural=other": "{countText} people"
+			}
+		}
+	],
 	"addon_entra_groups_read_missing": "not found in Entra ID",
+	"addon_entra_admin_group_read": "Administrators: {name}",
+	"addon_entra_run_first": "First sync: waiting for your approval",
 	"addon_entra_sync_started": "Sync started.",
 	"addon_entra_sync_not_configured": "Save the settings and the client secret first.",
 	"addon_entra_sync_last_error": "The last sync failed: {reason}",
 	"addon_entra_first_title": "What will happen",
 	"addon_entra_first_text": "This is the first sync for this tenant. Nothing was changed: check the counts, then apply it. Held on {date}.",
-	"addon_entra_first_created": "{count} accounts will be created",
-	"addon_entra_first_conflicts": "{count} names to link",
-	"addon_entra_first_admins": "{count} administrators",
-	"addon_entra_first_groups": "{count} groups will be created",
-	"addon_entra_first_guests": "{count} guests left out",
+	"addon_entra_first_created": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} account will be created",
+				"countPlural=other": "{countText} accounts will be created"
+			}
+		}
+	],
+	"addon_entra_first_conflicts": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} name to link",
+				"countPlural=other": "{countText} names to link"
+			}
+		}
+	],
+	"addon_entra_first_admins": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} will become an administrator",
+				"countPlural=other": "{countText} will become administrators"
+			}
+		}
+	],
+	"addon_entra_first_groups": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} group will be created",
+				"countPlural=other": "{countText} groups will be created"
+			}
+		}
+	],
+	"addon_entra_first_guests": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} guest left out",
+				"countPlural=other": "{countText} guests left out"
+			}
+		}
+	],
 	"addon_entra_first_apply": "Apply",
 	"addon_entra_first_confirm_title": "Apply the first Entra ID sync?",
 	"addon_entra_first_confirm_text": "The accounts and the groups of this preview are created now. Nobody is disabled.",
 	"addon_entra_banner_soon": "The Entra ID client secret expires on {date}. Create a new one in Entra ID and enter it here before that date.",
+	"addon_entra_banner_soon_elsewhere": "The Entra ID client secret expires on {date}. Create a new one in Entra ID and enter it in Components > Entra ID before that date.",
 	"addon_entra_banner_expired": "The Entra ID client secret expired on {date}: syncs are stopped, nobody is disabled.",
+	"addon_entra_banner_expired_todo": "Create a new secret in Entra ID, enter it in Components > Entra ID, then save.",
+	"addon_entra_banner_link": "Open Components",
 	"addon_entra_banner_sso": "If single sign-on (SSO) uses the same application, its secret may need replacing too.",
 	"admin_source_entra": "Entra ID",
 	"directory_source_entra": "Entra ID",
 	"addon_one_directory": "One directory at a time: remove the AD/LDAP directory or Entra ID first. With Entra Connect, the AD/LDAP directory already reads your accounts. Nothing was changed.",
 	"conflict_directory_removed": "This row comes from a directory that is no longer added: link it after adding that directory again, or ignore it.",
 	"account_sso_entra_account": "Your account links itself the first time you sign in through Entra ID.",
-	"account_sso_entra_linked": "Your account comes from Entra ID: it signs in through {name}, linked by the sync.",
+	"account_sso_entra_linked": "Your account comes from Entra ID: it signs in through {name}, linked at your first sign-in.",
 	"conflict_guest_admin": "An administrator account cannot be linked to a guest: a guest chooses their own email, hence this name.",
 	"directory_conflict_guest": "Guest: {origin}",
 	"entra_problem_tenant_unknown": "Unknown tenant: check the tenant ID.",

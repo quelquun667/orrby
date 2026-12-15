@@ -56,6 +56,7 @@ export function status(fields: Partial<EntraStatus> = {}): EntraStatus {
 			{ id: G1, name: 'Équipe', people: 12, missing: false },
 			{ id: G2, name: 'Direction', people: 4, missing: false }
 		],
+		adminGroup: null,
 		guestsSkipped: 0,
 		...fields
 	};

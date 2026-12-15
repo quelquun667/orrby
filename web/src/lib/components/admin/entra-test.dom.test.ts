@@ -159,4 +159,47 @@ describe('Test the connection', () => {
 		await run(new ApiError(429, 'addon_entra_test_busy', 'busy'));
 		expect(result()).toContain(m.addon_entra_test_busy());
 	});
+
+	it.each([
+		[422, 'addon_entra_secret_invalid', () => m.addon_entra_secret_invalid()],
+		[503, 'addon_in_error', () => m.addons_error_title()]
+	] as const)('tells the refusal %s %s, not "could not run"', async (status, code, words) => {
+		const text = words();
+		await run(new ApiError(status, code as never, 'no'));
+		expect(result()).toContain(text);
+		expect(result()).not.toContain(m.addon_directory_test_error());
+	});
+
+	it('422 with fields: tells the first field that is wrong', async () => {
+		await run(
+			new ApiError(422, 'addon_settings_invalid' as never, 'bad', {
+				fields: { groups: 'addon_entra_settings_groups_invalid' } as never
+			})
+		);
+		expect(result()).toContain(m.addon_entra_settings_groups_invalid());
+	});
+
+	it('any other failure keeps "could not run"', async () => {
+		await run(new ApiError(500, 'internal' as never, 'boom'));
+		expect(result()).toContain(m.addon_directory_test_error());
+	});
+
+	it('writes one person in one group as one', async () => {
+		await run(
+			report({
+				ok: true,
+				step: 0,
+				people: 1,
+				groups: [{ id: G1, name: 'Équipe', people: 1 }]
+			})
+		);
+		expect(result()).toContain('Le test a réussi. 1 personne dans 1 groupe.');
+		expect(result()).toContain('Équipe · 1 personne');
+	});
+
+	it('the failed test is "Le test a échoué."', async () => {
+		await run(report({ ok: false, step: 1, key: 'entra_secret_wrong' }));
+		expect(result()).toContain('Le test a échoué.');
+		expect(result()).not.toContain('essai');
+	});
 });
