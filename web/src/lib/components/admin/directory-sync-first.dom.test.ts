@@ -41,13 +41,22 @@ const held = (heldFor: DirectorySyncReport['heldFor']): DirectoryHeldSync => ({
 	}
 });
 
-async function open(heldSync: DirectoryHeldSync | null) {
-	vi.spyOn(api.directory, 'entraStatus').mockResolvedValue(status({ guestsSkipped: 3 }));
+async function open(heldSync: DirectoryHeldSync | null, fields: Parameters<typeof status>[0] = {}) {
+	vi.spyOn(api.directory, 'entraStatus').mockResolvedValue(
+		status({ guestsSkipped: 3, ...fields })
+	);
 	vi.spyOn(api.directory, 'heldSync').mockResolvedValue(heldSync);
 	instance = mount(Panel, { target: document.body, props: { addon: 'entra' } });
 	await settle();
 }
 const preview = () => document.querySelector('[data-preview]');
+async function unmountAll() {
+	if (instance) void unmount(instance);
+	instance = null;
+	document.body.innerHTML = '';
+	vi.restoreAllMocks();
+	await settle();
+}
 
 beforeEach(() => overwriteGetLocale(() => 'fr'));
 afterEach(() => {
@@ -107,5 +116,68 @@ describe('the preview of the first sync', () => {
 		await open(old);
 		expect(document.querySelector('[data-held]')).toBeNull();
 		flushSync();
+	});
+
+	it('held for another reason: speaks of groups, never of a filter or a folder', async () => {
+		await open(held(['disable']));
+		const text = document.querySelector('[data-held]')!.textContent!;
+		expect(text).toContain(m.addon_entra_held_text({ date: '' }).split('Retenue')[0]);
+		expect(text).toContain('Entra ID');
+		expect(text).not.toContain('filtre');
+		expect(text).not.toContain('dossier');
+	});
+
+	it('the history says a first sync waits for approval, not "0 disabled"', async () => {
+		const report = held(['first']).report;
+		await open(held(['first']), {
+			history: [{ at: '2026-12-15T09:00:00Z', error: '', report }]
+		});
+		const line = document.querySelector('[data-run]')!.textContent!;
+		expect(line).toContain(m.addon_entra_run_first());
+		expect(line).toContain('Première synchronisation\u00a0: en attente de votre accord');
+		expect(line).not.toContain('désactivés');
+		await unmountAll();
+		// A held sync of another kind still says what the brake held.
+		await open(held(['disable']), {
+			history: [{ at: '2026-12-15T09:00:00Z', error: '', report: held(['disable']).report }]
+		});
+		expect(document.querySelector('[data-run]')!.textContent).toContain('5 comptes');
+	});
+
+	it('writes one as one: the preview and the groups read', async () => {
+		const one = held(['first']);
+		one.report = {
+			...one.report,
+			created: 1,
+			conflicts: 1,
+			adminsGranted: 1,
+			groupsCreated: 1
+		};
+		await open(one, {
+			guestsSkipped: 1,
+			groups: [{ id: 'g', name: 'Équipe', people: 1, missing: false }],
+			adminGroup: { id: 'a', name: 'Administrateurs Orrby', people: 1, missing: false }
+		});
+		const text = preview()!.textContent!;
+		expect(text).toContain('1 compte sera créé');
+		expect(text).toContain('1 nom à relier');
+		expect(text).toContain('1 deviendra administrateur');
+		expect(text).toContain('1 groupe sera créé');
+		expect(text).toContain('1 invité laissé de côté');
+		const groups = document.querySelector('[data-groups-read]')!.textContent!;
+		expect(groups).toContain('Équipe · 1 personne');
+		expect(groups).not.toContain('1 personnes');
+	});
+
+	it('names the administrators group apart from the synced ones', async () => {
+		await open(null, {
+			adminGroup: { id: 'a', name: 'Administrateurs Orrby', people: 2, missing: false }
+		});
+		const admin = document
+			.querySelector('[data-admin-group]')!
+			.textContent!.replace(/[ \t\r\n]+/g, ' ');
+		expect(admin).toContain('Administrateurs\u00a0: Administrateurs Orrby');
+		expect(admin).toContain('2 personnes');
+		expect(document.querySelectorAll('[data-groups-read] li')).toHaveLength(3);
 	});
 });

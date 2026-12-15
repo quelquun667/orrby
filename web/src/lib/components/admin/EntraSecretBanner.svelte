@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
 	import { api, type EntraStatus } from '#lib/api/index.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
@@ -34,6 +36,8 @@
 			: ''
 	);
 	const kind = $derived(admin && status?.secretExpiry ? status.secretExpiry : null);
+	// "Enter it here" is only true on the Components page: anywhere else, a link goes there.
+	const onComponents = $derived(page.url.pathname.startsWith('/admin/components'));
 </script>
 
 {#if kind}
@@ -47,11 +51,27 @@
 			<p class="font-medium">
 				{kind === 'expired'
 					? m.addon_entra_banner_expired({ date })
-					: m.addon_entra_banner_soon({ date })}
+					: onComponents
+						? m.addon_entra_banner_soon({ date })
+						: m.addon_entra_banner_soon_elsewhere({ date })}
 			</p>
+			{#if kind === 'expired'}
+				<p class="text-sm" data-entra-banner-todo>{m.addon_entra_banner_expired_todo()}</p>
+			{/if}
 			<p class="text-sm text-muted-foreground" data-entra-banner-sso>
 				{m.addon_entra_banner_sso()}
 			</p>
+			{#if !onComponents}
+				<p class="mt-1 text-sm">
+					<a
+						href={resolve('/(app)/admin/components')}
+						class="font-semibold text-primary-ink underline"
+						data-entra-banner-link
+					>
+						{m.addon_entra_banner_link()}
+					</a>
+				</p>
+			{/if}
 		</div>
 	</div>
 {/if}

@@ -609,7 +609,7 @@ export function createMockApi(options: MockOptions = {}): Api {
 		const day = (n: number) => new Date(time - n * DAY).toISOString();
 		const v02s = v02State(state);
 		v02s.settings = { ...v02s.settings, entra: entraDemoSettings(demo) };
-		v02s.entraSecretSet = !['empty', 'first'].includes(demo);
+		v02s.entraSecretSet = demo !== 'empty';
 		if (demo === 'empty') return;
 		const entra = { source: 'ldap', directoryKind: 'entra' } as const;
 		const people: [string, Partial<StoredUser>][] = [

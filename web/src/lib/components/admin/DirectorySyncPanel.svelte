@@ -238,7 +238,11 @@
 						{m.addon_ldap_held_title({ count: held.report.wouldDisable })}
 					{/if}
 				</p>
-				<p>{m.addon_ldap_held_text({ date: when(held.heldAt) })}</p>
+				<p>
+					{isEntra
+						? m.addon_entra_held_text({ date: when(held.heldAt) })
+						: m.addon_ldap_held_text({ date: when(held.heldAt) })}
+				</p>
 				{#if seeing}
 					<ul class="list-inside list-disc" data-held-counts>
 						<li>
@@ -287,10 +291,21 @@
 			</p>
 		{/if}
 
-		{#if entraStatus && entraStatus.groups.length > 0}
+		{#if entraStatus && (entraStatus.groups.length > 0 || entraStatus.adminGroup)}
 			<div data-groups-read>
 				<h6 class="mb-1 text-sm font-semibold">{m.addon_entra_groups_read_title()}</h6>
 				<ul class="flex flex-col gap-0.5 text-sm">
+					{#if entraStatus.adminGroup}
+						<li data-admin-group>
+							{m.addon_entra_admin_group_read({
+								name: entraStatus.adminGroup.name || entraStatus.adminGroup.id
+							})}
+							·
+							{m.addon_entra_groups_read_line({
+								count: entraStatus.adminGroup.people
+							})}
+						</li>
+					{/if}
 					{#each entraStatus.groups as group (group.id)}
 						<li>
 							{group.name} ·
@@ -330,7 +345,10 @@
 										: m.addon_ldap_run_ok()}
 								</span>
 								<span class="text-muted-foreground">
-									{#if run.report.held}
+									{#if 'heldFor' in run.report && run.report.heldFor.includes('first')}
+										<!-- The first sync of a tenant waits for the approval: no brake, nobody to disable. -->
+										{m.addon_entra_run_first()}
+									{:else if run.report.held}
 										<!-- Nothing was changed: say what the brake held, not "0 disabled". -->
 										{m.addon_ldap_held_count_disable({
 											count: run.report.wouldDisable

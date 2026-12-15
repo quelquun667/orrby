@@ -8,6 +8,10 @@ import * as m from '#lib/paraglide/messages.js';
 import { overwriteGetLocale } from '#lib/paraglide/runtime.js';
 import Banner from './EntraSecretBanner.svelte';
 
+const nav = vi.hoisted(() => ({ page: { url: new URL('http://localhost/admin/users') } }));
+vi.mock('$app/state', () => ({ page: nav.page }));
+vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
+
 /* The banner of the client secret that expires: soon, expired, the sentence about single sign-on, administrators only. */
 let instance: object | null = null;
 
@@ -20,7 +24,10 @@ async function open(fields: Parameters<typeof status>[0], admin = true) {
 }
 const banner = () => document.querySelector<HTMLElement>('[data-entra-banner]');
 
-beforeEach(() => overwriteGetLocale(() => 'fr'));
+beforeEach(() => {
+	overwriteGetLocale(() => 'fr');
+	nav.page.url = new URL('http://localhost/admin/users');
+});
 afterEach(() => {
 	if (instance) void unmount(instance);
 	instance = null;
@@ -33,7 +40,10 @@ describe('the Entra ID secret banner', () => {
 	it('soon: says the date and asks for a new secret', async () => {
 		await open({ secretExpiry: 'soon', secretExpiresOn: '2027-03-01' });
 		expect(banner()!.dataset.entraBanner).toBe('soon');
-		expect(banner()!.textContent).toContain(m.addon_entra_banner_soon({ date: '1 mars 2027' }));
+		// Not on the Components page: the sentence does not say "here".
+		expect(banner()!.textContent).toContain(
+			m.addon_entra_banner_soon_elsewhere({ date: '1 mars 2027' })
+		);
 	});
 
 	it('expired: says syncs are stopped and nobody is disabled', async () => {
@@ -61,5 +71,33 @@ describe('the Entra ID secret banner', () => {
 		const read = await open({ secretExpiry: 'expired', secretExpiresOn: '2026-12-01' }, false);
 		expect(read).not.toHaveBeenCalled();
 		expect(banner()).toBeNull();
+	});
+
+	it('elsewhere than Components: a link goes there, and "here" is not written', async () => {
+		await open({ secretExpiry: 'soon', secretExpiresOn: '2027-03-01' });
+		const link = banner()!.querySelector<HTMLAnchorElement>('[data-entra-banner-link]')!;
+		expect(link.getAttribute('href')).toBe('/(app)/admin/components');
+		expect(link.textContent!.trim()).toBe(m.addon_entra_banner_link());
+		expect(banner()!.textContent).toContain(
+			m.addon_entra_banner_soon_elsewhere({ date: '1 mars 2027' })
+		);
+		expect(banner()!.textContent).not.toContain('ici');
+	});
+
+	it('on Components: no link, and "here" is true', async () => {
+		nav.page.url = new URL('http://localhost/admin/components');
+		await open({ secretExpiry: 'soon', secretExpiresOn: '2027-03-01' });
+		expect(banner()!.querySelector('[data-entra-banner-link]')).toBeNull();
+		expect(banner()!.textContent).toContain(m.addon_entra_banner_soon({ date: '1 mars 2027' }));
+		expect(banner()!.textContent).toContain('ici');
+	});
+
+	it('expired: says what to do, with the link, on any other page', async () => {
+		await open({ secretExpiry: 'expired', secretExpiresOn: '2026-12-01' });
+		expect(banner()!.querySelector('[data-entra-banner-todo]')!.textContent).toBe(
+			'Créez un nouveau secret dans Entra ID, saisissez-le dans Composants > Entra ID, puis enregistrez.'
+		);
+		expect(banner()!.querySelector('[data-entra-banner-link]')).not.toBeNull();
+		expect(banner()!.textContent).not.toContain('ici');
 	});
 });
