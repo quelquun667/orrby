@@ -16,7 +16,7 @@ func dirUser(ext, name string) addon.DirectoryUser {
 }
 
 func ldapAccount(id int64, ext, name string) Account {
-	return Account{ID: id, Username: name, Source: SourceLDAP, ExternalID: ext}
+	return Account{ID: id, Username: name, Source: SourceLDAP, Kind: KindLDAP, ExternalID: ext}
 }
 
 func TestPlanSyncCreatesUpdatesAndNeverTouchesLocal(t *testing.T) {
@@ -28,7 +28,7 @@ func TestPlanSyncCreatesUpdatesAndNeverTouchesLocal(t *testing.T) {
 	snap := addon.Snapshot{Users: []addon.DirectoryUser{
 		dirUser("g-2", "Sam"), dirUser("g-4", "Lou"), dirUser("g-5", "alex"), dirUser("g-6", "KIM"),
 	}}
-	p := PlanSync(snap, accounts, nil, nil)
+	p := PlanSync(KindLDAP, snap, accounts, nil, nil)
 	if len(p.Create) != 1 || p.Create[0].Username != "lou" {
 		t.Errorf("Create = %+v, want lou alone", p.Create)
 	}
@@ -48,15 +48,15 @@ func TestPlanSyncDisablesMissingAndDisabled(t *testing.T) {
 	accounts := []Account{
 		ldapAccount(2, "g-2", "sam"),
 		ldapAccount(3, "g-3", "lou"),
-		{ID: 4, Username: "kim", Source: SourceLDAP, ExternalID: "g-4", Disabled: true, DisabledBy: ByDirectory},
-		{ID: 5, Username: "max", Source: SourceLDAP, ExternalID: "g-5", Disabled: true, DisabledBy: ByAdmin},
-		{ID: 6, Username: "noa", Source: SourceLDAP, ExternalID: "g-6", Disabled: true},
+		{ID: 4, Username: "kim", Source: SourceLDAP, Kind: KindLDAP, ExternalID: "g-4", Disabled: true, DisabledBy: ByDirectory},
+		{ID: 5, Username: "max", Source: SourceLDAP, Kind: KindLDAP, ExternalID: "g-5", Disabled: true, DisabledBy: ByAdmin},
+		{ID: 6, Username: "noa", Source: SourceLDAP, Kind: KindLDAP, ExternalID: "g-6", Disabled: true},
 		{ID: 7, Username: "old", Source: SourceLocal, HasPassword: true},
 	}
 	sam := dirUser("g-2", "sam")
 	sam.Disabled = true
 	snap := addon.Snapshot{Users: []addon.DirectoryUser{sam, dirUser("g-4", "kim"), dirUser("g-5", "max"), dirUser("g-6", "noa")}}
-	p := PlanSync(snap, accounts, nil, nil)
+	p := PlanSync(KindLDAP, snap, accounts, nil, nil)
 	if fmt.Sprint(p.Disable) != "[2 3]" {
 		t.Errorf("Disable = %v, want [2 3] (disabled in the directory, gone from it)", p.Disable)
 	}
@@ -72,14 +72,14 @@ func TestPlanSyncDisablesMissingAndDisabled(t *testing.T) {
 
 func TestPlanSyncRenameToATakenNameKeepsTheOldOne(t *testing.T) {
 	accounts := []Account{ldapAccount(2, "g-2", "sam"), {ID: 1, Username: "alex", Source: SourceLocal}}
-	p := PlanSync(addon.Snapshot{Users: []addon.DirectoryUser{dirUser("g-2", "alex")}}, accounts, nil, nil)
+	p := PlanSync(KindLDAP, addon.Snapshot{Users: []addon.DirectoryUser{dirUser("g-2", "alex")}}, accounts, nil, nil)
 	if len(p.Update) != 1 || p.Update[0].Username != "sam" {
 		t.Errorf("Update = %+v, want the old name sam", p.Update)
 	}
 	if len(p.Conflicts) != 1 || p.Conflicts[0].WantedName != "alex" || p.Conflicts[0].LocalID != 1 {
 		t.Errorf("Conflicts = %+v", p.Conflicts)
 	}
-	p = PlanSync(addon.Snapshot{Users: []addon.DirectoryUser{dirUser("g-2", "samuel")}}, accounts, nil, nil)
+	p = PlanSync(KindLDAP, addon.Snapshot{Users: []addon.DirectoryUser{dirUser("g-2", "samuel")}}, accounts, nil, nil)
 	if p.Update[0].Username != "samuel" || len(p.Conflicts) != 0 {
 		t.Errorf("a free new name is taken: %+v", p)
 	}
@@ -95,7 +95,7 @@ func TestPlanSyncRejectsBadEntries(t *testing.T) {
 		dirUser("g-4", "LOU"),                                // same name as g-3: a conflict
 		{ExternalID: "g-5", Username: "max", Disabled: true}, // never created disabled
 	}}
-	p := PlanSync(snap, nil, nil, map[string]bool{})
+	p := PlanSync(KindLDAP, snap, nil, nil, map[string]bool{})
 	if p.Rejected != 3 {
 		t.Errorf("Rejected = %d, want 3", p.Rejected)
 	}
@@ -105,7 +105,7 @@ func TestPlanSyncRejectsBadEntries(t *testing.T) {
 	long := dirUser("g-9", "kim")
 	long.DisplayName = string(make([]byte, 300))
 	long.SID = "not-a-sid"
-	p = PlanSync(addon.Snapshot{Users: []addon.DirectoryUser{long}}, nil, nil, nil)
+	p = PlanSync(KindLDAP, addon.Snapshot{Users: []addon.DirectoryUser{long}}, nil, nil, nil)
 	if p.Create[0].DisplayName != "" || p.Create[0].SID != "" {
 		t.Errorf("unbounded fields kept: %+v", p.Create[0])
 	}
@@ -113,19 +113,19 @@ func TestPlanSyncRejectsBadEntries(t *testing.T) {
 
 func TestPlanSyncIgnoredConflict(t *testing.T) {
 	accounts := []Account{{ID: 1, Username: "alex", Source: SourceLocal}}
-	p := PlanSync(addon.Snapshot{Users: []addon.DirectoryUser{dirUser("g-1", "alex")}}, accounts, nil, map[string]bool{"g-1": true})
+	p := PlanSync(KindLDAP, addon.Snapshot{Users: []addon.DirectoryUser{dirUser("g-1", "alex")}}, accounts, nil, map[string]bool{"g-1": true})
 	if len(p.Conflicts)+len(p.Create) != 0 {
 		t.Errorf("an ignored entry is left alone: %+v", p)
 	}
 }
 
 func TestPlanGroups(t *testing.T) {
-	groups := []Group{{ID: 1, Name: "Sales", Source: SourceLocal}, {ID: 2, Name: "IT", Source: SourceLDAP, ExternalID: "gg-2"},
-		{ID: 3, Name: "Old", Source: SourceLDAP, ExternalID: "gg-3"}}
+	groups := []Group{{ID: 1, Name: "Sales", Source: SourceLocal}, {ID: 2, Name: "IT", Source: SourceLDAP, Kind: KindLDAP, ExternalID: "gg-2"},
+		{ID: 3, Name: "Old", Source: SourceLDAP, Kind: KindLDAP, ExternalID: "gg-3"}}
 	snap := addon.Snapshot{Users: []addon.DirectoryUser{dirUser("u", "lou")}, Groups: []addon.DirectoryGroup{
 		{ExternalID: "gg-1", Name: "sales"}, {ExternalID: "gg-2", Name: "IT staff"}, {ExternalID: "gg-4", Name: "HR"},
 	}}
-	p := PlanSync(snap, nil, groups, nil)
+	p := PlanSync(KindLDAP, snap, nil, groups, nil)
 	if len(p.GroupCreate) != 1 || p.GroupCreate[0].Name != "HR" {
 		t.Errorf("GroupCreate = %+v", p.GroupCreate)
 	}
@@ -144,6 +144,25 @@ func TestPlanGroups(t *testing.T) {
 // 10 % of the directory's, over 24 hours; an empty or invalid snapshot; more
 // than one new administrator. The force is the core's route's only.
 func TestHoldReasons(t *testing.T) {
+	// first (the Entra ID addon's first sync) comes last, whatever the
+	// others say.
+	for _, c := range []struct {
+		p     SyncPlan
+		en    int
+		first bool
+		want  []string
+	}{
+		{SyncPlan{Valid: 5}, 0, false, nil},
+		{SyncPlan{Valid: 5}, 0, true, []string{addon.HoldFirst}},
+		{SyncPlan{}, 0, true, []string{addon.HoldEmpty, addon.HoldFirst}},
+		{SyncPlan{Disable: []int64{1, 2, 3}, Valid: 5, Rejected: 1, GrantAdmin: []int64{4, 5}}, 10, true,
+			[]string{addon.HoldDisable, addon.HoldInvalid, addon.HoldAdmins, addon.HoldFirst}},
+		{SyncPlan{Disable: []int64{1, 2, 3}, Valid: 5}, 10, false, []string{addon.HoldDisable}},
+	} {
+		if got := HoldReasons(c.p, c.en, 0, c.first); !slices.Equal(got, c.want) {
+			t.Errorf("HoldReasons(%+v, first %v) = %v, want %v", c.p, c.first, got, c.want)
+		}
+	}
 	ids := func(n int) []int64 {
 		out := make([]int64, n)
 		for i := range out {
@@ -178,7 +197,7 @@ func TestHoldReasons(t *testing.T) {
 			Create: []addon.DirectoryUser{{Admin: true}}}, 5, 0, []string{addon.HoldAdmins}},
 	}
 	for _, c := range cases {
-		if got := HoldReasons(c.p, c.enabled, c.recent); !slices.Equal(got, c.want) {
+		if got := HoldReasons(c.p, c.enabled, c.recent, false); !slices.Equal(got, c.want) {
 			t.Errorf("%s: HoldReasons = %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -212,6 +231,27 @@ func TestKeepsRescueAdmin(t *testing.T) {
 }
 
 func TestLoginRoute(t *testing.T) {
+	// The kind of directory (owner's decision, 2026-12-15): an Entra ID
+	// account never goes to a directory's password check.
+	for _, c := range []struct {
+		exists       bool
+		source, kind string
+		directory    bool
+		want         Route
+	}{
+		{false, "", "", true, RouteDirectory},
+		{false, "", "", false, RouteLocal},
+		{true, SourceLocal, KindLDAP, true, RouteLocal},
+		{true, SourceLDAP, KindLDAP, true, RouteDirectory},
+		{true, SourceLDAP, KindLDAP, false, RouteNoPassword},
+		{true, SourceLDAP, KindEntra, true, RouteNoPassword},
+		{true, SourceLDAP, KindEntra, false, RouteNoPassword},
+		{true, SourceOIDC, KindLDAP, true, RouteNoPassword},
+	} {
+		if got := LoginRoute(c.exists, c.source, c.kind, c.directory); got != c.want {
+			t.Errorf("LoginRoute(%v, %q, %q, %v) = %v, want %v", c.exists, c.source, c.kind, c.directory, got, c.want)
+		}
+	}
 	cases := []struct {
 		exists    bool
 		source    string
@@ -227,7 +267,7 @@ func TestLoginRoute(t *testing.T) {
 		{true, SourceOIDC, false, RouteNoPassword},
 	}
 	for _, c := range cases {
-		if got := LoginRoute(c.exists, c.source, c.directory); got != c.want {
+		if got := LoginRoute(c.exists, c.source, KindLDAP, c.directory); got != c.want {
 			t.Errorf("LoginRoute(%v, %q, %v) = %v, want %v", c.exists, c.source, c.directory, got, c.want)
 		}
 	}
@@ -275,23 +315,23 @@ func TestSafeReturn(t *testing.T) {
 
 func TestDecideSSO(t *testing.T) {
 	id := addon.Identity{Issuer: "https://idp.example", Subject: "s", Username: "lou", Allowed: true}
-	if DecideSSO(id, nil, false) != SSOCreate || DecideSSO(id, nil, true) != SSOConflict {
+	if DecideSSO(id, nil, false, EntraGate{}) != SSOCreate || DecideSSO(id, nil, true, EntraGate{}) != SSOConflict {
 		t.Error("create or conflict")
 	}
-	if DecideSSO(id, &Account{ID: 2}, true) != SSOSignIn {
+	if DecideSSO(id, &Account{ID: 2}, true, EntraGate{}) != SSOSignIn {
 		t.Error("a linked identity signs in whatever its name")
 	}
-	if DecideSSO(id, &Account{ID: 2, Disabled: true}, false) != SSORefuse {
+	if DecideSSO(id, &Account{ID: 2, Disabled: true}, false, EntraGate{}) != SSORefuse {
 		t.Error("a disabled account signs in")
 	}
 	denied := id
 	denied.Allowed = false
-	if DecideSSO(denied, &Account{ID: 2}, false) != SSORefuse {
+	if DecideSSO(denied, &Account{ID: 2}, false, EntraGate{}) != SSORefuse {
 		t.Error("outside the access group signs in")
 	}
 	bad := id
 	bad.Username = "../x"
-	if DecideSSO(bad, nil, false) != SSORefuse {
+	if DecideSSO(bad, nil, false, EntraGate{}) != SSORefuse {
 		t.Error("a bad name is created")
 	}
 	if ProviderDidMFA(false, []string{"mfa"}) || !ProviderDidMFA(true, []string{"pwd", "mfa"}) || ProviderDidMFA(true, []string{"pwd"}) {

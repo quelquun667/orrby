@@ -64,26 +64,36 @@ const (
 	LinkAlreadyLinked = "already_linked"
 	// LinkNotLinked: "Unlink" with nothing linked.
 	LinkNotLinked = "not_linked"
+	// LinkEntraAccount: an Entra ID account has no password to ask, and its
+	// identity is linked by itself at its first sign-in (owner's decision,
+	// 2026-12-15): it neither links nor unlinks from the account page.
+	LinkEntraAccount = "entra_account"
 )
 
-// LinkStartRefusal is why the account of source, which has (linked) or not
-// an identity of the provider, may not start a link; "" when it may.
-func LinkStartRefusal(source string, linked bool) string {
+// LinkStartRefusal is why the account of source and kind of directory,
+// which has (linked) or not an identity of the provider, may not start a
+// link; "" when it may.
+func LinkStartRefusal(source, kind string, linked bool) string {
 	switch {
 	case source == SourceOIDC:
 		return LinkSSOAccount
+	case source == SourceLDAP && kind == KindEntra:
+		return LinkEntraAccount
 	case linked:
 		return LinkAlreadyLinked
 	}
 	return ""
 }
 
-// UnlinkRefusal is why the account of source, which has (linked) or not an
-// identity of the provider, may not unlink it; "" when it may.
-func UnlinkRefusal(source string, linked bool) string {
+// UnlinkRefusal is why the account of source and kind of directory, which
+// has (linked) or not an identity of the provider, may not unlink it; ""
+// when it may.
+func UnlinkRefusal(source, kind string, linked bool) string {
 	switch {
 	case source == SourceOIDC:
 		return LinkSSOAccount
+	case source == SourceLDAP && kind == KindEntra:
+		return LinkEntraAccount
 	case !linked:
 		return LinkNotLinked
 	}

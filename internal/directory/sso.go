@@ -95,17 +95,24 @@ type PublicSSO struct {
 
 // PublicSSOOf is what the sign-in page is told about el, the added SSO addon
 // (nil: none is added). The button shows only when a sign-in can succeed (a
-// provider, its secret, and an access group or accepted domains), and its
-// text is told only then. Pure.
-func PublicSSOOf(el addon.ExternalLogin) PublicSSO {
+// provider, its secret, and an access group or accepted domains; or the
+// Entra ID addon ready for its issuer, entraOpen, whose sync is then the
+// gate), and its text is told only then. entraOpen always comes from
+// (*api.Server).entraGate().Open. Pure.
+func PublicSSOOf(el addon.ExternalLogin, entraOpen bool) PublicSSO {
 	if el == nil || el.Issuer() == "" {
 		return PublicSSO{}
 	}
 	b, ok := el.(addon.SignInButton)
-	if !ok || !b.SignInOpen() {
+	open := ok && b.SignInOpen()
+	if !open && !entraOpen {
 		return PublicSSO{}
 	}
-	return PublicSSO{Enabled: true, Label: b.ButtonLabel()}
+	label := ""
+	if ok {
+		label = b.ButtonLabel()
+	}
+	return PublicSSO{Enabled: true, Label: label}
 }
 
 // ReservedName reports whether name, once normalized (NormalizeName), is
@@ -120,7 +127,20 @@ func ReservedName(name string) bool {
 // an account already. A taken or reserved name is a conflict, listed "To
 // link": it never creates the account nor merges it with another. It
 // never links by email or name (owner's decision, 2026-11-26). Pure.
-func DecideSSO(id addon.Identity, linked *Account, nameTaken bool) SSODecision {
+//
+// gate is what the core knows of the Entra ID addon (owner's decision,
+// 2026-12-15): EntraSSORefusal decides first (the token's issuer, tid and
+// oid must be a linked Entra ID account's; a person of the tenant without a
+// synced account is refused). An Entra ID account then signs in without
+// the SSO's gate (Allowed) only while Entra ID is ready for this issuer
+// (gate.Open): its sync is the gate. Otherwise the rules below.
+func DecideSSO(id addon.Identity, linked *Account, nameTaken bool, gate EntraGate) SSODecision {
+	if EntraSSORefusal(id, linked, gate) != "" {
+		return SSORefuse
+	}
+	if linked != nil && linked.OfKind(KindEntra) && gate.Open {
+		return SSOSignIn
+	}
 	switch {
 	case !id.Allowed:
 		return SSORefuse

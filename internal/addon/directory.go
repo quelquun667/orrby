@@ -18,7 +18,31 @@ const CapDirectory = "directory"
 // (ldap, sso) and the import of Windows rights (ntfsimport). Only the core
 // creates, links, disables an account or opens a session; these addons
 // hand it what the directory says.
-var directoryAddons = map[string]bool{"ldap": true, "sso": true, "ntfsimport": true}
+var directoryAddons = map[string]bool{"ldap": true, "sso": true, "ntfsimport": true, "entra": true}
+
+// The kinds of directory a synced account or group comes from
+// (users.directory_kind, groups.directory_kind): the AD/LDAP directory addon
+// or the Entra ID addon. Both keep source = "ldap", meaning "a directory's".
+const (
+	DirectoryKindLDAP  = "ldap"
+	DirectoryKindEntra = "entra"
+)
+
+// DirectoryKindOf is the kind of directory the addon with id id syncs:
+// "entra" for the Entra ID addon, "ldap" for any other. Pure.
+func DirectoryKindOf(id string) string {
+	if id == DirectoryKindEntra {
+		return DirectoryKindEntra
+	}
+	return DirectoryKindLDAP
+}
+
+// TwoDirectories reports whether ids, the addons added once a plan is
+// applied, hold both "ldap" and "entra" (owner's decision, 2026-12-15:
+// one directory at a time). Pure.
+func TwoDirectories(ids []string) bool {
+	return slices.Contains(ids, "ldap") && slices.Contains(ids, DirectoryKindEntra)
+}
 
 // DirectoryAllowed reports whether the core grants Host.Directory to the
 // addon with id id and manifest m: m declares CapDirectory and id is in the
@@ -46,6 +70,10 @@ const (
 	OpApplyRights DirectoryOp = "apply_rights"
 	// OpRecordAdminAction is Directory.RecordAdminAction.
 	OpRecordAdminAction DirectoryOp = "record_admin_action"
+	// OpSSOStatus is SSOStatusReader.SSOStatus.
+	OpSSOStatus DirectoryOp = "sso_status"
+	// OpLinkByObjectID: the core asks the addon's TenantLinker.
+	OpLinkByObjectID DirectoryOp = "link_by_object_id"
 )
 
 // DirectoryAction is an administrator's action on a directory addon's
@@ -62,6 +90,16 @@ const (
 	// DirectorySyncRun is a sync an administrator launched by hand
 	// ("Sync now"), with the report's counts.
 	DirectorySyncRun DirectoryAction = "directory.sync_run"
+
+	// The Entra ID addon's (owner's decision, 2026-12-15): "Test the
+	// connection" (Target: the cloud; Reason: "ok" or the key), its client
+	// secret set (Target: the cloud) or cleared (Reason: "by_hand",
+	// "settings_changed"), and a secret that expires soon or expired, once a
+	// day at most (Target: the date YYYY-MM-DD; Reason: "soon", "expired").
+	DirectoryEntraTested         DirectoryAction = "directory.entra_tested"
+	DirectoryEntraSecretSet      DirectoryAction = "directory.entra_secret_set"      //nolint:gosec // an action name, not a credential
+	DirectoryEntraSecretCleared  DirectoryAction = "directory.entra_secret_cleared"  //nolint:gosec // an action name, not a credential
+	DirectoryEntraSecretExpiring DirectoryAction = "directory.entra_secret_expiring" //nolint:gosec // an action name, not a credential
 )
 
 // DirectoryEvent is one line an addon hands the journal. It never holds a
@@ -103,6 +141,42 @@ var directoryOps = map[string][]DirectoryOp{
 	"ldap":       {OpVerifyPassword, OpApplySync, OpReportPasswordPolicy, OpResolveSIDs, OpRecordAdminAction},
 	"sso":        {OpExternalLogin},
 	"ntfsimport": {OpResolveSIDs, OpApplyRights},
+	// entra syncs and reads what the sso addon is set to; it never checks a
+	// password nor signs anyone in (owner's decision, 2026-12-15).
+	"entra": {OpApplySync, OpRecordAdminAction, OpSSOStatus, OpLinkByObjectID},
+}
+
+// SSOStatus is what the sso addon is set to, for the entra addon's test.
+type SSOStatus struct {
+	// Added: the sso addon is added and running.
+	Added bool
+	// Issuer is ExternalLogin.Issuer() ("" while not set).
+	Issuer string
+	// Profile: its scopes ask "profile" (oid comes with it).
+	Profile bool
+}
+
+// SSOStatusReader is an optional part of the Directory the core gives
+// (OpSSOStatus): what the sso addon is set to, for the entra addon's test.
+type SSOStatusReader interface {
+	// SSOStatus is what the sso addon is set to now.
+	SSOStatus(ctx context.Context) (SSOStatus, error)
+}
+
+// ScopeReporter is an optional part of an ExternalLogin (sso): whether its
+// settings ask the provider for scope.
+type ScopeReporter interface {
+	// HasScope reports whether the settings ask for scope.
+	HasScope(scope string) bool
+}
+
+// TenantLinker is what the core asks the entra addon (OpLinkByObjectID)
+// before linking an SSO identity by its oid: the tenant id (lower case)
+// and the issuer of that tenant on its cloud; both "" while the addon is
+// not set up (no tenant, no client id). Never blocks.
+type TenantLinker interface {
+	// LinkTenant is the tenant id and its issuer, both "" while not set up.
+	LinkTenant() (tenantID, issuer string)
 }
 
 // DirectoryOpAllowed reports whether the addon with id id and manifest m
@@ -296,6 +370,9 @@ type Snapshot struct {
 	// Without it the core never reads DirectoryUser.Admin: the sync leaves
 	// every account's role as it is.
 	AdminGroupSet bool
+	// TenantID is the Entra ID tenant the read came from (lower case), ""
+	// for LDAP. The core keeps it with the first applied sync.
+	TenantID string
 }
 
 // DirectoryUser is one account as the directory says it. What the
@@ -317,6 +394,11 @@ type DirectoryUser struct {
 	// created on the fly). Every change of role is written to the journal
 	// (directory.admin_granted, directory.admin_revoked).
 	Admin bool
+	// Guest is an Entra ID guest; Origin the userPrincipalName or mail its
+	// name came from ("" for LDAP). Both go to the "To link" row
+	// (directory_conflicts.guest, .origin): a guest picks its own mail.
+	Guest  bool
+	Origin string
 }
 
 // DirectoryGroup is one synced group.
@@ -341,6 +423,9 @@ const (
 	HoldInvalid = "invalid"
 	// HoldAdmins: it would make more than one account an administrator.
 	HoldAdmins = "admins"
+	// HoldFirst: the first sync of the Entra ID addon (or the first of
+	// another tenant), held as a preview.
+	HoldFirst = "first"
 )
 
 // SyncReport is what a sync did, or would have done when Held.
@@ -499,6 +584,10 @@ type Identity struct {
 	Allowed bool
 	// Refusal is why Allowed is false: one of the SSORefusal* codes.
 	Refusal string
+	// TenantID is the token's tid claim, "" when absent or not a string.
+	TenantID string
+	// ObjectID is the token's oid claim, "" when absent or not a string.
+	ObjectID string
 }
 
 // The reasons an SSO sign-in is refused, as short codes for the core's

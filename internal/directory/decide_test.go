@@ -8,11 +8,23 @@ import (
 )
 
 func TestVerified(t *testing.T) {
+	// An LDAP answer never signs in an Entra ID account, even one with the
+	// same external id.
+	{
+		ok := addon.VerifyResult{Status: addon.VerifyOK, Active: true, Member: true,
+			User: &addon.DirectoryUser{ExternalID: "g-1"}}
+		if !Verified(ok, &Account{Source: SourceLDAP, Kind: KindLDAP, ExternalID: "g-1"}) {
+			t.Error("an LDAP account refused")
+		}
+		if Verified(ok, &Account{Source: SourceLDAP, Kind: KindEntra, ExternalID: "g-1"}) {
+			t.Error("an Entra ID account signed in by an LDAP answer")
+		}
+	}
 	good := func() addon.VerifyResult {
 		return addon.VerifyResult{Status: addon.VerifyOK, Active: true, Member: true,
 			User: &addon.DirectoryUser{ExternalID: "g-lou", Username: "lou"}}
 	}
-	lou := Account{Source: SourceLDAP, ExternalID: "g-lou"}
+	lou := Account{Source: SourceLDAP, Kind: KindLDAP, ExternalID: "g-lou"}
 	if !Verified(good(), nil) || !Verified(good(), &lou) {
 		t.Fatal("a complete ok is refused")
 	}

@@ -53,7 +53,7 @@ func EnableAccount(ctx context.Context, q *store.Queries, id int64) error {
 func AccountOf(u store.User) Account {
 	return Account{ID: u.ID, Username: u.Username, Source: u.Source, ExternalID: u.ExternalID.String,
 		IsAdmin: u.IsAdmin, Disabled: u.Disabled, DisabledBy: u.DisabledBy.String,
-		MissingSince: u.DirectoryMissingSince.Int64, HasPassword: u.PasswordHash.Valid}
+		MissingSince: u.DirectoryMissingSince.Int64, HasPassword: u.PasswordHash.Valid, Kind: u.DirectoryKind}
 }
 
 func nullString(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
@@ -98,18 +98,19 @@ func sidFor(ctx context.Context, tx *sql.Tx, table string, sid string, self int6
 // created and conflict is u "To link" with that account, for the caller to
 // record: the unique index would otherwise fail the sync, or answer 500 to
 // every sign-in. The personal space and the journal are the caller's.
-func CreateAccount(ctx context.Context, tx *sql.Tx, u addon.DirectoryUser, now time.Time) (id int64, conflict *Conflict, err error) {
+func CreateAccount(ctx context.Context, tx *sql.Tx, kind string, u addon.DirectoryUser, now time.Time) (id int64, conflict *Conflict, err error) {
 	_, holder, err := sidFor(ctx, tx, "users", u.SID, 0)
 	if err != nil {
 		return 0, nil, err
 	}
 	if holder != 0 {
-		return 0, &Conflict{Kind: "user", ExternalID: u.ExternalID, WantedName: u.Username, LocalID: holder}, nil
+		return 0, &Conflict{Kind: "user", ExternalID: u.ExternalID, WantedName: u.Username, LocalID: holder,
+			Guest: u.Guest, Origin: u.Origin}, nil
 	}
 	id, err = store.New(tx).CreateDirectoryUser(ctx, store.CreateDirectoryUserParams{
 		Username: u.Username, IsAdmin: u.Admin, ExternalID: nullString(u.ExternalID),
 		DisplayName: nullString(u.DisplayName), Email: nullString(u.Email), DirectorySid: nullString(u.SID),
-		DirectorySeenAt: sql.NullInt64{Int64: now.Unix(), Valid: true},
+		DirectorySeenAt: sql.NullInt64{Int64: now.Unix(), Valid: true}, DirectoryKind: kind,
 	})
 	if err != nil {
 		return 0, nil, fmt.Errorf("create the account of %s: %w", u.ExternalID, err)
@@ -119,10 +120,11 @@ func CreateAccount(ctx context.Context, tx *sql.Tx, u addon.DirectoryUser, now t
 
 // RecordConflict writes c, a directory account or group "To link", found
 // at at.
-func RecordConflict(ctx context.Context, q *store.Queries, c Conflict, at int64) error {
+func RecordConflict(ctx context.Context, q *store.Queries, kind string, c Conflict, at int64) error {
 	if err := q.UpsertDirectoryConflict(ctx, store.UpsertDirectoryConflictParams{
 		Kind: c.Kind, Source: SourceLDAP, ExternalID: c.ExternalID, WantedName: c.WantedName,
 		LocalID: sql.NullInt64{Int64: c.LocalID, Valid: c.LocalID != 0}, FoundAt: at,
+		DirectoryKind: kind, Guest: boolInt(c.Guest), Origin: c.Origin,
 	}); err != nil {
 		return fmt.Errorf("record the conflict of %s: %w", c.ExternalID, err)
 	}
@@ -136,8 +138,22 @@ func RecordConflict(ctx context.Context, q *store.Queries, c Conflict, at int64)
 // (BEGIN IMMEDIATE), with one audit line per account created, disabled,
 // enabled again, made an administrator or no longer one. A held sync
 // writes nothing.
-func Apply(ctx context.Context, gate *inflight.Gate, tx *sql.Tx, snap addon.Snapshot, now time.Time, force bool) (addon.SyncReport, error) {
+func Apply(ctx context.Context, gate *inflight.Gate, tx *sql.Tx, kind string, snap addon.Snapshot, now time.Time, force bool) (addon.SyncReport, error) {
 	q := store.New(tx)
+	// The first Entra ID sync, or the first of another tenant, is held as a
+	// preview (owner's decision, 2026-12-15); LDAP never is.
+	first := false
+	if kind == KindEntra {
+		appliedAt, err := setting(ctx, q, FirstAppliedSetting)
+		if err != nil {
+			return addon.SyncReport{}, err
+		}
+		tenant, err := setting(ctx, q, FirstAppliedTenantSetting)
+		if err != nil {
+			return addon.SyncReport{}, err
+		}
+		first = IsFirstEntra(appliedAt, tenant, snap.TenantID)
+	}
 	rows, err := q.ListSyncAccounts(ctx)
 	if err != nil {
 		return addon.SyncReport{}, fmt.Errorf("read the accounts: %w", err)
@@ -148,14 +164,14 @@ func Apply(ctx context.Context, gate *inflight.Gate, tx *sql.Tx, snap addon.Snap
 	for _, r := range rows {
 		a := Account{ID: r.ID, Username: r.Username, Source: r.Source, ExternalID: r.ExternalID.String,
 			IsAdmin: r.IsAdmin, Disabled: r.Disabled, DisabledBy: r.DisabledBy.String,
-			MissingSince: r.DirectoryMissingSince.Int64, HasPassword: r.PasswordHash.Valid}
+			MissingSince: r.DirectoryMissingSince.Int64, HasPassword: r.PasswordHash.Valid, Kind: r.DirectoryKind}
 		accounts = append(accounts, a)
 		byID[a.ID] = a
-		if a.Source == SourceLDAP && !a.Disabled {
+		if a.OfKind(kind) && !a.Disabled {
 			enabled++
 		}
 	}
-	groups, err := readGroups(ctx, tx)
+	groups, err := readGroups(ctx, tx, kind)
 	if err != nil {
 		return addon.SyncReport{}, err
 	}
@@ -165,7 +181,7 @@ func Apply(ctx context.Context, gate *inflight.Gate, tx *sql.Tx, snap addon.Snap
 	}
 	ignored := map[string]bool{}
 	for _, c := range conflicts {
-		if c.Kind == "user" && c.Source == SourceLDAP && c.IgnoredAt.Valid {
+		if c.Kind == "user" && c.Source == SourceLDAP && c.DirectoryKind == kind && c.IgnoredAt.Valid {
 			ignored[c.ExternalID] = true
 		}
 	}
@@ -174,13 +190,22 @@ func Apply(ctx context.Context, gate *inflight.Gate, tx *sql.Tx, snap addon.Snap
 	if err != nil {
 		return addon.SyncReport{}, err
 	}
-	p := PlanSync(snap, accounts, groups, ignored)
+	p := PlanSync(kind, snap, accounts, groups, ignored)
 	granted, revoked := AdminChanges(p)
 	rep := addon.SyncReport{WouldDisable: len(p.Disable), Rejected: p.Rejected, AdminsGranted: granted,
 		AdminsRevoked: revoked, MembersRemoved: len(p.MembersOut)}
-	if reasons := HoldReasons(p, enabled, recent); len(reasons) > 0 && !force {
+	if reasons := HoldReasons(p, enabled, recent, first); len(reasons) > 0 && !force {
 		rep.Held, rep.HeldFor = true, reasons
 		return rep, nil
+	}
+	if kind == KindEntra {
+		// Written with the sync it applies, in the same transaction.
+		if err := q.SetSetting(ctx, store.SetSettingParams{Key: FirstAppliedSetting, Value: strconv.FormatInt(now.Unix(), 10)}); err != nil {
+			return addon.SyncReport{}, fmt.Errorf("record the first Entra ID sync: %w", err)
+		}
+		if err := q.SetSetting(ctx, store.SetSettingParams{Key: FirstAppliedTenantSetting, Value: snap.TenantID}); err != nil {
+			return addon.SyncReport{}, fmt.Errorf("record the first Entra ID sync's tenant: %w", err)
+		}
 	}
 	rep.WouldDisable = 0
 	rep.Missing, rep.Conflicts, rep.Disabled, rep.Reenabled = len(p.Missing), len(p.Conflicts), len(p.Disable), len(p.Reenable)
@@ -196,7 +221,7 @@ func Apply(ctx context.Context, gate *inflight.Gate, tx *sql.Tx, snap addon.Snap
 		return addon.SyncReport{}, fmt.Errorf("read the storage mode: %w", err)
 	}
 	for _, u := range p.Create {
-		id, conflict, err := CreateAccount(ctx, tx, u, now)
+		id, conflict, err := CreateAccount(ctx, tx, kind, u, now)
 		if err != nil {
 			return addon.SyncReport{}, err
 		}
@@ -240,7 +265,7 @@ func Apply(ctx context.Context, gate *inflight.Gate, tx *sql.Tx, snap addon.Snap
 		}
 		if _, err := q.UpdateDirectoryUser(ctx, store.UpdateDirectoryUserParams{
 			Username: up.Username, IsAdmin: up.Admin, DisplayName: nullString(up.User.DisplayName),
-			Email: nullString(up.User.Email), DirectorySid: sid, DirectorySeenAt: seen, ID: up.ID,
+			Email: nullString(up.User.Email), DirectorySid: sid, DirectorySeenAt: seen, ID: up.ID, DirectoryKind: kind,
 		}); err != nil {
 			return addon.SyncReport{}, fmt.Errorf("update account %d: %w", up.ID, err)
 		}
@@ -259,7 +284,7 @@ func Apply(ctx context.Context, gate *inflight.Gate, tx *sql.Tx, snap addon.Snap
 	}
 	for _, id := range p.Missing {
 		if _, err := q.MarkDirectoryMissing(ctx, store.MarkDirectoryMissingParams{
-			DirectoryMissingSince: seen, ID: id,
+			DirectoryMissingSince: seen, ID: id, DirectoryKind: kind,
 		}); err != nil {
 			return addon.SyncReport{}, fmt.Errorf("mark account %d missing: %w", id, err)
 		}
@@ -281,16 +306,16 @@ func Apply(ctx context.Context, gate *inflight.Gate, tx *sql.Tx, snap addon.Snap
 		}
 	}
 	for ext := range userIDs {
-		if err := q.DeleteResolvedConflicts(ctx, store.DeleteResolvedConflictsParams{Source: SourceLDAP, ExternalID: ext}); err != nil {
+		if err := q.DeleteResolvedConflicts(ctx, store.DeleteResolvedConflictsParams{Source: SourceLDAP, ExternalID: ext, DirectoryKind: kind}); err != nil {
 			return addon.SyncReport{}, fmt.Errorf("clear the conflicts of %s: %w", ext, err)
 		}
 	}
 	for _, c := range p.Conflicts {
-		if err := RecordConflict(ctx, q, c, at); err != nil {
+		if err := RecordConflict(ctx, q, kind, c, at); err != nil {
 			return addon.SyncReport{}, err
 		}
 	}
-	if err := applyGroups(ctx, tx, p, userIDs, at, &rep); err != nil {
+	if err := applyGroups(ctx, tx, kind, p, userIDs, at, &rep); err != nil {
 		return addon.SyncReport{}, err
 	}
 	if err := recordChanges(ctx, tx, at, Affected(p)); err != nil {
@@ -328,8 +353,8 @@ func recordChanges(ctx context.Context, tx *sql.Tx, at int64, n int) error {
 	return nil
 }
 
-func readGroups(ctx context.Context, tx *sql.Tx) ([]Group, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, name, source, coalesce(external_id, '') FROM groups ORDER BY id`)
+func readGroups(ctx context.Context, tx *sql.Tx, kind string) ([]Group, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, name, source, coalesce(external_id, ''), directory_kind FROM groups ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("read the groups: %w", err)
 	}
@@ -338,7 +363,7 @@ func readGroups(ctx context.Context, tx *sql.Tx) ([]Group, error) {
 	at := map[int64]int{}
 	for rows.Next() {
 		var g Group
-		if err := rows.Scan(&g.ID, &g.Name, &g.Source, &g.ExternalID); err != nil {
+		if err := rows.Scan(&g.ID, &g.Name, &g.Source, &g.ExternalID, &g.Kind); err != nil {
 			return nil, fmt.Errorf("read the groups: %w", err)
 		}
 		at[g.ID] = len(out)
@@ -348,7 +373,7 @@ func readGroups(ctx context.Context, tx *sql.Tx) ([]Group, error) {
 		return nil, fmt.Errorf("read the groups: %w", err)
 	}
 	mrows, err := tx.QueryContext(ctx, `SELECT m.group_id, m.user_id FROM group_members m
-		JOIN groups g ON g.id = m.group_id WHERE g.source = 'ldap' ORDER BY m.group_id, m.user_id`)
+		JOIN groups g ON g.id = m.group_id WHERE g.source = 'ldap' AND g.directory_kind = ? ORDER BY m.group_id, m.user_id`, kind)
 	if err != nil {
 		return nil, fmt.Errorf("read the members: %w", err)
 	}
@@ -369,7 +394,7 @@ func readGroups(ctx context.Context, tx *sql.Tx) ([]Group, error) {
 // members by the directory's. A group the directory no longer lists loses
 // its members and is marked missing, never deleted: its rights and quota
 // stay, with no effect while it is empty (owner's decision, 2026-11-26).
-func applyGroups(ctx context.Context, tx *sql.Tx, p SyncPlan, users map[string]int64, at int64, rep *addon.SyncReport) error {
+func applyGroups(ctx context.Context, tx *sql.Tx, kind string, p SyncPlan, users map[string]int64, at int64, rep *addon.SyncReport) error {
 	members := func(gid int64, g addon.DirectoryGroup) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM group_members WHERE group_id = ?`, gid); err != nil {
 			return fmt.Errorf("clear the members of group %d: %w", gid, err)
@@ -393,7 +418,7 @@ func applyGroups(ctx context.Context, tx *sql.Tx, p SyncPlan, users map[string]i
 		if holder != 0 {
 			if err := store.New(tx).UpsertDirectoryConflict(ctx, store.UpsertDirectoryConflictParams{
 				Kind: "group", Source: SourceLDAP, ExternalID: g.ExternalID, WantedName: g.Name,
-				LocalID: sql.NullInt64{Int64: holder, Valid: true}, FoundAt: at,
+				LocalID: sql.NullInt64{Int64: holder, Valid: true}, FoundAt: at, DirectoryKind: kind,
 			}); err != nil {
 				return fmt.Errorf("record the conflict of %s: %w", g.ExternalID, err)
 			}
@@ -401,8 +426,8 @@ func applyGroups(ctx context.Context, tx *sql.Tx, p SyncPlan, users map[string]i
 			continue
 		}
 		var gid int64
-		err = tx.QueryRowContext(ctx, `INSERT INTO groups (name, source, external_id, directory_sid, directory_seen_at)
-			VALUES (?, 'ldap', ?, ?, ?) RETURNING id`, g.Name, g.ExternalID, nullString(g.SID), at).Scan(&gid)
+		err = tx.QueryRowContext(ctx, `INSERT INTO groups (name, source, external_id, directory_sid, directory_seen_at, directory_kind)
+			VALUES (?, 'ldap', ?, ?, ?, ?) RETURNING id`, g.Name, g.ExternalID, nullString(g.SID), at, kind).Scan(&gid)
 		if err != nil {
 			return fmt.Errorf("create the group of %s: %w", g.ExternalID, err)
 		}
@@ -421,7 +446,7 @@ func applyGroups(ctx context.Context, tx *sql.Tx, p SyncPlan, users map[string]i
 		var oldName string
 		var wasMissing bool
 		if err := tx.QueryRowContext(ctx, `SELECT name, directory_missing_since IS NOT NULL FROM groups
-			WHERE id = ? AND source = 'ldap'`, gu.ID).Scan(&oldName, &wasMissing); err != nil {
+			WHERE id = ? AND source = 'ldap' AND directory_kind = ?`, gu.ID, kind).Scan(&oldName, &wasMissing); err != nil {
 			return fmt.Errorf("read group %d: %w", gu.ID, err)
 		}
 		before, err := groupMemberIDs(ctx, tx, gu.ID)
@@ -429,7 +454,7 @@ func applyGroups(ctx context.Context, tx *sql.Tx, p SyncPlan, users map[string]i
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE groups SET name = ?, directory_sid = ?, directory_seen_at = ?,
-			directory_missing_since = NULL WHERE id = ? AND source = 'ldap'`, gu.Name, sid, at, gu.ID); err != nil {
+			directory_missing_since = NULL WHERE id = ? AND source = 'ldap' AND directory_kind = ?`, gu.Name, sid, at, gu.ID, kind); err != nil {
 			return fmt.Errorf("update group %d: %w", gu.ID, err)
 		}
 		if err := members(gu.ID, gu.Group); err != nil {
@@ -445,11 +470,11 @@ func applyGroups(ctx context.Context, tx *sql.Tx, p SyncPlan, users map[string]i
 	}
 	for _, gid := range p.GroupMissing {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM group_members WHERE group_id = ?
-			AND group_id IN (SELECT id FROM groups WHERE source = 'ldap')`, gid); err != nil {
+			AND group_id IN (SELECT id FROM groups WHERE source = 'ldap' AND directory_kind = ?)`, gid, kind); err != nil {
 			return fmt.Errorf("clear the members of missing group %d: %w", gid, err)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE groups SET directory_missing_since = coalesce(directory_missing_since, ?)
-			WHERE id = ? AND source = 'ldap'`, at, gid); err != nil {
+			WHERE id = ? AND source = 'ldap' AND directory_kind = ?`, at, gid, kind); err != nil {
 			return fmt.Errorf("mark group %d missing: %w", gid, err)
 		}
 	}
@@ -457,6 +482,26 @@ func applyGroups(ctx context.Context, tx *sql.Tx, p SyncPlan, users map[string]i
 }
 
 // groupMemberIDs is the sorted ids of a group's members.
+// setting is the core's setting key, "" when it is not set.
+func setting(ctx context.Context, q *store.Queries, key string) (string, error) {
+	v, err := q.GetSetting(ctx, key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the setting %s: %w", key, err)
+	}
+	return v, nil
+}
+
+// boolInt is b as an SQLite boolean column of type INTEGER.
+func boolInt(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 func groupMemberIDs(ctx context.Context, tx *sql.Tx, gid int64) ([]int64, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT user_id FROM group_members WHERE group_id = ? ORDER BY user_id`, gid)
 	if err != nil {

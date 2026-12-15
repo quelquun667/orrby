@@ -20,7 +20,8 @@ func Verified(res addon.VerifyResult, acct *Account) bool {
 	if acct == nil {
 		return true
 	}
-	return acct.Source == SourceLDAP && !acct.Disabled && acct.ExternalID == res.User.ExternalID
+	// An LDAP answer never signs in an Entra ID account.
+	return acct.Source == SourceLDAP && acct.Kind == KindLDAP && !acct.Disabled && acct.ExternalID == res.User.ExternalID
 }
 
 // SameIssuer reports whether an SSO identity's issuer got is exactly want,

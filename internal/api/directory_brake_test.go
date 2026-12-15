@@ -20,7 +20,7 @@ func TestDirectoryFirstSignInNeverGrantsAdmin(t *testing.T) {
 	for _, n := range names {
 		snap.Users = append(snap.Users, addon.DirectoryUser{ExternalID: "g-" + n, Username: n, Admin: true})
 	}
-	if held := directory.HoldReasons(directory.PlanSync(snap, nil, nil, nil), 0, 0); !slices.Contains(held, addon.HoldAdmins) {
+	if held := directory.HoldReasons(directory.PlanSync(directory.KindLDAP, snap, nil, nil, nil), 0, 0, false); !slices.Contains(held, addon.HoldAdmins) {
 		t.Fatalf("premise: a sync of the three is not held for admins: %v", held)
 	}
 	f := &fakeDirectory{verify: func(req addon.VerifyRequest) (addon.VerifyResult, error) {

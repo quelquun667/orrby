@@ -2,22 +2,22 @@
 
 -- name: ListSyncAccounts :many
 SELECT id, username, source, external_id, is_admin, disabled, disabled_by,
-       directory_missing_since, password_hash
+       directory_missing_since, password_hash, directory_kind
 FROM users ORDER BY id;
 
 -- name: CreateDirectoryUser :one
-INSERT INTO users (username, is_admin, source, external_id, display_name, email, directory_sid, directory_seen_at)
-VALUES (?, ?, 'ldap', ?, ?, ?, ?, ?)
+INSERT INTO users (username, is_admin, source, external_id, display_name, email, directory_sid, directory_seen_at, directory_kind)
+VALUES (?, ?, 'ldap', ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: UpdateDirectoryUser :execrows
 UPDATE users SET username = ?, is_admin = ?, display_name = ?, email = ?, directory_sid = ?,
        directory_seen_at = ?, directory_missing_since = NULL
-WHERE id = ? AND source = 'ldap';
+WHERE id = ? AND source = 'ldap' AND directory_kind = ?;
 
 -- name: MarkDirectoryMissing :execrows
 UPDATE users SET directory_missing_since = coalesce(directory_missing_since, ?)
-WHERE id = ? AND source = 'ldap';
+WHERE id = ? AND source = 'ldap' AND directory_kind = ?;
 
 -- name: SetUserDisabledBy :execrows
 UPDATE users SET disabled = ?, disabled_by = ? WHERE id = ?;
@@ -27,10 +27,11 @@ SELECT count(*) FROM users
 WHERE source = 'local' AND is_admin = 1 AND disabled = 0 AND password_hash IS NOT NULL;
 
 -- name: UpsertDirectoryConflict :exec
-INSERT INTO directory_conflicts (kind, source, external_id, wanted_name, local_id, found_at)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO directory_conflicts (kind, source, external_id, wanted_name, local_id, found_at, directory_kind, guest, origin)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (kind, source, external_id) DO UPDATE
-SET wanted_name = excluded.wanted_name, local_id = excluded.local_id;
+SET wanted_name = excluded.wanted_name, local_id = excluded.local_id,
+    directory_kind = excluded.directory_kind, guest = excluded.guest, origin = excluded.origin;
 
 -- name: ListDirectoryConflicts :many
 SELECT * FROM directory_conflicts ORDER BY found_at, id;
@@ -45,10 +46,10 @@ UPDATE directory_conflicts SET ignored_at = ? WHERE id = ? AND ignored_at IS NUL
 DELETE FROM directory_conflicts WHERE id = ?;
 
 -- name: DeleteResolvedConflicts :exec
-DELETE FROM directory_conflicts WHERE kind = 'user' AND source = ? AND external_id = ?;
+DELETE FROM directory_conflicts WHERE kind = 'user' AND source = ? AND external_id = ? AND directory_kind = ?;
 
 -- name: LinkLocalUser :execrows
-UPDATE users SET source = ?, external_id = ?, password_hash = NULL, disabled_by = NULL
+UPDATE users SET source = ?, directory_kind = ?, external_id = ?, password_hash = NULL, disabled_by = NULL
 WHERE id = ? AND source IN ('local', 'oidc');
 
 -- name: RenameUser :execrows
@@ -94,7 +95,10 @@ SELECT * FROM users WHERE source = ? AND external_id = ?;
 UPDATE users SET must_change_password = 0 WHERE id = ?;
 
 -- name: LinkLocalGroup :execrows
-UPDATE groups SET source = 'ldap', external_id = ? WHERE id = ? AND source = 'local';
+UPDATE groups SET source = 'ldap', directory_kind = ?, external_id = ? WHERE id = ? AND source = 'local';
+
+-- name: GetDirectoryUserOfKind :one
+SELECT * FROM users WHERE source = 'ldap' AND directory_kind = ? AND external_id = ?;
 
 -- name: RenameGroupAny :execrows
 UPDATE groups SET name = ? WHERE id = ?;

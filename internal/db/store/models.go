@@ -94,14 +94,17 @@ type AuditLog struct {
 }
 
 type DirectoryConflict struct {
-	ID         int64
-	Kind       string
-	Source     string
-	ExternalID string
-	WantedName string
-	LocalID    sql.NullInt64
-	FoundAt    int64
-	IgnoredAt  sql.NullInt64
+	ID            int64
+	Kind          string
+	Source        string
+	ExternalID    string
+	WantedName    string
+	LocalID       sql.NullInt64
+	FoundAt       int64
+	IgnoredAt     sql.NullInt64
+	DirectoryKind string
+	Guest         int64
+	Origin        string
 }
 
 type DirectorySyncChange struct {
@@ -148,6 +151,7 @@ type Group struct {
 	DirectorySeenAt       sql.NullInt64
 	DirectoryMissingSince sql.NullInt64
 	DirectorySid          sql.NullString
+	DirectoryKind         string
 }
 
 type GroupMember struct {
@@ -477,6 +481,7 @@ type User struct {
 	DirectoryMissingSince sql.NullInt64
 	DirectorySid          sql.NullString
 	MustChangePassword    int64
+	DirectoryKind         string
 }
 
 type UserIdentity struct {

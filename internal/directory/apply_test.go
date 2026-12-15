@@ -49,7 +49,7 @@ func applyAt(t *testing.T, conn *sql.DB, snap addon.Snapshot, now time.Time, for
 	}
 	gate := inflight.New()
 	defer gate.Track(tx)()
-	rep, err := Apply(context.Background(), gate, tx, snap, now, force)
+	rep, err := Apply(context.Background(), gate, tx, KindLDAP, snap, now, force)
 	if err != nil {
 		_ = tx.Rollback()
 		t.Fatal(err)

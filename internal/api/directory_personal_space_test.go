@@ -32,7 +32,7 @@ func createDirectoryAccounts(t *testing.T, mounted bool) *testEnv {
 		t.Fatal(err)
 	}
 	defer e.srv.gate.Track(tx)()
-	rep, err := directory.Apply(ctx, e.srv.gate, tx, addon.Snapshot{Users: []addon.DirectoryUser{
+	rep, err := directory.Apply(ctx, e.srv.gate, tx, directory.KindLDAP, addon.Snapshot{Users: []addon.DirectoryUser{
 		{ExternalID: "g-lou", Username: "lou"}, {ExternalID: "g-mia", Username: "mia"},
 	}}, time.Now(), false)
 	if err != nil || rep.Created != 1 {
