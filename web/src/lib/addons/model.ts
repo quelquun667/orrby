@@ -422,6 +422,8 @@ export type SaveFailure =
 	/** 409 addon_unknown_tables: tables named like a component to erase that it does not own. */
 	| { kind: 'unknown_tables' }
 	| { kind: 'bad_request' }
+	/** 409 addon_one_directory (1.11.0): the AD/LDAP directory and Entra ID are never added together. */
+	| { kind: 'one_directory' }
 	/** Settings not saved: a draft not valid (nothing was sent) or refused by the server; the fields say which. */
 	| { kind: 'settings' }
 	/** A "Who can use it" list was not saved: nothing else was sent; its card says why. */
@@ -442,6 +444,7 @@ export function saveFailure(error: unknown): SaveFailure {
 	if (error.status === 401) return { kind: 'session' };
 	if (error.code === 'cancelled') return { kind: 'cancelled' };
 	if (error.code === 'addon_busy') return { kind: 'busy' };
+	if (error.code === 'addon_one_directory') return { kind: 'one_directory' };
 	if (error.code === 'addon_confirm_mismatch') return { kind: 'mismatch' };
 	if (error.code === 'addon_not_found') return { kind: 'not_found' };
 	if (error.code === 'addon_no_data') return { kind: 'no_data', names: [] };

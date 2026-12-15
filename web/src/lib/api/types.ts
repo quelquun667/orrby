@@ -32,6 +32,8 @@ export type FieldCode =
 	| 'addon_ldap_password_invalid'
 	| 'addon_sso_secret_invalid'
 	| 'addon_sso_not_configured'
+	// The Entra ID client secret (PUT /addons/entra/secret, 422) and its settings' own field texts.
+	| 'addon_entra_secret_invalid'
 	| 'required'
 	| 'too_short'
 	| 'too_long'
@@ -272,6 +274,16 @@ export type ServerErrorCode =
 	// The sso component: a client secret refused (422), or sent before the
 	// issuer and the client id are saved (409).
 	| 'addon_sso_secret_invalid'
+	// 1.11.0: the Entra ID component (internal/addons/entra/routes.go) and the core's refusals about it.
+	| 'addon_entra_not_configured'
+	| 'addon_entra_sync_running'
+	| 'addon_entra_secret_expired'
+	| 'addon_entra_search_invalid'
+	| 'addon_entra_secret_invalid'
+	| 'addon_entra_test_busy'
+	| 'addon_one_directory'
+	| 'conflict_directory_removed'
+	| 'conflict_guest_admin'
 	| 'addon_sso_not_configured'
 	| 'rescue_admin'
 	| 'conflict_stale'
@@ -942,7 +954,10 @@ export type EntraProblem =
 	| 'entra_page_too_large'
 	| 'entra_bad_answer'
 	| 'entra_too_many_people'
-	| 'entra_timeout';
+	| 'entra_timeout'
+	// Also read in the status (the sync could not start, or the core refused to apply it).
+	| 'addon_entra_not_configured'
+	| 'addon_entra_core';
 
 /** A group found by GET /addons/entra/groups?q=. */
 export interface EntraGroupHit {
@@ -975,8 +990,8 @@ export interface EntraStatus {
 	lastError: EntraProblem | '';
 	retryAt?: string;
 	failures: number;
-	report: LdapSyncReport | null;
-	history: LdapSyncRun[];
+	report: EntraSyncReport | null;
+	history: EntraSyncRun[];
 	groups: { id: string; name: string; people: number; missing: boolean }[];
 	guestsSkipped: number;
 }
@@ -1128,6 +1143,18 @@ export interface DirectoryApi {
 	setLdapPassword(password: string): Promise<void>;
 	/** DELETE /addons/ldap/password (204) */
 	clearLdapPassword(): Promise<void>;
+	/** GET /addons/entra/status (administrators; 503 addon_in_error) */
+	entraStatus(): Promise<EntraStatus>;
+	/** POST /addons/entra/sync -> 202 { running: true } (409 addon_entra_sync_running, addon_entra_not_configured, addon_entra_secret_expired) */
+	entraSync(): Promise<{ running: boolean }>;
+	/** POST /addons/entra/test { settings, secret? } (422 addon_settings_invalid, addon_entra_secret_invalid; 429 addon_entra_test_busy) */
+	testEntra(settings: Record<string, unknown>, secret?: string): Promise<EntraTestReport>;
+	/** GET /addons/entra/groups?q= (422 addon_entra_search_invalid, 409 addon_entra_not_configured, 502 with an EntraProblem code, 429) */
+	searchEntraGroups(q: string): Promise<{ groups: EntraGroupHit[] }>;
+	/** PUT /addons/entra/secret { secret } (204, confirmed; 422 addon_entra_secret_invalid, 409 addon_entra_not_configured) */
+	setEntraSecret(secret: string): Promise<void>;
+	/** DELETE /addons/entra/secret (204, confirmed) */
+	clearEntraSecret(): Promise<void>;
 	/** GET /admin/directory/sync/held (the core's route) */
 	heldSync(): Promise<DirectoryHeldSync | null>;
 	/** POST /admin/directory/sync/held/apply { heldAt } (the core's route; 409 conflict_stale) */
@@ -3680,6 +3707,24 @@ export interface LdapStatus {
 	report: LdapSyncReport | null;
 	/** The latest syncs, the newest first, at most 8 (empty before any; kept until the server restarts). */
 	history: LdapSyncRun[];
+}
+
+/**
+ * What one Entra ID sync did, as the component sends it: an `LdapSyncReport`
+ * plus `heldFor`, always an array (empty when the sync was not held).
+ */
+export interface EntraSyncReport extends LdapSyncReport {
+	heldFor: DirectorySyncReport['heldFor'];
+}
+
+/** One sync of `EntraStatus.history`. */
+export interface EntraSyncRun {
+	/** ISO 8601, when it ended. */
+	at: string;
+	/** Why it failed ("" when it worked). */
+	error: EntraProblem | '';
+	/** What it did, or would have done when `held`; null when it failed. */
+	report: EntraSyncReport | null;
 }
 
 /** One sync of `LdapStatus.history`. */

@@ -145,6 +145,13 @@ export const FRONTENDS: readonly AddonFrontend[] = [
 		settings: () => import('#lib/components/admin/DirectorySettingsForm.svelte')
 	},
 	{
+		id: 'entra',
+		// No page of its own: the settings form, the "To link" page and the banner of the administration are its screens.
+		menuLabels: {},
+		// A form of its own (groups, secret, test), loaded when the Components page shows the added card.
+		settings: () => import('#lib/components/admin/EntraSettingsForm.svelte')
+	},
+	{
 		id: 'devices',
 		// No page of its own, no sidebar entry: a button in the top bar, a part that
 		// lives on every page, and "Send to..." in the menu of a file (explorer, menu.ts).

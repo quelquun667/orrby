@@ -537,6 +537,8 @@
 				<p>{m.addons_save_settings()}</p>
 			{:else if failure.kind === 'access'}
 				<p>{m.addons_save_access()}</p>
+			{:else if failure.kind === 'one_directory'}
+				<p data-one-directory>{m.addon_one_directory()}</p>
 			{:else if failure.kind === 'bad_request'}
 				<p>{m.addons_save_bad_request()}</p>
 			{:else if failure.kind === 'network'}

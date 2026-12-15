@@ -15,6 +15,9 @@
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
 	import {
 		actionsOf,
+		activeDirectory,
+		linkRemoved,
+		sourceWordOf,
 		linkConfirmed,
 		needsTypedName,
 		refusalOf,
@@ -165,8 +168,9 @@
 
 	const kindWord = (c: DirectoryConflict) =>
 		c.kind === 'user' ? m.directory_word_user() : m.directory_word_group();
-	const sourceWord = (c: DirectoryConflict) =>
-		c.source === 'ldap' ? m.directory_source_ldap() : m.directory_source_oidc();
+	const sourceWord = (c: DirectoryConflict) => sourceWordOf(c, m.directory_source_ldap());
+	// 1.11.0: the directory added now; a row of another one cannot be linked.
+	const active = $derived(activeDirectory(session.addons.map((a) => a.id)));
 	const choiceText = (decision: DirectoryDecision) =>
 		decision.kind === 'link'
 			? m.directory_choice_link()
@@ -252,7 +256,15 @@
 							</Button>
 						{:else}
 							{#if actionsOf(c).includes('link')}
-								<Button type="button" size="sm" onclick={() => ask(c, 'link')}>
+								<Button
+									type="button"
+									size="sm"
+									disabled={linkRemoved(c, active)}
+									title={linkRemoved(c, active)
+										? m.conflict_directory_removed()
+										: undefined}
+									onclick={() => ask(c, 'link')}
+								>
 									{m.directory_action_link()}
 								</Button>
 							{/if}
