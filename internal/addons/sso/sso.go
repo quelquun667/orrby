@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -281,6 +282,17 @@ func (a *Addon) LinkedNoPassword() bool {
 }
 
 var _ addon.LinkedPasswordPolicy = (*Addon)(nil)
+
+// HasScope reports whether the running settings ask the provider for scope
+// (addon.ScopeReporter): the Entra ID addon's test checks "profile", which
+// brings the tid and oid claims. A stopped addon says no.
+func (a *Addon) HasScope(scope string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.host != nil && slices.Contains(a.settings.Scopes, scope)
+}
+
+var _ addon.ScopeReporter = (*Addon)(nil)
 var _ addon.SettingsNormalizer = (*Addon)(nil)
 
 // provider returns the running settings, their client and the discovered

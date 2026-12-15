@@ -62,6 +62,13 @@ type Provider struct {
 	Signing Signing
 	// Subject is the sub of the next ID tokens.
 	Subject string
+	// TID and OID are the tid and oid claims of the next ID tokens, as
+	// Entra ID sends them; "" leaves the claim out (the default).
+	TID, OID string
+	// RawTID and RawOID, when not nil, are sent as the tid and oid claims
+	// as they are (a number, a list: a claim of another type), in place of
+	// TID and OID.
+	RawTID, RawOID any
 	// Edit changes the claims of the next ID tokens before they are signed.
 	Edit func(claims map[string]any)
 	// DocIssuer is the issuer the discovery document states ("": Issuer).
@@ -265,12 +272,25 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 		"email": "alex@example.org", "email_verified": true,
 		"groups": []string{"orrby-users", "staff"}, "amr": []string{"pwd", "mfa"},
 	}
+	setClaim(claims, "tid", p.TID, p.RawTID)
+	setClaim(claims, "oid", p.OID, p.RawOID)
 	if p.Edit != nil {
 		p.Edit(claims)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"access_token": random(), "token_type": "Bearer", "expires_in": 300, "id_token": p.sign(claims),
 	})
+}
+
+// setClaim sets claims[name] to raw when it is not nil, else to value
+// when it is not "".
+func setClaim(claims map[string]any, name, value string, raw any) {
+	switch {
+	case raw != nil:
+		claims[name] = raw
+	case value != "":
+		claims[name] = value
+	}
 }
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }

@@ -144,29 +144,43 @@ func TestDecideEntraLink(t *testing.T) {
 		id             addon.Identity
 		acct           *Account
 		tenant, issuer string
-		linked         bool
+		identities     int
 		want           EntraLink
 	}{
-		{"1: no tenant", tenantID(oid), acct, "", testIssuer, false, EntraLink{Refusal: EntraLinkOff, Fallback: true}},
-		{"1: no issuer", tenantID(oid), acct, testTenant, "", false, EntraLink{Refusal: EntraLinkOff, Fallback: true}},
-		{"2: another issuer", tenantID(oid), acct, testTenant, "https://login.microsoftonline.com/x/v2.0", false,
+		{"1: no tenant", tenantID(oid), acct, "", testIssuer, 0, EntraLink{Refusal: EntraLinkOff, Fallback: true}},
+		{"1: no issuer", tenantID(oid), acct, testTenant, "", 0, EntraLink{Refusal: EntraLinkOff, Fallback: true}},
+		{"2: another issuer", tenantID(oid), acct, testTenant, "https://login.microsoftonline.com/x/v2.0", 0,
 			EntraLink{Refusal: EntraLinkIssuer, Fallback: true}},
-		{"2: a trailing slash", otherIss, acct, testTenant, testIssuer, false, EntraLink{Refusal: EntraLinkIssuer, Fallback: true}},
-		{"3: no tid", noTID, acct, testTenant, testIssuer, false, EntraLink{Refusal: EntraLinkTenant, Fallback: true}},
-		{"3: another tid", otherTID, acct, testTenant, testIssuer, false, EntraLink{Refusal: EntraLinkTenant, Fallback: true}},
-		{"4: no oid", tenantID(""), acct, testTenant, testIssuer, false, EntraLink{Refusal: EntraLinkNoObjectID}},
+		{"2: a trailing slash", otherIss, acct, testTenant, testIssuer, 0, EntraLink{Refusal: EntraLinkIssuer, Fallback: true}},
+		{"3: no tid", noTID, acct, testTenant, testIssuer, 0, EntraLink{Refusal: EntraLinkTenant, Fallback: true}},
+		{"3: another tid", otherTID, acct, testTenant, testIssuer, 0, EntraLink{Refusal: EntraLinkTenant, Fallback: true}},
+		{"4: no oid", tenantID(""), acct, testTenant, testIssuer, 0, EntraLink{Refusal: EntraLinkNoObjectID}},
 		{"4: same name and email, no oid", sameName, &Account{ID: 9, Username: "alex", Source: SourceLDAP, Kind: KindEntra},
-			testTenant, testIssuer, false, EntraLink{Refusal: EntraLinkNoObjectID}},
-		{"5: no account", tenantID(oid), nil, testTenant, testIssuer, false, EntraLink{Refusal: EntraLinkNotSynced}},
-		{"6: not an Entra ID account", tenantID(oid), ldapAcct, testTenant, testIssuer, false, EntraLink{Refusal: EntraLinkNotEntra}},
-		{"7: disabled", tenantID(oid), disabled, testTenant, testIssuer, false, EntraLink{Refusal: EntraLinkDisabled}},
-		{"8: gone", tenantID(oid), gone, testTenant, testIssuer, false, EntraLink{Refusal: EntraLinkGone}},
-		{"9: account linked", tenantID(oid), acct, testTenant, testIssuer, true, EntraLink{Refusal: EntraLinkAccountLinked}},
-		{"10: link", tenantID(oid), acct, testTenant, testIssuer, false, EntraLink{Link: true}},
-		{"10: tid in upper case", upperTID, acct, testTenant, testIssuer, false, EntraLink{Link: true}},
-		{"10: not Allowed by the SSO's gate", denied, acct, testTenant, testIssuer, false, EntraLink{Link: true}},
+			testTenant, testIssuer, 0, EntraLink{Refusal: EntraLinkNoObjectID}},
+		{"5: no account", tenantID(oid), nil, testTenant, testIssuer, 0, EntraLink{Refusal: EntraLinkNotSynced}},
+		{"6: not an Entra ID account", tenantID(oid), ldapAcct, testTenant, testIssuer, 0, EntraLink{Refusal: EntraLinkNotEntra}},
+		{"7: disabled", tenantID(oid), disabled, testTenant, testIssuer, 0, EntraLink{Refusal: EntraLinkDisabled}},
+		{"8: gone", tenantID(oid), gone, testTenant, testIssuer, 0, EntraLink{Refusal: EntraLinkGone}},
+		// [RELINK] (owner's decision, 2026-12-15): the one identity of the
+		// issuer an old SSO application left is replaced; two or more are
+		// refused.
+		{"9a: one identity of the issuer", tenantID(oid), acct, testTenant, testIssuer, 1, EntraLink{Relink: true}},
+		{"9a: one identity, not Allowed by the SSO's gate", denied, acct, testTenant, testIssuer, 1, EntraLink{Relink: true}},
+		{"9b: two identities of the issuer", tenantID(oid), acct, testTenant, testIssuer, 2, EntraLink{Refusal: EntraLinkAccountLinked}},
+		{"9b: three identities of the issuer", tenantID(oid), acct, testTenant, testIssuer, 3, EntraLink{Refusal: EntraLinkAccountLinked}},
+		{"3 before 9a: one identity, another tid", otherTID, acct, testTenant, testIssuer, 1,
+			EntraLink{Refusal: EntraLinkTenant, Fallback: true}},
+		{"2 before 9a: one identity, another issuer", otherIss, acct, testTenant, testIssuer, 1,
+			EntraLink{Refusal: EntraLinkIssuer, Fallback: true}},
+		{"4 before 9a: one identity, no oid", tenantID(""), acct, testTenant, testIssuer, 1, EntraLink{Refusal: EntraLinkNoObjectID}},
+		{"7 before 9a: one identity, disabled", tenantID(oid), disabled, testTenant, testIssuer, 1, EntraLink{Refusal: EntraLinkDisabled}},
+		{"8 before 9a: one identity, gone", tenantID(oid), gone, testTenant, testIssuer, 1, EntraLink{Refusal: EntraLinkGone}},
+		{"6 before 9a: one identity, an LDAP account", tenantID(oid), ldapAcct, testTenant, testIssuer, 1, EntraLink{Refusal: EntraLinkNotEntra}},
+		{"10: link", tenantID(oid), acct, testTenant, testIssuer, 0, EntraLink{Link: true}},
+		{"10: tid in upper case", upperTID, acct, testTenant, testIssuer, 0, EntraLink{Link: true}},
+		{"10: not Allowed by the SSO's gate", denied, acct, testTenant, testIssuer, 0, EntraLink{Link: true}},
 	} {
-		if got := DecideEntraLink(c.id, c.acct, c.tenant, c.issuer, c.linked); got != c.want {
+		if got := DecideEntraLink(c.id, c.acct, c.tenant, c.issuer, c.identities); got != c.want {
 			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
 		}
 	}

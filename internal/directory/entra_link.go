@@ -95,6 +95,11 @@ type EntraLink struct {
 	// own rule decides (DecideSSO). Without Fallback a refusal ends the
 	// sign-in: a person of the tenant never gets an oidc account.
 	Fallback bool
+	// Relink: the account's one identity of this issuer, which an earlier
+	// SSO application left (its sub was that application's), is replaced
+	// by id, and the account signs in ([RELINK], owner's decision,
+	// 2026-12-15). Link is false with it.
+	Relink bool
 }
 
 // The refusals of DecideEntraLink. The core writes "entra_" + the code to
@@ -118,18 +123,20 @@ const (
 	EntraLinkDisabled = "disabled"
 	// EntraLinkGone: the last sync no longer found the account.
 	EntraLinkGone = "gone"
-	// EntraLinkAccountLinked: the account has an identity of this issuer
-	// already.
+	// EntraLinkAccountLinked: the account has more than one identity of
+	// this issuer already (one alone is replaced: Relink).
 	EntraLinkAccountLinked = "account_linked"
 )
 
 // DecideEntraLink decides the link of id, an identity the SSO verified and
 // that no account links yet, to acct, the account of kind entra whose
 // external id is id.ObjectID (nil: none). tenant and issuer are the entra
-// addon's (TenantLinker.LinkTenant); accountLinked says whether acct
-// already has an identity of id.Issuer. It never reads id.Allowed, the
-// name nor the email. Pure.
-func DecideEntraLink(id addon.Identity, acct *Account, tenant, issuer string, accountLinked bool) EntraLink {
+// addon's (TenantLinker.LinkTenant); issuerIdentities is how many
+// identities of id.Issuer acct has already: one is the identity an earlier
+// SSO application left, replaced (Relink: the oid and the tid are the
+// account's, so the person is the same); more is refused. It never reads
+// id.Allowed, the name nor the email. Pure.
+func DecideEntraLink(id addon.Identity, acct *Account, tenant, issuer string, issuerIdentities int) EntraLink {
 	switch {
 	case tenant == "" || issuer == "":
 		return EntraLink{Refusal: EntraLinkOff, Fallback: true}
@@ -148,7 +155,9 @@ func DecideEntraLink(id addon.Identity, acct *Account, tenant, issuer string, ac
 		return EntraLink{Refusal: EntraLinkDisabled}
 	case acct.MissingSince != 0:
 		return EntraLink{Refusal: EntraLinkGone}
-	case accountLinked:
+	case issuerIdentities == 1:
+		return EntraLink{Relink: true}
+	case issuerIdentities > 1:
 		return EntraLink{Refusal: EntraLinkAccountLinked}
 	}
 	return EntraLink{Link: true}

@@ -168,6 +168,12 @@ const (
 	// decision, 2026-12-15; target the account, details name and issuer,
 	// never the oid nor the sub).
 	DirectorySSOLinkedAuto Action = "directory.sso_linked_auto"
+	// DirectorySSORelinkedAuto: the one identity of an Entra ID account an
+	// earlier SSO application left, replaced at a sign-in of the new one
+	// whose tid and oid are the account's ([RELINK], owner's decision,
+	// 2026-12-15; target the account, details old_name, name and issuer,
+	// never the oid nor the sub).
+	DirectorySSORelinkedAuto Action = "directory.sso_relinked_auto"
 	// The entra addon's connection: "Test the connection" (details target,
 	// the cloud, and reason, the result), its client secret set (target)
 	// or cleared (reason "by_hand" or "settings_changed"), and a secret
@@ -249,7 +255,7 @@ var Actions = []Action{
 	DirectoryRightsImported,
 	DirectorySSORefused, DirectorySSOLinked, DirectorySSOUnlinked,
 	DirectoryLDAPTested, DirectoryLDAPSecretSet, DirectoryLDAPSecretCleared,
-	DirectorySSOLinkedAuto,
+	DirectorySSOLinkedAuto, DirectorySSORelinkedAuto,
 	DirectoryEntraTested, DirectoryEntraSecretSet, DirectoryEntraSecretCleared, DirectoryEntraSecretExpiring,
 	DirectoryPasswordRule,
 	UploadRefused,
@@ -407,7 +413,7 @@ var DetailKeys = []string{
 	// how long it took, the source problems approved.
 	"from", "to", "toBucket", "by", "key", "seconds", "problems",
 	// The automatic link of an Entra ID account (1.11.0): the provider's
-	// issuer (directory.sso_linked_auto).
+	// issuer (directory.sso_linked_auto, directory.sso_relinked_auto).
 	"issuer",
 }
 

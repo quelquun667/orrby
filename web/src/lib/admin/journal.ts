@@ -804,6 +804,11 @@ export function describeEvent(event: AuditEvent, locale: Locale = getLocale()): 
 				: m.journal_directory_ldap_secret_cleared({ actor }, o);
 		case 'directory.sso_linked_auto':
 			return m.journal_directory_sso_linked_auto({ target }, o);
+		case 'directory.sso_relinked_auto':
+			return m.journal_directory_sso_relinked_auto(
+				{ target, name: text(d.name), oldName: text(d.old_name) },
+				o
+			);
 		case 'directory.entra_tested':
 			return m.journal_directory_entra_tested({ actor }, o);
 		case 'directory.entra_secret_set':
