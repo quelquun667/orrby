@@ -3,6 +3,7 @@ package directory
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"slices"
 	"strconv"
 	"testing"
@@ -322,7 +323,7 @@ type rowState struct {
 func userState(t *testing.T, conn *sql.DB, ext string) rowState {
 	t.Helper()
 	var s rowState
-	if err := conn.QueryRow(`SELECT directory_kind, disabled, directory_missing_since IS NOT NULL FROM users
+	if err := conn.QueryRowContext(t.Context(), `SELECT directory_kind, disabled, directory_missing_since IS NOT NULL FROM users
 		WHERE external_id = ?`, ext).Scan(&s.kind, &s.disabled, &s.missing); err != nil {
 		t.Fatalf("account %s: %v", ext, err)
 	}
@@ -332,7 +333,7 @@ func userState(t *testing.T, conn *sql.DB, ext string) rowState {
 func groupMembers(t *testing.T, conn *sql.DB, ext string) int {
 	t.Helper()
 	var n int
-	if err := conn.QueryRow(`SELECT count(*) FROM group_members m JOIN groups g ON g.id = m.group_id
+	if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM group_members m JOIN groups g ON g.id = m.group_id
 		WHERE g.external_id = ?`, ext).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +365,7 @@ func TestApplyKindIsolation(t *testing.T) {
 		}
 	}
 	var gk string
-	if err := conn.QueryRow(`SELECT directory_kind FROM groups WHERE external_id = 'ge-1'`).Scan(&gk); err != nil || gk != KindEntra {
+	if err := conn.QueryRowContext(t.Context(), `SELECT directory_kind FROM groups WHERE external_id = 'ge-1'`).Scan(&gk); err != nil || gk != KindEntra {
 		t.Fatalf("entra group kind %q: %v", gk, err)
 	}
 	// The LDAP sync again: the Entra ID accounts stay as they are.
@@ -385,7 +386,7 @@ func TestApplyKindIsolation(t *testing.T) {
 	// The queries filter the kind themselves, beside the plan.
 	q := store.New(conn)
 	var ldapID int64
-	if err := conn.QueryRow(`SELECT id FROM users WHERE external_id = 'g-a'`).Scan(&ldapID); err != nil {
+	if err := conn.QueryRowContext(t.Context(), `SELECT id FROM users WHERE external_id = 'g-a'`).Scan(&ldapID); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := q.UpdateDirectoryUser(ctx, store.UpdateDirectoryUserParams{Username: "ana", ID: ldapID, DirectoryKind: KindEntra}); err != nil || n != 0 {
@@ -424,7 +425,7 @@ func TestApplyFirstSetting(t *testing.T) {
 	if !rep.Held || !slices.Equal(rep.HeldFor, []string{addon.HoldFirst}) || rep.Created != 0 {
 		t.Fatalf("first entra sync: %+v", rep)
 	}
-	if _, err := q.GetSetting(ctx, FirstAppliedSetting); err != sql.ErrNoRows {
+	if _, err := q.GetSetting(ctx, FirstAppliedSetting); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("setting written by a held sync: %v", err)
 	}
 	if rep := applyKindAt(t, conn, KindEntra, snap, now, true); rep.Held || rep.Created != 1 {
