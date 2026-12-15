@@ -100,7 +100,8 @@ func TestSSOSignInAtTheProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := addon.Identity{Issuer: p.Issuer, Subject: "sub-alex", Nonce: "nonce-1", Username: "alex",
-		DisplayName: "Alex Martin", Email: "alex@example.org", AMR: []string{"pwd", "mfa"}, Allowed: true}
+		DisplayName: "Alex Martin", Email: "alex@example.org", AMR: []string{"pwd", "mfa"}, Allowed: true,
+		Claimed: "alex@example.org"}
 	if got, _ := json.Marshal(id); string(got) != string(must(json.Marshal(want))) {
 		t.Errorf("identity %s, want %s", got, must(json.Marshal(want)))
 	}
