@@ -7,9 +7,9 @@ import type {
 	EntraGroupHit,
 	EntraProblem,
 	EntraStatus,
+	EntraSyncReport,
+	EntraSyncRun,
 	EntraTestReport,
-	LdapSyncReport,
-	LdapSyncRun,
 	User
 } from './types.ts';
 
@@ -108,8 +108,9 @@ export function entraDemoSettings(demo: EntraDemo): Record<string, unknown> {
 	return demo === 'empty' || demo === 'onedirectory' ? {} : { ...SETTINGS_READY };
 }
 
-const emptyReport = (fields: Partial<LdapSyncReport> = {}): LdapSyncReport => ({
+const emptyReport = (fields: Partial<EntraSyncReport> = {}): EntraSyncReport => ({
 	held: false,
+	heldFor: [],
 	wouldDisable: 0,
 	created: 0,
 	updated: 0,
@@ -205,12 +206,24 @@ export function mockEntra(context: MockEntraContext): MockEntra {
 		status = {
 			...status,
 			lastSync: held.heldAt,
-			report: { ...emptyReport({ held: true, created: 16, conflicts: 3, groupsCreated: 2 }) },
+			report: emptyReport({
+				held: true,
+				heldFor: ['first'],
+				created: 16,
+				conflicts: 3,
+				groupsCreated: 2
+			}),
 			history: [
 				{
 					at: held.heldAt,
 					error: '',
-					report: emptyReport({ held: true, created: 16, conflicts: 3, groupsCreated: 2 })
+					report: emptyReport({
+						held: true,
+						heldFor: ['first'],
+						created: 16,
+						conflicts: 3,
+						groupsCreated: 2
+					})
 				}
 			],
 			groups: readGroups([GROUPS[0].id, GROUPS[1].id])
@@ -218,7 +231,7 @@ export function mockEntra(context: MockEntraContext): MockEntra {
 	}
 	if (demo === 'running') status.running = true;
 	if (demo === 'throttled') {
-		const run: LdapSyncRun = { at: at(2 * MINUTE), error: '', report: null };
+		const run: EntraSyncRun = { at: at(2 * MINUTE), error: '', report: null };
 		status = {
 			...status,
 			lastError: 'entra_throttled',
@@ -391,7 +404,7 @@ export function mockEntra(context: MockEntraContext): MockEntra {
 			held = null;
 			status = {
 				...status,
-				report: { ...done, held: false } as LdapSyncReport,
+				report: emptyReport({ ...done, held: false, heldFor: [] }),
 				lastSync: at(0)
 			};
 		},

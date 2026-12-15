@@ -990,8 +990,8 @@ export interface EntraStatus {
 	lastError: EntraProblem | '';
 	retryAt?: string;
 	failures: number;
-	report: LdapSyncReport | null;
-	history: LdapSyncRun[];
+	report: EntraSyncReport | null;
+	history: EntraSyncRun[];
 	groups: { id: string; name: string; people: number; missing: boolean }[];
 	guestsSkipped: number;
 }
@@ -3707,6 +3707,24 @@ export interface LdapStatus {
 	report: LdapSyncReport | null;
 	/** The latest syncs, the newest first, at most 8 (empty before any; kept until the server restarts). */
 	history: LdapSyncRun[];
+}
+
+/**
+ * What one Entra ID sync did, as the component sends it: an `LdapSyncReport`
+ * plus `heldFor`, always an array (empty when the sync was not held).
+ */
+export interface EntraSyncReport extends LdapSyncReport {
+	heldFor: DirectorySyncReport['heldFor'];
+}
+
+/** One sync of `EntraStatus.history`. */
+export interface EntraSyncRun {
+	/** ISO 8601, when it ended. */
+	at: string;
+	/** Why it failed ("" when it worked). */
+	error: EntraProblem | '';
+	/** What it did, or would have done when `held`; null when it failed. */
+	report: EntraSyncReport | null;
 }
 
 /** One sync of `LdapStatus.history`. */

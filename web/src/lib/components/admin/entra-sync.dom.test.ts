@@ -77,6 +77,13 @@ describe('the sync of Entra ID', () => {
 		expect(buttonNamed(m.addon_ldap_sync_now())).toBeDefined();
 	});
 
+	it('stops polling when the status was never running', async () => {
+		reads = vi.spyOn(api.directory, 'entraStatus').mockResolvedValue(status());
+		await open();
+		await tick(10000);
+		expect(reads).toHaveBeenCalledOnce();
+	});
+
 	it('does not poll for the AD/LDAP directory', async () => {
 		const ldap = vi.spyOn(api.directory, 'ldapStatus').mockResolvedValue({
 			passwordSet: true,
