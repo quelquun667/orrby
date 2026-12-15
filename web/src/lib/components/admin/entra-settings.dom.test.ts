@@ -206,6 +206,7 @@ describe('the dialog that erases the secret', () => {
 			{ ...SAVED, adminGroup: admins },
 			{ adminGroup: { id: admins, name: 'Administrateurs Orrby', people: 2, missing: false } }
 		);
-		expect(document.body.textContent).toContain('Administrateurs Orrby');
+		const picker = document.querySelector('[data-group-picker="entra-admin-group"]')!;
+		expect(picker.textContent).toContain('Administrateurs Orrby');
 	});
 });
