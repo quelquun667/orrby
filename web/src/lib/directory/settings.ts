@@ -356,7 +356,8 @@ export function validate(
 	// access group or accepted domains (addon_sso_settings_open), unless
 	// Entra ID is added or being added: its sync is then the gate (owner's
 	// decision, 2026-12-15).
-	if (id === 'sso' && !directoryGate && openSSO(draft)) errors.accessGroup ??= 'addon_sso_settings_open';
+	if (id === 'sso' && !directoryGate && openSSO(draft))
+		errors.accessGroup ??= 'addon_sso_settings_open';
 	return errors;
 }
 

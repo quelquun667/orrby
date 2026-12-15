@@ -7,7 +7,7 @@ import { entraGate } from './model.ts';
  * added or being added once the page is saved (owner's decision, 2026-12-15).
  */
 describe('entraGate', () => {
-	const entra = (state: 'added' | 'error' | 'removed' | 'available') => [
+	const entra = (state: 'added' | 'error' | 'removed' | null) => [
 		{ id: 'sso' as const, state: 'added' as const },
 		{ id: 'entra' as const, state }
 	];
@@ -15,8 +15,8 @@ describe('entraGate', () => {
 		['added', {}, true],
 		['error', {}, true],
 		['removed', {}, false],
-		['available', {}, false],
-		['available', { entra: { action: 'add' } }, true],
+		[null, {}, false],
+		[null, { entra: { action: 'add' } }, true],
 		['added', { entra: { action: 'remove', data: 'keep' } }, false]
 	] as const)('entra %s, choices %j: %s', (state, pending, want) => {
 		expect(entraGate(entra(state), pending)).toBe(want);

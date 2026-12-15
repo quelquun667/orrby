@@ -223,7 +223,14 @@ describe('the guests left out by Test', () => {
 	});
 
 	it('says nothing of guests when none is left out', async () => {
-		await run(report({ ok: true, step: 0, people: 4, groups: [{ id: G1, name: 'Équipe', people: 4 }] }));
+		await run(
+			report({
+				ok: true,
+				step: 0,
+				people: 4,
+				groups: [{ id: G1, name: 'Équipe', people: 4 }]
+			})
+		);
 		expect(document.querySelector('[data-test-guests]')).toBeNull();
 	});
 });
