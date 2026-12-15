@@ -87,11 +87,16 @@ func (s *Server) ssoPublic() directory.PublicSSO {
 	return directory.PublicSSOOf(s.externalLogin(), s.entraGate().Open)
 }
 
-// directoryKindAdded is the kind of directory whose addon is added and
-// running: "entra" for the Entra ID addon, "ldap" otherwise (the AD/LDAP
-// directory, or none: the rows of LDAP stay linkable as before).
+// directoryKindAdded is the kind of directory whose addon is added,
+// running or not: "entra" for the Entra ID addon, even in error or stopping
+// (one directory at a time: the LDAP rows never become linkable for it),
+// "ldap" otherwise (the AD/LDAP directory, or none: the rows of LDAP stay
+// linkable as before).
 func (s *Server) directoryKindAdded() string {
-	if s.entraLinker() != nil {
+	if s.dirAddons == nil {
+		return directory.KindLDAP
+	}
+	if _, added := s.dirAddons.EntraLinker(); added {
 		return directory.KindEntra
 	}
 	return directory.KindLDAP

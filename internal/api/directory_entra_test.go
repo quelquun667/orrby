@@ -103,15 +103,76 @@ func TestConfirmEntraSecret(t *testing.T) {
 }
 
 // An Entra ID administrator confirms at the provider even when the SSO's
-// own gate is empty: Entra ID opens it (owner's decision, 2026-12-15).
+// own gate is empty: Entra ID opens it, at the start and at the return
+// (owner's decision, 2026-12-15); the confirmed action then goes through.
 func TestConfirmEntraNoGate(t *testing.T) {
 	f := &fakeDirectory{}
 	e, _, _ := newEntraEnv(t, f)
+	loc, eva := e.confirmEntra(t, f, func(id *addon.Identity) {})
+	if loc != "/admin?confirm=ok" {
+		t.Errorf("came back to %q", loc)
+	}
+	if n := e.count(`SELECT count(*) FROM audit_log WHERE action = 'directory.sso_refused'`); n != 0 {
+		t.Errorf("%d refusals journaled", n)
+	}
+	if n := e.count(`SELECT count(*) FROM sessions WHERE confirmed_at >= ?`, e.clock.Unix()); n != 1 {
+		t.Errorf("%d sessions confirmed", n)
+	}
+	// The action the confirmation was for: no 403 confirm_required.
+	rec := e.do(http.MethodPut, "/api/v1/admin/addons/entra/settings", map[string]any{}, withCookie(eva))
+	if rec.Code == http.StatusForbidden {
+		t.Errorf("the confirmed action: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// The return of a confirmation with another oid than the account's is
+// refused, with one line in the journal.
+func TestConfirmEntraOidMismatch(t *testing.T) {
+	f := &fakeDirectory{}
+	e, _, _ := newEntraEnv(t, f)
+	loc, _ := e.confirmEntra(t, f, func(id *addon.Identity) { id.ObjectID = "oid-other" })
+	if loc != "/admin?confirm=refused" {
+		t.Errorf("came back to %q", loc)
+	}
+	if n := e.count(`SELECT count(*) FROM audit_log WHERE action = 'directory.sso_refused'`); n != 1 {
+		t.Errorf("%d refusals journaled, want 1", n)
+	}
+	if n := e.count(`SELECT count(*) FROM audit_log WHERE action = 'directory.sso_refused'
+		AND json_extract(details, '$.reason') = 'entra_oid_mismatch'`); n != 1 {
+		t.Error("the refusal is not entra_oid_mismatch")
+	}
+	if n := e.count(`SELECT count(*) FROM sessions WHERE confirmed_at >= ?`, e.clock.Unix()); n != 0 {
+		t.Errorf("%d sessions confirmed", n)
+	}
+}
+
+// confirmEntra signs eva in (the SSO's gate admitting no one), starts a
+// confirmation for /admin and comes back from the provider with eva's
+// identity changed by edit: where it lands, and eva's session.
+func (e *testEnv) confirmEntra(t *testing.T, f *fakeDirectory, edit func(*addon.Identity)) (string, *http.Cookie) {
+	t.Helper()
 	rec := e.ssoWith(f, e.evaIdentity(false))
 	eva := sessionCookieOf(t, rec)
 	e.staleBy()
+	wantConfirmRequired(t, e.do(http.MethodPut, "/api/v1/admin/addons/entra/settings", map[string]any{}, withCookie(eva)),
+		confirmBySSO, false)
 	rec = e.do(http.MethodPost, "/api/v1/auth/confirm/sso", map[string]any{"return": "/admin"}, withCookie(eva))
 	wantStatus(t, rec, http.StatusOK)
+	var sso *http.Cookie
+	for _, ck := range rec.Result().Cookies() {
+		if isCookie(ck, ssoCookie) && ck.Value != "" {
+			sso = ck
+		}
+	}
+	back := addon.Identity{Issuer: linkIssuer, Subject: "sub-eva", Username: "eva", TenantID: entraTenant,
+		ObjectID: "oid-eva", AuthTime: e.clock}
+	edit(&back)
+	f.identity = func(l addon.LoginFinish) (addon.Identity, error) {
+		id := back
+		id.Nonce = l.Nonce
+		return id, nil
+	}
+	return e.linkBack(f, sso, withCookie(eva)), eva
 }
 
 // An Entra ID account never signs in with a password, and the directory is
@@ -238,6 +299,69 @@ func TestHeldSyncOtherTenant(t *testing.T) {
 	wantError(t, apply(), http.StatusConflict, "conflict_directory_removed")
 	if _, ok := e.srv.dirHeld.Get(); !ok {
 		t.Error("the refused sync is no longer held")
+	}
+}
+
+// entraInError is entraDirectory while the Entra ID addon is added but in
+// error: found, nil.
+type entraInError struct{ *entraDirectory }
+
+func (d entraInError) EntraLinker() (addon.TenantLinker, bool) { return nil, true }
+
+// Entra ID added but in error still counts as added: "Link" refuses the
+// LDAP rows left, and its own rows until it runs again.
+func TestLinkConflictEntraInError(t *testing.T) {
+	for _, kind := range []string{"ldap", "entra"} {
+		e, d, admin := newEntraEnv(t, &fakeDirectory{})
+		e.srv.dirAddons = entraInError{d}
+		e.createUser(admin, "sam", false)
+		e.exec(`INSERT INTO directory_conflicts (kind, source, directory_kind, external_id, wanted_name, local_id, found_at)
+			SELECT 'user', 'ldap', ?, 'x-sam', 'sam', id, 1 FROM users WHERE username = 'sam'`, kind)
+		id := e.count(`SELECT id FROM directory_conflicts`)
+		wantError(t, e.do(http.MethodPost, "/api/v1/admin/directory/conflicts/"+dirItoa(id)+"/link", map[string]any{}, withCookie(admin)),
+			http.StatusConflict, "conflict_directory_removed")
+		if e.count(`SELECT count(*) FROM users WHERE username = 'sam' AND source = 'local'`) != 1 {
+			t.Errorf("%s row: sam was linked", kind)
+		}
+	}
+}
+
+// A held sync of a directory no longer added is not applied, either way:
+// an LDAP one once the AD/LDAP directory is removed (Entra ID added in its
+// place, or nothing), an Entra ID one once Entra ID is removed.
+func TestHeldSyncDirectoryRemoved(t *testing.T) {
+	snap := addon.Snapshot{Users: []addon.DirectoryUser{{ExternalID: "x-new", Username: "newbie"}}}
+	for _, c := range []struct {
+		name string
+		kind string
+		env  func() (*testEnv, *http.Cookie)
+	}{
+		{"LDAP held, Entra ID added", directory.KindLDAP, func() (*testEnv, *http.Cookie) {
+			e, _, admin := newEntraEnv(t, &fakeDirectory{})
+			return e, admin
+		}},
+		{"LDAP held, no directory", directory.KindLDAP, func() (*testEnv, *http.Cookie) { return newDirEnv(t, &fakeDirectory{}) }},
+		{"Entra ID held, LDAP added", directory.KindEntra, func() (*testEnv, *http.Cookie) {
+			return newDirEnv(t, &fakeDirectory{verify: dirOK("g-lou", "lou", true)})
+		}},
+	} {
+		e, admin := c.env()
+		at := time.Unix(1_800_000_000, 0)
+		sn := snap
+		if c.kind == directory.KindEntra {
+			sn.TenantID = entraTenant
+		}
+		e.srv.dirHeld.Set(&directory.HeldSync{At: at, Kind: c.kind, Snapshot: sn,
+			Report: addon.SyncReport{HeldFor: []string{addon.HoldFirst}}})
+		wantError(t, e.do(http.MethodPost, "/api/v1/admin/directory/sync/held/apply",
+			map[string]any{"heldAt": at.UTC().Format(time.RFC3339Nano)}, withCookie(admin)),
+			http.StatusConflict, "conflict_directory_removed")
+		if n := e.count(`SELECT count(*) FROM users WHERE username = 'newbie'`); n != 0 {
+			t.Errorf("%s: the held sync was applied", c.name)
+		}
+		if _, ok := e.srv.dirHeld.Get(); !ok {
+			t.Errorf("%s: the refused sync is no longer held", c.name)
+		}
 	}
 }
 

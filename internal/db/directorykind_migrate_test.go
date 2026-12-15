@@ -79,12 +79,18 @@ func TestDirectoryKindMigration(t *testing.T) {
 	refused(`UPDATE users SET directory_kind = 'entra' WHERE id = 2`, "a directory account keeps its kind of directory")
 	refused(`UPDATE users SET directory_kind = 'ldap' WHERE id = 10`, "a directory account keeps its kind of directory")
 	refused(`UPDATE users SET directory_kind = 'entra' WHERE id = 1`, account)
+	// The source and the kind changed in one statement: an Entra ID account
+	// never becomes a local one of kind ldap, then an LDAP one.
+	refused(`UPDATE users SET source = 'local', directory_kind = 'ldap', password_hash = 'x', external_id = NULL WHERE id = 10`,
+		"a directory account keeps its kind of directory")
 	refused(`INSERT INTO groups (name, source, directory_kind) VALUES ('Loc', 'local', 'entra')`, group)
 	refused(`UPDATE groups SET source = 'local', external_id = NULL WHERE id = 10`, group)
 	refused(`INSERT INTO groups (name, source, external_id, directory_kind) VALUES ('Sa', 'ldap', 'x-2', 'saml')`, "CHECK")
 	refused(`UPDATE groups SET directory_kind = 'entra' WHERE id = 2`, "a directory group keeps its kind of directory")
 	refused(`UPDATE groups SET directory_kind = 'ldap' WHERE id = 10`, "a directory group keeps its kind of directory")
 	refused(`UPDATE groups SET directory_kind = 'entra' WHERE id = 1`, group)
+	refused(`UPDATE groups SET source = 'local', directory_kind = 'ldap', external_id = NULL WHERE id = 10`,
+		"a directory group keeps its kind of directory")
 	refused(`INSERT INTO directory_conflicts (kind, source, external_id, wanted_name, found_at, guest) VALUES ('user', 'ldap', 'e-2', 'x', 1, 2)`, "CHECK")
 	refused(`INSERT INTO directory_conflicts (kind, source, external_id, wanted_name, found_at, directory_kind) VALUES ('user', 'ldap', 'e-3', 'x', 1, 'saml')`, "CHECK")
 	refused(`INSERT INTO directory_conflicts (kind, source, external_id, wanted_name, found_at, origin) VALUES ('user', 'ldap', 'e-4', 'x', 1, '`+strings.Repeat("a", 321)+`')`, "CHECK")

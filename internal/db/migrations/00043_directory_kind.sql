@@ -58,14 +58,14 @@ END;
 -- +goose StatementEnd
 -- +goose StatementBegin
 CREATE TRIGGER users_directory_kind_fixed BEFORE UPDATE OF directory_kind ON users
-WHEN OLD.source = 'ldap' AND NEW.source = 'ldap' AND OLD.directory_kind <> NEW.directory_kind
+WHEN OLD.source = 'ldap' AND OLD.directory_kind <> NEW.directory_kind
 BEGIN
     SELECT RAISE(ABORT, 'a directory account keeps its kind of directory');
 END;
 -- +goose StatementEnd
 -- +goose StatementBegin
 CREATE TRIGGER groups_directory_kind_fixed BEFORE UPDATE OF directory_kind ON groups
-WHEN OLD.source = 'ldap' AND NEW.source = 'ldap' AND OLD.directory_kind <> NEW.directory_kind
+WHEN OLD.source = 'ldap' AND OLD.directory_kind <> NEW.directory_kind
 BEGIN
     SELECT RAISE(ABORT, 'a directory group keeps its kind of directory');
 END;

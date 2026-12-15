@@ -531,17 +531,17 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, "unavailable")
 		return
 	}
-	// A sign-in's refusal by the SSO's gate is written by ssoAccount, once
-	// it knows the account (owner's decision, 2026-12-15): an Entra ID
-	// account does not pass that gate. A link or a confirmation writes it
-	// here, as before.
+	// A refusal by the SSO's gate is written once it is decided (owner's
+	// decision, 2026-12-15), an Entra ID account passing the sync's gate
+	// instead: a sign-in's by ssoAccount, a confirmation's by
+	// finishSSOConfirm. A link writes it here, as before.
 	signIn := !p.Confirm && p.LinkUser == 0
-	if !id.Allowed && !signIn {
+	if !id.Allowed && !signIn && !p.Confirm {
 		s.ssoRefused(r, cmp.Or(id.Refusal, addon.SSORefusalAccessGroup), nil, &id)
 	}
 	if !directory.SameNonce(p.Nonce, id.Nonce) || id.Subject == "" ||
 		!directory.SameIssuer(p.Issuer, id.Issuer) || !directory.SameIssuer(el.Issuer(), id.Issuer) {
-		if !id.Allowed && signIn {
+		if !id.Allowed && (signIn || p.Confirm) {
 			s.ssoRefused(r, cmp.Or(id.Refusal, addon.SSORefusalAccessGroup), nil, &id)
 		}
 		fail(w, r, "failed")
@@ -895,15 +895,22 @@ func (s *Server) applyHeldSync(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	kind := cmp.Or(h.Kind, directory.KindLDAP)
-	// A held Entra ID sync applies only to the tenant set now (owner's
-	// decision, 2026-12-15): the Entra ID addon removed, or set for another
-	// tenant since, refuses it.
+	// A held sync applies only while its directory is added (owner's
+	// decision, 2026-12-15): an Entra ID one only to the tenant set now (the
+	// addon removed, in error, or set for another tenant since refuses it);
+	// an LDAP one only while the AD/LDAP directory is added, never once
+	// Entra ID took its place: no sync would follow the accounts it makes.
+	removed := false
 	if kind == directory.KindEntra {
-		if g := s.entraLinkTenant(); g == "" || !strings.EqualFold(g, h.Snapshot.TenantID) {
-			s.dirHeld.Restore(h)
-			s.writeTxError(w, r, errDirectoryRemoved)
-			return
-		}
+		g := s.entraLinkTenant()
+		removed = g == "" || !strings.EqualFold(g, h.Snapshot.TenantID)
+	} else {
+		removed = s.passwordVerifier() == nil || s.directoryKindAdded() != directory.KindLDAP
+	}
+	if removed {
+		s.dirHeld.Restore(h)
+		s.writeTxError(w, r, errDirectoryRemoved)
+		return
 	}
 	now := s.now()
 	rep, err := s.applySync(ctx, kind, h.Snapshot, now, true)
@@ -1018,7 +1025,10 @@ func (s *Server) linkDirectoryConflict(w http.ResponseWriter, r *http.Request) {
 		// A row of a kind of directory that is not the one added: linking
 		// it would make an account that no sync connects (owner's decision,
 		// 2026-12-15). Rename and Ignore stay.
-		if c.DirectoryKind != s.directoryKindAdded() {
+		// Entra ID added but in error or stopping counts as added: its rows
+		// wait for it to run again, the LDAP ones stay refused.
+		if c.DirectoryKind != s.directoryKindAdded() ||
+			(c.DirectoryKind == directory.KindEntra && s.entraLinker() == nil) {
 			return errDirectoryRemoved
 		}
 		if !c.LocalID.Valid {
