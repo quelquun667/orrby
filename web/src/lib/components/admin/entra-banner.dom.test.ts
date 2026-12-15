@@ -73,6 +73,14 @@ describe('the Entra ID secret banner', () => {
 		expect(banner()).toBeNull();
 	});
 
+	it('goes away when the person stops being an administrator after it was read', async () => {
+		await open({ secretExpiry: 'expired', secretExpiresOn: '2026-12-01' });
+		expect(banner()).not.toBeNull();
+		session.user = { id: 1, username: 'alex', isAdmin: false } as User;
+		await settle();
+		expect(banner()).toBeNull();
+	});
+
 	it('elsewhere than Components: a link goes there, and "here" is not written', async () => {
 		await open({ secretExpiry: 'soon', secretExpiresOn: '2027-03-01' });
 		const link = banner()!.querySelector<HTMLAnchorElement>('[data-entra-banner-link]')!;

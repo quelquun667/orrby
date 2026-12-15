@@ -3298,7 +3298,7 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "1 membre",
+				"countPlural=one": "{count} membre",
 				"countPlural=other": "{count} membres"
 			}
 		}
@@ -3675,7 +3675,7 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "La synchronisation de l’annuaire a été retenue : elle touchait 1 compte",
+				"countPlural=one": "La synchronisation de l’annuaire a été retenue : elle touchait {count} compte",
 				"countPlural=other": "La synchronisation de l’annuaire a été retenue : elle touchait {count} comptes"
 			}
 		}
@@ -3685,7 +3685,7 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "{actor} a appliqué la synchronisation retenue : 1 compte désactivé",
+				"countPlural=one": "{actor} a appliqué la synchronisation retenue : {count} compte désactivé",
 				"countPlural=other": "{actor} a appliqué la synchronisation retenue : {count} comptes désactivés"
 			}
 		}
@@ -3969,7 +3969,7 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "1 nom est déjà pris dans Orrby.",
+				"countPlural=one": "{count} nom est déjà pris dans Orrby.",
 				"countPlural=other": "{count} noms sont déjà pris dans Orrby."
 			}
 		}
@@ -4377,7 +4377,7 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "1 objet manquant",
+				"countPlural=one": "{count} objet manquant",
 				"countPlural=other": "{count} objets manquants"
 			}
 		}
@@ -4387,7 +4387,7 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "1 objet",
+				"countPlural=one": "{count} objet",
 				"countPlural=other": "{count} objets"
 			}
 		}
@@ -4717,7 +4717,7 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "1 effacement refusé",
+				"countPlural=one": "{count} effacement refusé",
 				"countPlural=other": "{count} effacements refusés"
 			}
 		}
