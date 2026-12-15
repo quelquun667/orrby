@@ -417,8 +417,37 @@ func (f *Fake) serveToken(w http.ResponseWriter, r *http.Request) {
 	if p.Mail != "" {
 		claims["email"] = p.Mail
 	}
+	// Like an application set to emit groups: the ids of the groups the
+	// person is in, nested groups included. Microsoft sends no
+	// email_verified, so an accepted-domains rule cannot admit anyone.
+	claims["groups"] = f.groupsOfLocked(p.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"access_token": random(), "token_type": "Bearer",
 		"expires_in": 300, "id_token": f.sign(claims)})
+}
+
+// groupsOfLocked is the ids of the groups that hold id, directly or through
+// another group.
+func (f *Fake) groupsOfLocked(id string) []string {
+	out := []string{}
+	held := map[string]bool{id: true}
+	for changed := true; changed; {
+		changed = false
+		for _, k := range groupKeys {
+			g, ok := f.groups[k]
+			if !ok || held[g.ID] {
+				continue
+			}
+			for _, m := range g.Members {
+				if held[m] {
+					held[g.ID] = true
+					out = append(out, g.ID)
+					changed = true
+					break
+				}
+			}
+		}
+	}
+	return out
 }
 
 func (f *Fake) sign(claims map[string]any) string {
