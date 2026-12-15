@@ -1,0 +1,10 @@
+[
+  "adminGroup",
+  "clientId",
+  "cloud",
+  "groups",
+  "includeGuests",
+  "intervalMinutes",
+  "secretExpiresOn",
+  "tenantId"
+]

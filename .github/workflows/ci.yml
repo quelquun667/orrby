@@ -110,6 +110,13 @@ jobs:
       - name: Test addons with the sample addon
         # The sample addon is built only with this tag, never in a release.
         run: go test -race -timeout 30m -count=1 -tags addontest ./internal/addon/... ./internal/addons/... ./internal/addonhost/... ./internal/app/...
+      - name: Check that a release build has no Entra ID test cloud nor fake
+        # The "test" cloud exists only with the build tag entratest, and the
+        # fake Graph only in tests and cmd/fakeentra: never in cmd/orrby.
+        run: |
+          go build -o "$RUNNER_TEMP/orrby-release" ./cmd/orrby
+          if [ "$(grep -a -c ORRBY_ENTRA_TEST_BASE "$RUNNER_TEMP/orrby-release")" != "0" ]; then echo "cmd/orrby holds the Entra ID test cloud"; exit 1; fi
+          if go list -deps ./cmd/orrby | grep -E 'internal/addons/entra/fakegraph|cmd/fakeentra'; then echo "cmd/orrby depends on a fake"; exit 1; fi
 
   s3:
     # The S3 storage against a real MinIO: internal/storage and the upload
