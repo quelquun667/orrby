@@ -14,17 +14,17 @@ import (
 // types.ts): the first step that failed (Step, Key), or OK. Nothing is
 // saved.
 type TestReport struct {
-	OK            bool          `json:"ok"`
-	Step          int           `json:"step"`
-	Key           string        `json:"key"`
-	Group         *GroupRef     `json:"group,omitempty"`
-	Permission    string        `json:"permission,omitempty"`
-	Issuer        string        `json:"issuer,omitempty"`
-	People        int           `json:"people"`
-	PeopleAtLeast bool          `json:"peopleAtLeast"`
+	OK            bool      `json:"ok"`
+	Step          int       `json:"step"`
+	Key           string    `json:"key"`
+	Group         *GroupRef `json:"group,omitempty"`
+	Permission    string    `json:"permission,omitempty"`
+	Issuer        string    `json:"issuer,omitempty"`
+	People        int       `json:"people"`
+	PeopleAtLeast bool      `json:"peopleAtLeast"`
 	// GuestsSkipped is the guests of the synced groups left out, as the
 	// sync leaves them (IncludeGuests false): People never counts them.
-	GuestsSkipped int `json:"guestsSkipped"`
+	GuestsSkipped int           `json:"guestsSkipped"`
 	Groups        []TestGroup   `json:"groups"`
 	Warnings      []TestWarning `json:"warnings"`
 }
