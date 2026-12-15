@@ -28,8 +28,11 @@ type Status struct {
 	// History is the latest syncs, the newest first (8 at most).
 	History []Run `json:"history"`
 	// Groups are the names and sizes of the last read that worked.
-	Groups        []GroupState `json:"groups"`
-	GuestsSkipped int          `json:"guestsSkipped"`
+	Groups []GroupState `json:"groups"`
+	// AdminGroup is the administrators group of the last read that worked,
+	// apart from Groups: nil without one, or before any read.
+	AdminGroup    *GroupState `json:"adminGroup"`
+	GuestsSkipped int         `json:"guestsSkipped"`
 }
 
 // GroupState is one synced group of the last read.
@@ -138,7 +141,7 @@ func (a *Addon) Sync(ctx context.Context) (addon.SyncReport, error) {
 	a.mu.Lock()
 	a.status.Running = true
 	a.mu.Unlock()
-	rep, groups, skipped, err := a.sync(ctx, h, s)
+	rep, groups, admin, skipped, err := a.sync(ctx, h, s)
 	now := h.Now()
 	key := keyOf(err)
 	a.mu.Lock()
@@ -163,7 +166,7 @@ func (a *Addon) Sync(ctx context.Context) (addon.SyncReport, error) {
 	}
 	a.status.Failures = 0
 	a.status.Report = run.Report
-	a.status.Groups, a.status.GuestsSkipped = groups, skipped
+	a.status.Groups, a.status.AdminGroup, a.status.GuestsSkipped = groups, admin, skipped
 	return rep, nil
 }
 
@@ -198,41 +201,41 @@ func (a *Addon) session(h addon.Host, s Settings, secret string) (*reader, error
 	return r, nil
 }
 
-func (a *Addon) sync(ctx context.Context, h addon.Host, s Settings) (addon.SyncReport, []GroupState, int, error) {
+func (a *Addon) sync(ctx context.Context, h addon.Host, s Settings) (addon.SyncReport, []GroupState, *GroupState, int, error) {
 	if !s.Configured() {
-		return addon.SyncReport{}, nil, 0, fail(keyNotConfigured)
+		return addon.SyncReport{}, nil, nil, 0, fail(keyNotConfigured)
 	}
 	if SecretExpiry(h.Now(), s.SecretExpiresOn) == "expired" {
-		return addon.SyncReport{}, nil, 0, fail(keySecretExpired)
+		return addon.SyncReport{}, nil, nil, 0, fail(keySecretExpired)
 	}
 	dir, err := h.Directory()
 	if err != nil {
-		return addon.SyncReport{}, nil, 0, fail(keyCore)
+		return addon.SyncReport{}, nil, nil, 0, fail(keyCore)
 	}
 	secret, err := readSecret(ctx, h, s, true)
 	if err != nil {
-		return addon.SyncReport{}, nil, 0, fail(keyNoSecret)
+		return addon.SyncReport{}, nil, nil, 0, fail(keyNoSecret)
 	}
 	ctx, cancel := context.WithTimeout(ctx, syncTimeout)
 	defer cancel()
 	r, err := a.session(h, s, secret)
 	if err != nil {
-		return addon.SyncReport{}, nil, 0, err
+		return addon.SyncReport{}, nil, nil, 0, err
 	}
-	groups, adminIDs, err := r.read(ctx, s)
+	groups, adminIDs, admin, err := r.read(ctx, s)
 	if err != nil {
-		return addon.SyncReport{}, nil, 0, err
+		return addon.SyncReport{}, nil, nil, 0, err
 	}
 	snap, st, err := ToSnapshot(r.people, groups, adminIDs, s)
 	if err != nil {
-		return addon.SyncReport{}, nil, 0, err
+		return addon.SyncReport{}, nil, nil, 0, err
 	}
 	rep, err := dir.ApplySync(ctx, snap)
 	if err != nil {
 		h.Logger().Warn("entra: the core did not take the sync", "err", err)
-		return addon.SyncReport{}, nil, 0, fail(keyCore)
+		return addon.SyncReport{}, nil, nil, 0, fail(keyCore)
 	}
-	return rep, groupStates(s, groups), st.GuestsSkipped, nil
+	return rep, groupStates(s, groups), admin, st.GuestsSkipped, nil
 }
 
 // groupStates are the synced groups of a read, in the settings' order: a
@@ -268,6 +271,10 @@ func (a *Addon) statusNow(ctx context.Context) (Status, error) {
 	st.SecretExpiry = SecretExpiry(h.Now(), s.SecretExpiresOn)
 	st.History = append([]Run{}, st.History...) // never null in the JSON
 	st.Groups = append([]GroupState{}, st.Groups...)
+	if st.AdminGroup != nil {
+		g := *st.AdminGroup
+		st.AdminGroup = &g
+	}
 	if st.Report != nil {
 		r := *st.Report
 		st.Report = &r

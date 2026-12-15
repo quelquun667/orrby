@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -155,6 +156,40 @@ func TestReaderAdminGroup404(t *testing.T) {
 	s := baseSettings()
 	s.AdminGroup = gMissing
 	syncFails(t, setup(t, tenantData(), s), keyAdminMissing)
+}
+
+// TestStatusAdminGroup: the administrators group comes back with its name,
+// apart from the synced groups, so the screen can say which group it is.
+func TestStatusAdminGroup(t *testing.T) {
+	e := setup(t, tenantData(), baseSettings())
+	if st, _ := e.a.statusNow(context.Background()); st.AdminGroup != nil {
+		t.Errorf("before any read: %+v", st.AdminGroup)
+	}
+	if _, err := e.a.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := e.a.statusNow(context.Background())
+	want := GroupState{ID: gAdmins, Name: "OrrbyAdmins", People: 2}
+	if st.AdminGroup == nil || *st.AdminGroup != want {
+		t.Errorf("admin group %+v, want %+v", st.AdminGroup, want)
+	}
+	if len(st.Groups) != 1 || st.Groups[0].ID != gStaff {
+		t.Errorf("the admin group leaked into the synced groups: %+v", st.Groups)
+	}
+	rec := e.call(t, http.MethodGet, "/status", nil)
+	if !strings.Contains(rec.Body.String(), `"adminGroup":{"id":"`+gAdmins+`","name":"OrrbyAdmins","people":2,"missing":false}`) {
+		t.Errorf("status JSON: %s", rec.Body)
+	}
+
+	s := baseSettings()
+	s.AdminGroup = ""
+	e = setup(t, tenantData(), s)
+	if _, err := e.a.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.call(t, http.MethodGet, "/status", nil); !strings.Contains(rec.Body.String(), `"adminGroup":null`) {
+		t.Errorf("without an administrators group: %s", rec.Body)
+	}
 }
 
 func TestReaderHiddenGroup(t *testing.T) {
