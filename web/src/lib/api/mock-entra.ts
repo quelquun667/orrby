@@ -319,6 +319,7 @@ export function mockEntra(context: MockEntraContext): MockEntra {
 				key,
 				people: 0,
 				peopleAtLeast: false,
+				guestsSkipped: 0,
 				groups: [],
 				warnings: [],
 				...extra
@@ -352,6 +353,7 @@ export function mockEntra(context: MockEntraContext): MockEntra {
 				key: '',
 				people: groups.reduce((sum, g) => sum + g.people, 0),
 				peopleAtLeast: false,
+				guestsSkipped: 0,
 				groups,
 				warnings:
 					typed === 'public'

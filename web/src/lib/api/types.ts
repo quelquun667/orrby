@@ -976,6 +976,8 @@ export interface EntraTestReport {
 	issuer?: string;
 	people: number;
 	peopleAtLeast: boolean;
+	/** The guests of the synced groups left out, as the sync leaves them: never in `people`. */
+	guestsSkipped: number;
 	groups: { id: string; name: string; people: number }[];
 	warnings: { key: 'entra_group_public'; group: { id: string; name: string } }[];
 }

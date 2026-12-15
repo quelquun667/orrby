@@ -44,8 +44,14 @@ func TestTestConnectionSteps(t *testing.T) {
 		noSecret bool
 	}{
 		{name: "ok", s: two, check: func(t *testing.T, rep TestReport) {
-			if !rep.OK || rep.People != 4 || rep.PeopleAtLeast || len(rep.Groups) != 2 || rep.Groups[0].Name != "Staff" ||
+			// gina, a guest, is left out as the sync leaves her (the trial of 1.11.0).
+			if !rep.OK || rep.People != 3 || rep.GuestsSkipped != 1 || rep.PeopleAtLeast || len(rep.Groups) != 2 || rep.Groups[0].Name != "Staff" ||
 				len(rep.Warnings) != 1 || rep.Warnings[0].Key != keyWarnGroupPublic || rep.Warnings[0].Group.ID != gPublic {
+				t.Errorf("%+v", rep)
+			}
+		}},
+		{name: "ok with the guests", s: func() Settings { g := two; g.IncludeGuests = true; return g }(), check: func(t *testing.T, rep TestReport) {
+			if !rep.OK || rep.People != 4 || rep.GuestsSkipped != 0 {
 				t.Errorf("%+v", rep)
 			}
 		}},
