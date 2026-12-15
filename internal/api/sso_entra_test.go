@@ -604,3 +604,38 @@ func TestSSOEntraJournalNoIDs(t *testing.T) {
 		t.Fatalf("%d auto-link lines read, want 2", issuerLines)
 	}
 }
+
+// A guest of the tenant refused as not synced is named in the journal by
+// the name the provider gives (its UPN, which makes no account name), never
+// by its sub, oid nor tid (the trial of 1.11.0).
+func TestSSOEntraNotSyncedNamed(t *testing.T) {
+	const upn = "eli_example.net#EXT#@contoso.example"
+	e, p, _ := newEntraSSOEnv(t, nil)
+	p.Set(func(p *ssotest.Provider) {
+		p.OID = oidUnknown
+		p.Edit = func(c map[string]any) {
+			c["preferred_username"] = upn
+			delete(c, "email")
+			delete(c, "email_verified")
+		}
+	})
+	refusedNoFallback(t, e, p, "not_synced")
+	var details string
+	if err := e.db.QueryRowContext(t.Context(), `SELECT details FROM audit_log WHERE action = 'directory.sso_refused'`).Scan(&details); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(details, `"name":"`+upn+`"`) {
+		t.Fatalf("details %s, want the name %s", details, upn)
+	}
+	for _, secret := range []string{oidUnknown, "sub-alex"} {
+		if strings.Contains(details, secret) {
+			t.Fatalf("details %s name %s", details, secret)
+		}
+	}
+	// A name with a control character or out of bounds is left out.
+	for _, bad := range []string{"eli\x01@contoso.example", strings.Repeat("e", 129)} {
+		if got := printable(bad); got != "" {
+			t.Errorf("printable(%q) = %q", bad, got)
+		}
+	}
+}

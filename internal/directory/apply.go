@@ -196,6 +196,12 @@ func Apply(ctx context.Context, gate *inflight.Gate, tx *sql.Tx, kind string, sn
 		AdminsRevoked: revoked, MembersRemoved: len(p.MembersOut)}
 	if reasons := HoldReasons(p, enabled, recent, first); len(reasons) > 0 && !force {
 		rep.Held, rep.HeldFor = true, reasons
+		// What applying it would create, nothing written: the administrator
+		// who checks before applying sees the accounts, the names "To link"
+		// and the groups (a first Entra ID sync above all).
+		if err := previewCreates(ctx, tx, p, &rep); err != nil {
+			return addon.SyncReport{}, err
+		}
 		return rep, nil
 	}
 	if kind == KindEntra {
@@ -322,6 +328,57 @@ func Apply(ctx context.Context, gate *inflight.Gate, tx *sql.Tx, kind string, sn
 		return addon.SyncReport{}, err
 	}
 	return rep, nil
+}
+
+// previewCreates counts in rep, for a held sync, what applying p would
+// create, and writes nothing: the accounts and groups created, the
+// conflicts ("To link": the plan's, and each new account or group whose
+// SID another row already carries, or an earlier one of the same sync, as
+// CreateAccount and applyGroups find it by sidFor), and the administrators
+// (the plan's, and the new accounts the directory makes administrators).
+func previewCreates(ctx context.Context, tx *sql.Tx, p SyncPlan, rep *addon.SyncReport) error {
+	taken := func(table, sid string, claimed map[string]bool) (bool, error) {
+		_, holder, err := sidFor(ctx, tx, table, sid, 0)
+		if err != nil {
+			return false, err
+		}
+		if holder != 0 || (sid != "" && claimed[sid]) {
+			return true, nil
+		}
+		if sid != "" {
+			claimed[sid] = true
+		}
+		return false, nil
+	}
+	rep.Conflicts, rep.AdminsGranted = len(p.Conflicts), len(p.GrantAdmin)
+	users := map[string]bool{}
+	for _, u := range p.Create {
+		t, err := taken("users", u.SID, users)
+		if err != nil {
+			return err
+		}
+		if t {
+			rep.Conflicts++
+			continue
+		}
+		rep.Created++
+		if u.Admin {
+			rep.AdminsGranted++
+		}
+	}
+	groups := map[string]bool{}
+	for _, g := range p.GroupCreate {
+		t, err := taken("groups", g.SID, groups)
+		if err != nil {
+			return err
+		}
+		if t {
+			rep.Conflicts++
+			continue
+		}
+		rep.GroupsCreated++
+	}
+	return nil
 }
 
 // recentChanges is the count of accounts the syncs applied within

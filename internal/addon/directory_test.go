@@ -87,3 +87,17 @@ func TestTwoDirectories(t *testing.T) {
 		}
 	}
 }
+
+// TestCountsHeld: a held sync's journal line says it changed nothing, never
+// the preview of what applying it would create.
+func TestCountsHeld(t *testing.T) {
+	r := SyncReport{Held: true, Created: 3, Conflicts: 2, GroupsCreated: 1}
+	for k, n := range r.Counts() {
+		if want := map[bool]int{true: 1, false: 0}[k == "held"]; n != want {
+			t.Errorf("held %s = %d, want %d", k, n, want)
+		}
+	}
+	if c := (SyncReport{Created: 3, Conflicts: 2}).Counts(); c["created"] != 3 || c["conflicts"] != 2 || c["held"] != 0 {
+		t.Errorf("applied: %v", c)
+	}
+}

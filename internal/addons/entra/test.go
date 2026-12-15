@@ -14,14 +14,17 @@ import (
 // types.ts): the first step that failed (Step, Key), or OK. Nothing is
 // saved.
 type TestReport struct {
-	OK            bool          `json:"ok"`
-	Step          int           `json:"step"`
-	Key           string        `json:"key"`
-	Group         *GroupRef     `json:"group,omitempty"`
-	Permission    string        `json:"permission,omitempty"`
-	Issuer        string        `json:"issuer,omitempty"`
-	People        int           `json:"people"`
-	PeopleAtLeast bool          `json:"peopleAtLeast"`
+	OK            bool      `json:"ok"`
+	Step          int       `json:"step"`
+	Key           string    `json:"key"`
+	Group         *GroupRef `json:"group,omitempty"`
+	Permission    string    `json:"permission,omitempty"`
+	Issuer        string    `json:"issuer,omitempty"`
+	People        int       `json:"people"`
+	PeopleAtLeast bool      `json:"peopleAtLeast"`
+	// GuestsSkipped is the guests of the synced groups left out, as the
+	// sync leaves them (IncludeGuests false): People never counts them.
+	GuestsSkipped int           `json:"guestsSkipped"`
 	Groups        []TestGroup   `json:"groups"`
 	Warnings      []TestWarning `json:"warnings"`
 }
@@ -158,7 +161,7 @@ func (a *Addon) test(ctx context.Context, h addon.Host, s Settings, secret strin
 		}
 	}
 	// 3. Each group: the administrators group first, then the synced ones.
-	people := map[string]bool{}
+	people, guests := map[string]bool{}, map[string]bool{}
 	check := func(id string, admin bool) error {
 		info, found, err := r.groupInfo(ctx, id)
 		switch {
@@ -187,6 +190,12 @@ func (a *Addon) test(ctx context.Context, h addon.Host, s Settings, secret strin
 			rep.Warnings = append(rep.Warnings, TestWarning{Key: keyWarnGroupPublic, Group: GroupRef{ID: id, Name: info.DisplayName}})
 		}
 		for _, p := range ids {
+			// Counted as the sync counts them (snapshot): a guest only
+			// with IncludeGuests.
+			if !s.IncludeGuests && r.guest(p) {
+				guests[p] = true
+				continue
+			}
 			people[p] = true
 		}
 		rep.PeopleAtLeast = rep.PeopleAtLeast || more
@@ -203,7 +212,7 @@ func (a *Addon) test(ctx context.Context, h addon.Host, s Settings, secret strin
 			return stop(3, err)
 		}
 	}
-	rep.People = len(people)
+	rep.People, rep.GuestsSkipped = len(people), len(guests)
 	// 4. The sso addon, through which people sign in.
 	ep, _, _ := a.resolve(s.Cloud)
 	want := ep.IssuerOf(s.TenantID)

@@ -9,7 +9,7 @@ Last checked: 2026-12-15, against the code of 1.11.0 before its release: the nam
 - The three national clouds (US Government, US Government DoD, China) were not tried, and the issuer of the China cloud, `https://login.partner.microsoftonline.cn`, was not checked at all.
 - The times of a sync on the real Graph are an estimate (see [What it costs](#what-it-costs)).
 
-If something behaves differently on your tenant, the messages of **Test the connection** and the Journal are the places to look first.
+If something behaves differently on your tenant, the messages of **Test** and the Journal are the places to look first.
 
 ## What the component does
 
@@ -21,7 +21,7 @@ With the **Entra ID** component (`entra`), the people and the groups of your Mic
 - disables the account of someone who leaves those groups, or is disabled in Entra ID;
 - syncs again every hour (from 15 to 1,440 minutes), or when you click **Sync now**.
 
-Orrby reads Entra ID through Microsoft Graph with an application of your own, with a client secret, and **never writes** to it. It never checks a password: people sign in through [single sign-on (SSO)](sso.md), and Microsoft asks for the password. The component needs the SSO component, set for the same tenant; **Test the connection** says what is missing. The accounts it makes show the source **Entra ID** in **Administration** > **Users**, and have no password in Orrby.
+Orrby reads Entra ID through Microsoft Graph with an application of your own, with a client secret, and **never writes** to it. It never checks a password: people sign in through [single sign-on (SSO)](sso.md), and Microsoft asks for the password. The component needs the SSO component, set for the same tenant; **Test** says what is missing. The accounts it makes show the source **Entra ID** in **Administration** > **Users**, and have no password in Orrby.
 
 Only one directory at a time: Entra ID and **Directory (AD/LDAP)** cannot be added together (`409 addon_one_directory`: "One directory at a time: remove the AD/LDAP directory or Entra ID first."). With Entra Connect, the AD/LDAP directory already reads the accounts of your Active Directory: use that one. Removing one and adding the other in the same change is allowed. Like the other server components, Entra ID has no list of who can use it ([Who can use a component](addons.md#who-can-use-a-component)).
 
@@ -29,7 +29,7 @@ Only one directory at a time: Entra ID and **Directory (AD/LDAP)** cannot be add
 
 You need:
 
-- **Single sign-on, added and set** for the same tenant: the issuer is `https://login.microsoftonline.com/<tenant id>/v2.0` (for the Global cloud), and **Requested scopes** includes `profile`. See [Entra ID, Keycloak or Authentik](sso.md#entra-id-keycloak-or-authentik). Leave its **access group** and **accepted domains** empty: with Entra ID, the sync is the door ([SSO and Entra ID](sso.md#sso-and-entra-id)).
+- **Single sign-on, added and set** for the same tenant: the issuer is `https://login.microsoftonline.com/<tenant id>/v2.0` (for the Global cloud), and **Requested scopes** includes `profile`. See [Entra ID, Keycloak or Authentik](sso.md#entra-id-keycloak-or-authentik). Leave its **access group** and **accepted domains** empty: with Entra ID, the sync is the door ([The door of the SSO](#the-door-of-the-sso)).
 - **An administrator of your tenant** who can register an application and give it an administrator's consent.
 - **Orrby's address** set, as for the SSO ([Before you start](sso.md#before-you-start)).
 - **The groups** to sync, and, if you want administrators, a group for them (see below).
@@ -49,7 +49,7 @@ The menus of Entra ID change from time to time; these are the names Microsoft's 
    - `GroupMember.Read.All`;
    - `User.Read.All`.
 
-   Then **Grant admin consent for** your tenant. Without that click, Graph answers with a refusal and **Test the connection** says "The permission GroupMember.Read.All is missing, or an administrator did not consent to it." Do not add `Directory.Read.All`: it reads far more than Orrby needs, and the component never asks for it.
+   Then **Grant admin consent for** your tenant. Without that click, Graph answers with a refusal and **Test** says "The permission GroupMember.Read.All is missing, or an administrator did not consent to it." Do not add `Directory.Read.All`: it reads far more than Orrby needs, and the component never asks for it.
 3. **Certificates & secrets** > **New client secret**. Copy its **Value** at once: Entra ID shows it only once. Note its **expiry date**: you will enter it in Orrby.
 
 ## Add and set the component
@@ -72,7 +72,7 @@ If you change the cloud, the tenant or the application, the saved secret is eras
 
 ### Test the connection
 
-**Test the connection** tries the settings on the page, with the secret you typed (or the saved one, if the cloud, the tenant and the application are the same), and saves nothing. It stops at the first of four steps that fails ("Step N of 4"):
+**Test** tries the settings on the page, with the secret you typed (or the saved one, if the cloud, the tenant and the application are the same), and saves nothing. It stops at the first of four steps that fails ("Step N of 4"):
 
 1. **The token**: the tenant, the application and the secret are accepted by Entra ID (unknown tenant, unknown application, wrong or expired secret).
 2. **The permissions**: Graph lets the application read the users (`User.Read.All`) and the groups (`GroupMember.Read.All`).
@@ -83,7 +83,7 @@ A warning does not stop the test: a **synced** group that is a public Microsoft 
 
 ## The administrators group
 
-The members of the group you name become administrators of Orrby at the next sync. So who can change that group decides who administers Orrby: **the group must be a security group that people cannot join by themselves**. Orrby checks it at each sync, and **Test the connection** says it at step 3:
+The members of the group you name become administrators of Orrby at the next sync. So who can change that group decides who administers Orrby: **the group must be a security group that people cannot join by themselves**. Orrby checks it at each sync, and **Test** says it at step 3:
 
 - a **Microsoft 365 group**, or a group whose visibility is **Public**, is refused: "The administrators group … must be a closed security group: a Microsoft 365 or public group can be joined by other people of the tenant." The sync then fails as a whole (`entra_admin_group_open`) and changes nothing;
 - the best choice is a security group that Entra ID calls **assignable to roles**: only the privileged administrators of Entra ID can change its members;
@@ -128,8 +128,8 @@ People click the SSO button. The first time, Orrby links the person to the accou
 
 ### The door of the SSO
 
-With Entra ID, **leave the SSO's access group and accepted domains empty**. The SSO shows its button when it has a door, and with Entra ID set up and ready, the sync is the door: only the people with a synced account get in.
-**If Entra ID is in error, or removed, the door of the SSO takes over for the people of the tenant**: with an empty access group and no domain, the button disappears and nobody signs in by SSO; with an access group or domains, anyone they let in can sign in and get an account made by the SSO. An account that a sync made keeps its link and is still checked by its `oid`, but it signs in only if the SSO's own rule lets it in. An expired secret is not an error of this kind: it does not close the door ([The client secret expires](#the-client-secret-expires)).
+With Entra ID, **leave the SSO's access group and accepted domains empty**. The SSO shows its button when it has a door, and with Entra ID set up and ready, the sync is the door: only the people with a synced account get in. Orrby saves the SSO without either only while Entra ID is added, or added by the same **Save** on **Components**; the form of the SSO then says "Without an access group or domain, only Entra ID accounts sign in through single sign-on." Without Entra ID, the save is refused as before. The SSO alone never lets anyone in by these settings.
+**If Entra ID is in error, or removed, the door of the SSO takes over for the people of the tenant**: with an empty access group and no domain, the button disappears and nobody signs in by SSO (removing Entra ID keeps these settings, and the next save of the SSO asks for a rule again); with an access group or domains, anyone they let in can sign in and get an account made by the SSO. An account that a sync made keeps its link and is still checked by its `oid`, but it signs in only if the SSO's own rule lets it in. An expired secret is not an error of this kind: it does not close the door ([The client secret expires](#the-client-secret-expires)).
 
 ### Changing the SSO application
 
@@ -139,7 +139,7 @@ The `sub` of a token belongs to the application: a new application in Entra ID g
 
 In **Administration** > **Journal** (the filter **Directory**), never with the secret, a token, a `sub` or an `oid`:
 
-- each **Test the connection**, with its result; the secret saved or erased (by hand, or because the cloud, the tenant or the application changed);
+- each **Test**, with its result; the secret saved or erased (by hand, or because the cloud, the tenant or the application changed);
 - the secret that expires soon, and the one that expired (one line a day);
 - the accounts created, disabled and enabled again, the administrators granted, each held sync and each **Apply anyway**, as with the directory;
 - each automatic link: "alex was linked to their Entra ID identity at their first sign-in" (`directory.sso_linked_auto`), and each move to a new application (`directory.sso_relinked_auto`). The details of these lines hold the names and the issuer, which contains the tenant's id (`https://login.microsoftonline.com/<tenant id>/v2.0`): it is not secret, and it is in every token. They never hold `sub`, `oid` nor a token;
@@ -147,7 +147,7 @@ In **Administration** > **Journal** (the filter **Directory**), never with the s
 
 ## If something does not work
 
-The messages of **Test the connection** and of a failed sync:
+The messages of **Test** and of a failed sync:
 
 | Message | What it means | What to do |
 | --- | --- | --- |

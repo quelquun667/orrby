@@ -280,7 +280,7 @@
 			</div>
 		{/if}
 
-		{#if (status.report?.conflicts ?? 0) > 0}
+		{#if !status.report?.held && (status.report?.conflicts ?? 0) > 0}
 			<p class="text-sm">
 				<a
 					href={resolve('/(app)/admin/directory')}

@@ -4,7 +4,7 @@ Last checked: 2026-12-14, with Docker Compose and the `deploy/docker-compose.yml
 
 ## From 1.10.0 to 1.11.0
 
-Not tried on a real Entra tenant, and the update itself was not run on the images: what follows comes from the code of 1.11.0 and its tests (the migration, on a database of 1.10.0 that holds an LDAP account, an SSO account and a local account), not from a trial with Docker Compose.
+Last checked: 2026-12-15, with the binaries of 1.10.0 and 1.11.0 and a stand-in for Microsoft, on a database of 1.10.0 that held local accounts and an SSO account; not with Docker Compose, and not on a real Entra tenant.
 
 You can now sync the people and groups of Microsoft Entra ID ([Connect Microsoft Entra ID](entra.md)). **This update migrates**, and only adds: the schema goes from 42 to 43 (a column that says which kind of directory made an account or a group, and a few for the guests of Entra ID; no existing row is rewritten, and every account and group of today reads LDAP). Orrby takes a copy of the database first, as for any migration. **If you use Directory (AD/LDAP) or the SSO, nothing changes for you and there is nothing to do.** Entra ID is a component: it does nothing until an administrator adds it.
 
@@ -12,12 +12,13 @@ You can now sync the people and groups of Microsoft Entra ID ([Connect Microsoft
 2. The Compose file does not change: set `ORRBY_IMAGE_TAG=1.11.0`, then `docker compose pull` and `docker compose up -d`.
 3. Read the log: `docker logs orrby | grep -E 'copying|copied|database ready|listening'`. You should see the copy `orrby-42-to-43-<date>.db`, then `database ready` with `schema_version` 43.
 
-**Going back to 1.10.0 needs the copy** of the database (`orrby-42-to-43-<date>.db`), as for any migration: the image alone refuses a database at schema 43. Follow [Roll back](#roll-back). If you already added Entra ID, know what 1.10.0 does with it:
+**Going back to 1.10.0 needs the copy** of the database (`orrby-42-to-43-<date>.db`), as for any migration. Started on the database at schema 43, 1.10.0 stops with:
 
-- the component stays added and asleep: 1.10.0 does not know it, writes a warning in the server's log, and does not list it on the page **Components**;
-- the new column stays in the database, and 1.10.0 ignores it. An Entra ID account then looks like an LDAP account without a password: its password sign-in is refused with the usual message, and **Confirm it is you** asks for a password checked by a directory that is not there (it answers `503`), so that person can no longer do a sensitive action until Entra ID is back;
-- the people already linked can sign in through the SSO only if the SSO's own access rule lets them in. With the access group and the domains left empty, as Entra ID asks, none of them can sign in until you set a rule or update again ("After going back, Entra ID accounts sign in through SSO only if the SSO's access rule lets them in");
-- do not add **Directory (AD/LDAP)** on 1.10.0 after going back: it would take the Entra ID accounts for people who left the directory and mark them gone. The brake holds such a sync (more than 10 % of the accounts), but **Apply anyway** would disable them all.
+```
+database schema 43 comes from a newer version of Orrby (this one knows up to 42)
+```
+
+Follow [Roll back](#roll-back): it puts the copy back, so **everything done since the update is lost**. If you added Entra ID, that includes the component and its settings, the accounts and groups it created, and their links to the SSO. The people of Entra ID can no longer sign in until you update again and sync once more.
 
 ## From 1.9.0 to 1.10.0
 

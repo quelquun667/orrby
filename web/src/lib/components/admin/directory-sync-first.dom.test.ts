@@ -181,3 +181,16 @@ describe('the preview of the first sync', () => {
 		expect(document.querySelectorAll('[data-groups-read] li')).toHaveLength(3);
 	});
 });
+
+describe('the counts of a held sync', () => {
+	it('a held report lists nobody "To link" yet: no link to the list', async () => {
+		const report = held(['first']).report;
+		await open(held(['first']), { report });
+		// The preview says the same words: look for the link itself.
+		const link = () => document.querySelector('a[href="/(app)/admin/directory"]');
+		expect(link()).toBeNull();
+		await unmountAll();
+		await open(null, { report: { ...report, held: false, heldFor: [] } });
+		expect(link()?.textContent).toContain(m.addon_ldap_conflicts_link({ count: 3 }));
+	});
+});

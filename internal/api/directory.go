@@ -645,7 +645,13 @@ const ssoRefusalToLink = "to_link"
 func (s *Server) ssoRefused(r *http.Request, reason string, err error, id *addon.Identity) {
 	ctx := r.Context()
 	details := map[string]any{"reason": reason}
-	if name := ssoRefusedName(id); name != "" {
+	name := ssoRefusedName(id)
+	if name == "" && id != nil {
+		// The name as the provider gives it (a guest's UPN, which makes no
+		// account name), with the rule of an e-mail below.
+		name = printable(id.Claimed)
+	}
+	if name != "" {
 		details["name"] = name
 	}
 	if err != nil {
@@ -672,11 +678,15 @@ func ssoRefusedName(id *addon.Identity) string {
 	if name, ok := directory.NormalizeName(id.Username); ok {
 		return name
 	}
-	// An e-mail: visible ASCII only. Anything else (invisible fillers,
-	// variation selectors, look-alike letters) could pass for another name.
-	if e := id.Email; e != "" && len(e) <= 128 &&
-		!strings.ContainsFunc(e, func(r rune) bool { return r < 0x21 || r > 0x7e }) {
-		return e
+	return printable(id.Email)
+}
+
+// printable is s when it is at most 128 bytes of visible ASCII, "" otherwise.
+// Anything else (invisible fillers, variation selectors, look-alike
+// letters) could pass for another name in the journal.
+func printable(s string) string {
+	if s != "" && len(s) <= 128 && !strings.ContainsFunc(s, func(r rune) bool { return r < 0x21 || r > 0x7e }) {
+		return s
 	}
 	return ""
 }

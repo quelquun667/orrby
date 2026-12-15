@@ -453,6 +453,12 @@
 								{m.addon_directory_test_failed()}
 							{/if}
 						</p>
+						{#if report.ok && report.guestsSkipped > 0}
+							<!-- Left out as the sync leaves them (includeGuests off): never in the count above. -->
+							<p data-test-guests>
+								{m.addon_entra_first_guests({ count: report.guestsSkipped })}
+							</p>
+						{/if}
 						{#if !report.ok && report.key}
 							<p data-test-problem>
 								{problemText(report.key, {

@@ -109,6 +109,20 @@ export function isAdded(addon: Pick<AdminAddon, 'state'>): boolean {
 	return addon.state === 'added' || addon.state === 'error' || addon.state === 'waiting_tools';
 }
 
+/**
+ * Entra ID is added and not being removed, or being added: once the page is
+ * saved (the adds before the settings), the server takes SSO settings
+ * without an access group nor domains (owner's decision, 2026-12-15).
+ */
+export function entraGate(
+	addons: readonly Pick<AdminAddon, 'id' | 'state'>[],
+	pending: PendingAddons
+): boolean {
+	const choice = pending['entra'];
+	if (choice) return choice.action === 'add';
+	return addons.some((addon) => addon.id === 'entra' && isAdded(addon));
+}
+
 /** An erase is confirmed by typing the component's id, compared exactly (not its translated name). */
 export function confirmMatches(id: AddonId, typed: string): boolean {
 	return typed === id;

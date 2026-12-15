@@ -121,11 +121,13 @@ type DirectoryEvent struct {
 
 // Counts is the report's numbers for a directory.sync_run line: created,
 // updated, disabled, reenabled, missing, conflicts, groups_created,
-// groups_updated, and held (1 or 0).
+// groups_updated, and held (1 or 0). A held sync changed nothing: its
+// line says only that, never what applying it would have done.
 func (r SyncReport) Counts() map[string]int {
 	held := 0
 	if r.Held {
 		held = 1
+		r = SyncReport{}
 	}
 	return map[string]int{"created": r.Created, "updated": r.Updated, "disabled": r.Disabled,
 		"reenabled": r.Reenabled, "missing": r.Missing, "conflicts": r.Conflicts,
@@ -588,6 +590,12 @@ type Identity struct {
 	TenantID string
 	// ObjectID is the token's oid claim, "" when absent or not a string.
 	ObjectID string
+	// Claimed is the name as the provider gives it (the name claim, else
+	// the email claim, verified or not), at most 128 bytes and without a
+	// control character, "" otherwise: only for the journal to say who was
+	// refused when Username and Email say nothing (a guest's UPN). Never
+	// used to find, name or link an account.
+	Claimed string
 }
 
 // The reasons an SSO sign-in is refused, as short codes for the core's

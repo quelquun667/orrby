@@ -273,6 +273,14 @@ func (r *reader) keep(users []GraphUser) error {
 	return nil
 }
 
+// guest tells whether the person id, read already, is a guest of the
+// tenant (userType Guest), as the snapshot tells it.
+func (r *reader) guest(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return strings.EqualFold(r.people[id].UserType, "Guest")
+}
+
 // read is one full read: the administrators group first (it must exist
 // and be closed), then the synced groups, 4 requests at once at most. Any
 // failure fails the whole read: nothing of it is returned. admin is the

@@ -313,7 +313,8 @@ export function changed(
 export function validate(
 	id: DirectoryAddonId,
 	draft: Draft,
-	saved: Record<string, unknown>
+	saved: Record<string, unknown>,
+	directoryGate = false
 ): Record<string, string> {
 	const errors: Record<string, string> = {};
 	for (const field of fieldsOf(id)) {
@@ -352,14 +353,20 @@ export function validate(
 		}
 	}
 	// Closed by default, as the server: a provider lets nobody in without an
-	// access group or accepted domains (addon_sso_settings_open).
-	if (
-		id === 'sso' &&
-		String(draft.issuer).trim() !== '' &&
-		String(draft.clientId).trim() !== '' &&
-		String(draft.accessGroup).trim() === '' &&
-		lines(String(draft.allowedDomains)).length === 0
-	)
+	// access group or accepted domains (addon_sso_settings_open), unless
+	// Entra ID is added or being added: its sync is then the gate (owner's
+	// decision, 2026-12-15).
+	if (id === 'sso' && !directoryGate && openSSO(draft))
 		errors.accessGroup ??= 'addon_sso_settings_open';
 	return errors;
+}
+
+/** SSO settings with a provider but neither an access group nor accepted domains. */
+export function openSSO(draft: Draft): boolean {
+	return (
+		String(draft.issuer ?? '').trim() !== '' &&
+		String(draft.clientId ?? '').trim() !== '' &&
+		String(draft.accessGroup ?? '').trim() === '' &&
+		lines(String(draft.allowedDomains ?? '')).length === 0
+	);
 }

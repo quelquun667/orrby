@@ -21,6 +21,7 @@ const report = (fields: Partial<EntraTestReport>): EntraTestReport => ({
 	key: '',
 	people: 0,
 	peopleAtLeast: false,
+	guestsSkipped: 0,
 	groups: [],
 	warnings: [],
 	...fields
@@ -201,5 +202,35 @@ describe('Test the connection', () => {
 		await run(report({ ok: false, step: 1, key: 'entra_secret_wrong' }));
 		expect(result()).toContain('Le test a échoué.');
 		expect(result()).not.toContain('essai');
+	});
+});
+
+describe('the guests left out by Test', () => {
+	it('says how many guests the count leaves out, as the sync does', async () => {
+		await run(
+			report({
+				ok: true,
+				step: 0,
+				people: 4,
+				guestsSkipped: 1,
+				groups: [{ id: G1, name: 'Orrby Équipe', people: 5 }]
+			})
+		);
+		expect(result()).toContain(m.addon_entra_test_ok({ people: 4, groups: 1 }));
+		expect(document.querySelector('[data-test-guests]')!.textContent).toContain(
+			'1 invité laissé de côté'
+		);
+	});
+
+	it('says nothing of guests when none is left out', async () => {
+		await run(
+			report({
+				ok: true,
+				step: 0,
+				people: 4,
+				groups: [{ id: G1, name: 'Équipe', people: 4 }]
+			})
+		);
+		expect(document.querySelector('[data-test-guests]')).toBeNull();
 	});
 });
