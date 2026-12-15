@@ -26,7 +26,7 @@ function statusOf(demo: EntraDemo) {
 		demo,
 		delay: async () => {},
 		now: () => Date.UTC(2026, 11, 15, 10, 0, 0),
-		admin: () => ({ role: 'admin' }) as User,
+		admin: () => ({ id: 'admin' }) as unknown as User,
 		secretSet: { get: () => true, set: () => {} }
 	}).entraStatus();
 }
