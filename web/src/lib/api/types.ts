@@ -678,6 +678,8 @@ export interface User {
 	username: string;
 	isAdmin: boolean;
 	source: UserSource;
+	/** 1.11.0: present when source is 'ldap'. */
+	directoryKind?: DirectoryKind;
 	disabled: boolean;
 	/** Quota in bytes, or null for no quota. */
 	quotaBytes: number | null;
@@ -747,6 +749,11 @@ export interface DirectoryConflict {
 	id: number;
 	kind: 'user' | 'group';
 	source: 'ldap' | 'oidc';
+	/** 1.11.0: the kind of directory of a directory's row; absent for an SSO row. */
+	directoryKind?: DirectoryKind;
+	/** 1.11.0: an Entra ID guest's row, and the mail its name came from. */
+	guest?: boolean;
+	origin?: string;
 	wantedName: string;
 	/**
 	 * The local account or group that holds the name (or the SID); null once
@@ -759,6 +766,7 @@ export interface DirectoryConflict {
 		isAdmin: boolean;
 		source?: 'local' | 'oidc' | 'ldap';
 		directory?: boolean;
+		directoryKind?: DirectoryKind;
 	} | null;
 	foundAt: string;
 	ignored: boolean;
@@ -879,7 +887,99 @@ export type SsoRefusal =
 	| 'confirm_session'
 	| 'confirm_disabled'
 	| 'confirm_password'
-	| 'confirm_stale_login';
+	| 'confirm_stale_login'
+	/** 1.11.0: a sign-in refused for an Entra ID account (`entra_<directory.EntraLink* code>`). */
+	| 'entra_entra_off'
+	| 'entra_issuer'
+	| 'entra_tenant'
+	| 'entra_no_oid'
+	| 'entra_not_synced'
+	| 'entra_not_entra'
+	| 'entra_disabled'
+	| 'entra_gone'
+	| 'entra_account_linked'
+	| 'entra_oid_mismatch';
+
+/** 1.11.0: the kind of directory of a directory's account or group. */
+export type DirectoryKind = 'ldap' | 'entra';
+
+/** The Microsoft cloud the entra addon talks to. */
+export type EntraCloud = 'global' | 'usgov' | 'usgovdod' | 'china';
+
+/** The entra addon's settings (PUT /admin/addons/entra/settings); the secret is set apart. */
+export interface EntraSettings {
+	cloud: EntraCloud;
+	tenantId: string;
+	clientId: string;
+	secretExpiresOn: string;
+	groups: string[];
+	adminGroup: string;
+	includeGuests: boolean;
+	intervalMinutes: number;
+}
+
+/** Why the entra addon's test or sync failed. */
+export type EntraProblem =
+	| 'entra_tenant_unknown'
+	| 'entra_app_unknown'
+	| 'entra_secret_wrong'
+	| 'entra_secret_expired'
+	| 'entra_no_secret'
+	| 'entra_unreachable'
+	| 'entra_scope_invalid'
+	| 'entra_permission_missing'
+	| 'entra_group_not_found'
+	| 'entra_group_hidden'
+	| 'entra_admin_group_missing'
+	| 'entra_admin_group_open'
+	| 'entra_sso_missing'
+	| 'entra_sso_other_tenant'
+	| 'entra_sso_no_profile'
+	| 'entra_throttled'
+	| 'entra_unavailable'
+	| 'entra_bad_next_link'
+	| 'entra_too_many_pages'
+	| 'entra_page_too_large'
+	| 'entra_bad_answer'
+	| 'entra_too_many_people'
+	| 'entra_timeout';
+
+/** A group found by GET /addons/entra/groups?q=. */
+export interface EntraGroupHit {
+	id: string;
+	name: string;
+	kind: 'security' | 'microsoft365' | 'other';
+}
+
+/** POST /addons/entra/test: the first step that failed (step), or ok. */
+export interface EntraTestReport {
+	ok: boolean;
+	step: 0 | 1 | 2 | 3 | 4;
+	key: EntraProblem | '';
+	group?: { id: string; name: string };
+	permission?: 'User.Read.All' | 'GroupMember.Read.All';
+	issuer?: string;
+	people: number;
+	peopleAtLeast: boolean;
+	groups: { id: string; name: string; people: number }[];
+	warnings: { key: 'entra_group_public'; group: { id: string; name: string } }[];
+}
+
+/** GET /addons/entra/status (administrators). */
+export interface EntraStatus {
+	secretSet: boolean;
+	secretExpiresOn: string;
+	secretExpiry: '' | 'soon' | 'expired';
+	running: boolean;
+	lastSync: string | null;
+	lastError: EntraProblem | '';
+	retryAt?: string;
+	failures: number;
+	report: LdapSyncReport | null;
+	history: LdapSyncRun[];
+	groups: { id: string; name: string; people: number; missing: boolean }[];
+	guestsSkipped: number;
+}
 
 /**
  * GET /api/v1/addons/sso/status (administrators). ready: people can sign in
@@ -954,7 +1054,8 @@ export interface SsoTestReport {
  */
 export interface DirectorySyncReport {
 	held: boolean;
-	heldFor: ('disable' | 'empty' | 'invalid' | 'admins')[];
+	/** 'first' (1.11.0): the first Entra ID sync of a tenant, always shown first; it comes last in the list. */
+	heldFor: ('disable' | 'empty' | 'invalid' | 'admins' | 'first')[];
 	wouldDisable: number;
 	rejected: number;
 	adminsGranted: number;
@@ -982,6 +1083,8 @@ export interface DirectorySyncReport {
 export interface DirectoryHeldSync {
 	heldAt: string;
 	report: DirectorySyncReport;
+	/** 1.11.0: the kind of directory whose sync is held (the server always sends it). */
+	kind?: DirectoryKind;
 }
 
 /**
@@ -2565,6 +2668,8 @@ export interface AddonAccessGroup {
 	id: number;
 	name: string;
 	source: GroupSource;
+	/** 1.11.0: a directory group's kind of directory. */
+	directoryKind?: DirectoryKind;
 	/** A directory group absent at the last sync: kept in the rule, without effect while empty. */
 	directoryMissingSince?: string;
 }
@@ -4359,6 +4464,8 @@ export interface Group {
 	id: number;
 	name: string;
 	source: GroupSource;
+	/** 1.11.0: present when source is 'ldap'. */
+	directoryKind?: DirectoryKind;
 	memberCount: number;
 	quota: QuotaSettings;
 	linkPermission: LinkPermissionSetting;

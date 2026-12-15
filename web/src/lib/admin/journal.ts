@@ -171,9 +171,31 @@ function ssoReason(reason: string, locale: Locale): string {
 			return m.journal_sso_reason_confirm_password({}, o);
 		case 'confirm_stale_login':
 			return m.journal_sso_reason_confirm_stale_login({}, o);
+		case 'entra_disabled':
+			return m.journal_sso_reason_entra_disabled({}, o);
+		case 'entra_gone':
+			return m.journal_sso_reason_entra_gone({}, o);
+		case 'entra_account_linked':
+			return m.journal_sso_reason_entra_account_linked({}, o);
+		case 'entra_not_entra':
+			return m.journal_sso_reason_entra_not_entra({}, o);
+		case 'entra_not_synced':
+			return m.journal_sso_reason_entra_not_synced({}, o);
+		case 'entra_no_oid':
+			return m.journal_sso_reason_entra_no_oid({}, o);
+		case 'entra_oid_mismatch':
+			return m.journal_sso_reason_entra_oid_mismatch({}, o);
 		default:
 			return reason;
 	}
+}
+
+/** The day of the Entra ID client secret's expiry, as the journal says it; anything else as is. */
+function entraDay(day: string, locale: Locale): string {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
+	const at = new Date(day + 'T00:00:00Z');
+	if (Number.isNaN(at.getTime())) return day;
+	return new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(at);
 }
 
 /** Why a folder was locked by the Windows rights import, in the preview's words; an unknown code as is. */
@@ -780,6 +802,25 @@ export function describeEvent(event: AuditEvent, locale: Locale = getLocale()): 
 			return d.reason === 'settings_changed'
 				? m.journal_directory_ldap_secret_moved({}, o)
 				: m.journal_directory_ldap_secret_cleared({ actor }, o);
+		case 'directory.sso_linked_auto':
+			return m.journal_directory_sso_linked_auto({ target }, o);
+		case 'directory.entra_tested':
+			return m.journal_directory_entra_tested({ actor }, o);
+		case 'directory.entra_secret_set':
+			return m.journal_directory_entra_secret_set({ actor }, o);
+		case 'directory.entra_secret_cleared':
+			return m.journal_directory_entra_secret_cleared({ actor }, o);
+		case 'directory.entra_secret_expiring':
+			// target is the day the secret expires (YYYY-MM-DD).
+			return d.reason === 'expired'
+				? m.journal_directory_entra_secret_expired(
+						{ date: entraDay(text(d.target), locale) },
+						o
+					)
+				: m.journal_directory_entra_secret_expiring(
+						{ date: entraDay(text(d.target), locale) },
+						o
+					);
 		case 'directory.password_rule':
 			return m.journal_directory_password_rule({}, o) + change();
 		case 'directory.rights_imported':
