@@ -3885,6 +3885,7 @@
 	"addon_sso_settings_label_invalid": "40 caractères au plus, sans caractère de contrôle.",
 	"addon_sso_settings_domain_invalid": "Un domaine par ligne, par exemple exemple.fr (50 au plus).",
 	"addon_sso_settings_open": "Indiquez un groupe d’accès ou au moins un domaine accepté : sans l’un ou l’autre, personne ne peut se connecter.",
+	"addon_sso_settings_entra_gate": "Sans groupe d’accès ni domaine, seuls les comptes d’Entra ID entrent par la connexion unique.",
 	"addon_sso_issuer_label": "Adresse du fournisseur (émetteur)",
 	"addon_sso_issuer_hint": "Commence par https:// et est exactement celle que donne le fournisseur. Orrby en tire le reste.",
 	"addon_sso_client_id_label": "Identifiant client",

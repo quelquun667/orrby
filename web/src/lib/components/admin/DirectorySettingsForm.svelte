@@ -26,6 +26,7 @@
 		changed,
 		draftOf,
 		fieldsOf,
+		openSSO,
 		readSettings,
 		secretKept,
 		secretKey,
@@ -54,13 +55,15 @@
 		onchange = () => {},
 		refusal = null,
 		generation = 0,
-		disabled = false
+		disabled = false,
+		directoryGate = false
 	}: {
 		addonId: AddonId;
 		onchange?: (change: SettingsChange | null) => void;
 		refusal?: SettingsRefusal | null;
 		generation?: number;
 		disabled?: boolean;
+		directoryGate?: boolean;
 	} = $props();
 
 	const id = $derived(addonId as DirectoryAddonId);
@@ -115,7 +118,7 @@
 		if (saved === null) return;
 		const current = changed(id, draft, saved)
 			? (() => {
-					const found = validate(id, draft, saved);
+					const found = validate(id, draft, saved, directoryGate);
 					const typed = secretOf(id, draft);
 					return {
 						body: Object.keys(found).length > 0 ? null : { ...bodyOf(id, draft) },
@@ -169,7 +172,7 @@
 
 	async function test() {
 		if (saved === null) return;
-		const found = validate(id, draft, saved);
+		const found = validate(id, draft, saved, directoryGate);
 		if (Object.keys(found).length > 0) {
 			errors = found;
 			return;
@@ -357,6 +360,12 @@
 						/>
 					{/if}
 				{/each}
+				{#if id === 'sso' && directoryGate && openSSO(draft)}
+					<!-- Entra ID added: its sync is the gate, the SSO lets nobody else in. -->
+					<p class="text-sm text-muted-foreground" data-entra-gate>
+						{m.addon_sso_settings_entra_gate()}
+					</p>
+				{/if}
 			</fieldset>
 
 			<div class="flex flex-wrap items-center gap-3">

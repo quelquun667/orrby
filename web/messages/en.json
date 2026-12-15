@@ -3831,6 +3831,7 @@
 	"addon_sso_settings_label_invalid": "40 characters at most, without control characters.",
 	"addon_sso_settings_domain_invalid": "One domain per line, for example example.com (50 at most).",
 	"addon_sso_settings_open": "Enter an access group or at least one accepted domain: without either, nobody can sign in.",
+	"addon_sso_settings_entra_gate": "Without an access group or domain, only Entra ID accounts sign in through single sign-on.",
 	"addon_sso_issuer_label": "Provider address (issuer)",
 	"addon_sso_issuer_hint": "Starts with https:// and is exactly the one the provider gives. Orrby reads the rest from it.",
 	"addon_sso_client_id_label": "Client ID",

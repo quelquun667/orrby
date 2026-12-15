@@ -112,6 +112,15 @@ func (a *Addon) Validate(_ context.Context, settings json.RawMessage) error {
 	return err
 }
 
+// ValidateGated is addon.GateValidator: with a directory that syncs the
+// tenant's people added (Entra ID), settings without an access group nor
+// domains are taken; the SSO alone still lets nobody in by them (admit),
+// the sync is the gate (owner's decision, 2026-12-15).
+func (a *Addon) ValidateGated(_ context.Context, settings json.RawMessage, directoryGate bool) error {
+	_, err := parseSettings(settings, strictness{caTime: true, gate: !directoryGate})
+	return err
+}
+
 // NormalizeSettings is addon.SettingsNormalizer: the stored settings read
 // into Settings (defaults applied), written back with every field, so that
 // a field absent from older settings equals its default in the journal of a
@@ -294,6 +303,7 @@ func (a *Addon) HasScope(scope string) bool {
 
 var _ addon.ScopeReporter = (*Addon)(nil)
 var _ addon.SettingsNormalizer = (*Addon)(nil)
+var _ addon.GateValidator = (*Addon)(nil)
 
 // provider returns the running settings, their client and the discovered
 // provider, discovering it again after discoveryTTL. Every failure is

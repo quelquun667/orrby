@@ -79,7 +79,15 @@ func (r *Registry) SaveAddonSettings(ctx context.Context, actor, id string, sett
 	}
 	raw := json.RawMessage(compact.Bytes())
 	log := r.logger.With("addon", id)
-	if err := safe(log, "validate", func() error { return c.Validate(ctx, raw) }); err != nil {
+	validate := func() error { return c.Validate(ctx, raw) }
+	if g, ok := e.addon.(addon.GateValidator); ok {
+		gated, err := r.directoryGate(ctx)
+		if err != nil {
+			return nil, err
+		}
+		validate = func() error { return g.ValidateGated(ctx, raw, gated) }
+	}
+	if err := safe(log, "validate", validate); err != nil {
 		return nil, invalidSettings(err)
 	}
 	if run := e.cur.Load(); run != nil && run.state == api.AddonRunning {
@@ -92,6 +100,26 @@ func (r *Registry) SaveAddonSettings(ctx context.Context, actor, id string, sett
 	}
 	log.Info("addon settings saved", "actor", actor)
 	return raw, nil
+}
+
+// directoryGate tells whether an added addon syncs the people of a tenant
+// (addon.TenantLinker, Entra ID), for addon.GateValidator: the SSO may then
+// be saved without an access group nor domains. Added is enough, running or
+// not: the SSO still lets nobody in by itself (owner's decision,
+// 2026-12-15). r.mu is held, so no add nor removal crosses it.
+func (r *Registry) directoryGate(ctx context.Context) (bool, error) {
+	rows, err := r.q.ListAddedAddons(ctx)
+	if err != nil {
+		return false, fmt.Errorf("addons: list the added addons: %w", err)
+	}
+	for _, row := range rows {
+		if e := r.byID[row.ID]; e != nil {
+			if _, ok := e.addon.(addon.TenantLinker); ok {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // invalidSettings turns the error of Validate into the fields of a 422:

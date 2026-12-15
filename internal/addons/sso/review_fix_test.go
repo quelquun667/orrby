@@ -290,3 +290,25 @@ func TestSSOTestOtherIssuer(t *testing.T) {
 		t.Error("the saved issuer's secret is gone")
 	}
 }
+
+// ValidateGated: without a directory gate, settings with neither an access
+// group nor domains are refused (addon_sso_settings_open); with Entra ID
+// added, taken; the other rules hold either way (owner's decision,
+// 2026-12-15).
+func TestSSOValidateGated(t *testing.T) {
+	a := New()
+	open := json.RawMessage(`{"issuer":"https://id.example","clientId":"orrby"}`)
+	if err := a.ValidateGated(t.Context(), open, false); !hasKey(err, keyOpen) {
+		t.Errorf("no directory: %v", err)
+	}
+	if err := a.Validate(t.Context(), open); !hasKey(err, keyOpen) {
+		t.Errorf("Validate: %v", err)
+	}
+	if err := a.ValidateGated(t.Context(), open, true); err != nil {
+		t.Errorf("with Entra ID: %v", err)
+	}
+	bad := json.RawMessage(`{"issuer":"http://id.example","clientId":"orrby"}`)
+	if err := a.ValidateGated(t.Context(), bad, true); !hasKey(err, keyIssuerHTTPS) {
+		t.Errorf("http issuer with Entra ID: %v", err)
+	}
+}

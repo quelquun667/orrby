@@ -86,6 +86,16 @@ type Configurable interface {
 	Apply(ctx context.Context, settings json.RawMessage) error
 }
 
+// GateValidator is implemented, besides Configurable, by an addon whose
+// settings may leave out the rule that lets people in when a directory
+// that syncs those people is added (a TenantLinker, Entra ID): the sync is
+// then the gate (owner's decision, 2026-12-15). The host calls it instead
+// of Validate to save settings.
+type GateValidator interface {
+	// ValidateGated is Validate, told whether such a directory is added.
+	ValidateGated(ctx context.Context, settings json.RawMessage, directoryGate bool) error
+}
+
 // SettingsNormalizer is implemented, besides Configurable, by an addon that
 // can say what its stored settings mean once read into its own type, with
 // the defaults applied. The journal of a settings save uses it so that a

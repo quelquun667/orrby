@@ -65,6 +65,8 @@ export type AddonSettingsForm = Component<{
 	generation?: number;
 	/** A save is running: the fields cannot change any more. */
 	disabled?: boolean;
+	/** Entra ID is added or being added: the SSO may go without an access group nor domains. */
+	directoryGate?: boolean;
 }>;
 
 /** What the web app brings for one addon. */

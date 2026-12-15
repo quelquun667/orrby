@@ -16,6 +16,7 @@
 		dropAccess,
 		dropSettings,
 		droppedErases,
+		entraGate,
 		emptyPending,
 		invalidSettings,
 		noAccess,
@@ -618,6 +619,7 @@
 											refusal={refusals[addon.id] ?? null}
 											generation={generations[addon.id] ?? 0}
 											disabled={pending.saving}
+											directoryGate={entraGate(list.addons, choices)}
 										/>
 									{/await}
 								{/if}

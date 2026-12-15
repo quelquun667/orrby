@@ -347,3 +347,61 @@ describe('the synchronization panel and the held sync', () => {
 		expect(document.querySelector('[data-failures]')).not.toBeNull();
 	});
 });
+
+describe('the single sign-on form without an access group nor domains', () => {
+	// Stored with a group; the admin empties it: refused alone, taken with
+	// Entra ID added or being added (owner's decision, 2026-12-15).
+	async function openSso(directoryGate: boolean) {
+		changes.length = 0;
+		vi.spyOn(api, 'addonSettings').mockResolvedValue({
+			id: 'sso',
+			settings: {
+				issuer: 'https://login.microsoftonline.test/t/v2.0',
+				clientId: 'orrby',
+				scopes: [],
+				caCert: '',
+				usernameClaim: '',
+				groupsClaim: '',
+				accessGroup: 'orrby-users',
+				allowedDomains: [],
+				label: ''
+			}
+		});
+		vi.spyOn(api.directory, 'ssoStatus').mockResolvedValue({
+			configured: true,
+			secretSet: true,
+			ready: true,
+			open: true,
+			caExpired: false,
+			lastError: null
+		});
+		instance = mount(Form, {
+			target: document.body,
+			props: {
+				addonId: 'sso',
+				directoryGate,
+				onchange: (c: SettingsChange | null) => changes.push(c)
+			}
+		});
+		await settle();
+		typeInto(document.querySelector<HTMLInputElement>('#directory-sso-accessGroup')!, '');
+		await settle();
+	}
+	const info = () => document.querySelector('[data-entra-gate]');
+
+	it('alone: refused, as the server', async () => {
+		await openSso(false);
+		const last = changes.at(-1)!;
+		expect(last.body).toBeNull();
+		expect(last.errors).toMatchObject({ accessGroup: 'addon_sso_settings_open' });
+		expect(info()).toBeNull();
+	});
+
+	it('with Entra ID: sent, and a line says who signs in', async () => {
+		await openSso(true);
+		const last = changes.at(-1)!;
+		expect(last.body).not.toBeNull();
+		expect(last.errors).toEqual({});
+		expect(info()!.textContent).toContain(m.addon_sso_settings_entra_gate());
+	});
+});
