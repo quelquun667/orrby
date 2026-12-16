@@ -355,8 +355,10 @@ func TestTestHasItsOwnTimeout(t *testing.T) {
 	if rep := runTest(t, e, baseSettings(), nil); !rep.OK {
 		t.Fatalf("test: %+v", rep)
 	}
-	if left <= 0 || left > testTimeout {
-		t.Errorf("Test had %v left at its wait; want at most %v", left, testTimeout)
+	// Written out, not testTimeout: a Test gives up after 2 minutes, far
+	// sooner than a sync's syncTimeout (#134).
+	if left <= 0 || left > 2*time.Minute {
+		t.Errorf("Test had %v left at its wait; want at most 2m0s", left)
 	}
 }
 
