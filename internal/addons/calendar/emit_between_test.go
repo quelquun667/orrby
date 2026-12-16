@@ -21,6 +21,9 @@ func TestTextAndETagOfOneRead(t *testing.T) {
 	if _, err := e.put("b.ics", b, addon.SyncPut{}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := e.put("c.ics", files["apple-birthday.ics"], addon.SyncPut{}); err != nil {
+		t.Fatal(err)
+	}
 	changed := bytes.Replace(a, []byte("\r\nSUMMARY:"), []byte("\r\nSUMMARY:Changé "), 1)
 	var newETag string
 	hook := func() {
@@ -31,6 +34,10 @@ func TestTextAndETagOfOneRead(t *testing.T) {
 		}
 		newETag = res.ETag
 		if err := e.a.Delete(t.Context(), alex, "events", "b.ics", nil); err != nil {
+			t.Fatal(err)
+		}
+		// c.ics named otherwise in between, as a move gives it another name.
+		if _, err := e.db.ExecContext(t.Context(), `UPDATE a_calendar_events SET href = 'moved.ics' WHERE href = 'c.ics'`); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -53,6 +60,9 @@ func TestTextAndETagOfOneRead(t *testing.T) {
 	}
 	if len(got) != 1 {
 		t.Errorf("%d items sent, want a.ics alone", len(got))
+	}
+	if _, ok := got["c.ics"]; ok {
+		t.Error("c.ics renamed between the reads is sent under its old name")
 	}
 	if c, ok := got["b.ics"]; ok {
 		t.Errorf("b.ics deleted between the reads is sent: %+v", c.Item.ETag)

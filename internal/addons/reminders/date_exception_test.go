@@ -11,7 +11,7 @@ import (
 // the other lines of the main component, then whole extra components.
 func seriesText(uid, when string, lines, extra string) []byte {
 	return []byte("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//Tasks//EN\r\nBEGIN:VTODO\r\nUID:" + uid +
-		"\r\nDTSTAMP:20261101T080000Z\r\nSUMMARY:Arroser les plantes\r\n" + when + lines + "END:VTODO\r\n" + extra +
+		"\r\nDTSTAMP:20261101T080000Z\r\nSUMMARY:Arroser le jardin\r\n" + when + lines + "END:VTODO\r\n" + extra +
 		"END:VCALENDAR\r\n")
 }
 
@@ -25,7 +25,7 @@ func TestDateOnlyExceptionOnATimedSeries(t *testing.T) {
 		timed = "DTSTART;TZID=Pacific/Auckland:20270104T090000\r\nDUE;TZID=Pacific/Auckland:20270104T090000\r\n"
 		days  = "DTSTART;VALUE=DATE:20270104\r\nDUE;VALUE=DATE:20270104\r\n"
 		done  = "BEGIN:VTODO\r\nUID:%s\r\nDTSTAMP:20261101T080000Z\r\nRECURRENCE-ID;VALUE=DATE:20270104\r\n" +
-			"SUMMARY:Arroser les plantes\r\nSTATUS:COMPLETED\r\nCOMPLETED:20270103T200000Z\r\nEND:VTODO\r\n"
+			"SUMMARY:Arroser le jardin\r\nSTATUS:COMPLETED\r\nCOMPLETED:20270103T200000Z\r\nEND:VTODO\r\n"
 	)
 	for _, c := range []struct {
 		name, when, lines, extra string

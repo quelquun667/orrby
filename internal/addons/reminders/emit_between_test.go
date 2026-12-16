@@ -18,6 +18,7 @@ func TestTextAndETagOfOneRead(t *testing.T) {
 	a := readCorpus(t, "apple-reminder-advanced.ics")
 	e.mustPut(alex, "a.ics", a)
 	e.mustPut(alex, "b.ics", readCorpus(t, "thunderbird-todo-subtask.ics"))
+	e.mustPut(alex, "c.ics", readCorpus(t, "tasksorg-recurring-todo.ics"))
 	var web reminderJSON
 	e.must(alex, http.MethodPost, "/reminders", `{"title":"Pain"}`, http.StatusCreated, &web)
 	var webHref string
@@ -33,6 +34,10 @@ func TestTextAndETagOfOneRead(t *testing.T) {
 			t.Fatal(err)
 		}
 		e.must(alex, http.MethodPatch, "/reminders/"+web.ID, `{"title":"Pain complet"}`, http.StatusOK, nil)
+		// c.ics named otherwise in between, as a move gives it another name.
+		if _, err := e.db.ExecContext(t.Context(), `UPDATE a_reminders_reminders SET href = 'moved.ics' WHERE href = 'c.ics'`); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Cleanup(func() { beforeTexts = nil })
 	changes := func(tok string) (map[string]addon.SyncChange, string) {
@@ -56,6 +61,9 @@ func TestTextAndETagOfOneRead(t *testing.T) {
 	}
 	if len(got) != 2 {
 		t.Errorf("%d items sent, want a.ics and the web's", len(got))
+	}
+	if _, ok := got["c.ics"]; ok {
+		t.Error("c.ics renamed between the reads is sent under its old name")
 	}
 	if _, ok := got["b.ics"]; ok {
 		t.Error("b.ics deleted between the reads is sent")
