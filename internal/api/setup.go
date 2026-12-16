@@ -201,7 +201,7 @@ func (s *Server) touchSetupCode(code string) {
 // setupMu, requests that come together after the hour draw one code only.
 // The limiter on wrong codes is left as it is.
 func (s *Server) renewSetupCode() (code string, expired bool, err error) {
-	// Read before setupMu: runDownload holds restore.mu, then touches the code.
+	// Read before setupMu, which is never held while restore.mu is taken.
 	downloading := s.downloading() != ""
 	s.setupMu.Lock()
 	defer s.setupMu.Unlock()

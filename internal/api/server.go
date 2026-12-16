@@ -362,6 +362,9 @@ type Server struct {
 	// the old versions of a storage kind (tests).
 	testHookMoveJudged func()
 	testHookHistoryCap func(kind string) int64
+	// testHookDownloadSettled, set by tests only, runs when a restore
+	// download is over and restore.mu is released (runDownload).
+	testHookDownloadSettled func()
 	// proxyPeers counts the peers outside ORRBY_TRUSTED_PROXIES that sent
 	// proxy headers (proxy.trusted in the checkup).
 	proxyPeers proxyPeers

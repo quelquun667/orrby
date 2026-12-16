@@ -488,7 +488,17 @@ func (s *Server) runDownload(ctx context.Context, leave func(), d *s3Download, b
 	defer leave()
 	defer close(d.done)
 	err := s.downloadTries(ctx, d, b, obj)
-	defer s.touchSetupCode("") // runs after rs.mu is released: the code's hour starts again
+	// The code's hour starts again here, before rs.mu is taken, while
+	// downloading() still answers: a request between the end of the download
+	// and this call would find the old setupCodeAt and renew the code. No
+	// defer: it would run after rs.mu is released. touchSetupCode takes
+	// setupMu only, so no lock is held in the other order.
+	s.touchSetupCode("")
+	defer func() {
+		if h := s.testHookDownloadSettled; h != nil {
+			h()
+		}
+	}()
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	switch {
