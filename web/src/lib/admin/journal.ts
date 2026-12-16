@@ -598,7 +598,10 @@ export function describeEvent(event: AuditEvent, locale: Locale = getLocale()): 
 				disk_full: () => m.journal_storage_reason_disk_full({}, o),
 				no_space: () => m.journal_storage_reason_no_space({}, o),
 				freeze_timeout: () => m.journal_storage_reason_freeze_timeout({}, o),
-				vault_locked: () => m.journal_storage_reason_vault_locked({}, o)
+				vault_locked: () => m.journal_storage_reason_vault_locked({}, o),
+				erase_failed: () => m.journal_storage_reason_erase_failed({}, o),
+				current_incomplete: () => m.journal_storage_reason_current_incomplete({}, o),
+				old_in_use: () => m.journal_storage_reason_old_in_use({}, o)
 			};
 			const reason = text(d.reason);
 			const why = reason ? m.journal_parens({ text: reasons[reason]?.() ?? reason }, o) : '';
@@ -637,7 +640,10 @@ export function describeEvent(event: AuditEvent, locale: Locale = getLocale()): 
 				case 'storage.old_erased':
 					return m.journal_storage_old_erased({ kind: kind(d.kind) }, o);
 				default:
-					return m.journal_storage_old_forgotten({ actor, kind: kind(d.kind) }, o);
+					return m.journal_storage_old_forgotten(
+						{ actor, kind: kind(d.kind), detail: why },
+						o
+					);
 			}
 		}
 		case 'mount.add':

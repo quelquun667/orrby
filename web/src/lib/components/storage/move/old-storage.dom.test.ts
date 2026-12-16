@@ -88,6 +88,36 @@ describe('forget asks', () => {
 	});
 });
 
+describe('forget after an erase that stopped on a missing file (#125)', () => {
+	it('says again which file is missing, and to copy it back before emptying the old storage', async () => {
+		show({}, move({ state: 'switched', reason: 'current_incomplete', reasonName: 'a.pdf' }));
+		click(button(m.move_old_forget()));
+		await settle();
+		expect(dialogText()).toContain(m.move_old_forget_missing({ name: 'a.pdf' }));
+		expect(dialogText()).toContain('a.pdf');
+		expect(dialogText()).toMatch(/copy it back there before you empty the old storage/);
+		// The usual words are still there.
+		expect(dialogText()).toContain('empty that storage by hand');
+	});
+
+	it('says a file is missing even when no name is known', async () => {
+		show({}, move({ state: 'switched', reason: 'current_incomplete' }));
+		click(button(m.move_old_forget()));
+		await settle();
+		expect(dialogText()).toContain(m.move_old_forget_missing_unnamed());
+	});
+
+	it.each(['erase_failed', 'old_in_use', ''] as const)(
+		'adds nothing for another reason (%j)',
+		async (reason) => {
+			show({}, move({ state: 'switched', reason }));
+			click(button(m.move_old_forget()));
+			await settle();
+			expect(dialogText()).not.toMatch(/copy it back/);
+		}
+	);
+});
+
 describe('remind me', () => {
 	it('is offered only after the 30 days', () => {
 		show();

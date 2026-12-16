@@ -28,6 +28,7 @@ func TestCheckStorageMove(t *testing.T) {
 		ev(StorageMoveSwitched, map[string]any{"from": "local", "to": "s3", "objects": 9, "bytes": 660, "seconds": 61.5, "problems": 0}),
 		ev(StorageOldErased, map[string]any{"kind": "local", "objects": 9}),
 		ev(StorageOldForgotten, map[string]any{"kind": "s3", "objects": 9}),
+		ev(StorageOldForgotten, map[string]any{"kind": "s3", "objects": 9, "reason": "current_incomplete"}),
 	}
 	for _, e := range good {
 		if err := Check(e); err != nil {

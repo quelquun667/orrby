@@ -208,6 +208,18 @@ export function oldReasonText(move: StorageMove | null | undefined): string {
 	}
 }
 
+/**
+ * What the Forget window adds when the erase stopped because a file is missing from the
+ * current storage (#125): emptying the old storage by hand would lose that file. Empty for
+ * any other reason.
+ */
+export function forgetMissingText(move: StorageMove | null | undefined): string {
+	if (move?.reason !== 'current_incomplete') return '';
+	return move.reasonName
+		? m.move_old_forget_missing({ name: move.reasonName })
+		: m.move_old_forget_missing_unnamed();
+}
+
 const REFUSALS: Record<StorageMoveRefusal, () => string> = {
 	storage_unavailable: m.move_refusal_storage_unavailable,
 	vault_locked: m.move_refusal_vault_locked,
