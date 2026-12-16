@@ -183,3 +183,30 @@ func TestDateOnlyExceptionOnAUTCSeries(t *testing.T) {
 		})
 	}
 }
+
+// TestDateOnlyOverrideKeptWhenTickedOnAUTCSeries (#74): ticked in the web,
+// a series written in UTC keeps the occurrence changed on its own
+// (RECURRENCE-ID of VALUE=DATE) of the UTC day it moves to: in Paris, the
+// DATE 20270105 is the occurrence of 00:30 on the 6th.
+func TestDateOnlyOverrideKeptWhenTickedOnAUTCSeries(t *testing.T) {
+	e := newEnv(t)
+	when := "DTSTART:20270104T233000Z\r\nDUE:20270104T233000Z\r\n"
+	e.mustPut(alex, "autre.ics", seriesText("autre@example.com", when, "", ""))
+	if _, err := e.db.ExecContext(t.Context(), `UPDATE a_reminders_lists SET home_tz = 'Europe/Paris'
+		WHERE owner_id = ? AND legacy = 1`, int64(alex)); err != nil {
+		t.Fatal(err)
+	}
+	e.mustPut(alex, "plantes.ics", seriesText("kept-utc@example.com", when, "RRULE:FREQ=DAILY\r\n",
+		"BEGIN:VTODO\r\nUID:kept-utc@example.com\r\nDTSTAMP:20261101T080000Z\r\nRECURRENCE-ID;VALUE=DATE:20270105\r\n"+
+			"SUMMARY:Arroser le balcon\r\nEND:VTODO\r\n"))
+	j := e.jsonOf(alex, "plantes.ics")
+	e.h.Clock = time.Date(2027, 1, 4, 23, 45, 0, 0, time.UTC)
+	var out reminderJSON
+	e.must(alex, http.MethodPatch, "/reminders/"+j.ID, `{"done":true}`, http.StatusOK, &out)
+	if out.DueAt == nil || *out.DueAt != "2027-01-05T23:30:00.000Z" {
+		t.Fatalf("ticked: dueAt %v, want 2027-01-05T23:30:00.000Z", out.DueAt)
+	}
+	if it, _ := e.get(alex, "plantes.ics"); !bytes.Contains(it.Data, []byte("RECURRENCE-ID;VALUE=DATE:20270105")) {
+		t.Errorf("the occurrence changed on its own of the UTC day 5 January is gone:\n%s", it.Data)
+	}
+}

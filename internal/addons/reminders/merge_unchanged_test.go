@@ -230,3 +230,65 @@ func TestMergeZoneRedefinedAloneKeepsTheText(t *testing.T) {
 		t.Errorf("the kept text changed: ETag %q (was %q)\n%s", it.ETag, put.ETag, it.Data)
 	}
 }
+
+// TestMergeWebReminderChanges (#80): a reminder of the web whose zone, time
+// or alarm changes in the file is updated; a date without a time keeps its
+// row.
+func TestMergeWebReminderChanges(t *testing.T) {
+	for _, c := range []struct {
+		name, create, old, new string
+		updated                int
+	}{
+		{"zone of a time", `{"title":"Loyer","due":` + due("2026-11-30", "08:00") + `}`,
+			"TZID=Europe/Paris:20261130T080000", "TZID=America/New_York:20261130T080000", 1},
+		{"time", `{"title":"Loyer","due":` + due("2026-11-30", "08:00") + `}`,
+			"TZID=Europe/Paris:20261130T080000", "TZID=Europe/Paris:20261130T090000", 1},
+		{"alarm added", `{"title":"Loyer","due":` + due("2026-11-30", "08:00") + `}`,
+			"END:VTODO", "BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:x\r\nTRIGGER:-PT5M\r\nEND:VALARM\r\nEND:VTODO", 1},
+		{"x- prop", `{"title":"Loyer","due":` + due("2026-11-30", "08:00") + `}`, "END:VTODO", "X-NOTE:oui\r\nEND:VTODO", 1},
+		{"date only, nothing", `{"title":"Grenier","due":{"date":"2026-12-05","time":null,"tz":"America/New_York"}}`,
+			"", "", 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newImportEnv(t)
+			e.create(alex, c.create)
+			before := e.snapshot(alex)
+			body := e.exportICS(alex)
+			changed := body
+			if c.old != "" {
+				if changed = strings.ReplaceAll(body, c.old, c.new); changed == body {
+					t.Fatalf("%q not in\n%s", c.old, body)
+				}
+			}
+			res := e.importICS(alex, "merge", changed)
+			moved := 0
+			for uid, b := range e.snapshot(alex) {
+				if before[uid].revision != b.revision {
+					moved++
+				}
+			}
+			if res.Updated != c.updated || moved != c.updated {
+				t.Errorf("updated %d, revisions moved %d, want %d\n%s", res.Updated, moved, c.updated, changed)
+			}
+		})
+	}
+}
+
+// TestMergeChangeOfTheSameLength (#80): a device's to-do changed in the
+// file by a line of the same length is updated: the texts are compared,
+// not their lengths.
+func TestMergeChangeOfTheSameLength(t *testing.T) {
+	e := newImportEnv(t)
+	put := e.mustPut(alex, "jardin.ics", seriesText("same-length@example.com", "DUE:20270104T090000\r\n", "X-NOTE:oui\r\n", ""))
+	body := e.exportICS(alex)
+	changed := strings.Replace(body, "X-NOTE:oui", "X-NOTE:non", 1)
+	if changed == body {
+		t.Fatalf("X-NOTE not in the export:\n%s", body)
+	}
+	if res := e.importICS(alex, "merge", changed); res.Updated != 1 {
+		t.Errorf("merge = %+v, want updated 1", res)
+	}
+	if it, _ := e.get(alex, "jardin.ics"); it.ETag == put.ETag || !bytes.Contains(it.Data, []byte("X-NOTE:non")) {
+		t.Errorf("not written: ETag %q (was %q)\n%s", it.ETag, put.ETag, it.Data)
+	}
+}
