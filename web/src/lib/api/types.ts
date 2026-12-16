@@ -5561,7 +5561,7 @@ export interface AdminOverview {
  *                                              503 busy past 1 zip per link or 2 for all
  *                                              links; 429 past 10 per address in 15 minutes)
  *  GET    /public/{token}/thumbnail?node=&size= publicThumbnailUrl (a link; never counts)
- *  GET    /nodes/{id}/related?path= relatedUrl (1.5.0; a file next to a .gltf, 404 otherwise)
+ *  GET    /nodes/{id}/related?path= relatedUrl (1.5.0; a file next to a .gltf, or, for an .obj, only a .mtl of its own folder of 1 MiB at most, 404 otherwise)
  *  GET    /public/{token}/related?node=&path= publicRelatedUrl (1.5.0; inside the link; never counts)
  *  GET    /public/{token}/content?node=&as= publicContentUrl (a link; the rules of
  *                                              /nodes/{id}/content; counts as the download
@@ -5671,8 +5671,9 @@ export interface Api {
 	/** Phase 4: the link of a file's content to show in the page (GET, Range supported). */
 	contentUrl(id: string, as?: ContentAs): string;
 	/**
-	 * 1.5.0: the link of a file next to a .gltf (GET /nodes/{id}/related?path=): a
-	 * relative path of 1 to 4 segments from the folder of `id`; 404 for anything
+	 * 1.5.0: the link of a file next to a .gltf, or of the .mtl next to an .obj (GET /nodes/{id}/related?path=): a
+	 * relative path of 1 to 4 segments from the folder of `id` (for an .obj: one name ending in .mtl, in any case, in
+	 * its own folder, 1 MiB at most); 404 for anything
 	 * the person cannot see, as for a path that does not exist.
 	 */
 	relatedUrl(id: string, path: string): string;

@@ -95,7 +95,7 @@ func (a *Addon) getGroups(w http.ResponseWriter, r *http.Request, h addon.Host) 
 func (a *Addon) searchGroups(ctx context.Context, h addon.Host, s Settings, secret, q string) ([]GroupHit, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	r, err := a.session(h, s, secret)
+	r, err := a.session(h, s, secret, true)
 	if err != nil {
 		return nil, err
 	}

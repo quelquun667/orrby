@@ -134,9 +134,9 @@ func (a *Addon) test(ctx context.Context, h addon.Host, s Settings, secret strin
 	if secret == "" {
 		return stop(1, fail(keyNoSecret))
 	}
-	ctx, cancel := context.WithTimeout(ctx, syncTimeout)
+	ctx, cancel := context.WithTimeout(ctx, testTimeout)
 	defer cancel()
-	r, err := a.session(h, s, secret)
+	r, err := a.session(h, s, secret, true)
 	if err != nil {
 		return stop(1, err)
 	}

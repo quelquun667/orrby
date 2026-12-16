@@ -193,12 +193,15 @@ func (s *Server) touchSetupCode(code string) {
 // was printed, then when a request last sent it) is replaced first: a new
 // one is drawn and printed like the first, and expired is true. It does not
 // expire while a restore download from a bucket runs: the wizard may wait
-// for it for hours, and the hour starts again when it ends. Nothing is drawn
+// for it for hours. Then the code is returned as it is, and setupCodeAt is
+// not touched, whatever the request sent: the hour starts again when the
+// download ends (runDownload), and with each right code (requireSetupCode),
+// never with a wrong one or with none. Nothing is drawn
 // while nobody asks, so an idle instance does not fill its log; under
 // setupMu, requests that come together after the hour draw one code only.
 // The limiter on wrong codes is left as it is.
 func (s *Server) renewSetupCode() (code string, expired bool, err error) {
-	// Read before setupMu: runDownload holds restore.mu, then touches the code.
+	// Read before setupMu, which is never held while restore.mu is taken.
 	downloading := s.downloading() != ""
 	s.setupMu.Lock()
 	defer s.setupMu.Unlock()
@@ -206,7 +209,6 @@ func (s *Server) renewSetupCode() (code string, expired bool, err error) {
 		return "", false, nil
 	}
 	if downloading {
-		s.setupCodeAt = s.now()
 		return s.setupCode, false, nil
 	}
 	if !auth.SetupCodeExpired(s.setupCodeAt, s.now()) {
@@ -240,8 +242,10 @@ func (s *Server) typedExpiredSetupCode(typed string) bool {
 // a flood of wrong codes from elsewhere cannot push it out.
 //
 // A code that nobody has used for an hour or more (a right code sent starts
-// the hour again) is replaced by the first request that passes the limiter, right code or not (renewSetupCode), and that request,
-// like any later one with the replaced code, gets 403 setup_code_expired.
+// the hour again) is replaced by the first request that passes the limiter,
+// right code or not, never while a restore download runs (renewSetupCode), and
+// that request, like any later one with the replaced code, gets 403
+// setup_code_expired.
 // The replaced code gives its count back like a right one; any other code
 // stays counted as wrong.
 //

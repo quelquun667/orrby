@@ -160,7 +160,18 @@
 					);
 					if (lost) return;
 					if ('error' in answer) return fail(answer.error);
-					shown = current.showMesh(answer.positions, answer.indices);
+					// The colours of an OBJ, from the .mtl next to it (#56): none when there is no file to read.
+					let paint;
+					if (kind === 'obj' && answer.materials?.length && relatedUrl) {
+						const colours = await module.loadMtlColours(
+							answer.mtllib ?? null,
+							relatedUrl,
+							controller.signal
+						);
+						if (controller.signal.aborted || lost) return;
+						paint = module.paintOf(answer.materials, colours);
+					}
+					shown = current.showMesh(answer.positions, answer.indices, paint);
 				}
 				if (controller.signal.aborted || lost) return;
 				sizeLine = model_size(

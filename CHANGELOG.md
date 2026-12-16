@@ -10,6 +10,24 @@ published.
 
 ## [Unreleased]
 
+Fixes for the calendar and reminder sync, Entra ID, the setup code and the forms, and the colours of OBJ files in the 3D preview. No migration: the schema stays at 43.
+
+### Changed
+
+- The 3D preview shows the colours of an OBJ, read from the `.mtl` file named by its `mtllib` line, in the same folder. Without an answer within 5 seconds, the model shows in its neutral colour. Thumbnails stay neutral.
+- The route that reads the files next to a 3D model gives an OBJ only a `.mtl` of its own folder, 1 MiB at most. A glTF keeps reading the files it names.
+- The leave-without-saving window and the phone navigation drawer are fetched after the first paint: about 2.8 KiB less JavaScript on the first screen.
+
+### Fixed
+
+- A phone or computer syncing over CalDAV could get the new text of an event or reminder with its old ETag when it changed during the sync, and then show a conflict that was not one.
+- A repeating event or reminder now skips the day a phone or computer excluded with a date-only exception (`EXDATE` or `RECURRENCE-ID` without a time), also when the series is written in UTC.
+- Importing an export of your events or reminders again with Merge no longer rewrites the ones a phone or computer wrote: nothing counts as updated, and synced devices do not download them again.
+- Test and the group search of the Entra ID component answer "Microsoft Entra ID does not answer" after about a second instead of 31 when Microsoft cannot be reached, and at once when Microsoft asks to wait more than 5 seconds. Syncs keep their six tries.
+- During a restore downloaded from a bucket, a wrong setup code, or none, no longer starts the code's hour again.
+- After Back or Forward in the browser, "Leave without saving" and "Save and leave" now go back or forward by that step, instead of adding a page to the history. This covers the forms and the Share window of a calendar or a list.
+- "Forget the old storage" says again which file is missing from the current storage when the erase stopped on it, and the Journal keeps the reason of the last refusal. Its window names the old storage and separates the thousands of the file count.
+
 ## [1.11.0] - 2026-12-16
 
 Sync the people and groups of Microsoft Entra ID, for an organization without an Active Directory; people sign in through single sign-on. Not tried on a real Entra tenant. This version migrates: the schema goes from 42 to 43, after a copy of the database, and going back to 1.10.0 needs that copy ([Upgrade from 1.10.0](docs/upgrade.md#from-1100-to-1110)).

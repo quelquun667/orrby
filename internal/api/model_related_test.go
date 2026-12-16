@@ -334,3 +334,96 @@ func TestNodeRelatedHiddenFolderInherited(t *testing.T) {
 	f.cutInheritance("tex")
 	check(http.StatusNotFound)
 }
+
+// An OBJ reads the .mtl file next to it through the same route as a glTF
+// reads its buffers (#56): the same rights, the same answer for a refusal.
+// A file that is not a glTF or an OBJ still has no files next to it.
+func TestNodeRelatedObjMtl(t *testing.T) {
+	f := newFilesTest(t)
+	addModel(f)
+	f.addFile("o", f.alexSpace, "m", "cube.obj", "v 0 0 0")
+	f.exec(`UPDATE nodes SET mime = ? WHERE id = 'o'`, preview.OBJ)
+	f.addFile("mtl", f.alexSpace, "m", "cube.mtl", "newmtl red\nKd 1 0 0\n")
+	c := withCookie(f.alexC)
+
+	rec := f.do(http.MethodGet, relatedPathOf("o", "cube.mtl"), nil, c)
+	wantStatus(t, rec, http.StatusOK)
+	if rec.Body.String() != "newmtl red\nKd 1 0 0\n" {
+		t.Errorf("the .mtl: %q", rec.Body.String())
+	}
+	wantError(t, f.do(http.MethodGet, relatedPathOf("o", "nope.mtl"), nil, c), http.StatusNotFound, "not_found")
+	wantError(t, f.do(http.MethodGet, relatedPathOf("o", "../cube.mtl"), nil, c), http.StatusNotFound, "not_found")
+	// Someone else's OBJ: not found, as /content.
+	wantError(t, f.do(http.MethodGet, relatedPathOf("o", "cube.mtl"), nil, withCookie(f.adminC)), http.StatusNotFound, "not_found")
+	// In the trash.
+	f.exec(`UPDATE nodes SET deleted_at = 1 WHERE id = 'mtl'`)
+	wantError(t, f.do(http.MethodGet, relatedPathOf("o", "cube.mtl"), nil, c), http.StatusNotFound, "not_found")
+}
+
+// addObjFiles puts next to the OBJ "o" of the folder m what an OBJ may not
+// read through the route: a file of another kind, a .mtl in a sub-folder, a
+// .mtl of 1 MiB (allowed) and one a byte longer (refused), one in capitals, and
+// a folder named like a .mtl.
+func addObjFiles(f *filesTest) {
+	f.t.Helper()
+	addModel(f)
+	f.addFile("o", f.alexSpace, "m", "cube.obj", "v 0 0 0")
+	f.exec(`UPDATE nodes SET mime = ? WHERE id = 'o'`, preview.OBJ)
+	f.addFile("mtl", f.alexSpace, "m", "cube.mtl", "newmtl red\nKd 1 0 0\n")
+	f.addFile("caps", f.alexSpace, "m", "CAPS.MTL", "newmtl blue\nKd 0 0 1\n")
+	f.addFile("txt", f.alexSpace, "m", "secret.txt", "SECRET")
+	f.addFile("pdf", f.alexSpace, "m", "notes.pdf", "%PDF")
+	f.addNode("sub", f.alexSpace, "m", "sub", true)
+	f.addFile("submtl", f.alexSpace, "sub", "cube.mtl", "newmtl deep\nKd 0 1 0\n")
+	// A folder whose name ends in .mtl is not a .mtl: nothing in it is read.
+	f.addNode("dirmtl", f.alexSpace, "m", "dir.mtl", true)
+	f.addFile("inner", f.alexSpace, "dirmtl", "inner.mtl", "newmtl inner\nKd 0 1 1\n")
+	f.addFile("edge", f.alexSpace, "m", "edge.mtl", strings.Repeat("#", relatedMtlMaxBytes))
+	f.addFile("big", f.alexSpace, "m", "big.mtl", strings.Repeat("#", relatedMtlMaxBytes+1))
+}
+
+// An OBJ reads one thing through the route: a .mtl of its own folder, 1 MiB at
+// most. The other files of the folder and of the folders below answer as a
+// file that does not exist (the glTF keeps the wider rule: TestNodeRelated).
+func TestNodeRelatedObjOnlyMtl(t *testing.T) {
+	f := newFilesTest(t)
+	addObjFiles(f)
+	c := withCookie(f.alexC)
+	for _, p := range []string{"cube.mtl", "CAPS.MTL", "edge.mtl"} {
+		wantStatus(t, f.do(http.MethodGet, relatedPathOf("o", p), nil, c), http.StatusOK)
+	}
+	missing := f.do(http.MethodGet, relatedPathOf("o", "nope.mtl"), nil, c)
+	missingBody := missing.Body.String()
+	wantError(t, missing, http.StatusNotFound, "not_found")
+	for _, p := range []string{"secret.txt", "notes.pdf", "model.bin", "sub/cube.mtl", "dir.mtl/inner.mtl", "dir.mtl", "../x.mtl", "textures/wood.png", "big.mtl", "sub"} {
+		rec := f.do(http.MethodGet, relatedPathOf("o", p), nil, c)
+		if rec.Code != http.StatusNotFound || rec.Body.String() != missingBody {
+			t.Errorf("path %q: %d %s, want the answer of a missing file", p, rec.Code, rec.Body.String())
+		}
+	}
+	// A glTF in the same folder still reads the files next to it.
+	wantStatus(t, f.do(http.MethodGet, relatedPathOf("g", "secret.txt"), nil, c), http.StatusOK)
+	wantStatus(t, f.do(http.MethodGet, relatedPathOf("g", "sub/cube.mtl"), nil, c), http.StatusOK)
+}
+
+// The same rule for a visitor of a share link, who holds the OBJ's ticket.
+func TestPublicRelatedObjOnlyMtl(t *testing.T) {
+	f := newFilesTest(t, withVault(t))
+	addObjFiles(f)
+	rel := func(token, path string, opts ...reqOpt) *httptest.ResponseRecorder {
+		return f.pub(http.MethodGet, token, "/related?node=o&path="+url.QueryEscape(path), nil, opts...)
+	}
+	l := f.newLink(f.alexC, map[string]any{"kind": "share", "nodeId": "m"})
+	rec := f.pub(http.MethodGet, l.token, "/content?node=o", nil)
+	wantStatus(t, rec, http.StatusOK)
+	ticket := withCookie(ticketOf(t, rec))
+	for _, p := range []string{"cube.mtl", "CAPS.MTL", "edge.mtl"} {
+		wantStatus(t, rel(l.token, p, ticket), http.StatusOK)
+	}
+	for _, p := range []string{"secret.txt", "notes.pdf", "model.bin", "sub/cube.mtl", "dir.mtl/inner.mtl", "dir.mtl", "../x.mtl", "textures/wood.png", "big.mtl", "nope.mtl"} {
+		wantError(t, rel(l.token, p, ticket), http.StatusNotFound, "link_unavailable")
+	}
+	if n := f.downloadsOf(l.Link.ID); n != 1 {
+		t.Errorf("downloads = %d, want 1 (the OBJ's /content only)", n)
+	}
+}

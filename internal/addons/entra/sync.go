@@ -184,8 +184,10 @@ func (a *Addon) RecordAppliedSync(at time.Time, rep addon.SyncReport) {
 }
 
 // session is what one sync or one test talks to Graph with: a client of its
-// own and a token source, made for it and dropped after.
-func (a *Addon) session(h addon.Host, s Settings, secret string) (*reader, error) {
+// own and a token source, made for it and dropped after. A sync tries a
+// request up to MaxTries times; interactive (Test, the search of groups)
+// gives up sooner, as an administrator waits for the answer.
+func (a *Addon) session(h addon.Host, s Settings, secret string, interactive bool) (*reader, error) {
 	ep, roots, ok := a.resolve(s.Cloud)
 	if !ok {
 		return nil, fail(keyNotConfigured)
@@ -193,10 +195,17 @@ func (a *Addon) session(h addon.Host, s Settings, secret string) (*reader, error
 	client := newClient(roots)
 	tok := newTokenSource(ep, s.TenantID, s.ClientID, secret, client, a.wait, h.Now)
 	r := newReader(ep, client, tok, a.wait, h.Now)
-	r.onRetry = func(at time.Time) {
-		a.mu.Lock()
-		a.status.RetryAt = &at
-		a.mu.Unlock()
+	if interactive {
+		tok.retry, r.retry = interactiveRetry, interactiveRetry
+	}
+	if !interactive {
+		// RetryAt is the next try of the running sync: Test and the search
+		// of groups must not write it.
+		r.onRetry = func(at time.Time) {
+			a.mu.Lock()
+			a.status.RetryAt = &at
+			a.mu.Unlock()
+		}
 	}
 	return r, nil
 }
@@ -218,7 +227,7 @@ func (a *Addon) sync(ctx context.Context, h addon.Host, s Settings) (addon.SyncR
 	}
 	ctx, cancel := context.WithTimeout(ctx, syncTimeout)
 	defer cancel()
-	r, err := a.session(h, s, secret)
+	r, err := a.session(h, s, secret, false)
 	if err != nil {
 		return addon.SyncReport{}, nil, nil, 0, err
 	}

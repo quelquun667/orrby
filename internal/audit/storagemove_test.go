@@ -28,6 +28,7 @@ func TestCheckStorageMove(t *testing.T) {
 		ev(StorageMoveSwitched, map[string]any{"from": "local", "to": "s3", "objects": 9, "bytes": 660, "seconds": 61.5, "problems": 0}),
 		ev(StorageOldErased, map[string]any{"kind": "local", "objects": 9}),
 		ev(StorageOldForgotten, map[string]any{"kind": "s3", "objects": 9}),
+		ev(StorageOldForgotten, map[string]any{"kind": "s3", "objects": 9, "reason": "current_incomplete"}),
 	}
 	for _, e := range good {
 		if err := Check(e); err != nil {
@@ -53,6 +54,11 @@ func TestCheckStorageMove(t *testing.T) {
 		{ev(StorageOldErased, map[string]any{"kind": "s3", "bucket": "old"}), ErrDetailKey},
 		{ev(StorageOldForgotten, map[string]any{"kind": "s3", "objects": 2, "key": key}), ErrDetailKey},
 		{ev(StorageOldForgotten, map[string]any{"kind": true}), ErrDetailValue},
+		// The reason is a known word, never a file's name (#125).
+		{ev(StorageOldForgotten, map[string]any{"kind": "s3", "objects": 1, "reason": "Rapport annuel.pdf"}), ErrDetailValue},
+		{ev(StorageOldForgotten, map[string]any{"kind": "s3", "objects": 1, "reason": ""}), ErrDetailValue},
+		{ev(StorageMovePaused, map[string]any{"reason": "no such reason"}), ErrDetailValue},
+		{ev(StorageMoveFailed, map[string]any{"reason": "Vacances 2025.mov"}), ErrDetailValue},
 	}
 	for _, c := range bad {
 		if err := Check(c.e); !errors.Is(err, c.want) {

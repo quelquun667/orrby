@@ -1,10 +1,9 @@
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
-	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
-	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import Deferred from '#lib/components/app/Deferred.svelte';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import * as m from '#lib/paraglide/messages.js';
-	import { leaveDecision, shouldWarnOnUnload } from './guard.ts';
+	import { goOnTo, heldBack, leaveDecision, shouldWarnOnUnload, type HeldBack } from './guard.ts';
 	import { pending } from './pending.svelte.ts';
 
 	/*
@@ -15,9 +14,13 @@
 	 * way (`pending.askBeforeLeaving`), before the session ends. Closing or reloading the
 	 * tab is the browser's own warning (`beforeunload`), only while something
 	 * is pending. Focus starts on "Stay", the choice that loses nothing.
+	 * The window itself (LeaveDialog) is fetched once the page is drawn, like the
+	 * other dialogs (see Deferred), and at once when a navigation is held back
+	 * before it is there; the guard stays here because it has to be in place from
+	 * the first navigation. A back button goes on by the same step in the history
+	 * (see goOnTo), as the sharing window does.
 	 */
-	let destination = $state<URL | null>(null);
-	let stayButton = $state<HTMLButtonElement | null>(null);
+	let destination = $state<HeldBack | null>(null);
 
 	const open = $derived(destination !== null || pending.waiting !== null);
 
@@ -32,7 +35,7 @@
 		});
 		if (decision === 'allow') return;
 		navigation.cancel();
-		if (to) destination = to;
+		destination = heldBack(navigation);
 	});
 
 	$effect(() => {
@@ -55,8 +58,12 @@
 		pending.leaving = true;
 		try {
 			if (action) await action();
-			// eslint-disable-next-line svelte/no-navigation-without-resolve -- the URL comes from a resolved navigation
-			else if (target) await goto(target);
+			else
+				await goOnTo(target, {
+					history: (delta) => history.go(delta),
+					// eslint-disable-next-line svelte/no-navigation-without-resolve -- the URL comes from a resolved navigation
+					goto: (url) => goto(url)
+				});
 		} finally {
 			pending.leaving = false;
 		}
@@ -80,35 +87,21 @@
 		void goOn();
 	}
 
-	function focusStay(event: Event) {
-		event.preventDefault();
-		stayButton?.focus();
+	/**
+	 * The window's code could not be fetched while a way out is held back. The
+	 * person must not be stuck on the page: the browser's own question stands in
+	 * for the window, with the same title. OK leaves without saving, Cancel stays.
+	 */
+	function windowMissing() {
+		if (!open) return;
+		if (window.confirm(m.leave_title())) leaveWithoutSaving();
+		else stay();
 	}
 </script>
 
-<Dialog.Root
-	{open}
-	onOpenChange={(next) => {
-		if (!next && !pending.saving) stay();
-	}}
->
-	<Dialog.Content onOpenAutoFocus={focusStay} showCloseButton={false}>
-		<Dialog.Header>
-			<Dialog.Title>{m.leave_title()}</Dialog.Title>
-			<Dialog.Description>{m.leave_text()}</Dialog.Description>
-		</Dialog.Header>
-		<Dialog.Footer class="sm:flex-wrap">
-			<Dialog.Close
-				bind:ref={stayButton}
-				disabled={pending.saving}
-				class={buttonVariants({ variant: 'ghost' })}
-			>
-				{m.leave_stay()}
-			</Dialog.Close>
-			<Button variant="secondary" disabled={pending.saving} onclick={leaveWithoutSaving}>
-				{m.leave_discard()}
-			</Button>
-			<Button loading={pending.saving} onclick={saveAndLeave}>{m.leave_save()}</Button>
-		</Dialog.Footer>
-	</Dialog.Content>
-</Dialog.Root>
+<Deferred
+	load={() => import('./LeaveDialog.svelte')}
+	now={open}
+	onfail={windowMissing}
+	props={{ open, onstay: stay, ondiscard: leaveWithoutSaving, onsave: saveAndLeave }}
+/>

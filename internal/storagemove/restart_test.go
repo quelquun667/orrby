@@ -124,6 +124,37 @@ func TestMoveForgetOldClearsReason(t *testing.T) {
 	}
 }
 
+// TestMoveForgetOldJournalReason: the journal line of « Forget » keeps the
+// reason of the last refusal, the one the close clears from the move (#125);
+// without a refusal it has none.
+func TestMoveForgetOldJournalReason(t *testing.T) {
+	t.Run("after a refusal", func(t *testing.T) {
+		v, m := restartedEnv(t, "tok-another")
+		if m = eraseNow(v, m); m.Reason != "old_in_use" {
+			t.Fatalf("reason %q; want old_in_use", m.Reason)
+		}
+		if _, err := v.e.ForgetOld(v.ctx, 1); err != nil {
+			t.Fatal(err)
+		}
+		got := v.h.forgotten()
+		if got["reason"] != "old_in_use" || got["kind"] == nil || got["objects"] == nil {
+			t.Fatalf("details %v; want kind, objects and reason old_in_use", got)
+		}
+		if v.move().Reason != "" {
+			t.Fatal("the move kept its reason after the forget")
+		}
+	})
+	t.Run("without a refusal", func(t *testing.T) {
+		v, _ := restartedEnv(t, "tok-another")
+		if _, err := v.e.ForgetOld(v.ctx, 1); err != nil {
+			t.Fatal(err)
+		}
+		if _, has := v.h.forgotten()["reason"]; has {
+			t.Fatalf("details %v; want no reason", v.h.forgotten())
+		}
+	})
+}
+
 // TestOurMarker: the token of the switch or the current one, nothing else;
 // an empty token of the switch matches nothing.
 func TestOurMarker(t *testing.T) {

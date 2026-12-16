@@ -223,7 +223,8 @@ const (
 	// reason, and key, the object's key alone (never a file's name).
 	// StorageMoveSwitched: from, to, objects, bytes, seconds, problems
 	// (approved). StorageOldErased and StorageOldForgotten: kind (the old
-	// storage's) and objects (erased, or left on it).
+	// storage's) and objects (erased, or left on it); StorageOldForgotten also
+	// reason, the refusal of the last erase when there was one (#125).
 	StorageMoveStarted          Action = "storage.move_started"
 	StorageMovePaused           Action = "storage.move_paused"
 	StorageMoveResumed          Action = "storage.move_resumed"
@@ -428,8 +429,15 @@ var storageMoveDetails = map[Action][]string{
 	StorageMoveFailed:           {"reason", "key"},
 	StorageMoveSwitched:         {"from", "to", "objects", "bytes", "seconds", "problems"},
 	StorageOldErased:            {"kind", "objects"},
-	StorageOldForgotten:         {"kind", "objects"},
+	StorageOldForgotten:         {"kind", "objects", "reason"},
 }
+
+// StorageReasons are the only values of the detail "reason" of the actions of
+// the move of the storage: a word of the move's own list (storagemove.Reasons,
+// which a test compares), never a free text, so a file's name cannot get in
+// through it (#125).
+var StorageReasons = []string{"admin", "outage", "disk_full", "no_space", "freeze_timeout", "vault_locked",
+	"target_refused", "target_mismatch", "source_refused", "erase_failed", "current_incomplete", "old_in_use"}
 
 // objectKeyPattern is a key of the managed storage (storage.ValidKey): a
 // UUID, or thumbs/ and a UUID. A failure names its object by it, never by
@@ -456,8 +464,10 @@ func checkStorageMove(a Action, details map[string]any) error {
 			good = isString && (s == "admin" || s == "command")
 		case "key":
 			good = isString && objectKeyPattern.MatchString(s)
-		case "toBucket", "reason":
+		case "toBucket":
 			good = isString
+		case "reason":
+			good = isString && slices.Contains(StorageReasons, s)
 		default: // counts
 			switch v.(type) {
 			case int, int64, float64:

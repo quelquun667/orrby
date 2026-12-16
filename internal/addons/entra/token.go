@@ -116,6 +116,7 @@ func tokenProblem(status int, errorCode, description string) *problemErr {
 type tokenSource struct {
 	cfg    clientcredentials.Config
 	client *http.Client
+	retry  retryPolicy // syncRetry, or interactiveRetry for Test and the search
 	wait   func(ctx context.Context, d time.Duration) error
 	now    func() time.Time
 
@@ -134,7 +135,7 @@ func newTokenSource(ep Endpoints, tenant, clientID, secret string, client *http.
 			Scopes:       []string{ep.Scope},
 			AuthStyle:    oauth2.AuthStyleInParams,
 		},
-		client: client, wait: wait, now: now,
+		client: client, retry: syncRetry, wait: wait, now: now,
 	}
 }
 
@@ -169,7 +170,7 @@ func (t *tokenSource) token(ctx context.Context) (string, error) {
 				status, header = re.Response.StatusCode, re.Response.Header.Get("Retry-After")
 			}
 		}
-		wait, again := RetryAfter(status, header, try, t.now())
+		wait, again := retryAfterWith(t.retry, status, header, try, t.now())
 		if !again {
 			if re == nil {
 				return "", fail(keyUnreachable)

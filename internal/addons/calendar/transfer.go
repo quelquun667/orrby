@@ -406,7 +406,7 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, c cal, file *imp
 			return nil, err
 		}
 		if prev != nil {
-			if text != nil && bytes.Equal(text, it.body) {
+			if text != nil && (bytes.Equal(text, it.body) || sameText(ctx, text, it.res)) {
 				res.Unchanged++
 				continue
 			}
@@ -450,6 +450,42 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, c cal, file *imp
 		return nil, err
 	}
 	return res, nil
+}
+
+// sameText reports a VEVENT of an import that is the one the kept text
+// holds (#80): the same VEVENTs (the main one and the occurrences changed),
+// line for line. Only what lies around them may differ: the calendar's own
+// lines (an export writes Orrby's PRODID, not the device's) and the
+// VTIMEZONEs an export writes once for the whole file. The kept text then
+// stays as the device wrote it, and its ETag with it: the export of "All
+// my data" merged again writes nothing, and loses nothing. A VTIMEZONE
+// changed alone is no change either, on purpose: the export writes one
+// VTIMEZONE per TZID for the whole file, so of two events whose devices name
+// the same zone (Outlook's "Customized Time Zone") with two definitions,
+// one would be rewritten with the other's; the kept text keeps the
+// definition its device sent.
+func sameText(ctx context.Context, kept []byte, in *calobj.Resource) bool {
+	was, err := calobj.Parse(ctx, kept, string(addon.SyncEvents))
+	if err != nil {
+		return false
+	}
+	a := componentsOf(was)
+	return a != nil && bytes.Equal(a, componentsOf(in))
+}
+
+// componentsOf is the VEVENT of res and its occurrences changed, encoded in
+// their order; nil when one does not encode.
+func componentsOf(res *calobj.Resource) []byte {
+	if res.Master == nil {
+		return nil
+	}
+	var b bytes.Buffer
+	for _, c := range append([]*ical.Component{res.Master}, res.Overrides...) {
+		if err := ical.Encode(&b, c); err != nil {
+			return nil
+		}
+	}
+	return b.Bytes()
 }
 
 // byText gives an event the file wrote without a UID the UID of owner's

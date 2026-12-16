@@ -81,6 +81,8 @@ If you change the cloud, the tenant or the application, the saved secret is eras
 
 A warning does not stop the test: a **synced** group that is a public Microsoft 365 group. "The group Finance is public: anyone in the tenant can join it and get an account." Anyone of your tenant can add themselves to a public group, and the next sync gives them an account. Choose a closed group, or make the group private in Entra ID. Each test is in the Journal. A test is limited to 6 a minute, and a search of groups to 30 a minute.
 
+**Test** and the search of groups do not wait as long as a sync does. If Microsoft cannot be reached at all (a refused connection, no route, a name that does not resolve), they try a second time after one second, then answer "Microsoft Entra ID does not answer". If Microsoft answers "too many requests" (from Graph, or from the sign-in that gives the token) and asks to wait more than 5 seconds, they answer "Microsoft Graph is limiting requests" at once instead of waiting; a shorter wait is followed. If Graph answers with a server error (500, 502, 503, 504), they try a second time too, after the wait Graph asks for (one second when it asks for none) as long as it is 5 seconds or less; if it is still an error, or if the wait asked is longer, they answer "Microsoft Graph does not answer" at once. A test is stopped after two minutes. A sync keeps its six tries (1, 2, 4, 8 and 16 seconds apart) and follows what Graph asks for.
+
 ## The administrators group
 
 The members of the group you name become administrators of Orrby at the next sync. So who can change that group decides who administers Orrby: **the group must be a security group that people cannot join by themselves**. Orrby checks it at each sync, and **Test** says it at step 3:

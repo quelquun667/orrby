@@ -26,6 +26,10 @@ const (
 	requestTimeout = 60 * time.Second
 	// syncTimeout bounds one sync (as the ldap addon).
 	syncTimeout = 10 * time.Minute
+	// testTimeout bounds one Test: two requests for each group, one after
+	// the other, so twice requestTimeout leaves room for a tenant with a
+	// score of groups on a slow Graph, and still ends sooner than a sync.
+	testTimeout = 2 * time.Minute
 )
 
 // The $select of each request.
@@ -54,6 +58,7 @@ type reader struct {
 	host   string // the Graph host, the only one a nextLink may name
 	client *http.Client
 	tok    *tokenSource
+	retry  retryPolicy // syncRetry, or interactiveRetry for Test and the search
 	wait   func(ctx context.Context, d time.Duration) error
 	now    func() time.Time
 	sem    chan struct{}
@@ -68,7 +73,7 @@ type reader struct {
 func newReader(ep Endpoints, client *http.Client, tok *tokenSource,
 	wait func(context.Context, time.Duration) error, now func() time.Time) *reader {
 	u, _ := url.Parse(ep.Graph)
-	return &reader{ep: ep, host: u.Host, client: client, tok: tok, wait: wait, now: now,
+	return &reader{ep: ep, host: u.Host, client: client, tok: tok, retry: syncRetry, wait: wait, now: now,
 		sem: make(chan struct{}, maxInFlight), people: map[string]GraphUser{}}
 }
 
@@ -94,7 +99,7 @@ func (r *reader) get(ctx context.Context, rawURL string, eventual bool) (answer,
 			}
 			a.status = http.StatusServiceUnavailable // a network error counts as a 503
 		}
-		wait, again := RetryAfter(a.status, header, try, r.now())
+		wait, again := retryAfterWith(r.retry, a.status, header, try, r.now())
 		if !again {
 			switch {
 			case a.status == http.StatusTooManyRequests:

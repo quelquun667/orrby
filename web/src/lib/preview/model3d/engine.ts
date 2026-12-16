@@ -1,5 +1,6 @@
 import {
 	Box3,
+	Color,
 	BufferAttribute,
 	BufferGeometry,
 	DirectionalLight,
@@ -11,6 +12,7 @@ import {
 	Object3D,
 	PerspectiveCamera,
 	Scene,
+	SRGBColorSpace,
 	Texture,
 	WebGLRenderer,
 	type Material
@@ -19,11 +21,13 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { fitView, meshBounds, type Box } from './frame.ts';
 import type { WorkerRequest, WorkerResponse } from './read.ts';
+import type { Paint } from './mtl.ts';
 import { createUrlModifier } from './url.ts';
 
 // What the view needs besides the engine, kept in this lazy chunk.
 export { checkGltfBytes, isGlb } from './gltf-check.ts';
 export { MeshError } from './mesh.ts';
+export { loadMtlColours, paintOf } from './mtl.ts';
 
 /*
  * The 3D view itself: three.js, its orbit controls and its glTF loader. This
@@ -137,7 +141,8 @@ export interface ShownModel {
 }
 
 export interface ModelEngine {
-	showMesh(positions: Float32Array, indices: Uint32Array): ShownModel;
+	/** `paint`: the colours of an OBJ's materials (#56); the triangles left out of it keep the neutral colour. */
+	showMesh(positions: Float32Array, indices: Uint32Array, paint?: Paint[]): ShownModel;
 	showGltf(bytes: ArrayBuffer, related: ((path: string) => string) | null): Promise<ShownModel>;
 	reset(): void;
 	rotate(left: number, up: number): void;
@@ -257,19 +262,55 @@ export function createEngine(canvas: HTMLCanvasElement, options: EngineOptions):
 	}
 
 	return {
-		showMesh(positions, indices) {
+		showMesh(positions, indices, paint) {
 			const box = meshBounds(positions, indices);
 			if (!box) throw new Error('no finite triangle');
 			const geometry = new BufferGeometry();
 			geometry.setAttribute('position', new BufferAttribute(positions, 3));
 			geometry.setIndex(new BufferAttribute(indices, 1));
-			const material = new MeshStandardMaterial({
-				color: MODEL_COLOUR,
-				flatShading: true,
-				side: DoubleSide,
-				roughness: 0.65,
-				metalness: 0
-			});
+			const standard = (color: Color | number) =>
+				new MeshStandardMaterial({
+					color,
+					flatShading: true,
+					side: DoubleSide,
+					roughness: 0.65,
+					metalness: 0
+				});
+			const neutral = standard(MODEL_COLOUR);
+			let material: MeshStandardMaterial | MeshStandardMaterial[] = neutral;
+			if (paint?.some((p) => p.rgb)) {
+				// One material per colour (0 is the neutral one), a group per run of triangles.
+				const list = [neutral];
+				const byColour = new Map<string, number>();
+				let at = 0;
+				const add = (start: number, count: number, slot: number) => {
+					if (count <= 0) return;
+					const last = geometry.groups.at(-1);
+					if (last && last.materialIndex === slot && last.start + last.count === start)
+						last.count += count;
+					else geometry.addGroup(start, count, slot);
+				};
+				for (const range of paint) {
+					add(at, range.start - at, 0);
+					let slot = 0;
+					if (range.rgb) {
+						const key = range.rgb.join(',');
+						let known = byColour.get(key);
+						if (known === undefined) {
+							known =
+								list.push(
+									standard(new Color().setRGB(...range.rgb, SRGBColorSpace))
+								) - 1;
+							byColour.set(key, known);
+						}
+						slot = known;
+					}
+					add(range.start, range.count, slot);
+					at = range.start + range.count;
+				}
+				add(at, indices.length - at, 0);
+				material = list;
+			}
 			place(new Mesh(geometry, material), box);
 			return { box, triangles: indices.length / 3, missing: 0 };
 		},

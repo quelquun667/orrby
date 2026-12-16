@@ -24,7 +24,9 @@
 	let {
 		load,
 		props = {},
-		fallback
+		fallback,
+		now = false,
+		onfail
 	}: {
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		load: () => Promise<{ default: Component<any> }>;
@@ -32,6 +34,10 @@
 		props?: Record<string, unknown>;
 		/** What shows until the code is there; `ask` fetches it now and opens the part on arrival. */
 		fallback?: Snippet<[AskFn]>;
+		/** True when the part is needed at once (a navigation was held back for it): the code is fetched now. */
+		now?: boolean;
+		/** Called each time a fetch fails, for a caller that cannot wait for the retry. */
+		onfail?: () => void;
 	} = $props();
 
 	/**
@@ -56,10 +62,16 @@
 		fetchNow?.();
 	}
 
-	// A request is forgotten when the person goes to another page meanwhile.
-	beforeNavigate(() => {
-		asked = false;
-	});
+	// A request is forgotten when the person goes to another page meanwhile. Only a part with a
+	// `fallback` can be asked for, so only that one listens: a part without it (a dialog) leaves the
+	// navigation hooks to the code around it. SvelteKit calls every hook that is registered, so
+	// this one would not disturb them; it has just nothing to forget.
+	// svelte-ignore state_referenced_locally
+	if (fallback) {
+		beforeNavigate(() => {
+			asked = false;
+		});
+	}
 
 	// ... or presses anywhere but the button: a menu opened by the real button
 	// closes on an outside press, so one that arrives late must not open.
@@ -95,6 +107,7 @@
 					asked = false;
 					window.addEventListener('online', fetch, { once: true });
 					retry = setTimeout(fetch, RETRY_MS);
+					onfail?.();
 				}
 			);
 		};
@@ -110,6 +123,11 @@
 			clearTimeout(retry);
 			window.removeEventListener('online', fetch);
 		};
+	});
+
+	// ... or needed from now on (declared after the effect that sets `fetchNow`).
+	$effect(() => {
+		if (now && !Loaded) fetchNow?.();
 	});
 </script>
 

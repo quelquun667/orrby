@@ -117,7 +117,14 @@ func (e *Engine) ForgetOld(ctx context.Context, by int64) (store.StorageMove, er
 	if err := e.closeOld(ctx, m.ID, Switched, OldForgotten); err != nil {
 		return m, err
 	}
-	e.audit(ctx, by, audit.StorageOldForgotten, map[string]any{"kind": old.Kind, "objects": count.Objects})
+	details := map[string]any{"kind": old.Kind, "objects": count.Objects}
+	// The close clears the move's reason, so the journal keeps it: the
+	// refusal of the last erase (current_incomplete, erase_failed...) is
+	// the only trace of why files stayed behind (#125).
+	if m.Reason != "" {
+		details["reason"] = m.Reason
+	}
+	e.audit(ctx, by, audit.StorageOldForgotten, details)
 	return e.h.Queries().GetLastStorageMove(ctx)
 }
 

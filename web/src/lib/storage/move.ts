@@ -187,6 +187,10 @@ export function eraseConfirmText(where: string, objects: number, locale: Locale)
 	return m.move_old_erase_text({ where, objects: number(locale).format(objects) });
 }
 
+export function forgetConfirmText(where: string, objects: number, locale: Locale): string {
+	return m.move_old_forget_text({ where, objects: number(locale).format(objects) });
+}
+
 export function eraseProgressText(erased: number, total: number, locale: Locale): string {
 	return m.move_old_erase_progress({
 		done: number(locale).format(erased),
@@ -200,12 +204,27 @@ export function oldReasonText(move: StorageMove | null | undefined): string {
 		case 'erase_failed':
 			return m.move_reason_erase_failed();
 		case 'current_incomplete':
-			return m.move_reason_current_incomplete({ name: move.reasonName ?? '' });
+			// Without a name (the file's name is not always known): a sentence with no gap in it.
+			return move.reasonName
+				? m.move_reason_current_incomplete({ name: move.reasonName })
+				: m.move_reason_current_incomplete_unnamed();
 		case 'old_in_use':
 			return m.move_reason_old_in_use();
 		default:
 			return '';
 	}
+}
+
+/**
+ * What the Forget window adds when the erase stopped because a file is missing from the
+ * current storage (#125): emptying the old storage by hand would lose that file. Empty for
+ * any other reason.
+ */
+export function forgetMissingText(move: StorageMove | null | undefined): string {
+	if (move?.reason !== 'current_incomplete') return '';
+	return move.reasonName
+		? m.move_old_forget_missing({ name: move.reasonName })
+		: m.move_old_forget_missing_unnamed();
 }
 
 const REFUSALS: Record<StorageMoveRefusal, () => string> = {

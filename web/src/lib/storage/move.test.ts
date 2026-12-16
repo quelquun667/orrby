@@ -8,6 +8,7 @@ import {
 	durationText,
 	emptyS3,
 	eraseConfirmText,
+	forgetConfirmText,
 	eraseProgressText,
 	failedText,
 	errorText,
@@ -212,6 +213,15 @@ describe('the texts seen on the captures (1.10.0)', () => {
 			/the old storage \(Local storage\) the 48,213 files/
 		);
 	});
+	it('separates the thousands in the forget dialog, and names the old storage', () => {
+		// The messages follow the locale of the test (en); the number follows the one given.
+		const fr = forgetConfirmText('Stockage local', 48213, 'fr');
+		expect(fr).toContain('(Stockage local)');
+		expect(fr).toMatch(/ 48\s213 /);
+		expect(forgetConfirmText('Local storage', 48213, 'en')).toMatch(
+			/^Orrby forgets the old storage \(Local storage\) without erasing anything there\. The 48,213 files /
+		);
+	});
 	it('puts a no-break space before the unit in French', () => {
 		expect(durationText(1080, 'fr')).toBe('18\u00a0min');
 		expect(durationText(7500, 'fr')).toBe('2\u00a0h 5\u00a0min');
@@ -278,6 +288,24 @@ describe('the words of the checks after a move', () => {
 		expect(text).toMatch(/the marker Orrby left there at the switch is gone/);
 		expect(text).toMatch(/another Orrby installation, or another application/);
 		expect(text).toMatch(/Forget the old storage/);
+	});
+
+	it('says a file is missing without a gap when its name is not known (#125)', () => {
+		const named = oldReasonText(
+			move({ state: 'switched', reason: 'current_incomplete', reasonName: 'a.pdf' })
+		);
+		expect(named).toContain('a.pdf');
+		for (const reasonName of [undefined, '']) {
+			const text = oldReasonText(
+				move({ state: 'switched', reason: 'current_incomplete', reasonName })
+			);
+			expect(text).toBe(m.move_reason_current_incomplete_unnamed());
+			expect(text).not.toMatch(/\s{2}|\{|\bThe file is\b/);
+		}
+		// In French too: no "Le fichier  manque".
+		const fr = m.move_reason_current_incomplete_unnamed({}, { locale: 'fr' });
+		expect(fr).not.toMatch(/\s{2}/);
+		expect(fr).toMatch(/^Un fichier manque/);
 	});
 
 	it('says what the problems of the switch really are, and the margin', () => {
