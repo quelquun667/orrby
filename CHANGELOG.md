@@ -10,6 +10,8 @@ published.
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-16
+
 Fixes for the calendar and reminder sync, Entra ID, the setup code and the forms, and the colours of OBJ files in the 3D preview. No migration: the schema stays at 43.
 
 ### Changed
@@ -1079,7 +1081,8 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.11.1...HEAD
+[1.11.1]: https://github.com/quelquun667/orrby/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/quelquun667/orrby/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/quelquun667/orrby/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/quelquun667/orrby/compare/v1.8.0...v1.9.0
