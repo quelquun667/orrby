@@ -280,14 +280,48 @@ func skipReason(err error) string {
 }
 
 // sameColumns reports a row written in Orrby that an imported to-do leaves
-// as it is (the same file imported again): its text stays generated.
+// as it is (the same file imported again): its text stays generated. A
+// date without a time (DUE;VALUE=DATE) names no zone: the file's is the
+// import's guess (?tz=, else the list's), so the row keeps its own (#80).
 func sameColumns(cur reminder, d derived) bool {
 	if cur.title != d.title || cur.note != d.note || cur.repeat != d.repeat || cur.ruleForeign != d.ruleForeign ||
 		cur.doneAt.Valid != d.doneAt.Valid || cur.doneAt.Int64/1000 != d.doneAt.Int64/1000 ||
 		(cur.due == nil) != (d.due == nil) || len(d.shape.Kept) > 0 || d.shape.Untitled || d.shape.Zone != "" {
 		return false
 	}
-	return cur.due == nil || *cur.due == *d.due && cur.tz == d.tz && sameRule(cur.effectiveRule(), d.rule, *d.due)
+	return cur.due == nil || *cur.due == *d.due && cur.dateOnly == d.dateOnly && (cur.tz == d.tz || d.dateOnly) &&
+		sameRule(cur.effectiveRule(), d.rule, *d.due)
+}
+
+// sameText reports a to-do of an import that is the one the kept text
+// holds (#80): the same to-dos (the main one and the occurrences changed),
+// line for line. Only what lies around them may differ: the calendar's own
+// lines (an export writes Orrby's PRODID, not the device's) and the
+// VTIMEZONEs an export writes once for the whole file. The kept text then
+// stays as the device wrote it, and its ETag with it: the export of "All
+// my data" merged again writes nothing, and loses nothing.
+func sameText(ctx context.Context, kept []byte, in *calobj.Resource) bool {
+	was, err := calobj.Parse(ctx, kept, kind)
+	if err != nil {
+		return false
+	}
+	a := componentsOf(was)
+	return a != nil && bytes.Equal(a, componentsOf(in))
+}
+
+// componentsOf is the to-do of res and its occurrences changed, encoded in
+// their order; nil when one does not encode.
+func componentsOf(res *calobj.Resource) []byte {
+	if res.Master == nil {
+		return nil
+	}
+	var b bytes.Buffer
+	for _, c := range append([]*ical.Component{res.Master}, res.Overrides...) {
+		if err := ical.Encode(&b, c); err != nil {
+			return nil
+		}
+	}
+	return b.Bytes()
 }
 
 // applyImport writes the to-dos of the file f into the list l in tx, each
@@ -388,7 +422,7 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, l list, f io.Rea
 				if err != nil {
 					return err
 				}
-				if bytes.Equal(kept, body) {
+				if bytes.Equal(kept, body) || sameText(ctx, kept, one) {
 					res.Unchanged++
 					return nil
 				}
