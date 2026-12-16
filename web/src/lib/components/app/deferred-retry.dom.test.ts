@@ -99,4 +99,21 @@ describe('Deferred retries', () => {
 		expect(load).toHaveBeenCalledTimes(2);
 		expect(staleVersion.stale).toBe(false);
 	});
+
+	it('tells its caller each time a fetch fails, and not when it works', async () => {
+		const onfail = vi.fn();
+		const load = vi
+			.fn<() => Promise<Module>>()
+			.mockRejectedValueOnce(miss())
+			.mockRejectedValueOnce(miss())
+			.mockResolvedValue({ default: Empty });
+		mounted.push(mount(Deferred, { target: document.body, props: { load, onfail } }));
+		await advance(1);
+		expect(onfail).toHaveBeenCalledTimes(1);
+		await advance(10_000);
+		expect(onfail).toHaveBeenCalledTimes(2);
+		await advance(10_000);
+		expect(load).toHaveBeenCalledTimes(3);
+		expect(onfail).toHaveBeenCalledTimes(2);
+	});
 });
