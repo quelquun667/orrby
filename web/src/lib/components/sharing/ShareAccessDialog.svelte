@@ -9,6 +9,7 @@
 	import PrincipalSearch from '#lib/components/admin/PrincipalSearch.svelte';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import { goOnTo, heldBack, type HeldBack } from '#lib/forms/guard.ts';
 	import { focusFirstControl } from '#lib/components/ui/dialog/focus.ts';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { ShareLevel } from '../../addons/shared/sharing';
@@ -65,13 +66,8 @@
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
 	let leaving = $state(false);
-	/**
-	 * Where a navigation held back by the guard was going; null for a plain close.
-	 * `delta` is how far a back or forward button was going in the history
-	 * (null for a link): the way on is then a step in the history, not a new
-	 * page added to it.
-	 */
-	let destination: { url: URL | null; delta: number | null } | null = null;
+	/** Where a navigation held back by the guard was going; null for a plain close. */
+	let destination: HeldBack | null = null;
 	let search = $state<{ focus: () => void } | null>(null);
 	let turn = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -124,10 +120,7 @@
 	beforeNavigate((navigation) => {
 		if (!open || !dirty || navigation.type === 'leave') return;
 		navigation.cancel();
-		destination = {
-			url: navigation.to?.url ?? null,
-			delta: navigation.type === 'popstate' ? (navigation.delta ?? null) : null
-		};
+		destination = heldBack(navigation);
 		leaving = true;
 	});
 
@@ -142,19 +135,15 @@
 		return () => window.removeEventListener('beforeunload', warn);
 	});
 
-	/**
-	 * After the guard let the person go: on to the held-back destination, if any.
-	 * A back or forward button goes on by the same step in the history, so the
-	 * next press of the button goes to the page before, not to this one; the
-	 * page it was going to may even be outside Orrby, with no URL to give.
-	 */
+	/** After the guard let the person go: on to the held-back destination, if any (see goOnTo). */
 	function goOn() {
 		const target = destination;
 		destination = null;
-		if (!target) return;
-		if (target.delta) history.go(target.delta);
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- the URL comes from a resolved navigation
-		else if (target.url) void goto(target.url);
+		void goOnTo(target, {
+			history: (delta) => history.go(delta),
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- the URL comes from a resolved navigation
+			goto: (url) => goto(url)
+		});
 	}
 
 	/** The count for the draft, 300 ms after the last change, for an administrator. */

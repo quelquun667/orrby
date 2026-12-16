@@ -37,4 +37,21 @@ describe('Deferred preloading', () => {
 		idle();
 		expect(load).toHaveBeenCalledTimes(1);
 	});
+
+	it('asks for the code at once when it is needed already, without waiting for the idle callback', () => {
+		const request = vi.fn(() => 1);
+		window.requestIdleCallback = request as never;
+		window.cancelIdleCallback = vi.fn();
+		const load = vi.fn(async () => ({ default: Empty }));
+		mounted.push(mount(Deferred, { target: document.body, props: { load, now: true } }));
+		flushSync();
+		expect(load).toHaveBeenCalledTimes(1);
+
+		const idleLoad = vi.fn(async () => ({ default: Empty }));
+		mounted.push(
+			mount(Deferred, { target: document.body, props: { load: idleLoad, now: false } })
+		);
+		flushSync();
+		expect(idleLoad).not.toHaveBeenCalled();
+	});
 });
