@@ -51,6 +51,9 @@ func TestTextAndETagOfOneRead(t *testing.T) {
 	if c, ok := got["a.ics"]; !ok || !bytes.Equal(c.Item.Data, changed) || c.Item.ETag != newETag {
 		t.Errorf("a.ics changed between the reads: found %v, ETag %q, want the new text with %q", ok, c.Item.ETag, newETag)
 	}
+	if len(got) != 1 {
+		t.Errorf("%d items sent, want a.ics alone", len(got))
+	}
 	if c, ok := got["b.ics"]; ok {
 		t.Errorf("b.ics deleted between the reads is sent: %+v", c.Item.ETag)
 	}

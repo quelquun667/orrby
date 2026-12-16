@@ -92,3 +92,25 @@ func TestDateOnlyExceptionTicked(t *testing.T) {
 	}
 	assertConsistent(t, e.db, alex)
 }
+
+// TestDateOnlyOverrideKeptWhenTicked (#74): ticked in the web, a series
+// with a time keeps the occurrence changed on its own (RECURRENCE-ID of
+// VALUE=DATE) of the day it moves to: only those before it go.
+func TestDateOnlyOverrideKeptWhenTicked(t *testing.T) {
+	e := newEnv(t)
+	body := seriesText("kept@example.com", "DTSTART;TZID=Pacific/Auckland:20270104T090000\r\n"+
+		"DUE;TZID=Pacific/Auckland:20270104T090000\r\n", "RRULE:FREQ=DAILY\r\n",
+		"BEGIN:VTODO\r\nUID:kept@example.com\r\nDTSTAMP:20261101T080000Z\r\nRECURRENCE-ID;VALUE=DATE:20270105\r\n"+
+			"SUMMARY:Arroser le balcon\r\nEND:VTODO\r\n")
+	e.mustPut(alex, "plantes.ics", body)
+	j := e.jsonOf(alex, "plantes.ics")
+	e.h.Clock = time.Date(2027, 1, 3, 21, 0, 0, 0, time.UTC) // 4 January 10:00 in Auckland
+	var out reminderJSON
+	e.must(alex, http.MethodPatch, "/reminders/"+j.ID, `{"done":true}`, http.StatusOK, &out)
+	if out.Due == nil || out.Due.Date != "2027-01-05" {
+		t.Fatalf("ticked: due %+v, want 5 January", out.Due)
+	}
+	if it, _ := e.get(alex, "plantes.ics"); !bytes.Contains(it.Data, []byte("RECURRENCE-ID;VALUE=DATE:20270105")) {
+		t.Errorf("the occurrence of 5 January changed on its own is gone:\n%s", it.Data)
+	}
+}

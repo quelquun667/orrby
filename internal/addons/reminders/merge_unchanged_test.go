@@ -188,3 +188,19 @@ func TestMergeOfTheExportReadsTheSameAsAGet(t *testing.T) {
 		t.Errorf("after the merge: found %v, ETag %q (was %q), same bytes %v", ok, it.ETag, first.ETag, bytes.Equal(it.Data, body))
 	}
 }
+
+// TestMergeDateOnlyOfATimedReminder (#80): a due date at 00:00 that the
+// file turns into a date without a time is a change, written and counted.
+func TestMergeDateOnlyOfATimedReminder(t *testing.T) {
+	e := newImportEnv(t)
+	e.create(alex, `{"title":"Vider le grenier","due":`+due("2026-12-05", "00:00")+`}`)
+	body := e.exportICS(alex)
+	changed := strings.NewReplacer("DUE;TZID=Europe/Paris:20261205T000000", "DUE;VALUE=DATE:20261205",
+		"DTSTART;TZID=Europe/Paris:20261205T000000", "DTSTART;VALUE=DATE:20261205").Replace(body)
+	if changed == body {
+		t.Fatalf("no due date to change in\n%s", body)
+	}
+	if res := e.importICS(alex, "merge", changed); res.Updated != 1 || res.Unchanged != 0 {
+		t.Errorf("merge = %+v, want one updated", res)
+	}
+}
