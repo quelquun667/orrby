@@ -26,20 +26,30 @@ func TestDirectoryLinkIsJournaledAsALink(t *testing.T) {
 	}
 }
 
-// A sync run by hand is written with the report's counts, and only them.
+// A sync run by hand is written with the report's counts, and only them. A
+// held sync applied nothing: its line says held, with no counts, even when the
+// report carries the preview of what it would do (1.11.0).
 func TestDirectorySyncRunIsJournaledWithItsCounts(t *testing.T) {
 	e, _ := newDirEnv(t, &fakeDirectory{verify: dirOK("g-lou", "lou", true)})
-	rep := addon.SyncReport{Created: 3, Updated: 2, Disabled: 1, GroupsUpdated: 4, Held: true,
-		HeldFor: []string{"would disable lou"}}
-	if err := e.srv.DirectoryLayer().RecordAdminAction(t.Context(),
-		addon.DirectoryEvent{Action: addon.DirectorySyncRun, Report: &rep}); err != nil {
-		t.Fatal(err)
+	record := func(rep addon.SyncReport) {
+		t.Helper()
+		if err := e.srv.DirectoryLayer().RecordAdminAction(t.Context(),
+			addon.DirectoryEvent{Action: addon.DirectorySyncRun, Report: &rep}); err != nil {
+			t.Fatal(err)
+		}
 	}
+	record(addon.SyncReport{Created: 3, Updated: 2, Disabled: 1, GroupsUpdated: 4})
 	if e.count(`SELECT count(*) FROM audit_log WHERE action = 'directory.sync_run'
 		AND json_extract(details, '$.created') = 3 AND json_extract(details, '$.updated') = 2
 		AND json_extract(details, '$.disabled') = 1 AND json_extract(details, '$.groups_updated') = 4
-		AND json_extract(details, '$.held') = 1 AND json_extract(details, '$.missing') = 0`) != 1 {
+		AND json_extract(details, '$.held') = 0 AND json_extract(details, '$.missing') = 0`) != 1 {
 		t.Error("the sync is not in the journal with its counts")
+	}
+	record(addon.SyncReport{Created: 5, Conflicts: 2, GroupsCreated: 1, Held: true, HeldFor: []string{"would disable lou"}})
+	if e.count(`SELECT count(*) FROM audit_log WHERE action = 'directory.sync_run'
+		AND json_extract(details, '$.held') = 1 AND json_extract(details, '$.created') = 0
+		AND json_extract(details, '$.conflicts') = 0 AND json_extract(details, '$.groups_created') = 0`) != 1 {
+		t.Error("the held sync is not in the journal as held, with no counts")
 	}
 	if e.count(`SELECT count(*) FROM audit_log WHERE action = 'directory.sync_run' AND details LIKE '%would disable%'`) != 0 {
 		t.Error("the journal holds the report's lists")

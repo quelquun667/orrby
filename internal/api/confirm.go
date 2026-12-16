@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -93,7 +94,7 @@ var confirmedRoutes = map[string]bool{
 // confirmedAddonSettings are the addons whose settings decide who signs
 // in and who becomes an administrator: PUT /admin/addons/{id}/settings
 // asks a confirmation for them only.
-var confirmedAddonSettings = map[string]bool{"ldap": true, "sso": true}
+var confirmedAddonSettings = map[string]bool{"ldap": true, "sso": true, "entra": true}
 
 // addonRoute is the router's pattern of the addons' own APIs (serveAddon):
 // chi sees no route of theirs (they answer in their own handler), so
@@ -107,6 +108,10 @@ const addonRoute = "/addons/{id}/*"
 var confirmedAddonWrites = map[string]bool{
 	"PUT ldap /password": true,
 	"PUT sso /secret":    true,
+	// The Entra ID addon's client secret, set or erased (owner's
+	// decision, 2026-12-15).
+	"PUT entra /secret":    true,
+	"DELETE entra /secret": true,
 	// An import that replaces the caller's own notes (issue #8).
 	"POST notes /import/replace": true,
 	// An import that replaces the caller's own events or reminders.
@@ -207,7 +212,7 @@ func confirmMethodOf(a directory.Account, ssoRequired bool) string {
 	switch {
 	case ssoRequired:
 		return confirmBySSO
-	case a.Source == directory.SourceLDAP:
+	case directory.HasDirectoryPassword(a):
 		return confirmByPassword
 	case !a.HasPassword:
 		return confirmBySSO
@@ -558,13 +563,14 @@ func ssoConfirmBack(ret string) func(http.ResponseWriter, *http.Request, string)
 // token is verified (nonce and issuer included) exactly as for a sign-in.
 // It never opens a session: the facts are read, decided
 // (directory.DecideConfirm) and the session marked in one transaction; a
-// refusal is journaled (the access rule's already is, by the callback).
+// refusal is journaled here, once.
 func (s *Server) finishSSOConfirm(w http.ResponseWriter, r *http.Request, p directory.Pending, id addon.Identity) {
 	ctx := r.Context()
 	back := ssoConfirmBack(p.Return)
 	ret := directory.LinkReturn{Identity: id}
 	sess := currentSession(r)
 	ok, why := false, directory.LinkRefusedSession
+	gate := s.entraGate()
 	err := s.withTx(ctx, func(q *store.Queries) error {
 		if sess != nil && !sess.apiToken {
 			// The session that came back; that it still lives now, not only
@@ -586,7 +592,7 @@ func (s *Server) finishSSOConfirm(w http.ResponseWriter, r *http.Request, p dire
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
-		if ok, why = directory.DecideConfirm(p, ret); !ok {
+		if ok, why = directory.DecideConfirm(p, ret, gate); !ok {
 			return nil
 		}
 		n, err := q.ConfirmSession(ctx, store.ConfirmSessionParams{Now: s.now().Unix(), TokenHash: sess.tokenHash,
@@ -606,9 +612,9 @@ func (s *Server) finishSSOConfirm(w http.ResponseWriter, r *http.Request, p dire
 		return
 	}
 	if !ok {
-		if why != directory.LinkRefusedAccess {
-			s.ssoRefused(r, "confirm_"+why, nil, &id)
-		}
+		// The one line of a refused confirmation (owner's decision,
+		// 2026-12-15): the callback writes none for it.
+		s.ssoRefused(r, confirmRefusal(why, id, ret.Account, gate), nil, &id)
 		back(w, r, why)
 		return
 	}
@@ -618,4 +624,20 @@ func (s *Server) finishSSOConfirm(w http.ResponseWriter, r *http.Request, p dire
 		s.logger.InfoContext(ctx, "sso confirm: the token has no auth_time, the fresh sign-in is not checked")
 	}
 	back(w, r, directory.ConfirmOK)
+}
+
+// confirmRefusal is the journal's reason for a confirmation DecideConfirm
+// refused with why: an Entra ID refusal as at a sign-in ("entra_" + its
+// code), the SSO's access rule as the callback wrote it before, any other
+// "confirm_" + why.
+func confirmRefusal(why string, id addon.Identity, a *directory.Account, gate directory.EntraGate) string {
+	if why != directory.LinkRefusedAccess {
+		return "confirm_" + why
+	}
+	if a != nil {
+		if code := directory.EntraSSORefusal(id, a, gate); code != "" {
+			return "entra_" + code
+		}
+	}
+	return cmp.Or(id.Refusal, addon.SSORefusalAccessGroup)
 }

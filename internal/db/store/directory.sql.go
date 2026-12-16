@@ -33,8 +33,8 @@ func (q *Queries) CountRescueAdmins(ctx context.Context) (int64, error) {
 }
 
 const createDirectoryUser = `-- name: CreateDirectoryUser :one
-INSERT INTO users (username, is_admin, source, external_id, display_name, email, directory_sid, directory_seen_at)
-VALUES (?, ?, 'ldap', ?, ?, ?, ?, ?)
+INSERT INTO users (username, is_admin, source, external_id, display_name, email, directory_sid, directory_seen_at, directory_kind)
+VALUES (?, ?, 'ldap', ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
@@ -46,6 +46,7 @@ type CreateDirectoryUserParams struct {
 	Email           sql.NullString
 	DirectorySid    sql.NullString
 	DirectorySeenAt sql.NullInt64
+	DirectoryKind   string
 }
 
 func (q *Queries) CreateDirectoryUser(ctx context.Context, arg CreateDirectoryUserParams) (int64, error) {
@@ -57,6 +58,7 @@ func (q *Queries) CreateDirectoryUser(ctx context.Context, arg CreateDirectoryUs
 		arg.Email,
 		arg.DirectorySid,
 		arg.DirectorySeenAt,
+		arg.DirectoryKind,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -66,7 +68,7 @@ func (q *Queries) CreateDirectoryUser(ctx context.Context, arg CreateDirectoryUs
 const createSSOUser = `-- name: CreateSSOUser :one
 INSERT INTO users (username, is_admin, source, external_id, display_name, email)
 VALUES (?, 0, 'oidc', ?, ?, ?)
-RETURNING id, username, password_hash, is_admin, disabled, source, external_id, quota_bytes, created_at, last_login_at, quota_unlimited, quota_alert_percent, quota_full_mode, password_changed_at, password_outside_rule_at, display_name, email, disabled_by, directory_seen_at, directory_missing_since, directory_sid, must_change_password
+RETURNING id, username, password_hash, is_admin, disabled, source, external_id, quota_bytes, created_at, last_login_at, quota_unlimited, quota_alert_percent, quota_full_mode, password_changed_at, password_outside_rule_at, display_name, email, disabled_by, directory_seen_at, directory_missing_since, directory_sid, must_change_password, directory_kind
 `
 
 type CreateSSOUserParams struct {
@@ -107,6 +109,7 @@ func (q *Queries) CreateSSOUser(ctx context.Context, arg CreateSSOUserParams) (U
 		&i.DirectoryMissingSince,
 		&i.DirectorySid,
 		&i.MustChangePassword,
+		&i.DirectoryKind,
 	)
 	return i, err
 }
@@ -147,16 +150,17 @@ func (q *Queries) DeleteDirectoryConflict(ctx context.Context, id int64) (int64,
 }
 
 const deleteResolvedConflicts = `-- name: DeleteResolvedConflicts :exec
-DELETE FROM directory_conflicts WHERE kind = 'user' AND source = ? AND external_id = ?
+DELETE FROM directory_conflicts WHERE kind = 'user' AND source = ? AND external_id = ? AND directory_kind = ?
 `
 
 type DeleteResolvedConflictsParams struct {
-	Source     string
-	ExternalID string
+	Source        string
+	ExternalID    string
+	DirectoryKind string
 }
 
 func (q *Queries) DeleteResolvedConflicts(ctx context.Context, arg DeleteResolvedConflictsParams) error {
-	_, err := q.db.ExecContext(ctx, deleteResolvedConflicts, arg.Source, arg.ExternalID)
+	_, err := q.db.ExecContext(ctx, deleteResolvedConflicts, arg.Source, arg.ExternalID, arg.DirectoryKind)
 	return err
 }
 
@@ -190,7 +194,7 @@ func (q *Queries) DeleteUserIdentitiesOfIssuer(ctx context.Context, arg DeleteUs
 }
 
 const getDirectoryConflict = `-- name: GetDirectoryConflict :one
-SELECT id, kind, source, external_id, wanted_name, local_id, found_at, ignored_at FROM directory_conflicts WHERE id = ?
+SELECT id, kind, source, external_id, wanted_name, local_id, found_at, ignored_at, directory_kind, guest, origin FROM directory_conflicts WHERE id = ?
 `
 
 func (q *Queries) GetDirectoryConflict(ctx context.Context, id int64) (DirectoryConflict, error) {
@@ -205,12 +209,15 @@ func (q *Queries) GetDirectoryConflict(ctx context.Context, id int64) (Directory
 		&i.LocalID,
 		&i.FoundAt,
 		&i.IgnoredAt,
+		&i.DirectoryKind,
+		&i.Guest,
+		&i.Origin,
 	)
 	return i, err
 }
 
 const getDirectoryUserByExternalID = `-- name: GetDirectoryUserByExternalID :one
-SELECT id, username, password_hash, is_admin, disabled, source, external_id, quota_bytes, created_at, last_login_at, quota_unlimited, quota_alert_percent, quota_full_mode, password_changed_at, password_outside_rule_at, display_name, email, disabled_by, directory_seen_at, directory_missing_since, directory_sid, must_change_password FROM users WHERE source = ? AND external_id = ?
+SELECT id, username, password_hash, is_admin, disabled, source, external_id, quota_bytes, created_at, last_login_at, quota_unlimited, quota_alert_percent, quota_full_mode, password_changed_at, password_outside_rule_at, display_name, email, disabled_by, directory_seen_at, directory_missing_since, directory_sid, must_change_password, directory_kind FROM users WHERE source = ? AND external_id = ?
 `
 
 type GetDirectoryUserByExternalIDParams struct {
@@ -244,12 +251,53 @@ func (q *Queries) GetDirectoryUserByExternalID(ctx context.Context, arg GetDirec
 		&i.DirectoryMissingSince,
 		&i.DirectorySid,
 		&i.MustChangePassword,
+		&i.DirectoryKind,
+	)
+	return i, err
+}
+
+const getDirectoryUserOfKind = `-- name: GetDirectoryUserOfKind :one
+SELECT id, username, password_hash, is_admin, disabled, source, external_id, quota_bytes, created_at, last_login_at, quota_unlimited, quota_alert_percent, quota_full_mode, password_changed_at, password_outside_rule_at, display_name, email, disabled_by, directory_seen_at, directory_missing_since, directory_sid, must_change_password, directory_kind FROM users WHERE source = 'ldap' AND directory_kind = ? AND external_id = ?
+`
+
+type GetDirectoryUserOfKindParams struct {
+	DirectoryKind string
+	ExternalID    sql.NullString
+}
+
+func (q *Queries) GetDirectoryUserOfKind(ctx context.Context, arg GetDirectoryUserOfKindParams) (User, error) {
+	row := q.db.QueryRowContext(ctx, getDirectoryUserOfKind, arg.DirectoryKind, arg.ExternalID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.PasswordHash,
+		&i.IsAdmin,
+		&i.Disabled,
+		&i.Source,
+		&i.ExternalID,
+		&i.QuotaBytes,
+		&i.CreatedAt,
+		&i.LastLoginAt,
+		&i.QuotaUnlimited,
+		&i.QuotaAlertPercent,
+		&i.QuotaFullMode,
+		&i.PasswordChangedAt,
+		&i.PasswordOutsideRuleAt,
+		&i.DisplayName,
+		&i.Email,
+		&i.DisabledBy,
+		&i.DirectorySeenAt,
+		&i.DirectoryMissingSince,
+		&i.DirectorySid,
+		&i.MustChangePassword,
+		&i.DirectoryKind,
 	)
 	return i, err
 }
 
 const getUserByIdentity = `-- name: GetUserByIdentity :one
-SELECT u.id, u.username, u.password_hash, u.is_admin, u.disabled, u.source, u.external_id, u.quota_bytes, u.created_at, u.last_login_at, u.quota_unlimited, u.quota_alert_percent, u.quota_full_mode, u.password_changed_at, u.password_outside_rule_at, u.display_name, u.email, u.disabled_by, u.directory_seen_at, u.directory_missing_since, u.directory_sid, u.must_change_password FROM users u JOIN user_identities i ON i.user_id = u.id
+SELECT u.id, u.username, u.password_hash, u.is_admin, u.disabled, u.source, u.external_id, u.quota_bytes, u.created_at, u.last_login_at, u.quota_unlimited, u.quota_alert_percent, u.quota_full_mode, u.password_changed_at, u.password_outside_rule_at, u.display_name, u.email, u.disabled_by, u.directory_seen_at, u.directory_missing_since, u.directory_sid, u.must_change_password, u.directory_kind FROM users u JOIN user_identities i ON i.user_id = u.id
 WHERE i.issuer = ? AND i.subject = ?
 `
 
@@ -284,6 +332,7 @@ func (q *Queries) GetUserByIdentity(ctx context.Context, arg GetUserByIdentityPa
 		&i.DirectoryMissingSince,
 		&i.DirectorySid,
 		&i.MustChangePassword,
+		&i.DirectoryKind,
 	)
 	return i, err
 }
@@ -330,16 +379,17 @@ func (q *Queries) IgnoreDirectoryConflict(ctx context.Context, arg IgnoreDirecto
 }
 
 const linkLocalGroup = `-- name: LinkLocalGroup :execrows
-UPDATE groups SET source = 'ldap', external_id = ? WHERE id = ? AND source = 'local'
+UPDATE groups SET source = 'ldap', directory_kind = ?, external_id = ? WHERE id = ? AND source = 'local'
 `
 
 type LinkLocalGroupParams struct {
-	ExternalID sql.NullString
-	ID         int64
+	DirectoryKind string
+	ExternalID    sql.NullString
+	ID            int64
 }
 
 func (q *Queries) LinkLocalGroup(ctx context.Context, arg LinkLocalGroupParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, linkLocalGroup, arg.ExternalID, arg.ID)
+	result, err := q.db.ExecContext(ctx, linkLocalGroup, arg.DirectoryKind, arg.ExternalID, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -347,18 +397,24 @@ func (q *Queries) LinkLocalGroup(ctx context.Context, arg LinkLocalGroupParams) 
 }
 
 const linkLocalUser = `-- name: LinkLocalUser :execrows
-UPDATE users SET source = ?, external_id = ?, password_hash = NULL, disabled_by = NULL
+UPDATE users SET source = ?, directory_kind = ?, external_id = ?, password_hash = NULL, disabled_by = NULL
 WHERE id = ? AND source IN ('local', 'oidc')
 `
 
 type LinkLocalUserParams struct {
-	Source     string
-	ExternalID sql.NullString
-	ID         int64
+	Source        string
+	DirectoryKind string
+	ExternalID    sql.NullString
+	ID            int64
 }
 
 func (q *Queries) LinkLocalUser(ctx context.Context, arg LinkLocalUserParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, linkLocalUser, arg.Source, arg.ExternalID, arg.ID)
+	result, err := q.db.ExecContext(ctx, linkLocalUser,
+		arg.Source,
+		arg.DirectoryKind,
+		arg.ExternalID,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -366,7 +422,7 @@ func (q *Queries) LinkLocalUser(ctx context.Context, arg LinkLocalUserParams) (i
 }
 
 const listDirectoryConflicts = `-- name: ListDirectoryConflicts :many
-SELECT id, kind, source, external_id, wanted_name, local_id, found_at, ignored_at FROM directory_conflicts ORDER BY found_at, id
+SELECT id, kind, source, external_id, wanted_name, local_id, found_at, ignored_at, directory_kind, guest, origin FROM directory_conflicts ORDER BY found_at, id
 `
 
 func (q *Queries) ListDirectoryConflicts(ctx context.Context) ([]DirectoryConflict, error) {
@@ -387,6 +443,9 @@ func (q *Queries) ListDirectoryConflicts(ctx context.Context) ([]DirectoryConfli
 			&i.LocalID,
 			&i.FoundAt,
 			&i.IgnoredAt,
+			&i.DirectoryKind,
+			&i.Guest,
+			&i.Origin,
 		); err != nil {
 			return nil, err
 		}
@@ -404,7 +463,7 @@ func (q *Queries) ListDirectoryConflicts(ctx context.Context) ([]DirectoryConfli
 const listSyncAccounts = `-- name: ListSyncAccounts :many
 
 SELECT id, username, source, external_id, is_admin, disabled, disabled_by,
-       directory_missing_since, password_hash
+       directory_missing_since, password_hash, directory_kind
 FROM users ORDER BY id
 `
 
@@ -418,6 +477,7 @@ type ListSyncAccountsRow struct {
 	DisabledBy            sql.NullString
 	DirectoryMissingSince sql.NullInt64
 	PasswordHash          sql.NullString
+	DirectoryKind         string
 }
 
 // The directory and SSO identity layer (#303, internal/directory).
@@ -440,6 +500,7 @@ func (q *Queries) ListSyncAccounts(ctx context.Context) ([]ListSyncAccountsRow, 
 			&i.DisabledBy,
 			&i.DirectoryMissingSince,
 			&i.PasswordHash,
+			&i.DirectoryKind,
 		); err != nil {
 			return nil, err
 		}
@@ -456,16 +517,17 @@ func (q *Queries) ListSyncAccounts(ctx context.Context) ([]ListSyncAccountsRow, 
 
 const markDirectoryMissing = `-- name: MarkDirectoryMissing :execrows
 UPDATE users SET directory_missing_since = coalesce(directory_missing_since, ?)
-WHERE id = ? AND source = 'ldap'
+WHERE id = ? AND source = 'ldap' AND directory_kind = ?
 `
 
 type MarkDirectoryMissingParams struct {
 	DirectoryMissingSince sql.NullInt64
 	ID                    int64
+	DirectoryKind         string
 }
 
 func (q *Queries) MarkDirectoryMissing(ctx context.Context, arg MarkDirectoryMissingParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, markDirectoryMissing, arg.DirectoryMissingSince, arg.ID)
+	result, err := q.db.ExecContext(ctx, markDirectoryMissing, arg.DirectoryMissingSince, arg.ID, arg.DirectoryKind)
 	if err != nil {
 		return 0, err
 	}
@@ -666,7 +728,7 @@ func (q *Queries) TouchUserIdentity(ctx context.Context, arg TouchUserIdentityPa
 const updateDirectoryUser = `-- name: UpdateDirectoryUser :execrows
 UPDATE users SET username = ?, is_admin = ?, display_name = ?, email = ?, directory_sid = ?,
        directory_seen_at = ?, directory_missing_since = NULL
-WHERE id = ? AND source = 'ldap'
+WHERE id = ? AND source = 'ldap' AND directory_kind = ?
 `
 
 type UpdateDirectoryUserParams struct {
@@ -677,6 +739,7 @@ type UpdateDirectoryUserParams struct {
 	DirectorySid    sql.NullString
 	DirectorySeenAt sql.NullInt64
 	ID              int64
+	DirectoryKind   string
 }
 
 func (q *Queries) UpdateDirectoryUser(ctx context.Context, arg UpdateDirectoryUserParams) (int64, error) {
@@ -688,6 +751,7 @@ func (q *Queries) UpdateDirectoryUser(ctx context.Context, arg UpdateDirectoryUs
 		arg.DirectorySid,
 		arg.DirectorySeenAt,
 		arg.ID,
+		arg.DirectoryKind,
 	)
 	if err != nil {
 		return 0, err
@@ -696,19 +760,23 @@ func (q *Queries) UpdateDirectoryUser(ctx context.Context, arg UpdateDirectoryUs
 }
 
 const upsertDirectoryConflict = `-- name: UpsertDirectoryConflict :exec
-INSERT INTO directory_conflicts (kind, source, external_id, wanted_name, local_id, found_at)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO directory_conflicts (kind, source, external_id, wanted_name, local_id, found_at, directory_kind, guest, origin)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (kind, source, external_id) DO UPDATE
-SET wanted_name = excluded.wanted_name, local_id = excluded.local_id
+SET wanted_name = excluded.wanted_name, local_id = excluded.local_id,
+    directory_kind = excluded.directory_kind, guest = excluded.guest, origin = excluded.origin
 `
 
 type UpsertDirectoryConflictParams struct {
-	Kind       string
-	Source     string
-	ExternalID string
-	WantedName string
-	LocalID    sql.NullInt64
-	FoundAt    int64
+	Kind          string
+	Source        string
+	ExternalID    string
+	WantedName    string
+	LocalID       sql.NullInt64
+	FoundAt       int64
+	DirectoryKind string
+	Guest         int64
+	Origin        string
 }
 
 func (q *Queries) UpsertDirectoryConflict(ctx context.Context, arg UpsertDirectoryConflictParams) error {
@@ -719,6 +787,9 @@ func (q *Queries) UpsertDirectoryConflict(ctx context.Context, arg UpsertDirecto
 		arg.WantedName,
 		arg.LocalID,
 		arg.FoundAt,
+		arg.DirectoryKind,
+		arg.Guest,
+		arg.Origin,
 	)
 	return err
 }

@@ -354,7 +354,7 @@ func TestStorageMoveMigration(t *testing.T) {
 	if got := master(); !slices.Equal(got, schema41) {
 		t.Errorf("schema after down:\n%v\nwant\n%v", got, schema41)
 	}
-	if _, err := p.Up(ctx); err != nil {
+	if _, err := p.UpTo(ctx, 42); err != nil {
 		t.Fatalf("up again: %v", err)
 	}
 	if got := master(); !slices.Equal(got, schema42) {

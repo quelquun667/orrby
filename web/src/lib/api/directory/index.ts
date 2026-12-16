@@ -5,6 +5,9 @@ import type {
 	DirectoryDecision,
 	DirectoryHeldSync,
 	DirectorySyncReport,
+	EntraGroupHit,
+	EntraStatus,
+	EntraTestReport,
 	LdapStatus,
 	LdapSyncReport,
 	LdapTestReport,
@@ -62,6 +65,21 @@ export function createHttpDirectory(request: DirectoryRequest): DirectoryApi {
 		syncNow: () => request<LdapSyncReport>('POST', '/addons/ldap/sync'),
 		setLdapPassword: (password) => request<void>('PUT', '/addons/ldap/password', { password }),
 		clearLdapPassword: () => request<void>('DELETE', '/addons/ldap/password'),
+		// The entra addon (1.11.0, internal/addons/entra/routes.go). A sync answers 202 at once.
+		entraStatus: () => request<EntraStatus>('GET', '/addons/entra/status'),
+		entraSync: () => request<{ running: boolean }>('POST', '/addons/entra/sync', {}),
+		testEntra: (settings, secret) =>
+			request<EntraTestReport>('POST', '/addons/entra/test', {
+				settings,
+				...(secret ? { secret } : {})
+			}),
+		searchEntraGroups: (q) =>
+			request<{ groups: EntraGroupHit[] }>(
+				'GET',
+				`/addons/entra/groups?${new URLSearchParams({ q }).toString()}`
+			),
+		setEntraSecret: (secret) => request<void>('PUT', '/addons/entra/secret', { secret }),
+		clearEntraSecret: () => request<void>('DELETE', '/addons/entra/secret'),
 		// The core keeps the held sync (decisions-311.md, 7): its own admin routes.
 		heldSync: async () =>
 			(await request<{ held: DirectoryHeldSync | null }>('GET', '/admin/directory/sync/held'))

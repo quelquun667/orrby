@@ -72,6 +72,15 @@ func TestDecideLinkGuards(t *testing.T) {
 }
 
 func TestLinkStartAndUnlinkRefusals(t *testing.T) {
+	// An Entra ID account neither links nor unlinks from the account page.
+	for _, linked := range []bool{false, true} {
+		if got := LinkStartRefusal(SourceLDAP, KindEntra, linked); got != LinkEntraAccount {
+			t.Errorf("LinkStartRefusal(entra, %v) = %q", linked, got)
+		}
+		if got := UnlinkRefusal(SourceLDAP, KindEntra, linked); got != LinkEntraAccount {
+			t.Errorf("UnlinkRefusal(entra, %v) = %q", linked, got)
+		}
+	}
 	for _, c := range []struct {
 		source       string
 		linked       bool
@@ -84,10 +93,10 @@ func TestLinkStartAndUnlinkRefusals(t *testing.T) {
 		{SourceOIDC, false, LinkSSOAccount, LinkSSOAccount},
 		{SourceOIDC, true, LinkSSOAccount, LinkSSOAccount},
 	} {
-		if got := LinkStartRefusal(c.source, c.linked); got != c.start {
+		if got := LinkStartRefusal(c.source, KindLDAP, c.linked); got != c.start {
 			t.Errorf("LinkStartRefusal(%s, %v) = %q, want %q", c.source, c.linked, got, c.start)
 		}
-		if got := UnlinkRefusal(c.source, c.linked); got != c.unlnk {
+		if got := UnlinkRefusal(c.source, KindLDAP, c.linked); got != c.unlnk {
 			t.Errorf("UnlinkRefusal(%s, %v) = %q, want %q", c.source, c.linked, got, c.unlnk)
 		}
 	}

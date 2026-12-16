@@ -19,6 +19,7 @@ import (
 type realSSO struct{ l addon.ExternalLogin }
 
 func (realSSO) PasswordVerifier() (addon.PasswordVerifier, bool) { return nil, false }
+func (realSSO) EntraLinker() (addon.TenantLinker, bool)          { return nil, false }
 func (r realSSO) ExternalLogin() (addon.ExternalLogin, bool)     { return r.l, true }
 
 func ssoAddonFor(t *testing.T, p *ssotest.Provider, edit func(map[string]any)) *sso.Addon {

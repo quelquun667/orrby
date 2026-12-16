@@ -3640,13 +3640,27 @@
 	"journal_directory_ldap_tested": "{actor} tested the connection to the directory",
 	"journal_directory_ldap_secret_set": "{actor} saved the directory’s service account password",
 	"journal_directory_ldap_secret_cleared": "{actor} erased the directory’s service account password",
+	"journal_directory_entra_tested": "{actor} tested the connection to Entra ID",
+	"journal_directory_entra_secret_set": "{actor} saved the Entra ID client secret",
+	"journal_directory_entra_secret_cleared": "{actor} erased the Entra ID client secret",
+	"journal_directory_entra_secret_expiring": "The Entra ID client secret expires on {date}",
+	"journal_directory_entra_secret_expired": "The Entra ID client secret expired on {date}",
+	"journal_directory_sso_linked_auto": "{target} was linked to their Entra ID identity at their first sign-in",
+	"journal_directory_sso_relinked_auto": "{target} was linked to their new Entra ID identity {name} (replacing {oldName})",
+	"journal_sso_reason_entra_disabled": "the Entra ID account is disabled",
+	"journal_sso_reason_entra_gone": "the Entra ID account is gone from the directory",
+	"journal_sso_reason_entra_account_linked": "the Entra ID account is already linked to another identity",
+	"journal_sso_reason_entra_not_entra": "not an Entra ID account",
+	"journal_sso_reason_entra_not_synced": "no synced Entra ID account for this person",
+	"journal_sso_reason_entra_no_oid": "the token has no object id (oid)",
+	"journal_sso_reason_entra_oid_mismatch": "the token is not this Entra ID account’s",
 	"journal_directory_ldap_secret_moved": "The directory’s service account password was erased: the servers changed",
 	"journal_directory_password_rule": "The accounts’ password rule follows the directory’s",
 	"journal_directory_rights_imported": "{actor} imported the Windows rights into {target}",
 	"journal_directory_rights_locked": "{actor} locked {target} when importing the Windows rights ({reason})",
 	"journal_sso_reason_access_group": "not in the access group",
 	"journal_sso_reason_domain": "domain not accepted",
-	"journal_sso_reason_groups_overage": "too many groups in the token",
+	"journal_sso_reason_groups_overage": "too many groups in the token (add the Entra ID component, which reads the groups through Microsoft Graph)",
 	"journal_sso_reason_groups_missing": "the groups claim is missing from the token (ask the provider for the groups scope, or set it to send it)",
 	"journal_sso_reason_claim_type": "unreadable claim",
 	"journal_sso_reason_provider_unreachable": "provider unreachable",
@@ -3780,6 +3794,7 @@
 	"addon_ldap_held_title": "Sync held: {count} accounts would be disabled",
 	"addon_ldap_held_none": "Sync held: the directory returned no account",
 	"addon_ldap_held_text": "Orrby stopped before changing anything, in case a filter was mistyped or a folder moved. Nothing was changed. Held on {date}.",
+	"addon_entra_held_text": "Orrby stopped before changing anything, in case a group was emptied or deleted in Entra ID. Nothing was changed. Held on {date}.",
 	"addon_ldap_held_see": "See",
 	"addon_ldap_held_hide": "Hide",
 	"addon_ldap_held_apply": "Apply anyway",
@@ -3816,6 +3831,7 @@
 	"addon_sso_settings_label_invalid": "40 characters at most, without control characters.",
 	"addon_sso_settings_domain_invalid": "One domain per line, for example example.com (50 at most).",
 	"addon_sso_settings_open": "Enter an access group or at least one accepted domain: without either, nobody can sign in.",
+	"addon_sso_settings_entra_gate": "Without an access group or domain, only Entra ID accounts sign in through single sign-on.",
 	"addon_sso_issuer_label": "Provider address (issuer)",
 	"addon_sso_issuer_hint": "Starts with https:// and is exactly the one the provider gives. Orrby reads the rest from it.",
 	"addon_sso_client_id_label": "Client ID",
@@ -5075,5 +5091,229 @@
 	"collection_menu": "Options for {name}",
 	"collection_delete_title": "Delete “{name}”?",
 	"calendars_delete_plain": "The calendar and its events will be deleted.",
-	"lists_delete_plain": "The list and its reminders will be deleted."
+	"lists_delete_plain": "The list and its reminders will be deleted.",
+	"addon_entra_name": "Entra ID",
+	"addon_entra_description": "People and groups of Microsoft Entra ID, read through Microsoft Graph every hour. People sign in through single sign-on (SSO).",
+	"addon_entra_settings_title": "Entra ID",
+	"addon_entra_settings_load_error": "The Entra ID settings could not be read.",
+	"addon_entra_note_sso": "People sign in through single sign-on (SSO), set for the same tenant.",
+	"addon_entra_cloud_label": "Cloud",
+	"addon_entra_cloud_global": "Global",
+	"addon_entra_cloud_usgov": "US Government (GCC High), not tried",
+	"addon_entra_cloud_usgovdod": "US Government (DoD), not tried",
+	"addon_entra_cloud_china": "China (21Vianet), not tried",
+	"addon_entra_tenant_label": "Tenant ID",
+	"addon_entra_client_label": "Application (client) ID",
+	"addon_entra_secret_label": "Client secret",
+	"addon_entra_secret_clear": "Erase the secret",
+	"addon_entra_secret_clear_title": "Erase the client secret?",
+	"addon_entra_secret_clear_text": "Syncs stop until a new secret is saved. Nobody is disabled and the accounts already linked keep signing in.",
+	"addon_entra_secret_cleared": "The client secret was erased.",
+	"addon_entra_secret_clear_error": "The secret could not be erased.",
+	"addon_entra_expiry_label": "Secret expiry date",
+	"addon_entra_expiry_hint": "The date Entra ID shows next to the secret.",
+	"addon_entra_groups_label": "Groups to sync",
+	"addon_entra_groups_none": "No group chosen yet.",
+	"addon_entra_admin_group_label": "Orrby administrators group (optional)",
+	"addon_entra_admin_group_none": "No administrators group: nobody becomes an administrator through Entra ID.",
+	"addon_entra_search_placeholder": "Search a group by name",
+	"addon_entra_search_empty": "No group found.",
+	"addon_entra_search_busy": "Too many searches: wait a moment.",
+	"addon_entra_search_not_configured": "Enter the tenant, the application and the secret, and save them, to search groups.",
+	"addon_entra_search_error": "The search did not work.",
+	"addon_entra_group_microsoft365": "Microsoft 365",
+	"addon_entra_group_security": "Security",
+	"addon_entra_guests_label": "Include guests",
+	"addon_entra_interval_label": "Sync every (minutes)",
+	"addon_entra_settings_cloud_invalid": "Choose one of the clouds.",
+	"addon_entra_settings_tenant_invalid": "Enter the tenant ID: a GUID such as 00000000-0000-0000-0000-000000000000.",
+	"addon_entra_settings_client_invalid": "Enter the application (client) ID: a GUID.",
+	"addon_entra_settings_expiry_invalid": "Enter a date as year-month-day, or leave it empty.",
+	"addon_entra_settings_groups_invalid": "Choose at least one group to sync.",
+	"addon_entra_settings_groups_too_many": "At most 1,000 groups.",
+	"addon_entra_settings_group_invalid": "This group is not valid.",
+	"addon_entra_settings_interval_range": "Enter a number of minutes from 15 to 1,440.",
+	"addon_entra_secret_invalid": "Enter the client secret (1 to 1,024 characters).",
+	"addon_entra_test_ok": [
+		{
+			"declarations": [
+				"input people",
+				"input groups",
+				"local peoplePlural = people: plural",
+				"local groupsPlural = groups: plural",
+				"local peopleText = people: number",
+				"local groupsText = groups: number"
+			],
+			"selectors": ["peoplePlural", "groupsPlural"],
+			"match": {
+				"peoplePlural=one, groupsPlural=one": "The test worked. {peopleText} person in {groupsText} group.",
+				"peoplePlural=one, groupsPlural=other": "The test worked. {peopleText} person in {groupsText} groups.",
+				"peoplePlural=other, groupsPlural=one": "The test worked. {peopleText} people in {groupsText} group.",
+				"peoplePlural=other, groupsPlural=other": "The test worked. {peopleText} people in {groupsText} groups."
+			}
+		}
+	],
+	"addon_entra_test_ok_at_least": [
+		{
+			"declarations": [
+				"input people",
+				"input groups",
+				"local peoplePlural = people: plural",
+				"local groupsPlural = groups: plural",
+				"local peopleText = people: number",
+				"local groupsText = groups: number"
+			],
+			"selectors": ["peoplePlural", "groupsPlural"],
+			"match": {
+				"peoplePlural=one, groupsPlural=one": "The test worked. At least {peopleText} person in {groupsText} group.",
+				"peoplePlural=one, groupsPlural=other": "The test worked. At least {peopleText} person in {groupsText} groups.",
+				"peoplePlural=other, groupsPlural=one": "The test worked. At least {peopleText} people in {groupsText} group.",
+				"peoplePlural=other, groupsPlural=other": "The test worked. At least {peopleText} people in {groupsText} groups."
+			}
+		}
+	],
+	"addon_entra_test_step": "Step {step} of 4",
+	"addon_entra_test_busy": "Too many tests: wait a moment.",
+	"addon_entra_warning_group_public": "The group {group} is public: anyone in the tenant can join it and get an account.",
+	"addon_entra_groups_read_title": "Groups read",
+	"addon_entra_groups_read_line": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} person",
+				"countPlural=other": "{countText} people"
+			}
+		}
+	],
+	"addon_entra_groups_read_missing": "not found in Entra ID",
+	"addon_entra_admin_group_read": "Administrators: {name}",
+	"addon_entra_run_first": "First sync: waiting for your approval",
+	"addon_entra_sync_started": "Sync started.",
+	"addon_entra_sync_not_configured": "Save the settings and the client secret first.",
+	"addon_entra_sync_last_error": "The last sync failed: {reason}",
+	"addon_entra_first_title": "What will happen",
+	"addon_entra_first_text": "This is the first sync for this tenant. Nothing was changed: check the counts, then apply it. Held on {date}.",
+	"addon_entra_first_created": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} account will be created",
+				"countPlural=other": "{countText} accounts will be created"
+			}
+		}
+	],
+	"addon_entra_first_conflicts": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} name to link",
+				"countPlural=other": "{countText} names to link"
+			}
+		}
+	],
+	"addon_entra_first_admins": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} will become an administrator",
+				"countPlural=other": "{countText} will become administrators"
+			}
+		}
+	],
+	"addon_entra_first_groups": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} group will be created",
+				"countPlural=other": "{countText} groups will be created"
+			}
+		}
+	],
+	"addon_entra_first_guests": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} guest left out",
+				"countPlural=other": "{countText} guests left out"
+			}
+		}
+	],
+	"addon_entra_first_apply": "Apply",
+	"addon_entra_first_confirm_title": "Apply the first Entra ID sync?",
+	"addon_entra_first_confirm_text": "The accounts and the groups of this preview are created now. Nobody is disabled.",
+	"addon_entra_banner_soon": "The Entra ID client secret expires on {date}. Create a new one in Entra ID and enter it here before that date.",
+	"addon_entra_banner_soon_elsewhere": "The Entra ID client secret expires on {date}. Create a new one in Entra ID and enter it in Components > Entra ID before that date.",
+	"addon_entra_banner_expired": "The Entra ID client secret expired on {date}: syncs are stopped, nobody is disabled.",
+	"addon_entra_banner_expired_todo": "Create a new secret in Entra ID, enter it in Components > Entra ID, then save.",
+	"addon_entra_banner_link": "Open Components",
+	"addon_entra_banner_sso": "If single sign-on (SSO) uses the same application, its secret may need replacing too.",
+	"admin_source_entra": "Entra ID",
+	"directory_source_entra": "Entra ID",
+	"addon_one_directory": "One directory at a time: remove the AD/LDAP directory or Entra ID first. With Entra Connect, the AD/LDAP directory already reads your accounts. Nothing was changed.",
+	"conflict_directory_removed": "This row comes from a directory that is no longer added: link it after adding that directory again, or ignore it.",
+	"account_sso_entra_account": "Your account links itself the first time you sign in through Entra ID.",
+	"account_sso_entra_linked": "Your account comes from Entra ID: it signs in through {name}, linked at your first sign-in.",
+	"conflict_guest_admin": "An administrator account cannot be linked to a guest: a guest chooses their own email, hence this name.",
+	"directory_conflict_guest": "Guest: {origin}",
+	"entra_problem_tenant_unknown": "Unknown tenant: check the tenant ID.",
+	"entra_problem_app_unknown": "Unknown application in this tenant: check the application ID.",
+	"entra_problem_secret_wrong": "The client secret is refused.",
+	"entra_problem_secret_expired": "The client secret has expired: create a new one in Entra ID.",
+	"entra_problem_no_secret": "Enter the client secret.",
+	"entra_problem_unreachable": "Microsoft Entra ID does not answer.",
+	"entra_problem_scope_invalid": "Entra ID refused the request: the scope is not valid.",
+	"entra_problem_permission_missing": "The permission {permission} is missing, or an administrator did not consent to it.",
+	"entra_problem_permission_missing_any": "A permission is missing, or an administrator did not consent to it.",
+	"entra_problem_group_not_found": "The group {group} does not exist in this tenant.",
+	"entra_problem_group_hidden": "The group {group} hides its members: Orrby cannot read it.",
+	"entra_problem_admin_group_missing": "The administrators group no longer exists in Entra ID: nothing was changed.",
+	"entra_problem_admin_group_open": "The administrators group {group} must be a closed security group: a Microsoft 365 or public group can be joined by other people of the tenant.",
+	"entra_problem_sso_missing": "Add and set single sign-on (SSO): people sign in through it.",
+	"entra_problem_sso_other_tenant": "Single sign-on (SSO) is set for another tenant: its issuer must be {issuer}.",
+	"entra_problem_sso_no_profile": "Single sign-on (SSO) must ask for the “profile” scope.",
+	"entra_problem_throttled": "Microsoft Graph is limiting requests; next try at {time}.",
+	"entra_problem_throttled_now": "Microsoft Graph is limiting requests.",
+	"entra_problem_unavailable": "Microsoft Graph does not answer.",
+	"entra_problem_bad_next_link": "Microsoft Graph sent an answer Orrby cannot read: nothing was changed.",
+	"entra_problem_too_many_pages": "Microsoft Graph sent an answer Orrby cannot read: nothing was changed.",
+	"entra_problem_page_too_large": "Microsoft Graph sent an answer Orrby cannot read: nothing was changed.",
+	"entra_problem_bad_answer": "Microsoft Graph sent an answer Orrby cannot read: nothing was changed.",
+	"entra_problem_too_many_people": "More than 50,000 people in the synced groups: nothing was changed.",
+	"entra_problem_timeout": "The sync took more than 10 minutes: nothing was changed.",
+	"addons_save_one_directory": "One directory at a time: remove the AD/LDAP directory or Entra ID first. Nothing was changed.",
+	"addon_entra_secret_moved": "You changed the cloud, the tenant or the application: the saved secret is erased when you save. Enter it again.",
+	"addon_entra_settings_unknown": "This setting is not known.",
+	"addon_entra_settings_guests_invalid": "Choose whether to include guests.",
+	"entra_problem_not_configured": "Set the tenant, the application and the groups first.",
+	"entra_problem_core": "Orrby could not apply the sync: nothing was changed."
 }

@@ -450,3 +450,25 @@ func TestRetentionChange(t *testing.T) {
 		t.Errorf("raised: %+v", same)
 	}
 }
+
+// TestCheckEntraActions: each action of Entra ID passes Check with its
+// details, in the area "directory".
+func TestCheckEntraActions(t *testing.T) {
+	for _, ev := range []Event{
+		{At: at, Action: DirectoryEntraTested, Details: map[string]any{"target": "global", "reason": "ok"}},
+		{At: at, Action: DirectoryEntraSecretSet, Details: map[string]any{"target": "global"}},
+		{At: at, Action: DirectoryEntraSecretCleared, Details: map[string]any{"reason": "settings_changed"}},
+		{At: at, Action: DirectoryEntraSecretExpiring, Details: map[string]any{"target": "2027-06-30", "reason": "soon"}},
+		{At: at, Action: DirectorySSOLinkedAuto, Target: Target{Kind: TargetUser, ID: "7", Label: "alex"},
+			Details: map[string]any{"name": "alex", "issuer": "https://login.microsoftonline.com/t/v2.0"}},
+		{At: at, Action: DirectorySSORelinkedAuto, Target: Target{Kind: TargetUser, ID: "7", Label: "alex"},
+			Details: map[string]any{"old_name": "alex", "name": "alex.martin", "issuer": "https://login.microsoftonline.com/t/v2.0"}},
+	} {
+		if err := Check(ev); err != nil {
+			t.Errorf("%s: %v", ev.Action, err)
+		}
+		if ev.Action.Area() != "directory" {
+			t.Errorf("%s: area %q", ev.Action, ev.Action.Area())
+		}
+	}
+}

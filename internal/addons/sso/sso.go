@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -108,6 +109,15 @@ func (a *Addon) clock() time.Time {
 // Validate checks settings without side effects.
 func (a *Addon) Validate(_ context.Context, settings json.RawMessage) error {
 	_, err := ParseSettings(settings)
+	return err
+}
+
+// ValidateGated is addon.GateValidator: with a directory that syncs the
+// tenant's people added (Entra ID), settings without an access group nor
+// domains are taken; the SSO alone still lets nobody in by them (admit),
+// the sync is the gate (owner's decision, 2026-12-15).
+func (a *Addon) ValidateGated(_ context.Context, settings json.RawMessage, directoryGate bool) error {
+	_, err := parseSettings(settings, strictness{caTime: true, gate: !directoryGate})
 	return err
 }
 
@@ -281,7 +291,19 @@ func (a *Addon) LinkedNoPassword() bool {
 }
 
 var _ addon.LinkedPasswordPolicy = (*Addon)(nil)
+
+// HasScope reports whether the running settings ask the provider for scope
+// (addon.ScopeReporter): the Entra ID addon's test checks "profile", which
+// brings the tid and oid claims. A stopped addon says no.
+func (a *Addon) HasScope(scope string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.host != nil && slices.Contains(a.settings.Scopes, scope)
+}
+
+var _ addon.ScopeReporter = (*Addon)(nil)
 var _ addon.SettingsNormalizer = (*Addon)(nil)
+var _ addon.GateValidator = (*Addon)(nil)
 
 // provider returns the running settings, their client and the discovered
 // provider, discovering it again after discoveryTTL. Every failure is

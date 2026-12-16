@@ -14,6 +14,7 @@ import (
 	"github.com/quelquun667/orrby/internal/addons/calendar"
 	"github.com/quelquun667/orrby/internal/addons/convert"
 	"github.com/quelquun667/orrby/internal/addons/devices"
+	"github.com/quelquun667/orrby/internal/addons/entra"
 	"github.com/quelquun667/orrby/internal/addons/history"
 	"github.com/quelquun667/orrby/internal/addons/ldap"
 	"github.com/quelquun667/orrby/internal/addons/notes"
@@ -39,6 +40,9 @@ var builtin = []func() addon.Addon{
 	func() addon.Addon { return ntfsimport.New() },
 	func() addon.Addon { return sso.New() },
 	func() addon.Addon { return ldap.New() },
+	// After ldap: with both added, the second stays in error (one directory
+	// at a time, owner's decision, 2026-12-15).
+	func() addon.Addon { return entra.New() },
 }
 
 // extra holds addons registered by files built only with a build tag (the

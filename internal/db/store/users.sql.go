@@ -35,7 +35,7 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (username, password_hash, is_admin, source, external_id, quota_bytes)
 VALUES (?, ?, ?, ?, ?, ?)
-RETURNING id, username, password_hash, is_admin, disabled, source, external_id, quota_bytes, created_at, last_login_at, quota_unlimited, quota_alert_percent, quota_full_mode, password_changed_at, password_outside_rule_at, display_name, email, disabled_by, directory_seen_at, directory_missing_since, directory_sid, must_change_password
+RETURNING id, username, password_hash, is_admin, disabled, source, external_id, quota_bytes, created_at, last_login_at, quota_unlimited, quota_alert_percent, quota_full_mode, password_changed_at, password_outside_rule_at, display_name, email, disabled_by, directory_seen_at, directory_missing_since, directory_sid, must_change_password, directory_kind
 `
 
 type CreateUserParams struct {
@@ -80,6 +80,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.DirectoryMissingSince,
 		&i.DirectorySid,
 		&i.MustChangePassword,
+		&i.DirectoryKind,
 	)
 	return i, err
 }
@@ -97,7 +98,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id int64) (int64, error) {
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, password_hash, is_admin, disabled, source, external_id, quota_bytes, created_at, last_login_at, quota_unlimited, quota_alert_percent, quota_full_mode, password_changed_at, password_outside_rule_at, display_name, email, disabled_by, directory_seen_at, directory_missing_since, directory_sid, must_change_password FROM users WHERE id = ?
+SELECT id, username, password_hash, is_admin, disabled, source, external_id, quota_bytes, created_at, last_login_at, quota_unlimited, quota_alert_percent, quota_full_mode, password_changed_at, password_outside_rule_at, display_name, email, disabled_by, directory_seen_at, directory_missing_since, directory_sid, must_change_password, directory_kind FROM users WHERE id = ?
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
@@ -126,12 +127,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
 		&i.DirectoryMissingSince,
 		&i.DirectorySid,
 		&i.MustChangePassword,
+		&i.DirectoryKind,
 	)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, password_hash, is_admin, disabled, source, external_id, quota_bytes, created_at, last_login_at, quota_unlimited, quota_alert_percent, quota_full_mode, password_changed_at, password_outside_rule_at, display_name, email, disabled_by, directory_seen_at, directory_missing_since, directory_sid, must_change_password FROM users WHERE username = ?
+SELECT id, username, password_hash, is_admin, disabled, source, external_id, quota_bytes, created_at, last_login_at, quota_unlimited, quota_alert_percent, quota_full_mode, password_changed_at, password_outside_rule_at, display_name, email, disabled_by, directory_seen_at, directory_missing_since, directory_sid, must_change_password, directory_kind FROM users WHERE username = ?
 `
 
 // GetUserByUsername ignores case: the username column is COLLATE NOCASE.
@@ -161,6 +163,7 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 		&i.DirectoryMissingSince,
 		&i.DirectorySid,
 		&i.MustChangePassword,
+		&i.DirectoryKind,
 	)
 	return i, err
 }
@@ -234,7 +237,7 @@ func (q *Queries) ListUserGroupIDs(ctx context.Context, userID int64) ([]int64, 
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, username, password_hash, is_admin, disabled, source, external_id, quota_bytes, created_at, last_login_at, quota_unlimited, quota_alert_percent, quota_full_mode, password_changed_at, password_outside_rule_at, display_name, email, disabled_by, directory_seen_at, directory_missing_since, directory_sid, must_change_password FROM users ORDER BY username
+SELECT id, username, password_hash, is_admin, disabled, source, external_id, quota_bytes, created_at, last_login_at, quota_unlimited, quota_alert_percent, quota_full_mode, password_changed_at, password_outside_rule_at, display_name, email, disabled_by, directory_seen_at, directory_missing_since, directory_sid, must_change_password, directory_kind FROM users ORDER BY username
 `
 
 func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
@@ -269,6 +272,7 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 			&i.DirectoryMissingSince,
 			&i.DirectorySid,
 			&i.MustChangePassword,
+			&i.DirectoryKind,
 		); err != nil {
 			return nil, err
 		}

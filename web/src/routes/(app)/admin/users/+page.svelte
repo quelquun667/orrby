@@ -26,6 +26,7 @@
 		type User,
 		type UserSource
 	} from '#lib/api/index.ts';
+	import { badgeSourceOf } from '#lib/directory/entra.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import UserDialogs from '#lib/components/admin/UserDialogs.svelte';
 	import UserAddonsSection from '#lib/components/admin/users/UserAddonsSection.svelte';
@@ -116,8 +117,9 @@
 	const now = new Date();
 	const meId = $derived(session.user?.id);
 
-	const SOURCES: Record<UserSource, { label: () => string; icon: Component }> = {
+	const SOURCES: Record<UserSource | 'entra', { label: () => string; icon: Component }> = {
 		local: { label: m.admin_source_local, icon: UserIcon },
+		entra: { label: m.admin_source_entra, icon: ServerIcon },
 		ldap: { label: m.admin_source_ldap, icon: ServerIcon },
 		oidc: { label: m.admin_source_oidc, icon: KeyRoundIcon }
 	};
@@ -349,8 +351,8 @@
 	</span>
 {/snippet}
 
-{#snippet sourceBadge(kind: UserSource)}
-	{@const source = SOURCES[kind]}
+{#snippet sourceBadge(account: Pick<User, 'source' | 'directoryKind'>)}
+	{@const source = SOURCES[badgeSourceOf(account)]}
 	<span
 		class="inline-flex h-6 items-center gap-1.5 rounded-full bg-accent px-2 text-xs font-semibold whitespace-nowrap text-muted-foreground"
 	>
@@ -820,7 +822,7 @@
 								</td>
 								<td class="px-3 py-2">{@render roleBadge(u)}</td>
 								<td class="hidden px-3 py-2 xl:table-cell">
-									{@render sourceBadge(u.source)}
+									{@render sourceBadge(u)}
 								</td>
 								<td class="px-3 py-2">{@render usage(u)}</td>
 								<td class="px-3 py-2">{@render linkSetting(u, 'table')}</td>
@@ -840,7 +842,7 @@
 								</td>
 								<td class="px-3 py-2">{@render newRole(c)}</td>
 								<td class="hidden px-3 py-2 xl:table-cell">
-									{@render sourceBadge('local')}
+									{@render sourceBadge({ source: 'local' })}
 								</td>
 								<td class="px-3 py-2 text-sm text-muted-foreground">
 									{m.admin_new_space()}
@@ -869,7 +871,7 @@
 						</div>
 						<div class="flex flex-wrap items-center gap-2">
 							{@render roleBadge(u)}
-							{@render sourceBadge(u.source)}
+							{@render sourceBadge(u)}
 						</div>
 						{@render usage(u)}
 						<div>
@@ -897,7 +899,7 @@
 						</div>
 						<div class="flex flex-wrap items-center gap-2">
 							{@render newRole(c)}
-							{@render sourceBadge('local')}
+							{@render sourceBadge({ source: 'local' })}
 						</div>
 						<div
 							class="flex items-center justify-between gap-2 border-t border-border pt-2"

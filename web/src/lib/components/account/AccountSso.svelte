@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api/index.ts';
 	import type { AccountSso } from '#lib/api/types.ts';
+	import { session } from '#lib/auth/session.svelte.ts';
 	import Field from '#lib/components/auth/Field.svelte';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
@@ -125,7 +126,10 @@
 			</p>
 		{/if}
 		<p class="mt-3 text-sm text-muted-foreground" data-sso-intro>
-			{#if status.linked && status.passwordOff}
+			{#if session.user?.directoryKind === 'entra'}
+				<!-- 1.11.0: the sync made this account and links it itself: nothing to do here. -->
+				{m.account_sso_entra_linked({ name: status.label })}
+			{:else if status.linked && status.passwordOff}
 				<!-- #325: the administrator's option; the reason "Unlink" is not offered. -->
 				{m.account_sso_password_off({ name: status.label })}
 			{:else if status.canLink && status.passwordOff}

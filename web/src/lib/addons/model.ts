@@ -109,6 +109,20 @@ export function isAdded(addon: Pick<AdminAddon, 'state'>): boolean {
 	return addon.state === 'added' || addon.state === 'error' || addon.state === 'waiting_tools';
 }
 
+/**
+ * Entra ID is added and not being removed, or being added: once the page is
+ * saved (the adds before the settings), the server takes SSO settings
+ * without an access group nor domains (owner's decision, 2026-12-15).
+ */
+export function entraGate(
+	addons: readonly Pick<AdminAddon, 'id' | 'state'>[],
+	pending: PendingAddons
+): boolean {
+	const choice = pending['entra'];
+	if (choice) return choice.action === 'add';
+	return addons.some((addon) => addon.id === 'entra' && isAdded(addon));
+}
+
 /** An erase is confirmed by typing the component's id, compared exactly (not its translated name). */
 export function confirmMatches(id: AddonId, typed: string): boolean {
 	return typed === id;
@@ -422,6 +436,8 @@ export type SaveFailure =
 	/** 409 addon_unknown_tables: tables named like a component to erase that it does not own. */
 	| { kind: 'unknown_tables' }
 	| { kind: 'bad_request' }
+	/** 409 addon_one_directory (1.11.0): the AD/LDAP directory and Entra ID are never added together. */
+	| { kind: 'one_directory' }
 	/** Settings not saved: a draft not valid (nothing was sent) or refused by the server; the fields say which. */
 	| { kind: 'settings' }
 	/** A "Who can use it" list was not saved: nothing else was sent; its card says why. */
@@ -442,6 +458,7 @@ export function saveFailure(error: unknown): SaveFailure {
 	if (error.status === 401) return { kind: 'session' };
 	if (error.code === 'cancelled') return { kind: 'cancelled' };
 	if (error.code === 'addon_busy') return { kind: 'busy' };
+	if (error.code === 'addon_one_directory') return { kind: 'one_directory' };
 	if (error.code === 'addon_confirm_mismatch') return { kind: 'mismatch' };
 	if (error.code === 'addon_not_found') return { kind: 'not_found' };
 	if (error.code === 'addon_no_data') return { kind: 'no_data', names: [] };

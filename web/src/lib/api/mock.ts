@@ -18,6 +18,7 @@ import { mockAccountPassword } from './mock-passwords.ts';
 import { ApiError } from './client.ts';
 import { withConfirmDemo, type ConfirmDemo } from './mock-confirm.ts';
 import { mockDirectory } from './mock-directory.ts';
+import { entraDemoSettings, type EntraDemo } from './mock-entra.ts';
 import { mockServerBackup, type BackupDemo, type RestoreDemo } from '#lib/serverbackup/mock.ts';
 import type { BackupAlert } from '#lib/serverbackup/types.ts';
 import { createMockTeams } from './mock-teams/index.ts';
@@ -193,6 +194,8 @@ export interface MockOptions {
 	 */
 	/** `?mock=access` (1.7.0): a ready server where Notes has a chosen rule. */
 	demoAccess?: boolean;
+	/** 1.11.0: the state of the Entra ID screens, `&mockEntra=` (mock-entra.ts). */
+	demoEntra?: EntraDemo;
 	demoAddons?:
 		| 'error'
 		| 'busy'
@@ -472,10 +475,14 @@ export function createMockApi(options: MockOptions = {}): Api {
 			write(state);
 		}
 		if (options.demoMounts) demoMounts();
-		if (options.demoAddons) {
+		if (options.demoAddons || options.demoEntra) {
 			const state = read();
-			state.v02 = v02.emptyV02(now(), options.demoAddons);
-			if (options.demoAddons === 'directory') seedDirectoryUsers(state, now());
+			const addons =
+				options.demoAddons ??
+				(options.demoEntra === 'onedirectory' ? 'directory' : 'entra');
+			state.v02 = v02.emptyV02(now(), addons);
+			if (addons === 'directory') seedDirectoryUsers(state, now());
+			if (addons === 'entra' && options.demoEntra) seedEntra(state, options.demoEntra, now());
 			write(state);
 		}
 		if (options.demoAccess) {
@@ -595,6 +602,36 @@ export function createMockApi(options: MockOptions = {}): Api {
 				...fields
 			});
 		}
+	}
+
+	/** `&mockEntra=`: the saved settings and secret, the accounts of the sync, the signed-in person from Entra ID. */
+	function seedEntra(state: State, demo: EntraDemo, time: number): void {
+		const day = (n: number) => new Date(time - n * DAY).toISOString();
+		const v02s = v02State(state);
+		v02s.settings = { ...v02s.settings, entra: entraDemoSettings(demo) };
+		v02s.entraSecretSet = demo !== 'empty';
+		if (demo === 'empty') return;
+		const entra = { source: 'ldap', directoryKind: 'entra' } as const;
+		const people: [string, Partial<StoredUser>][] = [
+			['camille', { ...entra, displayName: 'Camille', lastLoginAt: day(1) }],
+			['yanis', { ...entra, displayName: 'Yanis', lastLoginAt: day(3) }],
+			['noa', { ...entra, displayName: 'Noa', directoryMissingSince: day(12) }],
+			['lou', { ...entra, displayName: 'Lou', disabled: true, disabledBy: 'directory' }],
+			['robin', { source: 'oidc', displayName: 'Robin', lastLoginAt: day(2) }],
+			['emma', { source: 'ldap', directoryKind: 'ldap', displayName: 'Emma' }]
+		];
+		for (const [username, fields] of people) {
+			newUser(state, {
+				username,
+				password: '',
+				usedBytes: 3 * GB,
+				createdAt: day(20),
+				...fields
+			});
+		}
+		// The signed-in administrator comes from Entra ID too (the account card says it).
+		const me = state.users.find((u) => u.id === state.sessionUserId);
+		if (me) Object.assign(me, entra);
 	}
 
 	function sessionUser(state: State): StoredUser {
@@ -2235,7 +2272,22 @@ export function createMockApi(options: MockOptions = {}): Api {
 		directory: mockDirectory({
 			delay,
 			now,
-			demo: options.demoAddons === 'directory',
+			demo: options.demoAddons === 'directory' || options.demoEntra === 'onedirectory',
+			...(options.demoEntra && options.demoEntra !== 'onedirectory'
+				? {
+						entra: {
+							demo: options.demoEntra,
+							secretSet: {
+								get: () => v02State(read()).entraSecretSet === true,
+								set: (set: boolean) => {
+									const state = read();
+									v02State(state).entraSecretSet = set;
+									write(state);
+								}
+							}
+						}
+					}
+				: {}),
 			admin: () => adminUser(read()),
 			ldapPasswordSet: {
 				get: () => v02State(read()).ldapPasswordSet === true,

@@ -14,6 +14,9 @@ type HeldSync struct {
 	At       time.Time
 	Report   addon.SyncReport
 	Snapshot addon.Snapshot
+	// Kind is the kind of directory of the sync (KindLDAP, KindEntra); an
+	// Entra ID one's Snapshot carries its TenantID.
+	Kind string
 }
 
 // HeldStore keeps the last held sync, in memory: a restart forgets it, and

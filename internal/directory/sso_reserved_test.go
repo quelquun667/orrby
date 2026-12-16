@@ -24,14 +24,14 @@ func TestReservedName(t *testing.T) {
 // no account holds it; an account already linked still signs in.
 func TestDecideSSOReservedName(t *testing.T) {
 	id := addon.Identity{Issuer: "https://id.example", Subject: "s", Username: "Root", Allowed: true}
-	if got := DecideSSO(id, nil, false); got != SSOConflict {
+	if got := DecideSSO(id, nil, false, EntraGate{}); got != SSOConflict {
 		t.Errorf("reserved and free: %v", got)
 	}
-	if got := DecideSSO(id, &Account{ID: 7}, false); got != SSOSignIn {
+	if got := DecideSSO(id, &Account{ID: 7}, false, EntraGate{}); got != SSOSignIn {
 		t.Errorf("reserved but linked: %v", got)
 	}
 	id.Allowed = false
-	if got := DecideSSO(id, nil, false); got != SSORefuse {
+	if got := DecideSSO(id, nil, false, EntraGate{}); got != SSORefuse {
 		t.Errorf("reserved, outside the gate: %v", got)
 	}
 }

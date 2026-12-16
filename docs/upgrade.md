@@ -2,6 +2,24 @@
 
 Last checked: 2026-12-14, with Docker Compose and the `deploy/docker-compose.yml` of `main` at 9ee7c05: the published image of 1.9.0 (schema 41) updated to an image of 1.10.0 built from `main` (schema 42, a migration) on two servers; on the first one the files were then moved to an S3 storage and back, in the container; the second one was started once more on the migrated database with the image of 1.9.0 alone (refused), put back to 1.9.0 with the copy of the database, then updated again; the published image was tagged locally, so there was no `docker compose pull`. The trial used the project names `rel1100a` and `rel1100b` (volumes `rel1100a_data` and `rel1100b_data`, where yours is `orrby_data`), the container names `rel1100a-orrby` and `rel1100b-orrby` and the ports 18900 and 18901 in place of `orrby` and 8080. "Without Docker" was not run on these images (the section of 1.10.0 also tells what was seen with the binaries). The sections "From X to Y" below keep the date and the trial of their own update: they were not run again.
 
+## From 1.10.0 to 1.11.0
+
+Last checked: 2026-12-15, with the binaries of 1.10.0 and 1.11.0 and a stand-in for Microsoft, on a database of 1.10.0 that held local accounts and an SSO account; not with Docker Compose, and not on a real Entra tenant.
+
+You can now sync the people and groups of Microsoft Entra ID ([Connect Microsoft Entra ID](entra.md)). **This update migrates**, and only adds: the schema goes from 42 to 43 (a column that says which kind of directory made an account or a group, and a few for the guests of Entra ID; no existing row is rewritten, and every account and group of today reads LDAP). Orrby takes a copy of the database first, as for any migration. **If you use Directory (AD/LDAP) or the SSO, nothing changes for you and there is nothing to do.** Entra ID is a component: it does nothing until an administrator adds it.
+
+1. Back up first ([Back up and restore](backup-restore.md)) and note that you run 1.10.0.
+2. The Compose file does not change: set `ORRBY_IMAGE_TAG=1.11.0`, then `docker compose pull` and `docker compose up -d`.
+3. Read the log: `docker logs orrby | grep -E 'copying|copied|database ready|listening'`. You should see the copy `orrby-42-to-43-<date>.db`, then `database ready` with `schema_version` 43.
+
+**Going back to 1.10.0 needs the copy** of the database (`orrby-42-to-43-<date>.db`), as for any migration. Started on the database at schema 43, 1.10.0 stops with:
+
+```
+database schema 43 comes from a newer version of Orrby (this one knows up to 42)
+```
+
+Follow [Roll back](#roll-back): it puts the copy back, so **everything done since the update is lost**. If you added Entra ID, that includes the component and its settings, the accounts and groups it created, and their links to the SSO. The people of Entra ID can no longer sign in until you update again and sync once more.
+
 ## From 1.9.0 to 1.10.0
 
 Last checked: 2026-12-13, without Docker, with the published binary of 1.9.0 (linux amd64) replaced by a binary built from the branch of this version, on the same data folder: the copy of the database before the migration was made (`orrby-41-to-42-<date>.db`, schema 41 to 42) and every file read the same, on the local disk; the files were then moved to an S3 storage (MinIO). Before the old storage was erased, 1.9.0 was put back with that copy: it read every file of before the update from the local disk, held its sweep and erased nothing, on the disk or in the bucket; then 1.10.0 was started again on its own database, and every file read the same.

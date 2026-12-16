@@ -48,7 +48,7 @@ func TestSyncDemotionEndsOnlyWhatTheRoleLetIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	end := gate.Track(tx)
-	if _, err := Apply(context.Background(), gate, tx, addon.Snapshot{Users: us, AdminGroupSet: true}, now.Add(time.Hour), false); err != nil {
+	if _, err := Apply(context.Background(), gate, tx, KindLDAP, addon.Snapshot{Users: us, AdminGroupSet: true}, now.Add(time.Hour), false); err != nil {
 		_ = tx.Rollback()
 		t.Fatal(err)
 	}

@@ -45,7 +45,7 @@ WHERE u.disabled = 0 AND (
 SELECT id, username, disabled FROM users WHERE id IN (sqlc.slice('ids'));
 
 -- name: ListAddonAccessGroups :many
-SELECT id, name, source, directory_missing_since FROM groups WHERE id IN (sqlc.slice('ids'));
+SELECT id, name, source, directory_missing_since, directory_kind FROM groups WHERE id IN (sqlc.slice('ids'));
 
 -- name: CountEnabledUsers :one
 SELECT count(*) FROM users WHERE disabled = 0;

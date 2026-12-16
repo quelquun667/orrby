@@ -27,7 +27,7 @@ func (q *Queries) AddGroupMember(ctx context.Context, arg AddGroupMemberParams) 
 }
 
 const createGroup = `-- name: CreateGroup :one
-INSERT INTO groups (name) VALUES (?1) RETURNING id, name, source, external_id, created_at, quota_bytes, quota_unlimited, quota_alert_percent, quota_full_mode, directory_seen_at, directory_missing_since, directory_sid
+INSERT INTO groups (name) VALUES (?1) RETURNING id, name, source, external_id, created_at, quota_bytes, quota_unlimited, quota_alert_percent, quota_full_mode, directory_seen_at, directory_missing_since, directory_sid, directory_kind
 `
 
 // CreateGroup makes a local group (a directory group comes with v0.7).
@@ -51,6 +51,7 @@ func (q *Queries) CreateGroup(ctx context.Context, name string) (Group, error) {
 		&i.DirectorySeenAt,
 		&i.DirectoryMissingSince,
 		&i.DirectorySid,
+		&i.DirectoryKind,
 	)
 	return i, err
 }
@@ -70,7 +71,7 @@ func (q *Queries) DeleteGroup(ctx context.Context, id int64) (int64, error) {
 }
 
 const getGroup = `-- name: GetGroup :one
-SELECT id, name, source, external_id, created_at, quota_bytes, quota_unlimited, quota_alert_percent, quota_full_mode, directory_seen_at, directory_missing_since, directory_sid FROM groups WHERE id = ?
+SELECT id, name, source, external_id, created_at, quota_bytes, quota_unlimited, quota_alert_percent, quota_full_mode, directory_seen_at, directory_missing_since, directory_sid, directory_kind FROM groups WHERE id = ?
 `
 
 func (q *Queries) GetGroup(ctx context.Context, id int64) (Group, error) {
@@ -89,12 +90,13 @@ func (q *Queries) GetGroup(ctx context.Context, id int64) (Group, error) {
 		&i.DirectorySeenAt,
 		&i.DirectoryMissingSince,
 		&i.DirectorySid,
+		&i.DirectoryKind,
 	)
 	return i, err
 }
 
 const getGroupByName = `-- name: GetGroupByName :one
-SELECT id, name, source, external_id, created_at, quota_bytes, quota_unlimited, quota_alert_percent, quota_full_mode, directory_seen_at, directory_missing_since, directory_sid FROM groups WHERE name = ?
+SELECT id, name, source, external_id, created_at, quota_bytes, quota_unlimited, quota_alert_percent, quota_full_mode, directory_seen_at, directory_missing_since, directory_sid, directory_kind FROM groups WHERE name = ?
 `
 
 func (q *Queries) GetGroupByName(ctx context.Context, name string) (Group, error) {
@@ -113,6 +115,7 @@ func (q *Queries) GetGroupByName(ctx context.Context, name string) (Group, error
 		&i.DirectorySeenAt,
 		&i.DirectoryMissingSince,
 		&i.DirectorySid,
+		&i.DirectoryKind,
 	)
 	return i, err
 }
@@ -193,7 +196,7 @@ func (q *Queries) ListGroupMemberships(ctx context.Context) ([]GroupMember, erro
 
 const listGroups = `-- name: ListGroups :many
 
-SELECT g.id, g.name, g.source, g.external_id, g.created_at, g.quota_bytes, g.quota_unlimited, g.quota_alert_percent, g.quota_full_mode, g.directory_seen_at, g.directory_missing_since, g.directory_sid, CAST((SELECT count(*) FROM group_members gm WHERE gm.group_id = g.id) AS INTEGER) AS member_count
+SELECT g.id, g.name, g.source, g.external_id, g.created_at, g.quota_bytes, g.quota_unlimited, g.quota_alert_percent, g.quota_full_mode, g.directory_seen_at, g.directory_missing_since, g.directory_sid, g.directory_kind, CAST((SELECT count(*) FROM group_members gm WHERE gm.group_id = g.id) AS INTEGER) AS member_count
 FROM groups g
 ORDER BY g.name, g.id
 `
@@ -211,6 +214,7 @@ type ListGroupsRow struct {
 	DirectorySeenAt       sql.NullInt64
 	DirectoryMissingSince sql.NullInt64
 	DirectorySid          sql.NullString
+	DirectoryKind         string
 	MemberCount           int64
 }
 
@@ -241,6 +245,7 @@ func (q *Queries) ListGroups(ctx context.Context) ([]ListGroupsRow, error) {
 			&i.DirectorySeenAt,
 			&i.DirectoryMissingSince,
 			&i.DirectorySid,
+			&i.DirectoryKind,
 			&i.MemberCount,
 		); err != nil {
 			return nil, err
@@ -257,7 +262,7 @@ func (q *Queries) ListGroups(ctx context.Context) ([]ListGroupsRow, error) {
 }
 
 const listGroupsOfUser = `-- name: ListGroupsOfUser :many
-SELECT g.id, g.name, g.source, g.external_id, g.created_at, g.quota_bytes, g.quota_unlimited, g.quota_alert_percent, g.quota_full_mode, g.directory_seen_at, g.directory_missing_since, g.directory_sid FROM groups g JOIN group_members gm ON gm.group_id = g.id
+SELECT g.id, g.name, g.source, g.external_id, g.created_at, g.quota_bytes, g.quota_unlimited, g.quota_alert_percent, g.quota_full_mode, g.directory_seen_at, g.directory_missing_since, g.directory_sid, g.directory_kind FROM groups g JOIN group_members gm ON gm.group_id = g.id
 WHERE gm.user_id = ?
 ORDER BY g.name, g.id
 `
@@ -286,6 +291,7 @@ func (q *Queries) ListGroupsOfUser(ctx context.Context, userID int64) ([]Group, 
 			&i.DirectorySeenAt,
 			&i.DirectoryMissingSince,
 			&i.DirectorySid,
+			&i.DirectoryKind,
 		); err != nil {
 			return nil, err
 		}

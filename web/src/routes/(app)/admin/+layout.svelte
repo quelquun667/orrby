@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, type Snippet } from 'svelte';
+	import { onMount, type Component, type Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import UpdateBanner from '#lib/components/admin/UpdateBanner.svelte';
@@ -21,6 +21,21 @@
 	// 1.2: GET /auth/me again on entering the administration, so the update
 	// notice is the server's of now (a sign-in does not read it). A 401 means
 	// the session is gone: the same way to the sign-in page as the page's calls.
+	// 1.11.0: the Entra ID client secret that expires. The banner is its own chunk,
+	// loaded only for an administrator while the component is added.
+	let SecretBanner = $state.raw<Component | null>(null);
+	$effect(() => {
+		const wanted =
+			session.user?.isAdmin === true && session.addons.some((a) => a.id === 'entra');
+		if (!wanted) {
+			SecretBanner = null;
+			return;
+		}
+		void import('#lib/components/admin/EntraSecretBanner.svelte').then(
+			(module) => (SecretBanner = module.default)
+		);
+	});
+
 	onMount(() => {
 		void session.refreshAddons().then(async (signedIn) => {
 			if (!signedIn) await goto(resolve('/login'));
@@ -51,6 +66,7 @@
 		{/each}
 	</nav>
 	<UpdateBanner />
+	{#if SecretBanner}<SecretBanner />{/if}
 	<div class="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
 		{@render children()}
 	</div>

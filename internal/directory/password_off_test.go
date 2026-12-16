@@ -33,6 +33,13 @@ type policySSO struct {
 func (p policySSO) LinkedNoPassword() bool { return p.off }
 
 func TestLinkedNoPasswordOf(t *testing.T) {
+	// Entra ID ready for the issuer is a gate too (option #325 on).
+	{
+		closed := policySSO{buttonSSO: buttonSSO{issuer: "https://idp.example"}, off: true}
+		if !LinkedNoPasswordOf(closed, true) || LinkedNoPasswordOf(closed, false) {
+			t.Error("Entra ID alone does not open the option")
+		}
+	}
 	open := buttonSSO{issuer: "https://idp.example", open: true}
 	cases := []struct {
 		name string
@@ -47,7 +54,7 @@ func TestLinkedNoPasswordOf(t *testing.T) {
 		{"addon that does not say", open, false},
 	}
 	for _, c := range cases {
-		if got := LinkedNoPasswordOf(c.el); got != c.want {
+		if got := LinkedNoPasswordOf(c.el, false); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}

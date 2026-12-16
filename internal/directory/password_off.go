@@ -14,9 +14,10 @@ const SSORequiredCode = "sso_required"
 // SSO addon is added (nil), when it is in error or stopped, when it cannot
 // sign anyone in (PublicSSOOf: no provider, secret or gate), or when it
 // does not say (addon.LinkedPasswordPolicy): the passwords then work again,
-// so that nobody is locked out. Pure.
-func LinkedNoPasswordOf(el addon.ExternalLogin) bool {
-	if !PublicSSOOf(el).Enabled {
+// so that nobody is locked out. entraOpen is (*api.Server).entraGate().Open,
+// as for PublicSSOOf. Pure.
+func LinkedNoPasswordOf(el addon.ExternalLogin, entraOpen bool) bool {
+	if !PublicSSOOf(el, entraOpen).Enabled {
 		return false
 	}
 	p, ok := el.(addon.LinkedPasswordPolicy)

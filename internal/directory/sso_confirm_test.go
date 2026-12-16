@@ -15,7 +15,7 @@ func TestDecideConfirm(t *testing.T) {
 		return LinkReturn{Session: "s", SessionUser: 7, Account: &a, Stamp: "st", Holder: 7,
 			Identity: addon.Identity{Subject: "sub", Allowed: true, AuthTime: start}}
 	}
-	if got, why := DecideConfirm(p, ok()); !got || why != "" {
+	if got, why := DecideConfirm(p, ok(), EntraGate{}); !got || why != "" {
 		t.Fatalf("the way through: %v %q", got, why)
 	}
 	cases := []struct {
@@ -44,14 +44,57 @@ func TestDecideConfirm(t *testing.T) {
 		if c.r != nil {
 			c.r(&r)
 		}
-		if got, why := DecideConfirm(pp, r); got || why != c.want {
+		if got, why := DecideConfirm(pp, r, EntraGate{}); got || why != c.want {
 			t.Errorf("%s: %v %q, want refused %q", c.name, got, why, c.want)
 		}
 	}
 	// No auth_time: some providers send none; not refused (noted by the caller).
 	r := ok()
 	r.Identity.AuthTime = time.Time{}
-	if got, _ := DecideConfirm(p, r); !got {
+	if got, _ := DecideConfirm(p, r, EntraGate{}); !got {
 		t.Error("a token without auth_time is refused")
+	}
+}
+
+// An Entra ID account's access rule at a confirmation (owner's decision,
+// 2026-12-15): while Entra ID is ready, the sync is the gate (issuer, tid,
+// oid), whatever the SSO's own rule says; removed or not ready, both hold.
+func TestDecideConfirmEntra(t *testing.T) {
+	start := time.Unix(1_800_000_000, 0)
+	const tenant, issuer = "tid-1", "https://login.example/tid-1/v2.0"
+	open := EntraGate{Open: true, Tenant: tenant, Issuer: issuer}
+	p := Pending{Confirm: true, LinkUser: 7, LinkSession: "s", LinkStamp: "st", LinkStart: start}
+	ret := func(allowed bool, oid string) LinkReturn {
+		a := Account{ID: 7, Source: SourceLDAP, Kind: KindEntra, ExternalID: "oid-eva"}
+		return LinkReturn{Session: "s", SessionUser: 7, Account: &a, Stamp: "st", Holder: 7,
+			Identity: addon.Identity{Issuer: issuer, Subject: "sub", Allowed: allowed, AuthTime: start,
+				TenantID: tenant, ObjectID: oid}}
+	}
+	for _, c := range []struct {
+		name string
+		r    LinkReturn
+		gate EntraGate
+		want string
+	}{
+		{"ready, the SSO's gate admits no one", ret(false, "oid-eva"), open, ""},
+		{"ready, the SSO's gate admits", ret(true, "oid-eva"), open, ""},
+		{"ready, another oid", ret(true, "oid-other"), open, LinkRefusedAccess},
+		{"ready, another tenant", func() LinkReturn { r := ret(false, "oid-eva"); r.Identity.TenantID = "tid-2"; return r }(), open, LinkRefusedAccess},
+		{"ready, another issuer", func() LinkReturn { r := ret(false, "oid-eva"); r.Identity.Issuer = "https://other"; return r }(), open, LinkRefusedAccess},
+		{"ready, gone from the groups", func() LinkReturn { r := ret(false, "oid-eva"); r.Account.MissingSince = 1; return r }(), open, LinkRefusedAccess},
+		{"not ready, the SSO's gate refuses", ret(false, "oid-eva"), EntraGate{}, LinkRefusedAccess},
+		{"not ready, the SSO's gate admits", ret(true, "oid-eva"), EntraGate{}, ""},
+		{"not ready, another oid", ret(true, "oid-other"), EntraGate{}, LinkRefusedAccess},
+	} {
+		got, why := DecideConfirm(p, c.r, c.gate)
+		if got != (c.want == "") || why != c.want {
+			t.Errorf("%s: %v %q, want %q", c.name, got, why, c.want)
+		}
+	}
+	// An LDAP account keeps the SSO's rule, Entra ID ready or not.
+	r := ret(false, "oid-eva")
+	r.Account.Kind = KindLDAP
+	if got, why := DecideConfirm(p, r, open); got || why != LinkRefusedAccess {
+		t.Errorf("an LDAP account outside the SSO's gate: %v %q", got, why)
 	}
 }

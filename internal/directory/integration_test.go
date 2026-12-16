@@ -43,7 +43,7 @@ func TestPublicSSOOfTellsTheButtonOnlyWhenASignInCanSucceed(t *testing.T) {
 		{"open, default text", signInWithButton{signIn{issuer: "https://idp.example", open: true}}, PublicSSO{Enabled: true}},
 	}
 	for _, c := range cases {
-		if got := PublicSSOOf(c.el); got != c.want {
+		if got := PublicSSOOf(c.el, false); got != c.want {
 			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
 		}
 	}
@@ -57,7 +57,7 @@ func TestPlanSyncNeverCreatesAReservedName(t *testing.T) {
 		dirUser("g-lou", "orrby"), // renamed in the directory to a reserved name
 		dirUser("g-sam", "sam"),
 	}}
-	p := PlanSync(snap, accounts, nil, nil)
+	p := PlanSync(KindLDAP, snap, accounts, nil, nil)
 	if len(p.Create) != 1 || p.Create[0].Username != "sam" {
 		t.Fatalf("created %+v, want sam only", p.Create)
 	}
@@ -74,7 +74,7 @@ func TestPlanSyncNeverCreatesAReservedName(t *testing.T) {
 		t.Errorf("updates %+v: lou keeps its name", p.Update)
 	}
 	// An ignored one stays ignored.
-	p = PlanSync(addon.Snapshot{Users: []addon.DirectoryUser{dirUser("g-admin", "admin")}}, nil, nil, map[string]bool{"g-admin": true})
+	p = PlanSync(KindLDAP, addon.Snapshot{Users: []addon.DirectoryUser{dirUser("g-admin", "admin")}}, nil, nil, map[string]bool{"g-admin": true})
 	if len(p.Conflicts) != 0 || len(p.Create) != 0 {
 		t.Errorf("ignored: %+v", p)
 	}

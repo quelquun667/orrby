@@ -268,6 +268,10 @@ func TestTokenRefusedRoutes(t *testing.T) {
 		{http.MethodPost, "/api/v1/admin/storage/old/erase"},
 		{http.MethodPost, "/api/v1/admin/storage/old/forget"},
 		{http.MethodPost, "/api/v1/admin/storage/Old/Erase"},
+		// 1.11.0: the Entra ID addon's client secret.
+		{http.MethodPut, "/api/v1/addons/entra/secret"},
+		{http.MethodDelete, "/api/v1/addons/entra/secret"},
+		{http.MethodPut, "/api/v1/addons/entra/secret/"},
 	}
 	for _, c := range cases {
 		wantError(t, e.do(c.method, c.path, map[string]any{}, bearer(tok.Secret)), http.StatusForbidden, "token_not_allowed")

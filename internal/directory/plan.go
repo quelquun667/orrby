@@ -26,6 +26,15 @@ const (
 	SourceOIDC  = "oidc"
 )
 
+// The kinds of directory a synced account or group comes from
+// (users.directory_kind, groups.directory_kind). Both keep source = "ldap":
+// a sync picks its own by source and kind together (OfKind), never by the
+// kind alone, which a local or oidc row holds too ("ldap", meaning nothing).
+const (
+	KindLDAP  = addon.DirectoryKindLDAP
+	KindEntra = addon.DirectoryKindEntra
+)
+
 // Who disabled an account (users.disabled_by). An account disabled before
 // 0.7 has none, read as ByAdmin.
 const (
@@ -54,7 +63,17 @@ type Account struct {
 	// MissingSince is the first sync that did not find it (0: found).
 	MissingSince int64
 	HasPassword  bool
+	// Kind is users.directory_kind: KindLDAP or KindEntra for a directory
+	// account, KindLDAP (meaning nothing) for any other.
+	Kind string
 }
+
+// OfKind reports whether a is a directory account of the kind kind.
+func (a Account) OfKind(kind string) bool { return a.Source == SourceLDAP && a.Kind == kind }
+
+// HasDirectoryPassword reports whether a is an LDAP account, whose password
+// the directory checks. An Entra ID account has no password anywhere.
+func HasDirectoryPassword(a Account) bool { return a.OfKind(KindLDAP) }
 
 // Group is an Orrby group as the sync plan reads it.
 type Group struct {
@@ -64,7 +83,12 @@ type Group struct {
 	ExternalID string
 	// Members are its members' account ids (a synced group's only).
 	Members []int64
+	// Kind is groups.directory_kind, as Account.Kind.
+	Kind string
 }
+
+// OfKind reports whether g is a directory group of the kind kind.
+func (g Group) OfKind(kind string) bool { return g.Source == SourceLDAP && g.Kind == kind }
 
 // Conflict is a directory account or group whose name is taken in Orrby:
 // never merged, an administrator decides (owner's decision, 2026-11-26).
@@ -74,6 +98,11 @@ type Conflict struct {
 	WantedName string
 	// LocalID is the account or group that holds the name.
 	LocalID int64
+	// Guest is an Entra ID guest's entry, and Origin the userPrincipalName
+	// or mail its name came from: a guest picks its own mail, so "Link"
+	// never gives it an administrator's account.
+	Guest  bool
+	Origin string
 }
 
 // Update is a directory account found again: its fields as the directory
@@ -185,6 +214,7 @@ func cleanFields(u addon.DirectoryUser) (addon.DirectoryUser, bool) {
 	}
 	u.DisplayName = bounded(u.DisplayName, maxDisplayName)
 	u.Email = bounded(u.Email, maxEmail)
+	u.Origin = bounded(u.Origin, maxEmail)
 	if len(u.SID) > maxSID || !strings.HasPrefix(u.SID, "S-1-") || hasControl(u.SID) {
 		u.SID = ""
 	}
@@ -211,10 +241,14 @@ func hasControl(s string) bool {
 
 // PlanSync is the plan of one sync: snap, the directory's full read,
 // against accounts and groups, all of Orrby's. ignored are the external
-// ids of the directory accounts an administrator chose to ignore. Pure.
+// ids of the directory accounts an administrator chose to ignore. kind is
+// the kind of directory of the sync (KindLDAP, KindEntra). Pure.
 //
 // Rules (owner's decisions, 2026-11-26):
-//   - an account of another source than ldap is never touched;
+//   - an account of another source than ldap is never touched, nor one of
+//     another kind of directory (owner's decision, 2026-12-15); an entry
+//     whose external id is such an account's is rejected (HoldInvalid);
+//     names stay shared: one taken by the other kind is a conflict;
 //   - a directory account is found by its external id only, never by name
 //     or email; a new one whose name is taken is a conflict, never merged;
 //   - one renamed in the directory to a taken name keeps its old name and
@@ -224,13 +258,16 @@ func hasControl(s string) bool {
 //   - enabled again only when the directory disabled it;
 //   - the role of administrator follows the directory only when its
 //     administrators group is set (snap.AdminGroupSet).
-func PlanSync(snap addon.Snapshot, accounts []Account, groups []Group, ignored map[string]bool) SyncPlan {
+func PlanSync(kind string, snap addon.Snapshot, accounts []Account, groups []Group, ignored map[string]bool) SyncPlan {
 	var p SyncPlan
 	byExt := map[string]Account{}
+	otherExt := map[string]bool{}
 	byName := map[string]int64{}
 	for _, a := range accounts {
-		if a.Source == SourceLDAP {
+		if a.OfKind(kind) {
 			byExt[a.ExternalID] = a
+		} else if a.Source == SourceLDAP {
+			otherExt[a.ExternalID] = true
 		}
 		byName[strings.ToLower(a.Username)] = a.ID
 	}
@@ -239,7 +276,7 @@ func PlanSync(snap addon.Snapshot, accounts []Account, groups []Group, ignored m
 	seenSID := map[string]bool{}
 	for _, raw := range snap.Users {
 		u, ok := cleanFields(raw)
-		if !ok || seenExt[u.ExternalID] {
+		if !ok || seenExt[u.ExternalID] || otherExt[u.ExternalID] {
 			p.Rejected++
 			continue
 		}
@@ -275,9 +312,11 @@ func PlanSync(snap addon.Snapshot, accounts []Account, groups []Group, ignored m
 					// that account (the administrator's), so the page only
 					// offers "Ignore". The account keeps its old name. So
 					// does one renamed to a name Orrby refuses.
-					p.Conflicts = append(p.Conflicts, Conflict{Kind: "user", ExternalID: u.ExternalID, WantedName: u.Username})
+					p.Conflicts = append(p.Conflicts, Conflict{Kind: "user", ExternalID: u.ExternalID, WantedName: u.Username,
+						Guest: u.Guest, Origin: u.Origin})
 				} else if other, taken := byName[u.Username]; taken && other != a.ID {
-					p.Conflicts = append(p.Conflicts, Conflict{Kind: "user", ExternalID: u.ExternalID, WantedName: u.Username, LocalID: other})
+					p.Conflicts = append(p.Conflicts, Conflict{Kind: "user", ExternalID: u.ExternalID, WantedName: u.Username, LocalID: other,
+						Guest: u.Guest, Origin: u.Origin})
 				} else {
 					delete(byName, strings.ToLower(a.Username))
 					byName[u.Username] = a.ID
@@ -311,11 +350,13 @@ func PlanSync(snap addon.Snapshot, accounts []Account, groups []Group, ignored m
 			// when one holds the name (owner's decision, 2026-11-26): the
 			// directory's "admin" never becomes Orrby's by that page. A
 			// name Orrby refuses is listed the same way (#329).
-			p.Conflicts = append(p.Conflicts, Conflict{Kind: "user", ExternalID: u.ExternalID, WantedName: u.Username})
+			p.Conflicts = append(p.Conflicts, Conflict{Kind: "user", ExternalID: u.ExternalID, WantedName: u.Username,
+				Guest: u.Guest, Origin: u.Origin})
 			continue
 		}
 		if other, taken := byName[u.Username]; taken {
-			p.Conflicts = append(p.Conflicts, Conflict{Kind: "user", ExternalID: u.ExternalID, WantedName: u.Username, LocalID: other})
+			p.Conflicts = append(p.Conflicts, Conflict{Kind: "user", ExternalID: u.ExternalID, WantedName: u.Username, LocalID: other,
+				Guest: u.Guest, Origin: u.Origin})
 			continue
 		}
 		if u.Disabled {
@@ -325,7 +366,7 @@ func PlanSync(snap addon.Snapshot, accounts []Account, groups []Group, ignored m
 		p.Create = append(p.Create, u)
 	}
 	for _, a := range accounts {
-		if a.Source != SourceLDAP || seen[a.ID] {
+		if !a.OfKind(kind) || seen[a.ID] {
 			continue
 		}
 		p.Missing = append(p.Missing, a.ID)
@@ -333,18 +374,22 @@ func PlanSync(snap addon.Snapshot, accounts []Account, groups []Group, ignored m
 			p.Disable = append(p.Disable, a.ID)
 		}
 	}
-	planGroups(&p, snap.Groups, groups)
+	planGroups(&p, kind, snap.Groups, groups)
 	return p
 }
 
-// planGroups adds the groups to p: a synced group is found by its external
-// id; a new one whose name is taken is a conflict.
-func planGroups(p *SyncPlan, snap []addon.DirectoryGroup, groups []Group) {
+// planGroups adds the groups to p: a synced group of the kind kind is found
+// by its external id; a new one whose name is taken is a conflict; an entry
+// whose external id is a group of the other kind is rejected.
+func planGroups(p *SyncPlan, kind string, snap []addon.DirectoryGroup, groups []Group) {
 	byExt := map[string]Group{}
+	otherExt := map[string]bool{}
 	byName := map[string]int64{}
 	for _, g := range groups {
-		if g.Source == SourceLDAP {
+		if g.OfKind(kind) {
 			byExt[g.ExternalID] = g
+		} else if g.Source == SourceLDAP {
+			otherExt[g.ExternalID] = true
 		}
 		byName[strings.ToLower(g.Name)] = g.ID
 	}
@@ -353,7 +398,7 @@ func planGroups(p *SyncPlan, snap []addon.DirectoryGroup, groups []Group) {
 	for _, g := range snap {
 		g.Name = strings.TrimSpace(g.Name)
 		if g.ExternalID == "" || len(g.ExternalID) > maxExternalID || hasControl(g.ExternalID) ||
-			g.Name == "" || len(g.Name) > 128 || hasControl(g.Name) || seenExt[g.ExternalID] {
+			g.Name == "" || len(g.Name) > 128 || hasControl(g.Name) || seenExt[g.ExternalID] || otherExt[g.ExternalID] {
 			p.Rejected++
 			continue
 		}
@@ -385,7 +430,7 @@ func planGroups(p *SyncPlan, snap []addon.DirectoryGroup, groups []Group) {
 		p.GroupCreate = append(p.GroupCreate, g)
 	}
 	for _, g := range groups {
-		if g.Source == SourceLDAP && !seen[g.ID] {
+		if g.OfKind(kind) && !seen[g.ID] {
 			p.GroupMissing = append(p.GroupMissing, g.ID)
 			for _, uid := range g.Members {
 				p.MembersOut = append(p.MembersOut, Membership{Group: g.ID, User: uid})
@@ -441,8 +486,10 @@ const (
 // HoldReasons are the reasons the brake holds plan p (addon.HoldDisable…,
 // in that order; none: it applies). enabled is the count of enabled
 // directory accounts before the sync, recent the accounts the syncs
-// applied within BrakeWindow disabled or took out of a group. Pure.
-func HoldReasons(p SyncPlan, enabled, recent int) []string {
+// applied within BrakeWindow disabled or took out of a group. first adds
+// addon.HoldFirst last, whatever the others say: the first sync of the
+// Entra ID addon (or the first of another tenant) is a preview. Pure.
+func HoldReasons(p SyncPlan, enabled, recent int, first bool) []string {
 	var out []string
 	if now := Affected(p); now > 0 {
 		n, base := recent+now, enabled+recent
@@ -458,6 +505,9 @@ func HoldReasons(p SyncPlan, enabled, recent int) []string {
 	}
 	if granted, _ := AdminChanges(p); granted > MaxAdminGrants {
 		out = append(out, addon.HoldAdmins)
+	}
+	if first {
+		out = append(out, addon.HoldFirst)
 	}
 	return out
 }
@@ -504,15 +554,16 @@ const (
 )
 
 // LoginRoute is the route of a sign-in: exists says whether the name is an
-// account, source is its source, directory whether a directory checks
-// passwords. Pure.
-func LoginRoute(exists bool, source string, directory bool) Route {
+// account, source and kind are its source and kind of directory, directory
+// whether a directory checks passwords. An Entra ID account never signs in
+// with a password: no directory checks it. Pure.
+func LoginRoute(exists bool, source, kind string, directory bool) Route {
 	switch {
 	case !exists && directory:
 		return RouteDirectory
 	case !exists, source == SourceLocal:
 		return RouteLocal
-	case source == SourceLDAP && directory:
+	case source == SourceLDAP && kind == KindLDAP && directory:
 		return RouteDirectory
 	default:
 		return RouteNoPassword

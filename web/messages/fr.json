@@ -3298,7 +3298,7 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "1 membre",
+				"countPlural=one": "{count} membre",
 				"countPlural=other": "{count} membres"
 			}
 		}
@@ -3675,7 +3675,7 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "La synchronisation de l’annuaire a été retenue : elle touchait 1 compte",
+				"countPlural=one": "La synchronisation de l’annuaire a été retenue : elle touchait {count} compte",
 				"countPlural=other": "La synchronisation de l’annuaire a été retenue : elle touchait {count} comptes"
 			}
 		}
@@ -3685,7 +3685,7 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "{actor} a appliqué la synchronisation retenue : 1 compte désactivé",
+				"countPlural=one": "{actor} a appliqué la synchronisation retenue : {count} compte désactivé",
 				"countPlural=other": "{actor} a appliqué la synchronisation retenue : {count} comptes désactivés"
 			}
 		}
@@ -3694,13 +3694,27 @@
 	"journal_directory_ldap_tested": "{actor} a testé la connexion à l’annuaire",
 	"journal_directory_ldap_secret_set": "{actor} a enregistré le mot de passe du compte de service de l’annuaire",
 	"journal_directory_ldap_secret_cleared": "{actor} a effacé le mot de passe du compte de service de l’annuaire",
+	"journal_directory_entra_tested": "{actor} a testé la connexion à Entra ID",
+	"journal_directory_entra_secret_set": "{actor} a enregistré le secret client d’Entra ID",
+	"journal_directory_entra_secret_cleared": "{actor} a effacé le secret client d’Entra ID",
+	"journal_directory_entra_secret_expiring": "Le secret client d’Entra ID expire le {date}",
+	"journal_directory_entra_secret_expired": "Le secret client d’Entra ID a expiré le {date}",
+	"journal_directory_sso_linked_auto": "{target} a été lié à son identité Entra ID à sa première connexion",
+	"journal_directory_sso_relinked_auto": "{target} a été relié à sa nouvelle identité Entra ID {name} (à la place de {oldName})",
+	"journal_sso_reason_entra_disabled": "le compte Entra ID est désactivé",
+	"journal_sso_reason_entra_gone": "le compte Entra ID est parti de l’annuaire",
+	"journal_sso_reason_entra_account_linked": "le compte Entra ID est déjà lié à une autre identité",
+	"journal_sso_reason_entra_not_entra": "pas un compte Entra ID",
+	"journal_sso_reason_entra_not_synced": "aucun compte Entra ID synchronisé pour cette personne",
+	"journal_sso_reason_entra_no_oid": "le jeton n’a pas d’identifiant d’objet (oid)",
+	"journal_sso_reason_entra_oid_mismatch": "le jeton n’est pas celui de ce compte Entra ID",
 	"journal_directory_ldap_secret_moved": "Le mot de passe du compte de service de l’annuaire a été effacé : les serveurs ont changé",
 	"journal_directory_password_rule": "La règle des mots de passe des comptes suit celle de l’annuaire",
 	"journal_directory_rights_imported": "{actor} a importé les droits Windows dans {target}",
 	"journal_directory_rights_locked": "{actor} a verrouillé {target} à l’import des droits Windows ({reason})",
 	"journal_sso_reason_access_group": "hors du groupe d’accès",
 	"journal_sso_reason_domain": "domaine non accepté",
-	"journal_sso_reason_groups_overage": "trop de groupes dans le jeton",
+	"journal_sso_reason_groups_overage": "trop de groupes dans le jeton (ajoutez le composant Entra ID, qui lit les groupes par Microsoft Graph)",
 	"journal_sso_reason_groups_missing": "la revendication des groupes manque dans le jeton (demandez la portée groups au fournisseur, ou réglez-le pour l’envoyer)",
 	"journal_sso_reason_claim_type": "revendication illisible",
 	"journal_sso_reason_provider_unreachable": "fournisseur injoignable",
@@ -3811,7 +3825,7 @@
 	"addon_directory_test": "Tester",
 	"addon_directory_testing": "Essai en cours…",
 	"addon_directory_test_ok": "L’essai a réussi.",
-	"addon_directory_test_failed": "L’essai a échoué.",
+	"addon_directory_test_failed": "Le test a échoué.",
 	"addon_directory_test_error": "L’essai n’a pas pu se faire.",
 	"addon_directory_test_users": "{count} personnes trouvées.",
 	"addon_directory_test_certificate": "Le serveur a présenté un certificat émis par {issuer} pour {names}, valable jusqu’au {date}. Si vous lui faites confiance, collez son autorité dans le champ « Autorité de certification ».",
@@ -3834,6 +3848,7 @@
 	"addon_ldap_held_title": "Synchronisation retenue : {count} comptes seraient désactivés",
 	"addon_ldap_held_none": "Synchronisation retenue : l’annuaire n’a rendu aucun compte",
 	"addon_ldap_held_text": "Orrby s’est arrêté avant de rien changer, au cas où un filtre serait mal saisi ou un dossier déplacé. Rien n’a été modifié. Retenue le {date}.",
+	"addon_entra_held_text": "Orrby s’est arrêté avant de rien changer, au cas où un groupe aurait été vidé ou supprimé dans Entra ID. Rien n’a été modifié. Retenue le {date}.",
 	"addon_ldap_held_see": "Voir",
 	"addon_ldap_held_hide": "Masquer",
 	"addon_ldap_held_apply": "Appliquer quand même",
@@ -3870,6 +3885,7 @@
 	"addon_sso_settings_label_invalid": "40 caractères au plus, sans caractère de contrôle.",
 	"addon_sso_settings_domain_invalid": "Un domaine par ligne, par exemple exemple.fr (50 au plus).",
 	"addon_sso_settings_open": "Indiquez un groupe d’accès ou au moins un domaine accepté : sans l’un ou l’autre, personne ne peut se connecter.",
+	"addon_sso_settings_entra_gate": "Sans groupe d’accès ni domaine, seuls les comptes d’Entra ID entrent par la connexion unique.",
 	"addon_sso_issuer_label": "Adresse du fournisseur (émetteur)",
 	"addon_sso_issuer_hint": "Commence par https:// et est exactement celle que donne le fournisseur. Orrby en tire le reste.",
 	"addon_sso_client_id_label": "Identifiant client",
@@ -3953,7 +3969,7 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "1 nom est déjà pris dans Orrby.",
+				"countPlural=one": "{count} nom est déjà pris dans Orrby.",
 				"countPlural=other": "{count} noms sont déjà pris dans Orrby."
 			}
 		}
@@ -4361,7 +4377,7 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "1 objet manquant",
+				"countPlural=one": "{count} objet manquant",
 				"countPlural=other": "{count} objets manquants"
 			}
 		}
@@ -4371,7 +4387,7 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "1 objet",
+				"countPlural=one": "{count} objet",
 				"countPlural=other": "{count} objets"
 			}
 		}
@@ -4701,7 +4717,7 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "1 effacement refusé",
+				"countPlural=one": "{count} effacement refusé",
 				"countPlural=other": "{count} effacements refusés"
 			}
 		}
@@ -5153,5 +5169,229 @@
 	"collection_menu": "Options de {name}",
 	"collection_delete_title": "Effacer « {name} » ?",
 	"calendars_delete_plain": "Le calendrier et ses événements seront effacés.",
-	"lists_delete_plain": "La liste et ses rappels seront effacés."
+	"lists_delete_plain": "La liste et ses rappels seront effacés.",
+	"addon_entra_name": "Entra ID",
+	"addon_entra_description": "Les personnes et les groupes de Microsoft Entra ID, lus par Microsoft Graph toutes les heures. Les personnes se connectent par la connexion unique (SSO).",
+	"addon_entra_settings_title": "Entra ID",
+	"addon_entra_settings_load_error": "Les réglages d’Entra ID n’ont pas pu être lus.",
+	"addon_entra_note_sso": "Les personnes se connectent par la connexion unique (SSO), réglée pour le même locataire.",
+	"addon_entra_cloud_label": "Cloud",
+	"addon_entra_cloud_global": "Mondial",
+	"addon_entra_cloud_usgov": "Gouvernement américain (GCC High), non essayé",
+	"addon_entra_cloud_usgovdod": "Gouvernement américain (DoD), non essayé",
+	"addon_entra_cloud_china": "Chine (21Vianet), non essayé",
+	"addon_entra_tenant_label": "ID du locataire",
+	"addon_entra_client_label": "ID de l’application (client)",
+	"addon_entra_secret_label": "Secret client",
+	"addon_entra_secret_clear": "Effacer le secret",
+	"addon_entra_secret_clear_title": "Effacer le secret client ?",
+	"addon_entra_secret_clear_text": "Les synchronisations s’arrêtent jusqu’à l’enregistrement d’un nouveau secret. Personne n’est désactivé et les comptes déjà liés se connectent encore.",
+	"addon_entra_secret_cleared": "Le secret client a été effacé.",
+	"addon_entra_secret_clear_error": "Le secret n’a pas pu être effacé.",
+	"addon_entra_expiry_label": "Date d’expiration du secret",
+	"addon_entra_expiry_hint": "La date qu’Entra ID affiche à côté du secret.",
+	"addon_entra_groups_label": "Groupes à synchroniser",
+	"addon_entra_groups_none": "Aucun groupe choisi pour le moment.",
+	"addon_entra_admin_group_label": "Groupe des administrateurs d’Orrby (facultatif)",
+	"addon_entra_admin_group_none": "Pas de groupe des administrateurs : personne ne devient administrateur par Entra ID.",
+	"addon_entra_search_placeholder": "Chercher un groupe par son nom",
+	"addon_entra_search_empty": "Aucun groupe trouvé.",
+	"addon_entra_search_busy": "Trop de recherches : patientez un instant.",
+	"addon_entra_search_not_configured": "Saisissez le locataire, l’application et le secret, et enregistrez-les, pour chercher des groupes.",
+	"addon_entra_search_error": "La recherche n’a pas fonctionné.",
+	"addon_entra_group_microsoft365": "Microsoft 365",
+	"addon_entra_group_security": "Sécurité",
+	"addon_entra_guests_label": "Inclure les invités",
+	"addon_entra_interval_label": "Synchroniser toutes les (minutes)",
+	"addon_entra_settings_cloud_invalid": "Choisissez l’un des clouds.",
+	"addon_entra_settings_tenant_invalid": "Saisissez l’ID du locataire : un GUID du type 00000000-0000-0000-0000-000000000000.",
+	"addon_entra_settings_client_invalid": "Saisissez l’ID de l’application (client) : un GUID.",
+	"addon_entra_settings_expiry_invalid": "Saisissez une date au format année-mois-jour, ou laissez vide.",
+	"addon_entra_settings_groups_invalid": "Choisissez au moins un groupe à synchroniser.",
+	"addon_entra_settings_groups_too_many": "1 000 groupes au plus.",
+	"addon_entra_settings_group_invalid": "Ce groupe n’est pas valide.",
+	"addon_entra_settings_interval_range": "Saisissez un nombre de minutes de 15 à 1 440.",
+	"addon_entra_secret_invalid": "Saisissez le secret client (de 1 à 1 024 caractères).",
+	"addon_entra_test_ok": [
+		{
+			"declarations": [
+				"input people",
+				"input groups",
+				"local peoplePlural = people: plural",
+				"local groupsPlural = groups: plural",
+				"local peopleText = people: number",
+				"local groupsText = groups: number"
+			],
+			"selectors": ["peoplePlural", "groupsPlural"],
+			"match": {
+				"peoplePlural=one, groupsPlural=one": "Le test a réussi. {peopleText} personne dans {groupsText} groupe.",
+				"peoplePlural=one, groupsPlural=other": "Le test a réussi. {peopleText} personne dans {groupsText} groupes.",
+				"peoplePlural=other, groupsPlural=one": "Le test a réussi. {peopleText} personnes dans {groupsText} groupe.",
+				"peoplePlural=other, groupsPlural=other": "Le test a réussi. {peopleText} personnes dans {groupsText} groupes."
+			}
+		}
+	],
+	"addon_entra_test_ok_at_least": [
+		{
+			"declarations": [
+				"input people",
+				"input groups",
+				"local peoplePlural = people: plural",
+				"local groupsPlural = groups: plural",
+				"local peopleText = people: number",
+				"local groupsText = groups: number"
+			],
+			"selectors": ["peoplePlural", "groupsPlural"],
+			"match": {
+				"peoplePlural=one, groupsPlural=one": "Le test a réussi. Au moins {peopleText} personne dans {groupsText} groupe.",
+				"peoplePlural=one, groupsPlural=other": "Le test a réussi. Au moins {peopleText} personne dans {groupsText} groupes.",
+				"peoplePlural=other, groupsPlural=one": "Le test a réussi. Au moins {peopleText} personnes dans {groupsText} groupe.",
+				"peoplePlural=other, groupsPlural=other": "Le test a réussi. Au moins {peopleText} personnes dans {groupsText} groupes."
+			}
+		}
+	],
+	"addon_entra_test_step": "Étape {step} sur 4",
+	"addon_entra_test_busy": "Trop d’essais : patientez un instant.",
+	"addon_entra_warning_group_public": "Le groupe {group} est public : toute personne du locataire peut le rejoindre et recevoir un compte.",
+	"addon_entra_groups_read_title": "Groupes lus",
+	"addon_entra_groups_read_line": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} personne",
+				"countPlural=other": "{countText} personnes"
+			}
+		}
+	],
+	"addon_entra_groups_read_missing": "introuvable dans Entra ID",
+	"addon_entra_admin_group_read": "Administrateurs : {name}",
+	"addon_entra_run_first": "Première synchronisation : en attente de votre accord",
+	"addon_entra_sync_started": "Synchronisation lancée.",
+	"addon_entra_sync_not_configured": "Enregistrez d’abord les réglages et le secret client.",
+	"addon_entra_sync_last_error": "La dernière synchronisation a échoué : {reason}",
+	"addon_entra_first_title": "Ce qui va se passer",
+	"addon_entra_first_text": "C’est la première synchronisation de ce locataire. Rien n’a été changé : vérifiez les chiffres, puis appliquez-la. Retenue le {date}.",
+	"addon_entra_first_created": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} compte sera créé",
+				"countPlural=other": "{countText} comptes seront créés"
+			}
+		}
+	],
+	"addon_entra_first_conflicts": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} nom à relier",
+				"countPlural=other": "{countText} noms à relier"
+			}
+		}
+	],
+	"addon_entra_first_admins": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} deviendra administrateur",
+				"countPlural=other": "{countText} deviendront administrateurs"
+			}
+		}
+	],
+	"addon_entra_first_groups": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} groupe sera créé",
+				"countPlural=other": "{countText} groupes seront créés"
+			}
+		}
+	],
+	"addon_entra_first_guests": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} invité laissé de côté",
+				"countPlural=other": "{countText} invités laissés de côté"
+			}
+		}
+	],
+	"addon_entra_first_apply": "Appliquer",
+	"addon_entra_first_confirm_title": "Appliquer la première synchronisation d’Entra ID ?",
+	"addon_entra_first_confirm_text": "Les comptes et les groupes de cet aperçu sont créés maintenant. Personne n’est désactivé.",
+	"addon_entra_banner_soon": "Le secret client d’Entra ID expire le {date}. Créez-en un nouveau dans Entra ID et saisissez-le ici avant cette date.",
+	"addon_entra_banner_soon_elsewhere": "Le secret client d’Entra ID expire le {date}. Créez-en un nouveau dans Entra ID et saisissez-le dans Composants > Entra ID avant cette date.",
+	"addon_entra_banner_expired": "Le secret client d’Entra ID a expiré le {date} : les synchronisations sont arrêtées, personne n’est désactivé.",
+	"addon_entra_banner_expired_todo": "Créez un nouveau secret dans Entra ID, saisissez-le dans Composants > Entra ID, puis enregistrez.",
+	"addon_entra_banner_link": "Ouvrir Composants",
+	"addon_entra_banner_sso": "Si la connexion unique (SSO) utilise la même application, son secret est peut-être à remplacer aussi.",
+	"admin_source_entra": "Entra ID",
+	"directory_source_entra": "Entra ID",
+	"addon_one_directory": "Un seul annuaire à la fois : retirez d’abord l’Annuaire (AD/LDAP) ou Entra ID. Avec Entra Connect, l’Annuaire (AD/LDAP) lit déjà vos comptes. Rien n’a changé.",
+	"conflict_directory_removed": "Cette ligne vient d’un annuaire qui n’est plus ajouté : liez-la après l’avoir ajouté de nouveau, ou ignorez-la.",
+	"account_sso_entra_account": "Votre compte se lie tout seul à votre première connexion par Entra ID.",
+	"account_sso_entra_linked": "Votre compte vient d’Entra ID : il se connecte par {name}, lié à votre première connexion.",
+	"conflict_guest_admin": "Un compte administrateur ne peut pas être lié à un invité : un invité choisit lui-même son e-mail, donc ce nom.",
+	"directory_conflict_guest": "Invité : {origin}",
+	"entra_problem_tenant_unknown": "Locataire inconnu : vérifiez l’ID du locataire.",
+	"entra_problem_app_unknown": "Application inconnue dans ce locataire : vérifiez l’ID de l’application.",
+	"entra_problem_secret_wrong": "Le secret client est refusé.",
+	"entra_problem_secret_expired": "Le secret client a expiré : créez-en un nouveau dans Entra ID.",
+	"entra_problem_no_secret": "Saisissez le secret client.",
+	"entra_problem_unreachable": "Microsoft Entra ID ne répond pas.",
+	"entra_problem_scope_invalid": "Entra ID a refusé la demande : le scope n’est pas valide.",
+	"entra_problem_permission_missing": "La permission {permission} manque, ou un administrateur ne l’a pas consentie.",
+	"entra_problem_permission_missing_any": "Une permission manque, ou un administrateur ne l’a pas consentie.",
+	"entra_problem_group_not_found": "Le groupe {group} n’existe pas dans ce locataire.",
+	"entra_problem_group_hidden": "Le groupe {group} cache ses membres : Orrby ne peut pas le lire.",
+	"entra_problem_admin_group_missing": "Le groupe des administrateurs n’existe plus dans Entra ID : rien n’a changé.",
+	"entra_problem_admin_group_open": "Le groupe des administrateurs {group} doit être un groupe de sécurité fermé : un groupe Microsoft 365 ou public peut être rejoint par d’autres personnes du locataire.",
+	"entra_problem_sso_missing": "Ajoutez et réglez la connexion unique (SSO) : c’est par elle que les personnes se connectent.",
+	"entra_problem_sso_other_tenant": "La connexion unique (SSO) est réglée pour un autre locataire : son émetteur doit être {issuer}.",
+	"entra_problem_sso_no_profile": "La connexion unique (SSO) doit demander le scope « profile ».",
+	"entra_problem_throttled": "Microsoft Graph limite les requêtes, nouvel essai à {time}.",
+	"entra_problem_throttled_now": "Microsoft Graph limite les requêtes.",
+	"entra_problem_unavailable": "Microsoft Graph ne répond pas.",
+	"entra_problem_bad_next_link": "Microsoft Graph a envoyé une réponse illisible : rien n’a changé.",
+	"entra_problem_too_many_pages": "Microsoft Graph a envoyé une réponse illisible : rien n’a changé.",
+	"entra_problem_page_too_large": "Microsoft Graph a envoyé une réponse illisible : rien n’a changé.",
+	"entra_problem_bad_answer": "Microsoft Graph a envoyé une réponse illisible : rien n’a changé.",
+	"entra_problem_too_many_people": "Plus de 50 000 personnes dans les groupes choisis : rien n’a changé.",
+	"entra_problem_timeout": "La synchronisation a duré plus de 10 minutes : rien n’a changé.",
+	"addons_save_one_directory": "Un seul annuaire à la fois : retirez d’abord l’Annuaire (AD/LDAP) ou Entra ID. Rien n’a changé.",
+	"addon_entra_secret_moved": "Vous avez changé le cloud, le locataire ou l’application : le secret enregistré est effacé à l’enregistrement. Saisissez-le à nouveau.",
+	"addon_entra_settings_unknown": "Ce réglage n’est pas connu.",
+	"addon_entra_settings_guests_invalid": "Choisissez d’inclure ou non les invités.",
+	"entra_problem_not_configured": "Réglez d’abord le locataire, l’application et les groupes.",
+	"entra_problem_core": "Orrby n’a pas pu appliquer la synchronisation : rien n’a changé."
 }

@@ -49,7 +49,7 @@ func applyAt(t *testing.T, conn *sql.DB, snap addon.Snapshot, now time.Time, for
 	}
 	gate := inflight.New()
 	defer gate.Track(tx)()
-	rep, err := Apply(context.Background(), gate, tx, snap, now, force)
+	rep, err := Apply(context.Background(), gate, tx, KindLDAP, snap, now, force)
 	if err != nil {
 		_ = tx.Rollback()
 		t.Fatal(err)
@@ -192,11 +192,15 @@ func TestApplyBrake(t *testing.T) {
 
 	// No account at all: held, whatever the count.
 	rep = applyTx(t, conn, addon.Snapshot{Groups: []addon.DirectoryGroup{{ExternalID: "gg", Name: "IT"}}}, now.Add(2*time.Hour))
-	if !rep.Held || rep.WouldDisable != 50 || rep.GroupsCreated != 0 {
+	if !rep.Held || rep.WouldDisable != 50 || rep.GroupsCreated != 1 { // the preview: IT would be created
 		t.Fatalf("empty snapshot: %+v", rep)
 	}
 	if n := disabled(); n != 0 {
 		t.Fatalf("an empty snapshot disabled %d accounts", n)
+	}
+	var it int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM groups WHERE name = 'IT'`).Scan(&it); err != nil || it != 0 {
+		t.Fatalf("a held sync created IT: %d, %v", it, err)
 	}
 
 	// 5 of 50: 10 %, not more; applied.

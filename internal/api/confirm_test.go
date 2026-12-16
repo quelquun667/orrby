@@ -97,8 +97,8 @@ func TestConfirmMethodOf(t *testing.T) {
 		{"local with a password", directory.Account{Source: directory.SourceLocal, HasPassword: true}, false, confirmByPassword},
 		{"local, its password off by the SSO option", directory.Account{Source: directory.SourceLocal, HasPassword: true}, true, confirmBySSO},
 		{"local without a password", directory.Account{Source: directory.SourceLocal}, false, confirmBySSO},
-		{"the directory's", directory.Account{Source: directory.SourceLDAP}, false, confirmByPassword},
-		{"the directory's, password off", directory.Account{Source: directory.SourceLDAP}, true, confirmBySSO},
+		{"the directory's", directory.Account{Source: directory.SourceLDAP, Kind: directory.KindLDAP}, false, confirmByPassword},
+		{"the directory's, password off", directory.Account{Source: directory.SourceLDAP, Kind: directory.KindLDAP}, true, confirmBySSO},
 		{"the SSO's", directory.Account{Source: directory.SourceOIDC}, false, confirmBySSO},
 	}
 	for _, c := range cases {

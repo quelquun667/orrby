@@ -1,13 +1,21 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
-	import { api, ApiError, type DirectoryHeldSync, type LdapStatus } from '#lib/api/index.ts';
+	import {
+		api,
+		ApiError,
+		type DirectoryHeldSync,
+		type EntraProblem,
+		type EntraStatus,
+		type LdapStatus
+	} from '#lib/api/index.ts';
 	import { textOf } from '#lib/addons/text.ts';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { focusFirstControl } from '#lib/components/ui/dialog/focus.ts';
+	import { problemText } from '#lib/directory/entra.ts';
 	import { formatExactDate } from '#lib/i18n/format.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
@@ -24,9 +32,17 @@
 	 * so "Sync now" waits while the settings differ from the saved ones
 	 * (`dirty`).
 	 */
-	let { dirty = false }: { dirty?: boolean } = $props();
+	/*
+	 * 1.11.0: `addon="entra"` reads the Entra ID component instead (its sync
+	 * answers 202 and runs on, so the status is read again every 2 s while
+	 * `running`), and a first sync held for a tenant is shown as a preview,
+	 * "What will happen", with "Apply".
+	 */
+	let { dirty = false, addon = 'ldap' }: { dirty?: boolean; addon?: 'ldap' | 'entra' } = $props();
+	const isEntra = $derived(addon === 'entra');
+	const POLL_MS = 2000;
 
-	let status = $state.raw<LdapStatus | null>(null);
+	let status = $state.raw<LdapStatus | EntraStatus | null>(null);
 	let held = $state.raw<DirectoryHeldSync | null>(null);
 	let failed = $state(false);
 	let working = $state(false);
@@ -35,10 +51,13 @@
 
 	async function load() {
 		try {
-			[status, held] = await Promise.all([
-				api.directory.ldapStatus(),
+			const [next, heldNow] = await Promise.all([
+				addon === 'entra' ? api.directory.entraStatus() : api.directory.ldapStatus(),
 				api.directory.heldSync()
 			]);
+			status = next;
+			// A sync held for the other directory is not this one's to apply.
+			held = heldNow && (heldNow.kind ?? 'ldap') === addon ? heldNow : null;
 			failed = false;
 		} catch {
 			failed = true;
@@ -46,16 +65,37 @@
 	}
 	onMount(() => void load());
 
+	// The sync of Entra ID runs on after its 202: read again until it is done.
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	$effect(() => {
+		clearTimeout(timer);
+		// `status` is read so that each answer, even a `running` after a `running`, sets the next read.
+		if (isEntra && status !== null && running) timer = setTimeout(() => void load(), POLL_MS);
+		return () => clearTimeout(timer);
+	});
+	onDestroy(() => clearTimeout(timer));
+	const running = $derived(status !== null && 'running' in status && status.running);
+
 	async function syncNow() {
 		working = true;
 		try {
-			await api.directory.syncNow();
-			toast.success(m.addon_ldap_sync_started());
+			if (isEntra) {
+				await api.directory.entraSync();
+				toast.success(m.addon_entra_sync_started());
+			} else {
+				await api.directory.syncNow();
+				toast.success(m.addon_ldap_sync_started());
+			}
 		} catch (e) {
 			toast.error(
-				e instanceof ApiError && e.code === 'addon_ldap_sync_running'
+				e instanceof ApiError &&
+					(e.code === 'addon_ldap_sync_running' || e.code === 'addon_entra_sync_running')
 					? m.addon_ldap_sync_busy()
-					: m.addon_ldap_sync_error()
+					: e instanceof ApiError && e.code === 'addon_entra_not_configured'
+						? m.addon_entra_sync_not_configured()
+						: e instanceof ApiError && e.code === 'addon_entra_secret_expired'
+							? problemText('entra_secret_expired')
+							: m.addon_ldap_sync_error()
 			);
 		} finally {
 			// A failed sync is counted by the component: read the status either way.
@@ -78,7 +118,9 @@
 					: e instanceof ApiError &&
 						  (e.code === 'conflict_stale' || e.code === 'not_found')
 						? m.addon_ldap_held_stale()
-						: m.addon_ldap_sync_error()
+						: e instanceof ApiError && e.code === 'conflict_directory_removed'
+							? m.conflict_directory_removed()
+							: m.addon_ldap_sync_error()
 			);
 		} finally {
 			await load();
@@ -88,6 +130,15 @@
 
 	const when = (iso: string) => formatExactDate(new Date(iso), getLocale());
 	const first = $derived(held?.report.heldFor[0] ?? 'disable');
+	// `first` comes last in the list (B-B10): look for it, never read the head.
+	const preview = $derived(held?.report.heldFor.includes('first') === true);
+	const entraStatus = $derived(status !== null && 'groups' in status ? status : null);
+	const errorText = (key: string) =>
+		isEntra
+			? problemText(key as EntraProblem, {
+					time: entraStatus?.retryAt ? when(entraStatus.retryAt) : undefined
+				})
+			: textOf(key, key);
 </script>
 
 <section
@@ -101,11 +152,11 @@
 			type="button"
 			variant="secondary"
 			size="sm"
-			loading={working}
-			disabled={dirty || working}
+			loading={working || running}
+			disabled={dirty || working || running}
 			onclick={syncNow}
 		>
-			{working ? m.addon_ldap_sync_running() : m.addon_ldap_sync_now()}
+			{working || running ? m.addon_ldap_sync_running() : m.addon_ldap_sync_now()}
 		</Button>
 	</div>
 	{#if dirty}
@@ -126,7 +177,47 @@
 			</p>
 		{/if}
 
-		{#if held}
+		{#if entraStatus?.lastError}
+			<p
+				role="alert"
+				class="flex items-start gap-2 rounded-md bg-warning-soft p-3 text-sm"
+				data-last-error
+			>
+				<TriangleAlertIcon class="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+				{m.addon_entra_sync_last_error({ reason: errorText(entraStatus.lastError) })}
+			</p>
+		{/if}
+
+		{#if held && preview}
+			<div
+				role="status"
+				class="flex flex-col gap-2 rounded-md border border-primary/40 bg-primary-soft p-3 text-sm"
+				data-preview
+			>
+				<p class="font-semibold">{m.addon_entra_first_title()}</p>
+				<p>{m.addon_entra_first_text({ date: when(held.heldAt) })}</p>
+				<ul class="list-inside list-disc" data-preview-counts>
+					<li>{m.addon_entra_first_created({ count: held.report.created })}</li>
+					<li>{m.addon_entra_first_conflicts({ count: held.report.conflicts })}</li>
+					<li>{m.addon_entra_first_admins({ count: held.report.adminsGranted })}</li>
+					<li>{m.addon_entra_first_groups({ count: held.report.groupsCreated })}</li>
+					<li>
+						{m.addon_entra_first_guests({ count: entraStatus?.guestsSkipped ?? 0 })}
+					</li>
+				</ul>
+				<div>
+					<Button
+						type="button"
+						size="sm"
+						disabled={working}
+						data-preview-apply
+						onclick={() => (confirming = true)}
+					>
+						{m.addon_entra_first_apply()}
+					</Button>
+				</div>
+			</div>
+		{:else if held}
 			<div
 				role="status"
 				class="flex flex-col gap-2 rounded-md border border-warning/40 bg-warning-soft p-3 text-sm"
@@ -147,7 +238,11 @@
 						{m.addon_ldap_held_title({ count: held.report.wouldDisable })}
 					{/if}
 				</p>
-				<p>{m.addon_ldap_held_text({ date: when(held.heldAt) })}</p>
+				<p>
+					{isEntra
+						? m.addon_entra_held_text({ date: when(held.heldAt) })
+						: m.addon_ldap_held_text({ date: when(held.heldAt) })}
+				</p>
 				{#if seeing}
 					<ul class="list-inside list-disc" data-held-counts>
 						<li>
@@ -185,7 +280,7 @@
 			</div>
 		{/if}
 
-		{#if (status.report?.conflicts ?? 0) > 0}
+		{#if !status.report?.held && (status.report?.conflicts ?? 0) > 0}
 			<p class="text-sm">
 				<a
 					href={resolve('/(app)/admin/directory')}
@@ -194,6 +289,37 @@
 					{m.addon_ldap_conflicts_link({ count: status.report?.conflicts ?? 0 })}
 				</a>
 			</p>
+		{/if}
+
+		{#if entraStatus && (entraStatus.groups.length > 0 || entraStatus.adminGroup)}
+			<div data-groups-read>
+				<h6 class="mb-1 text-sm font-semibold">{m.addon_entra_groups_read_title()}</h6>
+				<ul class="flex flex-col gap-0.5 text-sm">
+					{#if entraStatus.adminGroup}
+						<li data-admin-group>
+							{m.addon_entra_admin_group_read({
+								name: entraStatus.adminGroup.name || entraStatus.adminGroup.id
+							})}
+							·
+							{m.addon_entra_groups_read_line({
+								count: entraStatus.adminGroup.people
+							})}
+						</li>
+					{/if}
+					{#each entraStatus.groups as group (group.id)}
+						<li>
+							{group.name} ·
+							{#if group.missing}
+								<span class="text-destructive">
+									{m.addon_entra_groups_read_missing()}
+								</span>
+							{:else}
+								{m.addon_entra_groups_read_line({ count: group.people })}
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			</div>
 		{/if}
 
 		<div data-last-sync>
@@ -210,7 +336,7 @@
 							<span class="text-muted-foreground tabular-nums">{when(run.at)}</span>
 							{#if run.report === null}
 								<span class="font-semibold text-destructive">
-									{textOf(run.error, run.error)}
+									{errorText(run.error)}
 								</span>
 							{:else}
 								<span class="font-semibold">
@@ -219,7 +345,10 @@
 										: m.addon_ldap_run_ok()}
 								</span>
 								<span class="text-muted-foreground">
-									{#if run.report.held}
+									{#if 'heldFor' in run.report && run.report.heldFor.includes('first')}
+										<!-- The first sync of a tenant waits for the approval: no brake, nobody to disable. -->
+										{m.addon_entra_run_first()}
+									{:else if run.report.held}
 										<!-- Nothing was changed: say what the brake held, not "0 disabled". -->
 										{m.addon_ldap_held_count_disable({
 											count: run.report.wouldDisable
@@ -252,16 +381,24 @@
 			}}
 		>
 			<Dialog.Header>
-				<Dialog.Title>{m.addon_ldap_held_confirm_title()}</Dialog.Title>
+				<Dialog.Title>
+					{preview
+						? m.addon_entra_first_confirm_title()
+						: m.addon_ldap_held_confirm_title()}
+				</Dialog.Title>
 				<Dialog.Description>
-					{m.addon_ldap_held_confirm_text({ count: held?.report.wouldDisable ?? 0 })}
+					{preview
+						? m.addon_entra_first_confirm_text()
+						: m.addon_ldap_held_confirm_text({ count: held?.report.wouldDisable ?? 0 })}
 				</Dialog.Description>
 			</Dialog.Header>
 			<Dialog.Footer>
 				<Dialog.Close type="button" class={buttonVariants({ variant: 'secondary' })}>
 					{m.action_cancel()}
 				</Dialog.Close>
-				<Button type="submit" variant="destructive">{m.addon_ldap_held_apply()}</Button>
+				<Button type="submit" variant={preview ? 'primary' : 'destructive'}>
+					{preview ? m.addon_entra_first_apply() : m.addon_ldap_held_apply()}
+				</Button>
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>

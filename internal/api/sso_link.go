@@ -61,7 +61,7 @@ type accountSSOJSON struct {
 // ssoIssuer is the issuer of the open single sign-on, "" when it is off.
 func (s *Server) ssoIssuer() string {
 	el := s.externalLogin()
-	if !directory.PublicSSOOf(el).Enabled {
+	if !directory.PublicSSOOf(el, s.entraGate().Open).Enabled {
 		return ""
 	}
 	return el.Issuer()
@@ -79,7 +79,7 @@ func identityOf(ctx context.Context, q *store.Queries, userID int64, issuer stri
 func (s *Server) accountSSO(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := currentSession(r).user
-	info := directory.PublicSSOOf(s.externalLogin())
+	info := s.ssoPublic()
 	out := accountSSOJSON{Enabled: info.Enabled, Label: info.Label}
 	if issuer := s.ssoIssuer(); issuer != "" {
 		idn, linked, err := identityOf(ctx, s.q, user.ID, issuer)
@@ -97,10 +97,10 @@ func (s *Server) accountSSO(w http.ResponseWriter, r *http.Request) {
 			out.LinkedAt = isoTime(idn.CreatedAt)
 			out.Identity = idn.Name.String
 		}
-		out.CanLink = directory.LinkStartRefusal(user.Source, linked) == ""
-		out.PasswordOff = directory.SSORequired(directory.LinkedNoPasswordOf(s.externalLogin()), true,
+		out.CanLink = directory.LinkStartRefusal(user.Source, user.DirectoryKind, linked) == ""
+		out.PasswordOff = directory.SSORequired(directory.LinkedNoPasswordOf(s.externalLogin(), s.entraGate().Open), true,
 			directory.AccountOf(user))
-		out.CanUnlink = directory.UnlinkRefusal(user.Source, linked) == "" &&
+		out.CanUnlink = directory.UnlinkRefusal(user.Source, user.DirectoryKind, linked) == "" &&
 			!directory.SSORequired(out.PasswordOff, linked, directory.AccountOf(user))
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -115,6 +115,8 @@ var (
 	errSSOOff     = &apiError{status: http.StatusNotFound, code: "sso_off", message: "Single sign-on is not on."}
 	errSSOAccount = &apiError{status: http.StatusConflict, code: directory.LinkSSOAccount,
 		message: "This account signs in through single sign-on only: its identity stays linked."}
+	errEntraAccount = &apiError{status: http.StatusConflict, code: directory.LinkEntraAccount,
+		message: "Your account links itself the first time you sign in through Entra ID."}
 	errAlreadyLinked = &apiError{status: http.StatusConflict, code: directory.LinkAlreadyLinked,
 		message: "This account is already linked to the provider: unlink it first."}
 	errNotLinked = &apiError{status: http.StatusConflict, code: directory.LinkNotLinked,
@@ -128,7 +130,7 @@ var (
 // running provider is read only when the option holds.
 func (s *Server) ssoRequired(ctx context.Context, q *store.Queries, user store.User) (bool, error) {
 	el := s.externalLogin()
-	on := directory.LinkedNoPasswordOf(el)
+	on := directory.LinkedNoPasswordOf(el, s.entraGate().Open)
 	if !on {
 		return false, nil
 	}
@@ -143,6 +145,8 @@ func linkRefusalError(code string) error {
 	switch code {
 	case directory.LinkSSOAccount:
 		return errSSOAccount
+	case directory.LinkEntraAccount:
+		return errEntraAccount
 	case directory.LinkAlreadyLinked:
 		return errAlreadyLinked
 	case directory.LinkNotLinked:
@@ -191,7 +195,7 @@ func (s *Server) startSSOLink(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	if e := linkRefusalError(directory.LinkStartRefusal(user.Source, linked)); e != nil {
+	if e := linkRefusalError(directory.LinkStartRefusal(user.Source, user.DirectoryKind, linked)); e != nil {
 		s.writeTxError(w, r, e)
 		return
 	}
@@ -295,7 +299,7 @@ func (s *Server) finishSSOLink(w http.ResponseWriter, r *http.Request, p directo
 		// The identity's "To link" conflict, if its sign-in left one, is
 		// settled.
 		if err := q.DeleteResolvedConflicts(ctx, store.DeleteResolvedConflictsParams{Source: directory.SourceOIDC,
-			ExternalID: directory.OIDCExternalID(id.Issuer, id.Subject)}); err != nil {
+			ExternalID: directory.OIDCExternalID(id.Issuer, id.Subject), DirectoryKind: directory.KindLDAP}); err != nil {
 			return err
 		}
 		ev := audit.Event{Action: audit.DirectorySSOLinked, Target: userTarget(u)}
@@ -350,13 +354,13 @@ func (s *Server) unlinkSSO(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	if e := linkRefusalError(directory.UnlinkRefusal(user.Source, linked)); e != nil {
+	if e := linkRefusalError(directory.UnlinkRefusal(user.Source, user.DirectoryKind, linked)); e != nil {
 		s.writeTxError(w, r, e)
 		return
 	}
 	// Unlinking would give the password back: the option refuses it too
 	// (#325), never to a rescue administrator.
-	if directory.SSORequired(directory.LinkedNoPasswordOf(s.externalLogin()), linked, directory.AccountOf(user)) {
+	if directory.SSORequired(directory.LinkedNoPasswordOf(s.externalLogin(), s.entraGate().Open), linked, directory.AccountOf(user)) {
 		s.writeTxError(w, r, errSSORequired)
 		return
 	}

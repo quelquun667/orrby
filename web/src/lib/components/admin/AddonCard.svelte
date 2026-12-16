@@ -148,14 +148,14 @@
 	data-status={status}
 	class="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
 >
-	<div class="flex items-start gap-3">
+	<div class="flex flex-wrap items-start gap-3">
 		<span
 			class="grid size-10 shrink-0 place-items-center rounded-md bg-primary-soft text-primary-ink"
 			aria-hidden="true"
 		>
 			<PuzzleIcon class="size-5" />
 		</span>
-		<div class="min-w-0 flex-1">
+		<div class="min-w-40 flex-1">
 			<h3 class="text-lg leading-tight font-bold">{name}</h3>
 			<p class="text-sm text-muted-foreground tabular-nums">
 				{m.addons_version({ version: addon.version })}
@@ -165,7 +165,7 @@
 		{#if badge}
 			<span
 				class={cn(
-					'shrink-0 rounded-full px-2.5 py-1 text-sm leading-none font-semibold',
+					'max-w-full rounded-full px-2.5 py-1 text-sm leading-tight font-semibold',
 					badge.tone
 				)}
 			>

@@ -18,8 +18,11 @@ The components of this build, as the page names them and as `orrby list` names t
 | Version history | `history` | Earlier versions of files, folders as they were | yes | [Version history](#version-history) |
 | Network drive (WebDAV) | `webdav` | Mount Orrby as a drive | yes | [webdav.md](webdav.md) |
 | Directory (AD/LDAP) | `ldap` | Sign in with and sync a directory | no | [directory.md](directory.md) |
+| Entra ID | `entra` | Sync the people and groups of Microsoft Entra ID | no | [entra.md](entra.md) |
 | Single sign-on (SSO) | `sso` | Sign in with OpenID Connect | no | [sso.md](sso.md) |
 | Import Windows rights | `ntfsimport` | Copy the permissions of a Windows share | no | [windows-rights.md](windows-rights.md) |
+
+Entra ID asks for Single sign-on (SSO) and cannot be added with Directory (AD/LDAP): one directory at a time. At rest it takes about 3 MiB and one background task (estimated); it is not tried on a real Entra tenant ([entra.md](entra.md)).
 
 "Who can use it" says whether an administrator can limit the component to chosen groups and people: [Who can use a component](#who-can-use-a-component).
 
@@ -119,12 +122,12 @@ An erase is sent with the state its card had when it was chosen (`"from": "remov
 
 Last checked: 2026-12-07, on a binary built from the source of this change (`v1.6.0-30-g3098fb61`, schema 40, local storage, a new database, `TZ=Europe/Paris`), with Alex (group Accounting), Sam (group Sales) and an administrator in no group, and the components Notes, Calendar, Reminders and Calendar sync (CalDAV) added. Two trials, with `curl` and, for CalDAV, vdirsyncer 0.21.0. The first one covered the behaviour: every path of a closed component compared with the same path of a component that was never added (status, headers except `Date`, body), the errors, the journal, the archive and its import, a list kept through a removal and dropped by an erase, an account and a group deleted while they were the last entry of a list, vdirsyncer, and 1,000 requests with and without a list. The second one ran again every command of [With the API](#with-the-api). Not tried: Apple (iPhone, iPad, Mac), DAVx⁵ and Thunderbird; a network drive (WebDAV) mounted by a client while its component is closed; a restore of a backup (covered by the tests only); the screens of this section in a browser (their words are those of `web/messages/en.json`); Video previews, Convert and Version history closed to someone, a closed component in error or waiting for the Tools service, and the closing of a Devices socket (read from the code and its tests: Tools did not run in the trial).
 
-Every component that people use has a list of who can use it. The components that serve the server (Directory, Single sign-on and Import Windows rights) have none: they are for administrators, and closing sign-in to someone would cut them off.
+Every component that people use has a list of who can use it. The components that serve the server (Directory, Entra ID, Single sign-on and Import Windows rights) have none: they are for administrators, and closing sign-in to someone would cut them off.
 
 | Component | Who can use it |
 | --- | --- |
 | Notes, Calendar, Reminders, Calendar sync (CalDAV), Video previews, Convert, Devices, Version history, Network drive (WebDAV) | the list on the card |
-| Directory (AD/LDAP), Single sign-on (SSO), Import Windows rights | no list |
+| Directory (AD/LDAP), Entra ID, Single sign-on (SSO), Import Windows rights | no list |
 
 ### Choose who
 
@@ -243,7 +246,7 @@ Refusals, with their status and code:
 | What was sent | Answer |
 | --- | --- |
 | an identifier that is not a component of this build | `404` `addon_not_found`, "No such component." |
-| a component of the server (`ldap`, `sso`, `ntfsimport`) | `400` `addon_for_server`, "This component serves the server: it has no list of who can use it." |
+| a component of the server (`ldap`, `entra`, `sso`, `ntfsimport`) | `400` `addon_for_server`, "This component serves the server: it has no list of who can use it." |
 | an unknown field, a JSON that does not read, a preview parameter that is not a number | `400` `bad_request` |
 | `everyone: true` with entries | `422` `validation`, `{"everyone":"with_entries"}` |
 | more than 200 entries (`users` and `groups` together), in a `PUT` or in a preview, refused before anything is read | `422` `validation`, `{"entries":"too_many"}` |

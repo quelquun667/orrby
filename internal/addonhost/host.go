@@ -222,7 +222,21 @@ func (h *host) Directory() (addon.Directory, error) {
 	if !ok {
 		return nil, addon.ErrNoDirectory
 	}
-	return scopedDirectory{inner: dc.DirectoryLayer(), allowed: h.dirOp}, nil
+	// The core learns the kind of directory of the addon (owner's decision,
+	// 2026-12-15): a sync of the Entra ID addon only touches its own
+	// accounts and groups. A core without DirectoryLayerFor (the tests')
+	// gives its one layer.
+	inner := dc.DirectoryLayer()
+	if dk, ok := h.r.core.(directoryKindCore); ok {
+		inner = dk.DirectoryLayerFor(addon.DirectoryKindOf(h.id))
+	}
+	return scopedDirectory{inner: inner, allowed: h.dirOp}, nil
+}
+
+// directoryKindCore is the optional part of the API server that gives the
+// identity layer of one kind of directory (api.Server.DirectoryLayerFor).
+type directoryKindCore interface {
+	DirectoryLayerFor(kind string) addon.Directory
 }
 
 // SameOrigin is the core's check of the Origin (api.Server.SameOrigin);

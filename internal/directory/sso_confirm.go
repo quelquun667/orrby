@@ -25,7 +25,15 @@ const ConfirmOK = "ok"
 // DecideLink's: the person first (the same session, an enabled account,
 // the same password), then the identity (the access rule, a fresh sign-in,
 // whose it is).
-func DecideConfirm(p Pending, r LinkReturn) (bool, string) {
+//
+// The access rule of an Entra ID account (owner's decision, 2026-12-15):
+// while Entra ID is ready for the SSO's issuer (gate.Open), the sync is its
+// gate, as at a sign-in: EntraSSORefusal (issuer, tid, oid) replaces the
+// SSO's own rule, which may admit no one when Entra ID is the only gate.
+// Entra ID removed or not ready: EntraSSORefusal (its oid check) and the
+// SSO's rule both hold. Either refusal is LinkRefusedAccess; the caller
+// reads EntraSSORefusal again for the journal's reason.
+func DecideConfirm(p Pending, r LinkReturn, gate EntraGate) (bool, string) {
 	switch {
 	case !p.Confirm || p.LinkUser == 0 || p.LinkSession == "" || r.Session == "" || r.SessionUser != p.LinkUser ||
 		subtle.ConstantTimeCompare([]byte(p.LinkSession), []byte(r.Session)) != 1:
@@ -34,7 +42,7 @@ func DecideConfirm(p Pending, r LinkReturn) (bool, string) {
 		return false, LinkRefusedDisabled
 	case subtle.ConstantTimeCompare([]byte(p.LinkStamp), []byte(r.Stamp)) != 1:
 		return false, LinkRefusedPassword
-	case !r.Identity.Allowed || r.Identity.Subject == "":
+	case r.Identity.Subject == "" || !confirmAdmitted(r, gate):
 		return false, LinkRefusedAccess
 	case StaleLogin(p, r.Identity):
 		return false, LinkRefusedStaleLogin
@@ -42,4 +50,15 @@ func DecideConfirm(p Pending, r LinkReturn) (bool, string) {
 		return false, ConfirmRefusedIdentity
 	}
 	return true, ""
+}
+
+// confirmAdmitted is DecideConfirm's access rule for r.Account (not nil).
+func confirmAdmitted(r LinkReturn, gate EntraGate) bool {
+	if !r.Account.OfKind(KindEntra) {
+		return r.Identity.Allowed
+	}
+	if EntraSSORefusal(r.Identity, r.Account, gate) != "" {
+		return false
+	}
+	return gate.Open || r.Identity.Allowed
 }
