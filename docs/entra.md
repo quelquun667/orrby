@@ -164,7 +164,7 @@ The messages of **Test** and of a failed sync:
 
 ## What it costs
 
-- **At rest**: about 3 MiB and one background task, estimated (not measured on a running Orrby); nothing when the component is not added. The binary and the image grow by a few hundred KB.
+- **At rest**: one background task, and no memory difference that could be measured (measured on 2026-12-16 without Docker, on servers started together: 15 minutes after the last action, 17.0 MB of anonymous memory with Entra ID unable to reach Microsoft, 15.8 MB with Entra ID synced, 16.5 MB without it); nothing when the component is not added. The binary and the image grow by a few hundred KB.
 - **A sync** reads Graph in pages of at most 999 people, 4 requests at a time. For 10,000 people in 1,000 groups it makes 2,051 requests (measured, on the fake Graph). The first sync of 10,000 people took 7.4 s on a fake Graph on the same machine (measured; this is the time of Orrby itself, with no network in between); the memory peaked at 16.6 to 18 MiB during the read (measured). **The real Graph will be slower**: the read is estimated at 50 seconds to 2 minutes 30 for that size (estimated, not tried). Past this, the sync is stopped at 10 minutes.
 
 ## What Orrby does not do
