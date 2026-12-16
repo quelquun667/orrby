@@ -136,7 +136,7 @@ func (a *Addon) test(ctx context.Context, h addon.Host, s Settings, secret strin
 	}
 	ctx, cancel := context.WithTimeout(ctx, syncTimeout)
 	defer cancel()
-	r, err := a.session(h, s, secret)
+	r, err := a.session(h, s, secret, true)
 	if err != nil {
 		return stop(1, err)
 	}

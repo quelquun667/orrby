@@ -77,6 +77,55 @@ func TestRetryAfter(t *testing.T) {
 	}
 }
 
+// The tries of a sync and of what an administrator waits for: a network error
+// (counted as a 503) is tried 6 times, then 2; a long Retry-After is followed
+// by a sync and refused at once by Test and the search.
+func TestRetryPolicies(t *testing.T) {
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	s, i := time.Second, interactiveRetry
+	cases := []struct {
+		name   string
+		policy retryPolicy
+		status int
+		header string
+		try    int
+		wait   time.Duration
+		retry  bool
+	}{
+		{"sync, network error, try 1", syncRetry, 503, "", 1, 1 * s, true},
+		{"sync, network error, try 5", syncRetry, 503, "", 5, 16 * s, true},
+		{"sync, network error, try 6", syncRetry, 503, "", 6, 0, false},
+		{"sync, 429 for 10 s", syncRetry, 429, "10", 1, 10 * s, true},
+		{"sync, 429 for 5 min", syncRetry, 429, "9999", 1, 300 * s, true},
+		{"interactive, network error, try 1", i, 503, "", 1, 1 * s, true},
+		{"interactive, network error, try 2", i, 503, "", 2, 0, false},
+		{"interactive, 500, try 1", i, 500, "", 1, 1 * s, true},
+		{"interactive, 429 for 3 s", i, 429, "3", 1, 3 * s, true},
+		{"interactive, 429 for 5 s", i, 429, "5", 1, 5 * s, true},
+		{"interactive, 429 for 6 s", i, 429, "6", 1, 0, false},
+		{"interactive, 429 for 5 min", i, 429, "9999", 1, 0, false},
+		{"interactive, 429 date in 20 s", i, 429, now.Add(20 * s).Format(http.TimeFormat), 1, 0, false},
+		{"interactive, 429 date in 2 s", i, 429, now.Add(2 * s).Format(http.TimeFormat), 1, 2 * s, true},
+		{"interactive, 429 without Retry-After", i, 429, "", 1, 1 * s, true},
+		{"interactive, 429 second answer", i, 429, "1", 2, 0, false},
+		{"interactive, 404", i, 404, "", 1, 0, false},
+	}
+	for _, c := range cases {
+		wait, retry := retryAfterWith(c.policy, c.status, c.header, c.try, now)
+		if wait != c.wait || retry != c.retry {
+			t.Errorf("%s: got %v, %v; want %v, %v", c.name, wait, retry, c.wait, c.retry)
+		}
+	}
+	// RetryAfter is the policy of the syncs, whatever the policy.
+	for try := 1; try <= MaxTries; try++ {
+		w1, r1 := RetryAfter(503, "", try, now)
+		w2, r2 := retryAfterWith(syncRetry, 503, "", try, now)
+		if w1 != w2 || r1 != r2 {
+			t.Errorf("try %d: RetryAfter %v, %v; sync policy %v, %v", try, w1, r1, w2, r2)
+		}
+	}
+}
+
 func TestSecretExpiry(t *testing.T) {
 	at := func(s string) time.Time {
 		v, err := time.Parse(time.RFC3339, s)

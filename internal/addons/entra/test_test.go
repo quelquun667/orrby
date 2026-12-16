@@ -1,9 +1,12 @@
 package entra
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/quelquun667/orrby/internal/addon"
 	"github.com/quelquun667/orrby/internal/addons/entra/fakegraph"
@@ -226,5 +229,72 @@ func TestSearchGroupsEscapes(t *testing.T) {
 	}
 	if got := searches[1].Query.Get("$search"); got != `"displayName:\"\\"` {
 		t.Errorf("escaped %q", got)
+	}
+}
+
+// Microsoft cannot be reached at all: Test and the search of groups tell it
+// after one second of waiting (2 tries), not 31 (6 tries), as the syncs do.
+func TestInteractiveUnreachableIsQuick(t *testing.T) {
+	e := setup(t, tenantData(), baseSettings())
+	e.f.Close()
+	start := time.Now()
+	rep := runTest(t, e, baseSettings(), nil)
+	if rep.OK || rep.Step != 1 || rep.Key != keyUnreachable {
+		t.Errorf("test: %+v", rep)
+	}
+	if w := e.waited(); fmt.Sprint(w) != "[1s]" {
+		t.Errorf("test waited %v; want one wait of 1 s", w)
+	}
+	e.mu.Lock()
+	e.waits = nil
+	e.mu.Unlock()
+	rec := e.call(t, http.MethodGet, "/groups?q=x", nil)
+	if rec.Code != http.StatusBadGateway || problemKey(t, rec) != keyUnreachable {
+		t.Errorf("search: %d %s", rec.Code, rec.Body)
+	}
+	if w := e.waited(); fmt.Sprint(w) != "[1s]" {
+		t.Errorf("search waited %v; want one wait of 1 s", w)
+	}
+	if d := time.Since(start); !raceEnabled && d > 5*time.Second {
+		t.Errorf("took %v; want under 5 s", d)
+	}
+	// A sync of the same tenant keeps its six tries (1 + 2 + 4 + 8 + 16 s).
+	e.mu.Lock()
+	e.waits = nil
+	e.mu.Unlock()
+	if _, err := e.a.Sync(context.Background()); keyOf(err) != keyUnreachable {
+		t.Errorf("sync: %v", err)
+	}
+	if w := e.waited(); fmt.Sprint(w) != "[1s 2s 4s 8s 16s]" {
+		t.Errorf("sync waited %v", w)
+	}
+}
+
+// A 429 that asks for a long wait is answered at once by Test and the
+// search; a short one is followed, and a sync follows both.
+func TestInteractiveLongRetryAfter(t *testing.T) {
+	e := setup(t, tenantData(), baseSettings())
+	e.f.Throttle(1) // Retry-After: 10
+	rep := runTest(t, e, baseSettings(), nil)
+	if rep.OK || rep.Step != 2 || rep.Key != keyThrottled {
+		t.Errorf("test: %+v", rep)
+	}
+	if w := e.waited(); len(w) != 0 {
+		t.Errorf("test waited %v; want no wait", w)
+	}
+	e.f.Throttle(1)
+	rec := e.call(t, http.MethodGet, "/groups?q=x", nil)
+	if rec.Code != http.StatusBadGateway || problemKey(t, rec) != keyThrottled {
+		t.Errorf("search: %d %s", rec.Code, rec.Body)
+	}
+	if w := e.waited(); len(w) != 0 {
+		t.Errorf("search waited %v; want no wait", w)
+	}
+	e.f.Throttle(1)
+	if _, err := e.a.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if w := e.waited(); fmt.Sprint(w) != "[10s]" {
+		t.Errorf("sync waited %v; want 10 s (Retry-After)", w)
 	}
 }
