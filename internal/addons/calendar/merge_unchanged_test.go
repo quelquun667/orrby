@@ -74,3 +74,40 @@ func TestMergeOfTheExportWritesNothing(t *testing.T) {
 		}
 	}
 }
+
+// TestMergeZoneRedefinedAloneKeepsTheText (#80): a file whose VTIMEZONE
+// alone differs from the kept text's (the same TZID, other offsets) does
+// not update the event: the export writes one VTIMEZONE per TZID, so the
+// kept text keeps the definition its device sent (see sameText). A change
+// here must be meant.
+func TestMergeZoneRedefinedAloneKeepsTheText(t *testing.T) {
+	const event = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//Calendar//EN\r\n" +
+		"BEGIN:VTIMEZONE\r\nTZID:Customized Time Zone\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\n" +
+		"TZOFFSETFROM:+0100\r\nTZOFFSETTO:+0100\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n" +
+		"BEGIN:VEVENT\r\nUID:zone-1@example.com\r\nDTSTAMP:20261201T000000Z\r\n" +
+		"DTSTART;TZID=Customized Time Zone:20270104T090000\r\nDTEND;TZID=Customized Time Zone:20270104T100000\r\n" +
+		"SUMMARY:Reunion du lundi\r\nRRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+	e := newImportEnv(t)
+	put, err := e.put("zone.ics", []byte(event), addon.SyncPut{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := e.export(alex)
+	changed := strings.Replace(body, "TZOFFSETFROM:+0100\r\nTZOFFSETTO:+0100", "TZOFFSETFROM:+0500\r\nTZOFFSETTO:+0500", 1)
+	if changed == body {
+		t.Fatalf("the zone is not in the export:\n%s", body)
+	}
+	if res := e.importFile(alex, "merge", changed, http.StatusOK); res.Updated != 0 || res.Unchanged != 1 {
+		t.Errorf("merge of a zone redefined alone = %+v, want unchanged", res)
+	}
+	var it addon.SyncItem
+	if err := e.a.Get(t.Context(), alex, "events", []string{"zone.ics"}, true, func(x addon.SyncItem) error {
+		it = x
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if it.ETag != put.ETag || string(it.Data) != event {
+		t.Errorf("the kept text changed: ETag %q (was %q)\n%s", it.ETag, put.ETag, it.Data)
+	}
+}

@@ -204,3 +204,29 @@ func TestMergeDateOnlyOfATimedReminder(t *testing.T) {
 		t.Errorf("merge = %+v, want one updated", res)
 	}
 }
+
+// TestMergeZoneRedefinedAloneKeepsTheText (#80): a file whose VTIMEZONE
+// alone differs from the kept text's (the same TZID, other offsets) does
+// not update the reminder: the export writes one VTIMEZONE per TZID, so the
+// kept text keeps the definition its device sent (see sameText). A change
+// here must be meant.
+func TestMergeZoneRedefinedAloneKeepsTheText(t *testing.T) {
+	const todo = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//Tasks//EN\r\n" +
+		"BEGIN:VTIMEZONE\r\nTZID:Customized Time Zone\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\n" +
+		"TZOFFSETFROM:+0100\r\nTZOFFSETTO:+0100\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n" +
+		"BEGIN:VTODO\r\nUID:zone-1@example.com\r\nDTSTAMP:20261201T000000Z\r\n" +
+		"DUE;TZID=Customized Time Zone:20270104T090000\r\nSUMMARY:Arroser le jardin\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+	e := newImportEnv(t)
+	put := e.mustPut(alex, "zone.ics", []byte(todo))
+	body := e.exportICS(alex)
+	changed := strings.Replace(body, "TZOFFSETFROM:+0100\r\nTZOFFSETTO:+0100", "TZOFFSETFROM:+0500\r\nTZOFFSETTO:+0500", 1)
+	if changed == body {
+		t.Fatalf("the zone is not in the export:\n%s", body)
+	}
+	if res := e.importICS(alex, "merge", changed); res.Updated != 0 || res.Unchanged != 1 {
+		t.Errorf("merge of a zone redefined alone = %+v, want unchanged", res)
+	}
+	if it, ok := e.get(alex, "zone.ics"); !ok || it.ETag != put.ETag || !bytes.Equal(it.Data, []byte(todo)) {
+		t.Errorf("the kept text changed: ETag %q (was %q)\n%s", it.ETag, put.ETag, it.Data)
+	}
+}
