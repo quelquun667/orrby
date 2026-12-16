@@ -4,7 +4,7 @@ Lightweight self-hosted cloud: what most people use in Nextcloud, for a fraction
 
 https://github.com/user-attachments/assets/65468474-8a11-4220-a125-022d77e51f47
 
-**v1.10.0**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); 1.10.0 lets an administrator move all the files to another storage after setup, from the local disk to S3, back, or from one S3 to another, while Orrby keeps running. [What changed](CHANGELOG.md) · [Upgrade from 1.9.0](docs/upgrade.md#from-190-to-1100)
+**v1.11.0**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); 1.11.0 lets an administrator sync the people and groups of Microsoft Entra ID, for an organization without an Active Directory, and people sign in to their synced account through single sign-on. [What changed](CHANGELOG.md) · [Upgrade from 1.10.0](docs/upgrade.md#from-1100-to-1110)
 
 ## What it does
 
