@@ -5,6 +5,7 @@
  */
 
 export type { ModelFormat } from './format.ts';
+import type { MaterialRange } from './mtl.ts';
 
 /** The formats the worker reads. */
 export type WorkerFormat = 'stl' | 'obj' | '3mf';
@@ -25,6 +26,9 @@ export interface Mesh {
 	indices: Uint32Array;
 	/** Triangles left out: a coordinate that is not finite, a part that is not followed. */
 	dropped: number;
+	/** OBJ: the `.mtl` file its `mtllib` line names, and which triangles use which material (#56). */
+	mtllib?: string | null;
+	materials?: MaterialRange[];
 }
 
 /** The limits of a read, the server's `model3d.Limits`. */

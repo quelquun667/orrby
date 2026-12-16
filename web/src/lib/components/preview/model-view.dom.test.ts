@@ -2,6 +2,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { model_needs_files, model_unreadable } from '#lib/paraglide/messages.js';
 import { cube, objText } from '#lib/preview/model3d/fixtures.ts';
+import { loadMtlColours, paintOf } from '#lib/preview/model3d/mtl.ts';
 import { readMesh } from '#lib/preview/model3d/read.ts';
 import ModelView from './ModelView.svelte';
 
@@ -37,6 +38,8 @@ vi.mock('#lib/preview/model3d/load.ts', () => ({
 			return engine;
 		},
 		readInWorker: async (request: Parameters<typeof readMesh>[0]) => readMesh(request),
+		loadMtlColours,
+		paintOf,
 		isGlb: () => false,
 		checkGltfBytes: () => ({ triangles: 0 }),
 		MeshError: class extends Error {},
@@ -60,7 +63,14 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-function show(props: Partial<{ name: string; mime: string; size: number }> = {}) {
+function show(
+	props: Partial<{
+		name: string;
+		mime: string;
+		size: number;
+		related: ((path: string) => string) | null;
+	}> = {}
+) {
 	const component = mount(ModelView, {
 		target: document.body,
 		props: {
@@ -68,7 +78,7 @@ function show(props: Partial<{ name: string; mime: string; size: number }> = {})
 			mime: props.mime ?? 'model/obj',
 			size: props.size ?? 300,
 			contentUrl: '/api/v1/nodes/n1/content',
-			relatedUrl: null,
+			relatedUrl: props.related ?? null,
 			downloadUrl: '/api/v1/nodes/n1/download'
 		}
 	});
@@ -87,6 +97,59 @@ async function ready() {
 }
 
 const canvas = () => document.querySelector('canvas')!;
+
+describe('the colours of an OBJ (#56)', () => {
+	const obj = `mtllib part.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nusemtl red\nf 1 2 3\nusemtl blue\nf 2 4 3\n`;
+	const mtl = 'newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n';
+	const answers = (files: Record<string, string>) =>
+		vi.fn(async (url: string | URL | Request) => {
+			const asked = String(url);
+			if (asked.includes('/related')) {
+				const path = decodeURIComponent(asked.split('path=')[1]);
+				return path in files
+					? new Response(files[path])
+					: new Response('{}', { status: 404 });
+			}
+			return new Response(new TextEncoder().encode(obj));
+		});
+	const related = (path: string) => `/related?path=${encodeURIComponent(path)}`;
+
+	it('gives the engine the Kd of each material, read from next to the model', async () => {
+		const fetcher = answers({ 'part.mtl': mtl });
+		vi.stubGlobal('fetch', fetcher);
+		show({ related });
+		await ready();
+		expect(engine.showMesh).toHaveBeenCalledWith(expect.anything(), expect.anything(), [
+			{ start: 0, count: 3, rgb: [1, 0, 0] },
+			{ start: 3, count: 3, rgb: [0, 0, 1] }
+		]);
+		expect(fetcher).toHaveBeenCalledTimes(2);
+	});
+
+	it('a .mtl that is not there: the neutral colour, no error shown', async () => {
+		vi.stubGlobal('fetch', answers({}));
+		show({ related });
+		await ready();
+		expect(engine.showMesh).toHaveBeenCalledWith(expect.anything(), expect.anything(), [
+			{ start: 0, count: 3, rgb: null },
+			{ start: 3, count: 3, rgb: null }
+		]);
+		expect(document.querySelector('[role="alert"]')).toBeNull();
+	});
+
+	it('where there is no route to related files, nothing more is fetched', async () => {
+		const fetcher = answers({ 'part.mtl': mtl });
+		vi.stubGlobal('fetch', fetcher);
+		show({ related: null });
+		await ready();
+		expect(engine.showMesh).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.anything(),
+			undefined
+		);
+		expect(fetcher).toHaveBeenCalledOnce();
+	});
+});
 
 describe('ModelView', () => {
 	it('shows the size line in the file axes, read by the worker function', async () => {
