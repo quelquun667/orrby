@@ -117,11 +117,14 @@ func timeOf(p ical.Prop, cal *ical.Component, zones *ical.Zones, home *time.Loca
 }
 
 // onClock is a RECURRENCE-ID or EXDATE value on the clock of a series in
-// loc, the key of closed.
-func onClock(d ical.DateTime, cal *ical.Component, zones *ical.Zones, loc, home *time.Location) Civil {
+// loc, the key of closed. A DATE names the occurrence of its day: at the
+// time of day of start, an occurrence of the series (#74: a device may
+// write EXDATE;VALUE=DATE on a series with a time; a series of whole days
+// starts at dateOnlyClock).
+func onClock(d ical.DateTime, cal *ical.Component, zones *ical.Zones, loc, home *time.Location, start Civil) Civil {
 	switch {
 	case d.DateOnly:
-		return Civil{Year: d.Year, Month: d.Month, Day: d.Day, Hour: dateOnlyClock[0], Minute: dateOnlyClock[1]}
+		return Civil{Year: d.Year, Month: d.Month, Day: d.Day, Hour: start.Hour, Minute: start.Minute}
 	case d.UTC:
 		return civilOf(time.Date(d.Year, d.Month, d.Day, d.Hour, d.Minute, d.Second, 0, time.UTC).In(loc))
 	case d.TZID != "":
@@ -343,7 +346,7 @@ func deriveTodo(res *calobj.Resource, home *time.Location) (derived, error) {
 			return derived{}, outOfRange(dt.Year)
 		}
 		if todoDone(o) {
-			d.closed[onClock(dt, res.Cal, zones, d.loc, home)] = true
+			d.closed[onClock(dt, res.Cal, zones, d.loc, home, d.start)] = true
 		}
 	}
 	for _, p := range m.All("EXDATE") {
@@ -355,7 +358,7 @@ func deriveTodo(res *calobj.Resource, home *time.Location) (derived, error) {
 			if dt.Year < recur.MinYear || dt.Year > recur.MaxYear {
 				return derived{}, outOfRange(dt.Year)
 			}
-			d.closed[onClock(dt, res.Cal, zones, d.loc, home)] = true
+			d.closed[onClock(dt, res.Cal, zones, d.loc, home, d.start)] = true
 		}
 	}
 	if d.rule != nil && len(d.closed) > 0 {
@@ -685,7 +688,7 @@ func dropBefore(res *calobj.Resource, next Civil, loc, home *time.Location) {
 		}
 	}
 	before := func(d ical.DateTime) bool {
-		k := onClock(d, res.Cal, zones, loc, home)
+		k := onClock(d, res.Cal, zones, loc, home, next)
 		return Instant(k, loc).Before(Instant(next, loc))
 	}
 	dropOverrides(res, func(c *ical.Component) bool {
