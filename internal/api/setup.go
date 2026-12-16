@@ -242,8 +242,10 @@ func (s *Server) typedExpiredSetupCode(typed string) bool {
 // a flood of wrong codes from elsewhere cannot push it out.
 //
 // A code that nobody has used for an hour or more (a right code sent starts
-// the hour again) is replaced by the first request that passes the limiter, right code or not (renewSetupCode), and that request,
-// like any later one with the replaced code, gets 403 setup_code_expired.
+// the hour again) is replaced by the first request that passes the limiter,
+// right code or not, never while a restore download runs (renewSetupCode), and
+// that request, like any later one with the replaced code, gets 403
+// setup_code_expired.
 // The replaced code gives its count back like a right one; any other code
 // stays counted as wrong.
 //
