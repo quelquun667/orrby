@@ -362,7 +362,8 @@ func TestNodeRelatedObjMtl(t *testing.T) {
 
 // addObjFiles puts next to the OBJ "o" of the folder m what an OBJ may not
 // read through the route: a file of another kind, a .mtl in a sub-folder, a
-// .mtl of 1 MiB (allowed) and one a byte longer (refused), and one in capitals.
+// .mtl of 1 MiB (allowed) and one a byte longer (refused), one in capitals, and
+// a folder named like a .mtl.
 func addObjFiles(f *filesTest) {
 	f.t.Helper()
 	addModel(f)
@@ -374,6 +375,9 @@ func addObjFiles(f *filesTest) {
 	f.addFile("pdf", f.alexSpace, "m", "notes.pdf", "%PDF")
 	f.addNode("sub", f.alexSpace, "m", "sub", true)
 	f.addFile("submtl", f.alexSpace, "sub", "cube.mtl", "newmtl deep\nKd 0 1 0\n")
+	// A folder whose name ends in .mtl is not a .mtl: nothing in it is read.
+	f.addNode("dirmtl", f.alexSpace, "m", "dir.mtl", true)
+	f.addFile("inner", f.alexSpace, "dirmtl", "inner.mtl", "newmtl inner\nKd 0 1 1\n")
 	f.addFile("edge", f.alexSpace, "m", "edge.mtl", strings.Repeat("#", relatedMtlMaxBytes))
 	f.addFile("big", f.alexSpace, "m", "big.mtl", strings.Repeat("#", relatedMtlMaxBytes+1))
 }
@@ -391,7 +395,7 @@ func TestNodeRelatedObjOnlyMtl(t *testing.T) {
 	missing := f.do(http.MethodGet, relatedPathOf("o", "nope.mtl"), nil, c)
 	missingBody := missing.Body.String()
 	wantError(t, missing, http.StatusNotFound, "not_found")
-	for _, p := range []string{"secret.txt", "notes.pdf", "model.bin", "sub/cube.mtl", "../x.mtl", "textures/wood.png", "big.mtl", "sub"} {
+	for _, p := range []string{"secret.txt", "notes.pdf", "model.bin", "sub/cube.mtl", "dir.mtl/inner.mtl", "dir.mtl", "../x.mtl", "textures/wood.png", "big.mtl", "sub"} {
 		rec := f.do(http.MethodGet, relatedPathOf("o", p), nil, c)
 		if rec.Code != http.StatusNotFound || rec.Body.String() != missingBody {
 			t.Errorf("path %q: %d %s, want the answer of a missing file", p, rec.Code, rec.Body.String())
@@ -416,7 +420,7 @@ func TestPublicRelatedObjOnlyMtl(t *testing.T) {
 	for _, p := range []string{"cube.mtl", "CAPS.MTL", "edge.mtl"} {
 		wantStatus(t, rel(l.token, p, ticket), http.StatusOK)
 	}
-	for _, p := range []string{"secret.txt", "notes.pdf", "model.bin", "sub/cube.mtl", "../x.mtl", "textures/wood.png", "big.mtl", "nope.mtl"} {
+	for _, p := range []string{"secret.txt", "notes.pdf", "model.bin", "sub/cube.mtl", "dir.mtl/inner.mtl", "dir.mtl", "../x.mtl", "textures/wood.png", "big.mtl", "nope.mtl"} {
 		wantError(t, rel(l.token, p, ticket), http.StatusNotFound, "link_unavailable")
 	}
 	if n := f.downloadsOf(l.Link.ID); n != 1 {
