@@ -22,7 +22,6 @@
 	import { watchConfirmReturn } from '#lib/auth/confirm.svelte.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import LeaveGuard from '#lib/forms/LeaveGuard.svelte';
-	import * as Sheet from '#lib/components/ui/sheet/index.ts';
 	import { pickFiles, startCreateFolder, startRename, trashMany } from '#lib/files/actions.ts';
 	// Not the clipboard itself: it comes with the explorer's code (clip-host.ts).
 	import { clipHost } from '#lib/files/clip-host.ts';
@@ -36,7 +35,6 @@
 		explorer_reload_failed,
 		nav_admin,
 		nav_home,
-		nav_main_label,
 		nav_storage,
 		nav_trash
 	} from '#lib/paraglide/messages.js';
@@ -320,13 +318,8 @@
 </div>
 
 {#if shell.isPhone}
-	<Sheet.Root bind:open={shell.drawerOpen}>
-		<Sheet.Content side="left" class="px-0">
-			<Sheet.Title class="sr-only">{nav_main_label()}</Sheet.Title>
-			<Sheet.Description class="sr-only">{nav_main_label()}</Sheet.Description>
-			<Sidebar drawer onnavigate={() => (shell.drawerOpen = false)} />
-		</Sheet.Content>
-	</Sheet.Root>
+	<!-- Phones only, and not needed for the first screen: fetched once it is drawn (see Deferred). -->
+	<Deferred load={() => import('#lib/components/app/SidebarDrawer.svelte')} />
 {/if}
 
 <!-- Hidden while the time bar is open: it would sit over the day chips, and the past writes nothing. -->

@@ -1,5 +1,5 @@
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as m from '#lib/paraglide/messages.js';
 import LeaveGuard from './LeaveGuard.svelte';
 import { pending } from './pending.svelte.ts';
@@ -32,6 +32,12 @@ afterEach(() => {
 });
 
 describe('the leave guard', () => {
+	// The window is fetched by the guard once the page is drawn (see Deferred); a cold
+	// import in the test runner can take longer than a wait, so it is loaded first.
+	beforeAll(async () => {
+		await import('./LeaveDialog.svelte');
+	});
+
 	it('asks with the focus on Stay, and Escape stays', async () => {
 		withPending(1);
 		instance = mount(LeaveGuard, { target: document.body });
