@@ -10,7 +10,9 @@ published.
 
 ## [Unreleased]
 
-People and groups from Microsoft Entra ID, for an organization without an Active Directory. Not tried on a real Entra tenant. This version migrates: the schema goes from 42 to 43, after a copy of the database ([Upgrade from 1.10.0](docs/upgrade.md#from-1100-to-1110)).
+## [1.11.0] - 2026-12-16
+
+Sync the people and groups of Microsoft Entra ID, for an organization without an Active Directory; people sign in through single sign-on. Not tried on a real Entra tenant. This version migrates: the schema goes from 42 to 43, after a copy of the database, and going back to 1.10.0 needs that copy ([Upgrade from 1.10.0](docs/upgrade.md#from-1100-to-1110)).
 
 ### New
 
@@ -19,8 +21,8 @@ People and groups from Microsoft Entra ID, for an organization without an Active
 
 ### Changed
 
-- When the single sign-on refuses someone because Entra ID sent too many groups, the Journal now points to the Entra ID component, which reads the groups through Graph.
-- The SSO button shows with an empty access group when Entra ID is set up: the sync is the door.
+- When the single sign-on refuses someone because Entra ID sent too many groups, the Journal now points to the Entra ID component, which reads the groups through Graph instead.
+- With Entra ID set up, the single sign-on may have no access group: its button shows, and the sync decides who gets in.
 
 ## [1.10.0] - 2026-12-14
 
@@ -1059,7 +1061,8 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/quelquun667/orrby/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/quelquun667/orrby/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/quelquun667/orrby/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/quelquun667/orrby/compare/v1.7.1...v1.8.0
