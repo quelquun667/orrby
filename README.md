@@ -4,7 +4,7 @@ Lightweight self-hosted cloud: what most people use in Nextcloud, for a fraction
 
 https://github.com/user-attachments/assets/65468474-8a11-4220-a125-022d77e51f47
 
-**v1.11.0**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); 1.11.0 lets an administrator sync the people and groups of Microsoft Entra ID, for an organization without an Active Directory, and people sign in to their synced account through single sign-on. [What changed](CHANGELOG.md) · [Upgrade from 1.10.0](docs/upgrade.md#from-1100-to-1110)
+**v1.11.1**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); 1.11.1 shows the colours of OBJ files in the 3D preview, and fixes the calendar and reminder sync, importing again with Merge, the wait of Entra ID when Microsoft cannot be reached, and leaving a form with Back. [What changed](CHANGELOG.md) · [Upgrade from 1.11.0](docs/upgrade.md#from-1110-to-1111)
 
 ## What it does
 
