@@ -187,6 +187,10 @@ export function eraseConfirmText(where: string, objects: number, locale: Locale)
 	return m.move_old_erase_text({ where, objects: number(locale).format(objects) });
 }
 
+export function forgetConfirmText(where: string, objects: number, locale: Locale): string {
+	return m.move_old_forget_text({ where, objects: number(locale).format(objects) });
+}
+
 export function eraseProgressText(erased: number, total: number, locale: Locale): string {
 	return m.move_old_erase_progress({
 		done: number(locale).format(erased),

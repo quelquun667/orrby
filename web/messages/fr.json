@@ -570,7 +570,7 @@
 	"move_old_remind_later": "Me le rappeler dans 30 jours",
 	"move_old_forget": "Oublier l’ancien stockage…",
 	"move_old_forget_title": "Oublier l’ancien stockage ?",
-	"move_old_forget_text": "Orrby oublie {where} sans rien y effacer. Les {objects} fichiers qu’il y avait copiés y restent : il faudra vider ce stockage à la main si vous voulez récupérer la place.",
+	"move_old_forget_text": "Orrby oublie l’ancien stockage ({where}) sans rien y effacer. Les {objects} fichiers qu’il y avait copiés y restent : il faudra vider ce stockage à la main si vous voulez récupérer la place.",
 	"move_old_forget_button": "Oublier",
 	"move_old_forget_missing": "Le fichier {name} manque sur le stockage actuel : recopiez-le dessus avant de vider l’ancien stockage, sinon il sera perdu.",
 	"move_old_forget_missing_unnamed": "Un fichier manque sur le stockage actuel : recopiez-le dessus avant de vider l’ancien stockage, sinon il sera perdu.",

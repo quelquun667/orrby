@@ -9,6 +9,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import {
 		eraseConfirmText,
+		forgetConfirmText,
 		eraseProgressText,
 		forgetMissingText,
 		oldReasonText,
@@ -100,7 +101,7 @@
 <ConfirmDialog
 	bind:open={forgetOpen}
 	title={m.move_old_forget_title()}
-	description={[m.move_old_forget_text({ where, objects: old.objects }), forgetMissingText(move)]
+	description={[forgetConfirmText(where, old.objects, locale), forgetMissingText(move)]
 		.filter(Boolean)
 		.join(' ')}
 	confirmLabel={m.move_old_forget_button()}

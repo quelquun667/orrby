@@ -8,6 +8,7 @@ import {
 	durationText,
 	emptyS3,
 	eraseConfirmText,
+	forgetConfirmText,
 	eraseProgressText,
 	failedText,
 	errorText,
@@ -210,6 +211,15 @@ describe('the texts seen on the captures (1.10.0)', () => {
 		expect(eraseConfirmText('Local storage', 48213, 'fr')).toMatch(/ 48\s213 /);
 		expect(eraseConfirmText('Local storage', 48213, 'en')).toMatch(
 			/the old storage \(Local storage\) the 48,213 files/
+		);
+	});
+	it('separates the thousands in the forget dialog, and names the old storage', () => {
+		// The messages follow the locale of the test (en); the number follows the one given.
+		const fr = forgetConfirmText('Stockage local', 48213, 'fr');
+		expect(fr).toContain('(Stockage local)');
+		expect(fr).toMatch(/ 48\s213 /);
+		expect(forgetConfirmText('Local storage', 48213, 'en')).toMatch(
+			/^Orrby forgets the old storage \(Local storage\) without erasing anything there\. The 48,213 files /
 		);
 	});
 	it('puts a no-break space before the unit in French', () => {

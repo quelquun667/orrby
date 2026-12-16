@@ -562,7 +562,7 @@
 	"move_old_remind_later": "Remind me in 30 days",
 	"move_old_forget": "Forget the old storage…",
 	"move_old_forget_title": "Forget the old storage?",
-	"move_old_forget_text": "Orrby forgets {where} without erasing anything there. The {objects} files it had copied stay there: you will have to empty that storage by hand to get the space back.",
+	"move_old_forget_text": "Orrby forgets the old storage ({where}) without erasing anything there. The {objects} files it had copied stay there: you will have to empty that storage by hand to get the space back.",
 	"move_old_forget_button": "Forget",
 	"move_old_forget_missing": "The file {name} is missing from the current storage: copy it back there before you empty the old storage, or it will be lost.",
 	"move_old_forget_missing_unnamed": "A file is missing from the current storage: copy it back there before you empty the old storage, or it will be lost.",
