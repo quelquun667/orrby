@@ -1,9 +1,7 @@
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
-	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
-	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import Deferred from '#lib/components/app/Deferred.svelte';
 	import { session } from '#lib/auth/session.svelte.ts';
-	import * as m from '#lib/paraglide/messages.js';
 	import { leaveDecision, shouldWarnOnUnload } from './guard.ts';
 	import { pending } from './pending.svelte.ts';
 
@@ -15,9 +13,11 @@
 	 * way (`pending.askBeforeLeaving`), before the session ends. Closing or reloading the
 	 * tab is the browser's own warning (`beforeunload`), only while something
 	 * is pending. Focus starts on "Stay", the choice that loses nothing.
+	 * The window itself (LeaveDialog) is fetched once the page is drawn, like the
+	 * other dialogs (see Deferred); the guard stays here because it has to be in
+	 * place from the first navigation.
 	 */
 	let destination = $state<URL | null>(null);
-	let stayButton = $state<HTMLButtonElement | null>(null);
 
 	const open = $derived(destination !== null || pending.waiting !== null);
 
@@ -79,36 +79,9 @@
 		pending.discard();
 		void goOn();
 	}
-
-	function focusStay(event: Event) {
-		event.preventDefault();
-		stayButton?.focus();
-	}
 </script>
 
-<Dialog.Root
-	{open}
-	onOpenChange={(next) => {
-		if (!next && !pending.saving) stay();
-	}}
->
-	<Dialog.Content onOpenAutoFocus={focusStay} showCloseButton={false}>
-		<Dialog.Header>
-			<Dialog.Title>{m.leave_title()}</Dialog.Title>
-			<Dialog.Description>{m.leave_text()}</Dialog.Description>
-		</Dialog.Header>
-		<Dialog.Footer class="sm:flex-wrap">
-			<Dialog.Close
-				bind:ref={stayButton}
-				disabled={pending.saving}
-				class={buttonVariants({ variant: 'ghost' })}
-			>
-				{m.leave_stay()}
-			</Dialog.Close>
-			<Button variant="secondary" disabled={pending.saving} onclick={leaveWithoutSaving}>
-				{m.leave_discard()}
-			</Button>
-			<Button loading={pending.saving} onclick={saveAndLeave}>{m.leave_save()}</Button>
-		</Dialog.Footer>
-	</Dialog.Content>
-</Dialog.Root>
+<Deferred
+	load={() => import('./LeaveDialog.svelte')}
+	props={{ open, onstay: stay, ondiscard: leaveWithoutSaving, onsave: saveAndLeave }}
+/>

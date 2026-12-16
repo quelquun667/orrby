@@ -56,10 +56,15 @@
 		fetchNow?.();
 	}
 
-	// A request is forgotten when the person goes to another page meanwhile.
-	beforeNavigate(() => {
-		asked = false;
-	});
+	// A request is forgotten when the person goes to another page meanwhile. Only a part with a
+	// `fallback` can be asked for, so only that one listens: a part without it (a dialog) leaves the
+	// navigation hooks to the code around it (the leave guard reads the last one registered).
+	// svelte-ignore state_referenced_locally
+	if (fallback) {
+		beforeNavigate(() => {
+			asked = false;
+		});
+	}
 
 	// ... or presses anywhere but the button: a menu opened by the real button
 	// closes on an outside press, so one that arrives late must not open.
