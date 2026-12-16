@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadMtlColours, mtlName, paintOf, parseMtl } from './mtl.ts';
+import { loadMtlColours, MTL_MAX_WAIT_MS, mtlName, paintOf, parseMtl } from './mtl.ts';
 import { DEFAULT_MESH_LIMITS } from './mesh.ts';
 import { readMesh } from './read.ts';
 
@@ -183,6 +183,55 @@ describe('loadMtlColours: the file next to the model', () => {
 		const big = 'newmtl a\nKd 1 1 1\n' + '#'.repeat(1024 * 1024);
 		vi.stubGlobal('fetch', answer(big));
 		expect((await loadMtlColours('cube.mtl', related, signal)).size).toBe(0);
+	});
+
+	it('does not wait for a file that never comes: after 5 s, no colour', async () => {
+		vi.useFakeTimers();
+		try {
+			// A fetch that never answers, and ignores its signal.
+			const fetcher = vi.fn(() => new Promise<Response>(() => {}));
+			vi.stubGlobal('fetch', fetcher);
+			let colours: Map<string, unknown> | null = null;
+			void loadMtlColours('cube.mtl', related, signal).then((c) => (colours = c));
+			await vi.advanceTimersByTimeAsync(MTL_MAX_WAIT_MS - 1);
+			expect(colours).toBeNull();
+			await vi.advanceTimersByTimeAsync(1);
+			expect(colours).toEqual(new Map());
+			expect(fetcher).toHaveBeenCalledOnce();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('cancels the request at the end of the wait', async () => {
+		vi.useFakeTimers();
+		try {
+			let sent: AbortSignal | undefined;
+			vi.stubGlobal(
+				'fetch',
+				vi.fn((_url: string, init: RequestInit) => {
+					sent = init.signal as AbortSignal;
+					return new Promise<Response>(() => {});
+				})
+			);
+			void loadMtlColours('cube.mtl', related, signal);
+			await vi.advanceTimersByTimeAsync(MTL_MAX_WAIT_MS);
+			expect(sent?.aborted).toBe(true);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('a file that comes in time keeps its timer from running on', async () => {
+		vi.useFakeTimers();
+		try {
+			vi.stubGlobal('fetch', answer('newmtl red\nKd 1 0 0\n'));
+			const colours = await loadMtlColours('cube.mtl', related, signal);
+			expect(colours.get('red')).toEqual([1, 0, 0]);
+			expect(vi.getTimerCount()).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('a badly formed file gives no colour', async () => {
