@@ -10,6 +10,7 @@
 	import {
 		eraseConfirmText,
 		eraseProgressText,
+		forgetMissingText,
 		oldReasonText,
 		whereText
 	} from '#lib/storage/move.ts';
@@ -99,7 +100,9 @@
 <ConfirmDialog
 	bind:open={forgetOpen}
 	title={m.move_old_forget_title()}
-	description={m.move_old_forget_text({ where, objects: old.objects })}
+	description={[m.move_old_forget_text({ where, objects: old.objects }), forgetMissingText(move)]
+		.filter(Boolean)
+		.join(' ')}
 	confirmLabel={m.move_old_forget_button()}
 	onconfirm={onforget}
 />

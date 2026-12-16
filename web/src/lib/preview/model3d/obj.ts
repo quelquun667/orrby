@@ -9,6 +9,10 @@ import {
 	type Mesh,
 	type MeshLimits
 } from './mesh.ts';
+import { afterKeyword, type MaterialRange } from './mtl.ts';
+
+/** More material changes than this and the colours are left out: a draw call each. */
+const MAX_RANGES = 512;
 
 /**
  * The index of a vertex in an "f" line ("7", "7/2", "7//3", "7/2/3"), from
@@ -31,8 +35,9 @@ function vertexIndex(word: string, count: number): number {
 
 /**
  * Reads an OBJ as the server does: "v" and "f" lines; a polygon of n vertices
- * gives n - 2 triangles, as a fan. Texture coordinates, normals, groups and
- * materials are ignored (the viewer shows OBJ in the neutral colour).
+ * gives n - 2 triangles, as a fan. Texture coordinates, normals and groups are
+ * ignored. The "mtllib" line (the first one) and the "usemtl" lines are kept,
+ * for the colours of the `.mtl` (mtl.ts); the mesh itself does not depend on them.
  */
 export function readOBJ(bytes: Uint8Array, limits: MeshLimits): Mesh {
 	const positions = floats();
@@ -41,9 +46,25 @@ export function readOBJ(bytes: Uint8Array, limits: MeshLimits): Mesh {
 	let vertices = 0;
 	let triangles = 0;
 	let top = 0; // one past the largest index of a face, checked at the end
+	let mtllib: string | null = null;
+	const ranges: MaterialRange[] = [];
+	let material: string | null = null;
+	let from = 0;
+	let tooMany = false;
+	const close = () => {
+		if (material === null || indices.length === from) return;
+		if (ranges.length >= MAX_RANGES) tooMany = true;
+		else ranges.push({ name: material, start: from, count: indices.length - from });
+	};
 	eachLine(bytes, (line) => {
 		const w = words(line);
-		if (w[0] === 'v') {
+		if (w[0] === 'mtllib') {
+			mtllib ??= afterKeyword(line, 'mtllib');
+		} else if (w[0] === 'usemtl') {
+			close();
+			material = afterKeyword(line, 'usemtl');
+			from = indices.length;
+		} else if (w[0] === 'v') {
 			if (w.length < 4) throw new MeshError('corrupt');
 			if (++vertices > maxVertices) throw new MeshError('too_large');
 			positions.push(num(w[1]));
@@ -63,5 +84,9 @@ export function readOBJ(bytes: Uint8Array, limits: MeshLimits): Mesh {
 		}
 	});
 	if (top > vertices) throw new MeshError('corrupt');
-	return finish(positions.done(), indices.done(), 0);
+	close();
+	const mesh = finish(positions.done(), indices.done(), 0);
+	// Triangles left out change the places of the ranges: no colours then.
+	if (mesh.dropped > 0 || tooMany) return mesh;
+	return { ...mesh, mtllib, materials: ranges };
 }

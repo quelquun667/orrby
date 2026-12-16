@@ -115,6 +115,18 @@ func (h *fakeHost) QueueDeletes(ctx context.Context, keys []string) error {
 	return nil
 }
 
+// forgotten is the details of the last storage.old_forgotten line.
+func (h *fakeHost) forgotten() map[string]any {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i := len(h.events) - 1; i >= 0; i-- {
+		if h.events[i].Action == audit.StorageOldForgotten {
+			return h.events[i].Details
+		}
+	}
+	return nil
+}
+
 func (h *fakeHost) actions() []audit.Action {
 	h.mu.Lock()
 	defer h.mu.Unlock()

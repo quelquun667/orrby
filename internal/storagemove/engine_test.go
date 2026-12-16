@@ -970,6 +970,9 @@ func TestMoveEraseOldUnreachable(t *testing.T) {
 	if !slices.Contains(v.h.actions(), audit.StorageOldForgotten) {
 		t.Fatal("no storage.old_forgotten in the journal")
 	}
+	if got := v.h.forgotten(); got["reason"] != "erase_failed" {
+		t.Fatalf("the journal line of the forget: %v; want the reason erase_failed (#125)", got)
+	}
 }
 
 // TestMoveEraseCounterAfterRestart: an erase that starts again counts from

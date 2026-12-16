@@ -322,6 +322,38 @@ describe('the sentence of an event of the journal', () => {
 		expect(fr(event('setting.setup'))).toBe('alex a terminé l’installation');
 	});
 
+	it('keeps the reason of the last refusal on the line of an old storage forgotten (#125)', () => {
+		expect(
+			fr(
+				event('storage.old_forgotten', {
+					details: { kind: 's3', objects: 9, reason: 'current_incomplete' }
+				})
+			)
+		).toBe(
+			'alex a oublié l’ancien stockage, S3, sans l’effacer (un fichier manquait sur le stockage actuel)'
+		);
+		expect(
+			fr(
+				event('storage.old_forgotten', {
+					details: { kind: 'local', objects: 9, reason: 'erase_failed' }
+				})
+			)
+		).toBe(
+			'alex a oublié l’ancien stockage, le disque local, sans l’effacer (l’effacement s’était arrêté)'
+		);
+		// Without a refusal, or with a reason this version does not know: the line as before, or the word itself.
+		expect(fr(event('storage.old_forgotten', { details: { kind: 's3', objects: 9 } }))).toBe(
+			'alex a oublié l’ancien stockage, S3, sans l’effacer'
+		);
+		expect(
+			fr(
+				event('storage.old_forgotten', {
+					details: { kind: 's3', objects: 9, reason: 'new_one' }
+				})
+			)
+		).toBe('alex a oublié l’ancien stockage, S3, sans l’effacer (new_one)');
+	});
+
 	it('tells the storage, the mounted spaces and the components', () => {
 		expect(fr(event('storage.update', { details: { kind: 's3_keys' } }))).toBe(
 			'alex a changé les clés du stockage S3'

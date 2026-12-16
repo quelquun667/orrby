@@ -17,7 +17,8 @@ import (
 
 // The files next to a glTF model: a .gltf names its buffers and textures
 // by URIs relative to itself, and the 3D view fetches them through these
-// routes. Every refusal answers as a file that does not exist: an answer
+// routes. An OBJ takes the same routes for its .mtl file (the colours of its
+// materials, #56). Every refusal answers as a file that does not exist: an answer
 // never tells that a folder is there but not visible.
 
 const (
@@ -103,11 +104,11 @@ func (s *Server) childNamed(ctx context.Context, spaceID int64, parent sql.NullS
 }
 
 // related resolves the file at path next to model, a file already checked
-// for the caller: model must be a .gltf, and the file found passes see,
+// for the caller: model must be a .gltf (or an .obj, for its .mtl), and the file found passes see,
 // the caller's own resolution of a node (rights, hidden folders, hidden
 // names), and checkPreview.
 func (s *Server) related(ctx context.Context, model nodeAccess, path string, see func(id string) (nodeAccess, error)) (nodeAccess, error) {
-	if model.Node.Mime != preview.GLTF {
+	if model.Node.Mime != preview.GLTF && model.Node.Mime != preview.OBJ {
 		return nodeAccess{}, errNodeNotFound
 	}
 	segs, ok := relatedPath(path)

@@ -333,14 +333,15 @@ describe('the checklist of a dialog', () => {
 });
 
 /** A navigation, as SvelteKit's router reports it to beforeNavigate. */
-function navigate(type: string, path: string) {
+function navigate(type: string, path: string | null, delta?: number) {
 	const callback = vi.mocked(beforeNavigate).mock.calls.at(-1)?.[0];
 	if (!callback) throw new Error('the dialog did not register');
 	const cancel = vi.fn();
 	callback({
 		type,
 		from: { url: new URL('http://localhost/a/calendar') },
-		to: { url: new URL(`http://localhost${path}`) },
+		to: path === null ? null : { url: new URL(`http://localhost${path}`) },
+		delta,
 		willUnload: false,
 		cancel
 	} as unknown as Parameters<typeof callback>[0]);
@@ -388,6 +389,74 @@ describe('the back button with a draft (leave guard)', () => {
 		await settle();
 		expect(ops.save).toHaveBeenCalledTimes(1);
 		expect(goto).toHaveBeenCalledExactlyOnceWith(new URL('http://localhost/files'));
+	});
+
+	describe('a back or forward button goes on by a step in the history (#122)', () => {
+		let go: ReturnType<typeof vi.spyOn>;
+		beforeEach(() => {
+			go = vi.spyOn(history, 'go').mockImplementation(() => {});
+		});
+		afterEach(() => go.mockRestore());
+
+		it('after "Leave without saving": the same step, no page added', async () => {
+			await open();
+			await addLea();
+			navigate('popstate', '/files', -1);
+			await settle();
+			button(guard()!, m.leave_discard())!.click();
+			await settle();
+			expect(go).toHaveBeenCalledExactlyOnceWith(-1);
+			expect(goto).not.toHaveBeenCalled();
+			expect(dialogs()).toHaveLength(0);
+		});
+
+		it('after "Save and leave": the same step, forward too', async () => {
+			const { ops } = await open();
+			await addLea();
+			navigate('popstate', '/files', 2);
+			await settle();
+			button(guard()!, m.leave_save())!.click();
+			await settle();
+			expect(ops.save).toHaveBeenCalledTimes(1);
+			expect(go).toHaveBeenCalledExactlyOnceWith(2);
+			expect(goto).not.toHaveBeenCalled();
+		});
+
+		it('goes there even with no URL to give (a page outside Orrby)', async () => {
+			await open();
+			await addLea();
+			navigate('popstate', null, -1);
+			await settle();
+			expect(guard()).not.toBeNull();
+			button(guard()!, m.leave_discard())!.click();
+			await settle();
+			expect(go).toHaveBeenCalledExactlyOnceWith(-1);
+			expect(goto).not.toHaveBeenCalled();
+		});
+
+		it('stays when the save is refused: no step, no navigation', async () => {
+			const { ops } = await open();
+			vi.mocked(ops.save).mockRejectedValueOnce(new Error('no'));
+			await addLea();
+			navigate('popstate', '/files', -1);
+			await settle();
+			button(guard()!, m.leave_save())!.click();
+			await settle();
+			expect(go).not.toHaveBeenCalled();
+			expect(goto).not.toHaveBeenCalled();
+			expect(sharing()).not.toBeNull();
+		});
+
+		it('a link still goes by goto, and a second press of Back is a fresh held-back navigation', async () => {
+			await open();
+			await addLea();
+			navigate('link', '/files');
+			await settle();
+			button(guard()!, m.leave_discard())!.click();
+			await settle();
+			expect(goto).toHaveBeenCalledExactlyOnceWith(new URL('http://localhost/files'));
+			expect(go).not.toHaveBeenCalled();
+		});
 	});
 
 	it('lets a navigation through when nothing changed, or when the dialog is closed', async () => {

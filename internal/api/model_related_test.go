@@ -334,3 +334,28 @@ func TestNodeRelatedHiddenFolderInherited(t *testing.T) {
 	f.cutInheritance("tex")
 	check(http.StatusNotFound)
 }
+
+// An OBJ reads the .mtl file next to it through the same route as a glTF
+// reads its buffers (#56): the same rights, the same answer for a refusal.
+// A file that is not a glTF or an OBJ still has no files next to it.
+func TestNodeRelatedObjMtl(t *testing.T) {
+	f := newFilesTest(t)
+	addModel(f)
+	f.addFile("o", f.alexSpace, "m", "cube.obj", "v 0 0 0")
+	f.exec(`UPDATE nodes SET mime = ? WHERE id = 'o'`, preview.OBJ)
+	f.addFile("mtl", f.alexSpace, "m", "cube.mtl", "newmtl red\nKd 1 0 0\n")
+	c := withCookie(f.alexC)
+
+	rec := f.do(http.MethodGet, relatedPathOf("o", "cube.mtl"), nil, c)
+	wantStatus(t, rec, http.StatusOK)
+	if rec.Body.String() != "newmtl red\nKd 1 0 0\n" {
+		t.Errorf("the .mtl: %q", rec.Body.String())
+	}
+	wantError(t, f.do(http.MethodGet, relatedPathOf("o", "nope.mtl"), nil, c), http.StatusNotFound, "not_found")
+	wantError(t, f.do(http.MethodGet, relatedPathOf("o", "../cube.mtl"), nil, c), http.StatusNotFound, "not_found")
+	// Someone else's OBJ: not found, as /content.
+	wantError(t, f.do(http.MethodGet, relatedPathOf("o", "cube.mtl"), nil, withCookie(f.adminC)), http.StatusNotFound, "not_found")
+	// In the trash.
+	f.exec(`UPDATE nodes SET deleted_at = 1 WHERE id = 'mtl'`)
+	wantError(t, f.do(http.MethodGet, relatedPathOf("o", "cube.mtl"), nil, c), http.StatusNotFound, "not_found")
+}
