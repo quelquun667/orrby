@@ -257,6 +257,8 @@ type incoming struct {
 	xs               map[string]exception
 	created, updated int64 // Unix ms, 0 when the file does not say
 	lost             []string
+	// utc reports a series whose DTSTART is a UTC time (dateKey).
+	utc bool
 }
 
 // series is the repeat of in on its times.
@@ -335,19 +337,45 @@ func (z zoneCtx) in(d ical.DateTime, loc *time.Location) recur.Civil {
 }
 
 // key is the occurrence of the series of in that d names (EXDATE,
-// RECURRENCE-ID): a DATE names the occurrence of that day.
+// RECURRENCE-ID): a DATE names the occurrence of that day (dateKey).
 func (z zoneCtx) key(d ical.DateTime, in *incoming) recur.Civil {
 	t := in.f.times
 	if d.DateOnly {
-		c := dayOf(d)
-		if !t.allDay {
-			c.Hour, c.Minute = t.start.Hour, t.start.Minute
+		if t.allDay {
+			return dayOf(d)
 		}
-		return c
+		return dateKey(d, t.start, t.zone(), in.utc)
 	}
 	c := z.in(d, t.zone())
 	if t.allDay {
 		c.Hour, c.Minute = 0, 0
+	}
+	return c
+}
+
+// startsUTC reports a VEVENT whose DTSTART is a UTC time.
+func startsUTC(c *ical.Component) bool {
+	p, ok := c.Get("DTSTART")
+	if !ok {
+		return false
+	}
+	d, err := ical.ParseDateTime(p)
+	return err == nil && d.UTC
+}
+
+// dateKey is the occurrence a DATE (EXDATE, RECURRENCE-ID) names on a
+// series with a time that starts at start on loc's clock: the occurrence of
+// that day, at the time of the series (#74). On a series written in UTC
+// (utc), the day is UTC's, as the device counts it, while the series is
+// read on loc's clock: 23:30Z on 4 January is 00:30 on the 5th in Paris,
+// so there the DATE 20270104 names the occurrence of the 5th.
+func dateKey(d ical.DateTime, start recur.Civil, loc *time.Location, utc bool) recur.Civil {
+	c := recur.Civil{Year: d.Year, Month: d.Month, Day: d.Day, Hour: start.Hour, Minute: start.Minute}
+	if utc {
+		u := recur.Instant(start, loc).UTC()
+		shift := time.Date(start.Year, start.Month, start.Day, 0, 0, 0, 0, time.UTC).
+			Sub(time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC))
+		c = c.AddDays(int(shift / (24 * time.Hour)))
 	}
 	return c
 }
@@ -533,6 +561,7 @@ func (z zoneCtx) eventOf(c *ical.Component) (*incoming, string) {
 	if in.f, why = z.fieldsOf(c, nil, in); why != "" {
 		return in, why
 	}
+	in.utc = startsUTC(c)
 	in.repeat = recur.Once
 	if rules := c.All("RRULE"); len(rules) > 0 {
 		r, err := ical.ParseRule(rules[0].Value)

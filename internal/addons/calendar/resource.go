@@ -226,14 +226,14 @@ func (z *zoneReader) in(d ical.DateTime, loc *time.Location) recur.Civil {
 }
 
 // key is the occurrence of a series on t that d names (EXDATE,
-// RECURRENCE-ID), on the series' clock: a DATE names that day's.
-func (z *zoneReader) key(d ical.DateTime, t times) recur.Civil {
+// RECURRENCE-ID), on the series' clock: a DATE names that day's (dateKey;
+// utc: the series' DTSTART is a UTC time).
+func (z *zoneReader) key(d ical.DateTime, t times, utc bool) recur.Civil {
 	if d.DateOnly {
-		c := dayOf(d)
-		if !t.allDay {
-			c.Hour, c.Minute = t.start.Hour, t.start.Minute
+		if t.allDay {
+			return dayOf(d)
 		}
-		return c
+		return dateKey(d, t.start, t.zone(), utc)
 	}
 	c := z.in(d, t.zone())
 	if t.allDay {
@@ -515,6 +515,7 @@ func deriveEvent(res *calobj.Resource, home *time.Location) (derived, error) {
 		xs[x.occurrence] = x
 		return nil
 	}
+	utc := startsUTC(res.Master)
 	if d.hasRule {
 		walk := d.series().rs()
 		for _, p := range res.Master.All("EXDATE") {
@@ -523,7 +524,7 @@ func deriveEvent(res *calobj.Resource, home *time.Location) (derived, error) {
 				continue
 			}
 			for _, dt := range list {
-				key := z.key(dt, d.f.times)
+				key := z.key(dt, d.f.times, utc)
 				if !inYears(key) {
 					return derived{}, outOfRange(key.Year < recur.MinYear)
 				}
@@ -542,7 +543,7 @@ func deriveEvent(res *calobj.Resource, home *time.Location) (derived, error) {
 		if err != nil {
 			return derived{}, invalidObject()
 		}
-		key := z.key(dt, d.f.times)
+		key := z.key(dt, d.f.times, utc)
 		if !inYears(key) {
 			return derived{}, outOfRange(key.Year < recur.MinYear)
 		}
@@ -854,7 +855,7 @@ func setRule(m *ical.Component, a derived, floating bool) {
 func (z *zoneReader) overrideAt(res *calobj.Resource, t times, key recur.Civil) *ical.Component {
 	for _, o := range res.Overrides {
 		rp, _ := o.Get("RECURRENCE-ID")
-		if dt, err := ical.ParseDateTime(rp); err == nil && z.key(dt, t) == key {
+		if dt, err := ical.ParseDateTime(rp); err == nil && z.key(dt, t, startsUTC(res.Master)) == key {
 			return o
 		}
 	}
@@ -952,6 +953,7 @@ func (z *zoneReader) rekey(res *calobj.Resource, before, after times) {
 	m := res.Master
 	sp, _ := m.Get("DTSTART")
 	f := formOf(sp, after)
+	utc := startsUTC(m)
 	for i, p := range m.Props {
 		if p.Name != "EXDATE" {
 			continue
@@ -965,7 +967,7 @@ func (z *zoneReader) rekey(res *calobj.Resource, before, after times) {
 		var drop []string
 		for _, dt := range list {
 			var v string
-			v, set, drop = f.value(z.key(dt, before))
+			v, set, drop = f.value(z.key(dt, before, utc))
 			vals = append(vals, v)
 		}
 		setPropAt(m, i, strings.Join(vals, ","), set, drop)
@@ -973,7 +975,7 @@ func (z *zoneReader) rekey(res *calobj.Resource, before, after times) {
 	for _, o := range res.Overrides {
 		i := slices.IndexFunc(o.Props, func(p ical.Prop) bool { return p.Name == "RECURRENCE-ID" })
 		if dt, err := ical.ParseDateTime(o.Props[i]); err == nil {
-			v, set, drop := f.value(z.key(dt, before))
+			v, set, drop := f.value(z.key(dt, before, utc))
 			setPropAt(o, i, v, set, drop)
 		}
 	}

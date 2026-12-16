@@ -25,7 +25,8 @@ func TestTextAndETagOfOneRead(t *testing.T) {
 	if err := e.db.QueryRowContext(t.Context(), `SELECT href FROM a_reminders_reminders WHERE id = ?`, web.ID).Scan(&webHref); err != nil {
 		t.Fatal(err)
 	}
-	changed := bytes.Replace(a, []byte("SUMMARY:Arroser les "), []byte("SUMMARY:Arroser des "), 1)
+	// Of another length, so that the size tells the two texts apart.
+	changed := bytes.Replace(a, []byte("SUMMARY:Arroser les "), []byte("SUMMARY:Arroser toutes les "), 1)
 	var newETag string
 	beforeTexts = func() {
 		beforeTexts = nil // once
@@ -58,6 +59,8 @@ func TestTextAndETagOfOneRead(t *testing.T) {
 	got, tok := changes("")
 	if c, ok := got["a.ics"]; !ok || !bytes.Equal(c.Item.Data, changed) || c.Item.ETag != newETag {
 		t.Errorf("a.ics changed between the reads: found %v, ETag %q, want the new text with %q", ok, c.Item.ETag, newETag)
+	} else if c.Item.Size != int64(len(changed)) {
+		t.Errorf("a.ics changed between the reads: size %d, want the new text's %d", c.Item.Size, len(changed))
 	}
 	if len(got) != 2 {
 		t.Errorf("%d items sent, want a.ics and the web's", len(got))
@@ -74,7 +77,8 @@ func TestTextAndETagOfOneRead(t *testing.T) {
 		t.Errorf("the web's reminder: ETag %q text\n%s\nwant %q", c.Item.ETag, c.Item.Data, webItem.ETag)
 	}
 	again, _ := changes(tok)
-	if c := again["a.ics"]; c.Gone || c.Item.ETag != newETag || !bytes.Equal(c.Item.Data, changed) {
+	if c := again["a.ics"]; c.Gone || c.Item.ETag != newETag || !bytes.Equal(c.Item.Data, changed) ||
+		c.Item.Size != int64(len(changed)) {
 		t.Errorf("next token: a.ics = %q", c.Item.ETag)
 	}
 	if c, ok := again["b.ics"]; !ok || !c.Gone {
@@ -82,12 +86,13 @@ func TestTextAndETagOfOneRead(t *testing.T) {
 	}
 
 	// A multiget pairs them the same way.
-	changed2 := bytes.Replace(changed, []byte("SUMMARY:Arroser des "), []byte("SUMMARY:Arroser nos "), 1)
+	changed2 := bytes.Replace(changed, []byte("SUMMARY:Arroser toutes les "), []byte("SUMMARY:Arroser nos "), 1)
 	beforeTexts = func() {
 		beforeTexts = nil
 		newETag = e.mustPut(alex, "a.ics", changed2).ETag
 	}
-	if it, ok := e.get(alex, "a.ics"); !ok || !bytes.Equal(it.Data, changed2) || it.ETag != newETag {
+	if it, ok := e.get(alex, "a.ics"); !ok || !bytes.Equal(it.Data, changed2) || it.ETag != newETag ||
+		it.Size != int64(len(changed2)) {
 		t.Errorf("multiget: ETag %q, want the new text with %q", it.ETag, newETag)
 	}
 }

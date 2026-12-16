@@ -458,7 +458,12 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, c cal, file *imp
 // lines (an export writes Orrby's PRODID, not the device's) and the
 // VTIMEZONEs an export writes once for the whole file. The kept text then
 // stays as the device wrote it, and its ETag with it: the export of "All
-// my data" merged again writes nothing, and loses nothing.
+// my data" merged again writes nothing, and loses nothing. A VTIMEZONE
+// changed alone is no change either, on purpose: the export writes one
+// VTIMEZONE per TZID for the whole file, so of two events whose devices name
+// the same zone (Outlook's "Customized Time Zone") with two definitions,
+// one would be rewritten with the other's; the kept text keeps the
+// definition its device sent.
 func sameText(ctx context.Context, kept []byte, in *calobj.Resource) bool {
 	was, err := calobj.Parse(ctx, kept, string(addon.SyncEvents))
 	if err != nil {
