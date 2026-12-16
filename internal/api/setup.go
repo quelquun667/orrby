@@ -201,7 +201,7 @@ func (s *Server) touchSetupCode(code string) {
 // setupMu, requests that come together after the hour draw one code only.
 // The limiter on wrong codes is left as it is.
 func (s *Server) renewSetupCode() (code string, expired bool, err error) {
-	// Read before setupMu: runDownload holds restore.mu, then touches the code.
+	// Read before setupMu, which is never held while restore.mu is taken.
 	downloading := s.downloading() != ""
 	s.setupMu.Lock()
 	defer s.setupMu.Unlock()
@@ -242,8 +242,10 @@ func (s *Server) typedExpiredSetupCode(typed string) bool {
 // a flood of wrong codes from elsewhere cannot push it out.
 //
 // A code that nobody has used for an hour or more (a right code sent starts
-// the hour again) is replaced by the first request that passes the limiter, right code or not (renewSetupCode), and that request,
-// like any later one with the replaced code, gets 403 setup_code_expired.
+// the hour again) is replaced by the first request that passes the limiter,
+// right code or not, never while a restore download runs (renewSetupCode), and
+// that request, like any later one with the replaced code, gets 403
+// setup_code_expired.
 // The replaced code gives its count back like a right one; any other code
 // stays counted as wrong.
 //

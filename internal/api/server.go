@@ -362,15 +362,19 @@ type Server struct {
 	// the old versions of a storage kind (tests).
 	testHookMoveJudged func()
 	testHookHistoryCap func(kind string) int64
+	// testHookDownloadSettled, set by tests only, runs when a restore
+	// download is over and restore.mu is released (runDownload).
+	testHookDownloadSettled func()
 	// proxyPeers counts the peers outside ORRBY_TRUSTED_PROXIES that sent
 	// proxy headers (proxy.trusted in the checkup).
 	proxyPeers proxyPeers
 
 	// setupCode is the code the setup routes require (auth.NewSetupCode), ""
 	// once setup is done. setupCodeAt is when it was printed (drawn, until
-	// PrintSetupCode), then when a request last sent it or a restore download
-	// last ran or ended: the code expires an hour after it; expiredSetupCode is the one it replaced when it
-	// expired (renewSetupCode), so a late request with it still hears
+	// PrintSetupCode), then when a right code was last sent or a restore
+	// download last ended: the code expires an hour after it; expiredSetupCode
+	// is the one it replaced when it expired (renewSetupCode), so a late
+	// request with it still hears
 	// "expired". printSetupCode is Options.PrintSetupCode. setupMu also orders
 	// the log lines: the last one printed is always the code in force.
 	setupMu          sync.Mutex

@@ -298,3 +298,106 @@ func TestInteractiveLongRetryAfter(t *testing.T) {
 		t.Errorf("sync waited %v; want 10 s (Retry-After)", w)
 	}
 }
+
+// A 429 that Test or the search follows (a short Retry-After) is not "the
+// next try of the running sync": the time the status shows for it stays
+// what it was.
+func TestInteractiveThrottleLeavesTheSyncRetryTime(t *testing.T) {
+	e := setup(t, tenantData(), baseSettings())
+	retryAt := func() *time.Time {
+		e.a.mu.Lock()
+		defer e.a.mu.Unlock()
+		return e.a.status.RetryAt
+	}
+	e.f.ThrottleFor(1, "3")
+	rep := runTest(t, e, baseSettings(), nil)
+	if !rep.OK {
+		t.Fatalf("test: %+v", rep)
+	}
+	if w := e.waited(); fmt.Sprint(w) != "[3s]" {
+		t.Fatalf("test waited %v; want the 3 s that Graph asked", w)
+	}
+	if got := retryAt(); got != nil {
+		t.Errorf("Test wrote the next try of the sync: %v", got)
+	}
+	e.f.ThrottleFor(1, "3")
+	if rec := e.call(t, http.MethodGet, "/groups?q=x", nil); rec.Code != http.StatusOK {
+		t.Fatalf("search: %d %s", rec.Code, rec.Body)
+	}
+	if got := retryAt(); got != nil {
+		t.Errorf("the search wrote the next try of the sync: %v", got)
+	}
+	// A time already there (a sync running) is not overwritten either.
+	prev := time.Date(2027, 1, 1, 12, 5, 0, 0, time.UTC)
+	e.a.mu.Lock()
+	e.a.status.RetryAt = &prev
+	e.a.mu.Unlock()
+	e.f.ThrottleFor(1, "3")
+	if rep := runTest(t, e, baseSettings(), nil); !rep.OK {
+		t.Fatalf("test: %+v", rep)
+	}
+	if got := retryAt(); got == nil || !got.Equal(prev) {
+		t.Errorf("Test changed the next try of the sync: %v, want %v", got, prev)
+	}
+}
+
+// Test is bounded by testTimeout, not by the ten minutes of a sync.
+func TestTestHasItsOwnTimeout(t *testing.T) {
+	e := setup(t, tenantData(), baseSettings())
+	var left time.Duration
+	e.a.wait = func(ctx context.Context, d time.Duration) error {
+		if dl, ok := ctx.Deadline(); ok {
+			left = time.Until(dl)
+		}
+		return ctx.Err()
+	}
+	e.f.ThrottleFor(1, "2")
+	if rep := runTest(t, e, baseSettings(), nil); !rep.OK {
+		t.Fatalf("test: %+v", rep)
+	}
+	if left <= 0 || left > testTimeout {
+		t.Errorf("Test had %v left at its wait; want at most %v", left, testTimeout)
+	}
+}
+
+// A sync that waits for a 429 says when it tries again: status.RetryAt is
+// the time of the wait plus the Retry-After, seen while it waits.
+func TestSyncStatusAnnouncesTheNextTry(t *testing.T) {
+	e := setup(t, tenantData(), baseSettings())
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	e.h.Clock = now
+	var seen []*time.Time
+	e.a.wait = func(ctx context.Context, d time.Duration) error {
+		e.a.mu.Lock()
+		seen = append(seen, e.a.status.RetryAt)
+		e.a.mu.Unlock()
+		return ctx.Err()
+	}
+	e.f.Throttle(1) // Retry-After: 10
+	if _, err := e.a.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 1 || seen[0] == nil || !seen[0].Equal(now.Add(10*time.Second)) {
+		t.Errorf("the status said %v during the wait; want one time, %v", seen, now.Add(10*time.Second))
+	}
+	e.a.mu.Lock()
+	defer e.a.mu.Unlock()
+	if e.a.status.RetryAt != nil {
+		t.Errorf("the time stayed after the sync: %v", e.a.status.RetryAt)
+	}
+}
+
+// Graph cannot be reached although the token was given (the token endpoint
+// answers, Graph cuts the connection): Test says "unreachable" at step 2
+// after one wait of 1 s, not "Graph does not answer" (a 5xx).
+func TestInteractiveGraphUnreachableWithAToken(t *testing.T) {
+	e := setup(t, tenantData(), baseSettings())
+	e.f.Cut(1000) // more than the tries: the HTTP client may send a cut request again itself
+	rep := runTest(t, e, baseSettings(), nil)
+	if rep.OK || rep.Step != 2 || rep.Key != keyUnreachable {
+		t.Errorf("test: %+v", rep)
+	}
+	if w := e.waited(); fmt.Sprint(w) != "[1s]" {
+		t.Errorf("test waited %v; want one wait of 1 s", w)
+	}
+}

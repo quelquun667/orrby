@@ -26,6 +26,10 @@ const (
 	requestTimeout = 60 * time.Second
 	// syncTimeout bounds one sync (as the ldap addon).
 	syncTimeout = 10 * time.Minute
+	// testTimeout bounds one Test: two requests for each group, one after
+	// the other, so twice requestTimeout leaves room for a tenant with a
+	// score of groups on a slow Graph, and still ends sooner than a sync.
+	testTimeout = 2 * time.Minute
 )
 
 // The $select of each request.

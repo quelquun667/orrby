@@ -303,3 +303,30 @@ func TestSetupCodeWrongCodeDuringADownloadKeepsTheHour(t *testing.T) {
 		t.Fatalf("the hour started again at %v, want the end of the download, %v", got, re.clock)
 	}
 }
+
+// The end of a restore download starts the code's hour before the download
+// stops counting as running: a request right after it, two hours after the
+// last right code, still gets the same code and no "expired".
+func TestSetupCodeHourStartsBeforeTheDownloadIsOver(t *testing.T) {
+	re, f := s3Env(t)
+	f.put(goodBackup, "good", "etag-1")
+	f.stall, f.stallAfter = true, 1
+	wantStatus(t, re.download(goodBackup), http.StatusAccepted)
+	<-f.stalled
+	code := re.srv.SetupCode()
+
+	re.clock = re.clock.Add(2 * time.Hour)
+	var got string
+	var expired bool
+	re.srv.testHookDownloadSettled = func() {
+		var err error
+		got, expired, err = re.srv.renewSetupCode()
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	re.srv.stopDownload("")
+	if expired || got != code {
+		t.Fatalf("a request right after the download renewed the code: %q (expired %v), want %q kept", got, expired, code)
+	}
+}
