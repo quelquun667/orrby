@@ -120,11 +120,18 @@ func timeOf(p ical.Prop, cal *ical.Component, zones *ical.Zones, home *time.Loca
 // loc, the key of closed. A DATE names the occurrence of its day: at the
 // time of day of start, an occurrence of the series (#74: a device may
 // write EXDATE;VALUE=DATE on a series with a time; a series of whole days
-// starts at dateOnlyClock).
-func onClock(d ical.DateTime, cal *ical.Component, zones *ical.Zones, loc, home *time.Location, start Civil) Civil {
+// starts at dateOnlyClock). On a series written in UTC (utc), the day is
+// UTC's, as the device counts it, while the series is walked on loc's
+// clock: 23:30Z on 4 January is 00:30 on the 5th in Paris, so there the
+// DATE 20270104 names the occurrence of the 5th.
+func onClock(d ical.DateTime, cal *ical.Component, zones *ical.Zones, loc, home *time.Location, start Civil, utc bool) Civil {
 	switch {
 	case d.DateOnly:
-		return Civil{Year: d.Year, Month: d.Month, Day: d.Day, Hour: start.Hour, Minute: start.Minute}
+		c := Civil{Year: d.Year, Month: d.Month, Day: d.Day, Hour: start.Hour, Minute: start.Minute}
+		if utc {
+			c = c.AddDays(utcDayShift(start, loc))
+		}
+		return c
 	case d.UTC:
 		return civilOf(time.Date(d.Year, d.Month, d.Day, d.Hour, d.Minute, d.Second, 0, time.UTC).In(loc))
 	case d.TZID != "":
@@ -132,6 +139,28 @@ func onClock(d ical.DateTime, cal *ical.Component, zones *ical.Zones, loc, home 
 		return civilOf(time.Date(d.Year, d.Month, d.Day, d.Hour, d.Minute, d.Second, 0, z).In(loc))
 	}
 	return Civil{Year: d.Year, Month: d.Month, Day: d.Day, Hour: d.Hour, Minute: d.Minute}
+}
+
+// utcDayShift is how many days the date of start on loc's clock is past
+// its date in UTC: 1 for 00:30 in Paris (23:30Z the day before), -1 for
+// 21:30 in Los Angeles (05:30Z the day after).
+func utcDayShift(start Civil, loc *time.Location) int {
+	u := Instant(start, loc).UTC()
+	return int(time.Date(start.Year, start.Month, start.Day, 0, 0, 0, 0, time.UTC).
+		Sub(time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)) / (24 * time.Hour))
+}
+
+// dueUTC reports a to-do whose due date (DUE, else DTSTART) is a UTC time.
+func dueUTC(m *ical.Component) bool {
+	p, ok := m.Get("DUE")
+	if !ok {
+		p, ok = m.Get("DTSTART")
+	}
+	if !ok {
+		return false
+	}
+	d, err := ical.ParseDateTime(p)
+	return err == nil && d.UTC
 }
 
 // untilReader turns an UNTIL value into the last day of a series that
@@ -336,6 +365,7 @@ func deriveTodo(res *calobj.Resource, home *time.Location) (derived, error) {
 		}
 	}
 	d.closed = map[Civil]bool{}
+	utc := dueUTC(m)
 	for _, o := range res.Overrides {
 		p, _ := o.Get("RECURRENCE-ID")
 		dt, err := ical.ParseDateTime(p)
@@ -346,7 +376,7 @@ func deriveTodo(res *calobj.Resource, home *time.Location) (derived, error) {
 			return derived{}, outOfRange(dt.Year)
 		}
 		if todoDone(o) {
-			d.closed[onClock(dt, res.Cal, zones, d.loc, home, d.start)] = true
+			d.closed[onClock(dt, res.Cal, zones, d.loc, home, d.start, utc)] = true
 		}
 	}
 	for _, p := range m.All("EXDATE") {
@@ -358,7 +388,7 @@ func deriveTodo(res *calobj.Resource, home *time.Location) (derived, error) {
 			if dt.Year < recur.MinYear || dt.Year > recur.MaxYear {
 				return derived{}, outOfRange(dt.Year)
 			}
-			d.closed[onClock(dt, res.Cal, zones, d.loc, home, d.start)] = true
+			d.closed[onClock(dt, res.Cal, zones, d.loc, home, d.start, utc)] = true
 		}
 	}
 	if d.rule != nil && len(d.closed) > 0 {
@@ -687,8 +717,9 @@ func dropBefore(res *calobj.Resource, next Civil, loc, home *time.Location) {
 			zones.Add(c)
 		}
 	}
+	utc := dueUTC(res.Master)
 	before := func(d ical.DateTime) bool {
-		k := onClock(d, res.Cal, zones, loc, home, next)
+		k := onClock(d, res.Cal, zones, loc, home, next, utc)
 		return Instant(k, loc).Before(Instant(next, loc))
 	}
 	dropOverrides(res, func(c *ical.Component) bool {

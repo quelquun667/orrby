@@ -109,3 +109,72 @@ func TestDateOnlyExceptionInATimeRange(t *testing.T) {
 		t.Errorf("the day kept answers %v", got)
 	}
 }
+
+// TestDateOnlyExceptionOnAUTCSeries (#74): on a series written in UTC, a
+// VALUE=DATE EXDATE or RECURRENCE-ID names the occurrence of that day in
+// UTC, as the device counts it, though the series is read on the clock of
+// the calendar's zone: in Paris (UTC+1) 23:30Z is 00:30 the next day, in
+// Los Angeles (UTC-8) 05:30Z is 21:30 the day before. Sent by a device or
+// imported from a file that names its zone, the same occurrences show. The
+// text stays as the device wrote it.
+func TestDateOnlyExceptionOnAUTCSeries(t *testing.T) {
+	const (
+		paris = "DTSTART:20270104T233000Z\r\nDTEND:20270105T003000Z\r\nRRULE:FREQ=DAILY;COUNT=4\r\n"
+		la    = "DTSTART:20270105T053000Z\r\nDTEND:20270105T063000Z\r\nRRULE:FREQ=DAILY;COUNT=3\r\n"
+		moved = "BEGIN:VEVENT\r\nUID:%s\r\nDTSTAMP:20261101T080000Z\r\nRECURRENCE-ID;VALUE=DATE:20270104\r\n" +
+			"SUMMARY:Arrosage tardif\r\nDTSTART:20270105T080000Z\r\nDTEND:20270105T090000Z\r\nEND:VEVENT\r\n"
+	)
+	for _, c := range []struct {
+		name, home, when, lines, extra string
+		imported                       bool
+		want                           []string // the starts shown, "date time title"
+	}{
+		{"exdate of the 4th", "Europe/Paris", paris, "EXDATE;VALUE=DATE:20270104\r\n", "", false,
+			[]string{"2027-01-06 00:30 Arrosage", "2027-01-07 00:30 Arrosage", "2027-01-08 00:30 Arrosage"}},
+		{"exdate of the 5th", "Europe/Paris", paris, "EXDATE;VALUE=DATE:20270105\r\n", "", false,
+			[]string{"2027-01-05 00:30 Arrosage", "2027-01-07 00:30 Arrosage", "2027-01-08 00:30 Arrosage"}},
+		{"recurrence-id moved", "Europe/Paris", paris, "", moved, false,
+			[]string{"2027-01-05 09:00 Arrosage tardif", "2027-01-06 00:30 Arrosage", "2027-01-07 00:30 Arrosage",
+				"2027-01-08 00:30 Arrosage"}},
+		{"west of utc", "America/Los_Angeles", la, "EXDATE;VALUE=DATE:20270105\r\n", "", false,
+			[]string{"2027-01-05 21:30 Arrosage", "2027-01-06 21:30 Arrosage"}},
+		{"imported exdate", "Europe/Paris", paris, "EXDATE;VALUE=DATE:20270105\r\n", "", true,
+			[]string{"2027-01-05 00:30 Arrosage", "2027-01-07 00:30 Arrosage", "2027-01-08 00:30 Arrosage"}},
+		{"imported recurrence-id", "Europe/Paris", paris, "", moved, true,
+			[]string{"2027-01-05 09:00 Arrosage tardif", "2027-01-06 00:30 Arrosage", "2027-01-07 00:30 Arrosage",
+				"2027-01-08 00:30 Arrosage"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newImportEnv(t)
+			if _, err := e.put("autre.ics", eventText("autre@example.com", c.when, "", ""), addon.SyncPut{}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.db.ExecContext(t.Context(), `UPDATE a_calendar_calendars SET home_tz = ?
+				WHERE owner_id = ? AND legacy = 1`, c.home, int64(alex)); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.a.Delete(t.Context(), alex, "events", "autre.ics", nil); err != nil {
+				t.Fatal(err)
+			}
+			body := eventText("utc-series@example.com", c.when, c.lines, c.extra)
+			if c.imported {
+				file := strings.Replace(string(body), "VERSION:2.0\r\n", "VERSION:2.0\r\nX-WR-TIMEZONE:"+c.home+"\r\n", 1)
+				if res := e.importFile(alex, "merge", file, 200); res.Added != 1 {
+					t.Fatalf("import = %+v", res)
+				}
+			} else if _, err := e.put("arrosage.ics", body, addon.SyncPut{}); err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, o := range e.window(alex, "2027-01-01T00:00:00Z", "2027-01-20T00:00:00Z") {
+				got = append(got, o.Start.Date+" "+o.Start.Time+" "+o.Title)
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("occurrences %q, want %q", got, c.want)
+			}
+			if !c.imported && e.textAt("arrosage.ics") != string(body) {
+				t.Errorf("the text read back is not the device's")
+			}
+		})
+	}
+}

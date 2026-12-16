@@ -39,6 +39,13 @@ func TestDateOnlyExceptionOnATimedSeries(t *testing.T) {
 		{"recurrence-id", timed, "RRULE:FREQ=DAILY\r\n", done, "2027-01-05", clockOf("09:00"), "2027-01-04T20:00:00.000Z"},
 		{"two dates in one exdate", timed, "RRULE:FREQ=DAILY\r\nEXDATE;VALUE=DATE:20270104,20270105\r\n", "",
 			"2027-01-06", clockOf("09:00"), "2027-01-05T20:00:00.000Z"},
+		// Floating: on the clock of the list's zone.
+		{"floating", "DTSTART:20270104T090000\r\nDUE:20270104T090000\r\n",
+			"RRULE:FREQ=DAILY\r\nEXDATE;VALUE=DATE:20270104\r\n", "", "2027-01-05", clockOf("09:00"), ""},
+		// The change of hour in Paris: on 28 March 2027, 02:30 does not exist.
+		{"day of the change of hour", "DTSTART;TZID=Europe/Paris:20270327T023000\r\nDUE;TZID=Europe/Paris:20270327T023000\r\n",
+			"RRULE:FREQ=DAILY\r\nEXDATE;VALUE=DATE:20270327,20270328\r\n", "", "2027-03-29", clockOf("02:30"),
+			"2027-03-29T00:30:00.000Z"},
 		{"whole days exdate", days, "RRULE:FREQ=DAILY\r\nEXDATE;VALUE=DATE:20270104\r\n", "", "2027-01-05", nil, ""},
 		{"whole days recurrence-id", days, "RRULE:FREQ=DAILY\r\n", done, "2027-01-05", nil, ""},
 		// 4 January 2027 is a Monday: the 5th has no occurrence.
@@ -112,5 +119,67 @@ func TestDateOnlyOverrideKeptWhenTicked(t *testing.T) {
 	}
 	if it, _ := e.get(alex, "plantes.ics"); !bytes.Contains(it.Data, []byte("RECURRENCE-ID;VALUE=DATE:20270105")) {
 		t.Errorf("the occurrence of 5 January changed on its own is gone:\n%s", it.Data)
+	}
+}
+
+// TestDateOnlyExceptionOnAUTCSeries (#74): on a series written in UTC, a
+// VALUE=DATE EXDATE or done RECURRENCE-ID names the occurrence of that day
+// in UTC, as the device counts it, though the series is read on the clock
+// of the list's zone: in Paris (UTC+1) 23:30Z is 00:30 the next day, in Los
+// Angeles (UTC-8) 05:30Z is 21:30 the day before. Ticked, the reminder
+// skips the occurrence taken away, not its neighbour. The text stays as the
+// device wrote it.
+func TestDateOnlyExceptionOnAUTCSeries(t *testing.T) {
+	const (
+		paris = "DTSTART:20270104T233000Z\r\nDUE:20270104T233000Z\r\n"
+		la    = "DTSTART:20270105T053000Z\r\nDUE:20270105T053000Z\r\n"
+		done  = "BEGIN:VTODO\r\nUID:%s\r\nDTSTAMP:20261101T080000Z\r\nRECURRENCE-ID;VALUE=DATE:20270104\r\n" +
+			"SUMMARY:Arroser le jardin\r\nSTATUS:COMPLETED\r\nCOMPLETED:20270104T200000Z\r\nEND:VTODO\r\n"
+	)
+	for _, c := range []struct {
+		name, home, when, lines, extra string
+		dueAt                          string
+		tick                           time.Time // zero: not ticked
+		next                           string    // dueAt once ticked
+	}{
+		{"exdate of the 4th", "Europe/Paris", paris, "RRULE:FREQ=DAILY\r\nEXDATE;VALUE=DATE:20270104\r\n", "",
+			"2027-01-05T23:30:00.000Z", time.Time{}, ""},
+		{"exdate of the 5th", "Europe/Paris", paris, "RRULE:FREQ=DAILY\r\nEXDATE;VALUE=DATE:20270105\r\n", "",
+			"2027-01-04T23:30:00.000Z", time.Date(2027, 1, 4, 23, 45, 0, 0, time.UTC), "2027-01-06T23:30:00.000Z"},
+		{"recurrence-id", "Europe/Paris", paris, "RRULE:FREQ=DAILY\r\n", done,
+			"2027-01-05T23:30:00.000Z", time.Time{}, ""},
+		{"west of utc", "America/Los_Angeles", la, "RRULE:FREQ=DAILY\r\nEXDATE;VALUE=DATE:20270105\r\n", "",
+			"2027-01-06T05:30:00.000Z", time.Time{}, ""},
+		{"west of utc, the next day", "America/Los_Angeles", la, "RRULE:FREQ=DAILY\r\nEXDATE;VALUE=DATE:20270106\r\n", "",
+			"2027-01-05T05:30:00.000Z", time.Date(2027, 1, 5, 6, 0, 0, 0, time.UTC), "2027-01-07T05:30:00.000Z"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			uid := "utc-series@example.com"
+			e.mustPut(alex, "autre.ics", seriesText("autre@example.com", c.when, "", ""))
+			if _, err := e.db.ExecContext(t.Context(), `UPDATE a_reminders_lists SET home_tz = ?
+				WHERE owner_id = ? AND legacy = 1`, c.home, int64(alex)); err != nil {
+				t.Fatal(err)
+			}
+			body := seriesText(uid, c.when, c.lines, string(bytes.ReplaceAll([]byte(c.extra), []byte("%s"), []byte(uid))))
+			e.mustPut(alex, "plantes.ics", body)
+			j := e.jsonOf(alex, "plantes.ics")
+			if j.DueAt == nil || *j.DueAt != c.dueAt {
+				t.Fatalf("dueAt %v (due %+v), want %s", j.DueAt, j.Due, c.dueAt)
+			}
+			if it, ok := e.get(alex, "plantes.ics"); !ok || !bytes.Equal(it.Data, body) {
+				t.Errorf("the text read back is not the device's")
+			}
+			if c.tick.IsZero() {
+				return
+			}
+			e.h.Clock = c.tick
+			var out reminderJSON
+			e.must(alex, http.MethodPatch, "/reminders/"+j.ID, `{"done":true}`, http.StatusOK, &out)
+			if out.Done || out.DueAt == nil || *out.DueAt != c.next {
+				t.Errorf("ticked: done %v dueAt %v, want %s", out.Done, out.DueAt, c.next)
+			}
+			assertConsistent(t, e.db, alex)
+		})
 	}
 }
