@@ -267,3 +267,39 @@ func TestSetupCodeDoesNotExpireDuringARestoreDownload(t *testing.T) {
 	re.clock = re.clock.Add(61 * time.Minute)
 	wantExpired(t, re.do(http.MethodGet, "/api/v1/setup/restore", nil))
 }
+
+// During a restore download, a wrong code and a request with no code at all
+// do not start the hour again: the code is returned as it is, setupCodeAt
+// stays where it was, and the end of the download starts the hour.
+func TestSetupCodeWrongCodeDuringADownloadKeepsTheHour(t *testing.T) {
+	re, f := s3Env(t)
+	f.put(goodBackup, "good", "etag-1")
+	f.stall, f.stallAfter = true, 1
+	wantStatus(t, re.download(goodBackup), http.StatusAccepted)
+	<-f.stalled
+	code := re.srv.SetupCode()
+	hour := func() time.Time {
+		re.srv.setupMu.Lock()
+		defer re.srv.setupMu.Unlock()
+		return re.srv.setupCodeAt
+	}
+	before := hour()
+
+	re.clock = re.clock.Add(90 * time.Minute)
+	wantError(t, re.do(http.MethodGet, "/api/v1/setup/restore", nil, withHeader(setupCodeHeader, "AAAA-AAAA-AAAA")),
+		http.StatusForbidden, "setup_code_invalid")
+	wantError(t, re.do(http.MethodGet, "/api/v1/setup/restore", nil, withHeader(setupCodeHeader, "")),
+		http.StatusForbidden, "setup_code_invalid")
+	if got := hour(); !got.Equal(before) {
+		t.Fatalf("a wrong code or none moved setupCodeAt to %v, want %v", got, before)
+	}
+	if got := re.srv.SetupCode(); got != code {
+		t.Fatalf("the code was replaced during a download: %q, want %q", got, code)
+	}
+
+	// The download ends: the hour starts from there, with no request.
+	re.srv.stopDownload("")
+	if got := hour(); !got.Equal(re.clock) {
+		t.Fatalf("the hour started again at %v, want the end of the download, %v", got, re.clock)
+	}
+}

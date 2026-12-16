@@ -193,7 +193,10 @@ func (s *Server) touchSetupCode(code string) {
 // was printed, then when a request last sent it) is replaced first: a new
 // one is drawn and printed like the first, and expired is true. It does not
 // expire while a restore download from a bucket runs: the wizard may wait
-// for it for hours, and the hour starts again when it ends. Nothing is drawn
+// for it for hours. Then the code is returned as it is, and setupCodeAt is
+// not touched, whatever the request sent: the hour starts again when the
+// download ends (runDownload), and with each right code (requireSetupCode),
+// never with a wrong one or with none. Nothing is drawn
 // while nobody asks, so an idle instance does not fill its log; under
 // setupMu, requests that come together after the hour draw one code only.
 // The limiter on wrong codes is left as it is.
@@ -206,7 +209,6 @@ func (s *Server) renewSetupCode() (code string, expired bool, err error) {
 		return "", false, nil
 	}
 	if downloading {
-		s.setupCodeAt = s.now()
 		return s.setupCode, false, nil
 	}
 	if !auth.SetupCodeExpired(s.setupCodeAt, s.now()) {
