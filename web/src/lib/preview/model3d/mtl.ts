@@ -43,12 +43,19 @@ export function afterKeyword(line: string, keyword: string): string | null {
 }
 
 /**
- * The file a `mtllib` line names, if it is in the same folder: not empty, no
- * `/`, no `\\`, no `:` (a drive or a scheme), no NUL, and not `.` or `..`.
+ * The file a `mtllib` line names, if it is in the same folder: it ends in `.mtl`
+ * (in any case, the server's rule), no `/`, no `\`, no `:` (a drive or a
+ * scheme), no NUL, and not `.` or `..`. The line may name several files
+ * (`mtllib a.mtl b.mtl`): the first one that passes is read. A name may hold
+ * spaces (`my model.mtl`): a file ends at a `.mtl` followed by a blank.
  */
 export function mtlName(name: string | null): string | null {
-	if (name === null || name === '' || name === '.' || name === '..') return null;
-	return /[\\/:\0]/.test(name) ? null : name;
+	if (name === null) return null;
+	for (const match of name.matchAll(/\S.*?\.mtl(?=[ \t]|$)/gi)) {
+		const file = match[0];
+		if (!/[\\/:\0]/.test(file) && file !== '.' && file !== '..') return file;
+	}
+	return null;
 }
 
 /** The `Kd` of each `newmtl` of a `.mtl`; a line that is not well formed is skipped. */
@@ -61,9 +68,10 @@ export function parseMtl(text: string): Map<string, Rgb> {
 			name = material[1];
 			continue;
 		}
-		const kd = /^[ \t]*Kd[ \t]+(\S+)[ \t]+(\S+)[ \t]+(\S+)[ \t\r]*$/.exec(line);
+		// `Kd r` alone means `Kd r r r` (the MTL format); two values are not a colour.
+		const kd = /^[ \t]*Kd[ \t]+(\S+)(?:[ \t]+(\S+)[ \t]+(\S+))?[ \t\r]*$/.exec(line);
 		if (!kd || name === null) continue;
-		const values = [kd[1], kd[2], kd[3]];
+		const values = kd[2] === undefined ? [kd[1], kd[1], kd[1]] : [kd[1], kd[2], kd[3]];
 		const rgb = values.map(Number);
 		const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 		if (!values.every((v) => DECIMAL.test(v))) continue;

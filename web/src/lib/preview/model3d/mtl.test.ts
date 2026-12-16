@@ -79,6 +79,21 @@ describe('mtlName: only a file of the same folder', () => {
 		expect(mtlName('my model.mtl')).toBe('my model.mtl');
 		expect(mtlName('..mtl')).toBe('..mtl');
 	});
+	it('ends in .mtl, in any case: the rule of the server', () => {
+		expect(mtlName('CUBE.MTL')).toBe('CUBE.MTL');
+		expect(mtlName('cube.txt')).toBeNull();
+		expect(mtlName('secret.pdf')).toBeNull();
+		expect(mtlName('cube.mtl.bak')).toBeNull();
+	});
+	it('reads the first file of a line that names several', () => {
+		expect(mtlName('a.mtl b.mtl')).toBe('a.mtl');
+		expect(mtlName('a.mtl\tb.mtl')).toBe('a.mtl');
+		expect(mtlName('my model.mtl other.mtl')).toBe('my model.mtl');
+		// The first that passes the rule: a path or another kind of file is skipped.
+		expect(mtlName('sub/a.mtl b.mtl')).toBe('b.mtl');
+		expect(mtlName('../a.mtl C:b.mtl c.mtl')).toBe('c.mtl');
+		expect(mtlName('sub/a.mtl ../b.mtl')).toBeNull();
+	});
 	it.each([
 		null,
 		'',
@@ -102,6 +117,14 @@ describe('parseMtl: Kd and nothing else', () => {
 		expect(colours.get('red')).toEqual([1, 0, 0]);
 		expect(colours.get('blue')).toEqual([0, 0, 0.5]);
 		expect(colours.size).toBe(2);
+	});
+	it('a Kd with one value is the grey of that value (Kd r r r)', () => {
+		const colours = parseMtl(
+			'newmtl a\nKd 0.5\nnewmtl b\nKd 1\r\nnewmtl c\nKd 2\nnewmtl d\nKd x\nnewmtl e\nKd 0.2 0.4\n'
+		);
+		expect(colours.get('a')).toEqual([0.5, 0.5, 0.5]);
+		expect(colours.get('b')).toEqual([1, 1, 1]);
+		expect([...colours.keys()]).toEqual(['a', 'b']);
 	});
 	it('skips what is not well formed', () => {
 		const colours = parseMtl(
