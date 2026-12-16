@@ -340,3 +340,22 @@ func TestInteractiveThrottleLeavesTheSyncRetryTime(t *testing.T) {
 		t.Errorf("Test changed the next try of the sync: %v, want %v", got, prev)
 	}
 }
+
+// Test is bounded by testTimeout, not by the ten minutes of a sync.
+func TestTestHasItsOwnTimeout(t *testing.T) {
+	e := setup(t, tenantData(), baseSettings())
+	var left time.Duration
+	e.a.wait = func(ctx context.Context, d time.Duration) error {
+		if dl, ok := ctx.Deadline(); ok {
+			left = time.Until(dl)
+		}
+		return ctx.Err()
+	}
+	e.f.ThrottleFor(1, "2")
+	if rep := runTest(t, e, baseSettings(), nil); !rep.OK {
+		t.Fatalf("test: %+v", rep)
+	}
+	if left <= 0 || left > testTimeout {
+		t.Errorf("Test had %v left at its wait; want at most %v", left, testTimeout)
+	}
+}
