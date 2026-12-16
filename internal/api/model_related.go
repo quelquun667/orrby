@@ -28,7 +28,18 @@ const (
 	relatedMaxSegments = 4
 	// relatedMaxPath is the longest path, in bytes.
 	relatedMaxPath = 1024
+	// relatedMtlMaxBytes is the biggest .mtl file an OBJ reads, the limit
+	// of the viewer (1 MiB): a bigger one answers as a file that does not
+	// exist. It applies to the OBJ only; a glTF keeps its own rule.
+	relatedMtlMaxBytes = 1024 * 1024
 )
+
+// relatedMtl reports whether segs name what an OBJ may read: one file of the
+// OBJ's own folder whose name ends in ".mtl", in any case (the rule of the
+// viewer, mtlName).
+func relatedMtl(segs []string) bool {
+	return len(segs) == 1 && strings.HasSuffix(strings.ToLower(segs[0]), ".mtl")
+}
 
 // relatedPath splits the path of a file next to a model into its segments:
 // 1 to relatedMaxSegments of them, separated by "/", none empty, "." or
@@ -104,7 +115,8 @@ func (s *Server) childNamed(ctx context.Context, spaceID int64, parent sql.NullS
 }
 
 // related resolves the file at path next to model, a file already checked
-// for the caller: model must be a .gltf (or an .obj, for its .mtl), and the file found passes see,
+// for the caller: model must be a .gltf (or an .obj, for its .mtl only: one
+// file of its own folder, at most relatedMtlMaxBytes), and the file found passes see,
 // the caller's own resolution of a node (rights, hidden folders, hidden
 // names), and checkPreview.
 func (s *Server) related(ctx context.Context, model nodeAccess, path string, see func(id string) (nodeAccess, error)) (nodeAccess, error) {
@@ -115,6 +127,10 @@ func (s *Server) related(ctx context.Context, model nodeAccess, path string, see
 	if !ok {
 		return nodeAccess{}, errNodeNotFound
 	}
+	obj := model.Node.Mime == preview.OBJ
+	if obj && !relatedMtl(segs) {
+		return nodeAccess{}, errNodeNotFound
+	}
 	id, err := s.findRelated(ctx, model.Node, segs)
 	if err != nil {
 		return nodeAccess{}, err
@@ -123,12 +139,16 @@ func (s *Server) related(ctx context.Context, model nodeAccess, path string, see
 	if err == nil {
 		err = checkPreview(na)
 	}
+	if err == nil && obj && na.Node.Size > relatedMtlMaxBytes {
+		err = errNodeNotFound
+	}
 	return na, err
 }
 
 // nodeRelated is GET /nodes/{id}/related?path=: the file at path next to
-// the glTF model {id}, served as /nodes/{id}/content serves it, with the
-// caller's rights on that file. Any refusal is 404 not_found.
+// the glTF model {id} (for an OBJ, its .mtl of the same folder, 1 MiB at
+// most), served as /nodes/{id}/content serves it, with the caller's rights
+// on that file. Any refusal is 404 not_found.
 func (s *Server) nodeRelated(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	u := currentSession(r).user
