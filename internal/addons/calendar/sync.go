@@ -463,13 +463,30 @@ func scanRefs(rows *sql.Rows) ([]ref, error) {
 // transaction of its own: a long list never holds the database.
 const syncBatch = 100
 
-// emit sends the items refs name to fn, reading their texts by batches:
-// the kept ones when withData, the generated ones always (their size).
-func emit(ctx context.Context, h addon.Host, gen, epoch string, refs []ref, withData bool,
+// beforeTexts, set by tests only, runs between the read of a list and the
+// read of its texts (#76); nil in production, where it costs a comparison
+// per batch.
+var beforeTexts func()
+
+// emit sends the items refs (of the calendar calID) name to fn, reading
+// their texts by batches: the kept ones when withData, the generated ones
+// always (their size). An item read with its text takes its ETag, date and
+// size from that same read (#76): an event written between the two reads
+// goes with its new text and its new ETag (its revision, above the token,
+// sends it again next time). One deleted or moved since the list was read
+// is left out: the trace of its name says so next time.
+func emit(ctx context.Context, h addon.Host, gen, epoch string, calID int64, refs []ref, withData bool,
 	fn func(addon.SyncItem) error) error {
+	type read struct {
+		e    event
+		text []byte
+	}
 	for i := 0; i < len(refs); i += syncBatch {
 		batch := refs[i:min(i+syncBatch, len(refs))]
-		texts := map[int64][]byte{}
+		if beforeTexts != nil {
+			beforeTexts()
+		}
+		got := map[int64]read{}
 		err := inTx(ctx, h, func(tx *sql.Tx) error {
 			for _, r := range batch {
 				if r.kept && !withData {
@@ -477,14 +494,19 @@ func emit(ctx context.Context, h addon.Host, gen, epoch string, refs []ref, with
 				}
 				e, err := scanEvent(tx.QueryRowContext(ctx, `SELECT `+columns+` FROM a_calendar_events WHERE id = ?`, r.id))
 				if errors.Is(err, sql.ErrNoRows) {
-					continue // deleted since: a trace says so next time
+					continue // deleted since
 				}
 				if err != nil {
 					return err
 				}
-				if texts[r.id], err = textOf(ctx, tx, e); err != nil {
+				if e.calendar != calID || e.href != r.href {
+					continue // moved since
+				}
+				text, err := textOf(ctx, tx, e)
+				if err != nil {
 					return err
 				}
+				got[r.id] = read{e: e, text: text}
 			}
 			return nil
 		})
@@ -494,13 +516,14 @@ func emit(ctx context.Context, h addon.Host, gen, epoch string, refs []ref, with
 		for _, r := range batch {
 			it := addon.SyncItem{Href: r.href, UID: r.uid, ETag: calobj.ETag(gen, epoch, r.revision),
 				Modified: time.UnixMilli(r.updated).UTC(), Size: r.size}
-			if t, ok := texts[r.id]; ok {
-				it.Size = int64(len(t))
+			if g, ok := got[r.id]; ok {
+				it.ETag, it.Modified = calobj.ETag(gen, epoch, g.e.revision), time.UnixMilli(g.e.updated).UTC()
+				it.Size = int64(len(g.text))
 				if withData {
-					it.Data = t
+					it.Data = g.text
 				}
-			} else if !r.kept {
-				continue
+			} else if !r.kept || withData {
+				continue // deleted or moved since the list was read
 			}
 			if err := fn(it); err != nil {
 				return err
@@ -525,7 +548,7 @@ func (a *Addon) syncItems(ctx context.Context, h addon.Host, gen string, s cal, 
 	if err != nil {
 		return err
 	}
-	return emit(ctx, h, gen, s.epoch, refs, withData, fn)
+	return emit(ctx, h, gen, s.epoch, s.id, refs, withData, fn)
 }
 
 // syncGet sends the events of hrefs that exist, in the order asked; the others
@@ -540,7 +563,7 @@ func (a *Addon) syncGet(ctx context.Context, h addon.Host, gen string, s cal, hr
 		}
 		refs = append(refs, got...)
 	}
-	return emit(ctx, h, gen, s.epoch, refs, withData, fn)
+	return emit(ctx, h, gen, s.epoch, s.id, refs, withData, fn)
 }
 
 // rangeSteps bounds the walk of one series for a time-range: past it, the
@@ -564,13 +587,13 @@ func (a *Addon) syncQuery(ctx context.Context, h addon.Host, gen string, s cal, 
 		if err != nil {
 			return err
 		}
-		return emit(ctx, h, gen, s.epoch, refs, withData, fn)
+		return emit(ctx, h, gen, s.epoch, s.id, refs, withData, fn)
 	}
 	refs, err := inRange(ctx, h.DB(), s.id, q, s.home())
 	if err != nil {
 		return err
 	}
-	return emit(ctx, h, gen, s.epoch, refs, withData, fn)
+	return emit(ctx, h, gen, s.epoch, s.id, refs, withData, fn)
 }
 
 // inRange lists the refs of the events of the calendar calID that may meet
@@ -754,7 +777,7 @@ func (a *Addon) syncChanges(ctx context.Context, h addon.Host, gen, key string, 
 			return "", err
 		}
 	}
-	err = emit(ctx, h, gen, s.epoch, refs, withData, func(it addon.SyncItem) error {
+	err = emit(ctx, h, gen, s.epoch, calID, refs, withData, func(it addon.SyncItem) error {
 		return fn(addon.SyncChange{Href: it.Href, Item: it})
 	})
 	return calobj.Token(key, gen, s.epoch, s.seq), err

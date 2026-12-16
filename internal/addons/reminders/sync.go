@@ -490,31 +490,55 @@ func (a *Addon) Collection(ctx context.Context, person addon.UserID, key string)
 // textBatch bounds the texts read in one short transaction.
 const textBatch = 100
 
+// beforeTexts, set by tests only, runs between the read of a list and the
+// read of its texts (#76); nil in production, where it costs a comparison
+// per batch.
+var beforeTexts func()
+
+// withText scans the columns of scan, then the kept text.
+type withText struct {
+	s    scanner
+	text *[]byte
+}
+
+func (w withText) Scan(dest ...any) error { return w.s.Scan(append(dest, w.text)...) }
+
 // emit hands the rows to fn as SyncItems, with their texts read by
 // batches of textBatch when withData: a long answer does not hold the
-// database.
+// database. The row is read again with its text, and the item takes its
+// ETag from that read (#76): a reminder written between the two reads goes
+// with its new text and its new ETag (its revision, above the token, sends
+// it again next time). One deleted or moved since the list was read is
+// left out: the trace of its name says so next time.
 func emit(ctx context.Context, h addon.Host, gen, epoch string, rows []reminder, withData bool, fn func(addon.SyncItem) error) error {
+	type read struct {
+		r    reminder
+		text []byte
+	}
 	for start := 0; start < len(rows); start += textBatch {
 		batch := rows[start:min(start+textBatch, len(rows))]
-		texts := map[int64][]byte{}
+		if beforeTexts != nil {
+			beforeTexts()
+		}
+		got := map[int64]read{}
 		if withData {
 			ids := make([]string, len(batch))
 			for i, r := range batch {
 				ids[i] = strconv.FormatInt(r.id, 10)
 			}
-			q, err := h.DB().QueryContext(ctx, `SELECT id, ical FROM a_reminders_reminders
-				WHERE ical IS NOT NULL AND id IN (SELECT value FROM json_each(?))`, idsJSON(ids))
+			q, err := h.DB().QueryContext(ctx, `SELECT `+columns+`, ical FROM a_reminders_reminders
+				WHERE id IN (SELECT value FROM json_each(?))`, idsJSON(ids))
 			if err != nil {
 				return err
 			}
 			for q.Next() {
-				var id int64
 				var text []byte
-				if err := q.Scan(&id, &text); err != nil {
+				r, err := scan(withText{s: q, text: &text})
+				if err != nil {
 					_ = q.Close()
 					return err
 				}
-				texts[id] = text
+				got[r.id] = read{r: r, text: text}
 			}
 			_ = q.Close()
 			if err := q.Err(); err != nil {
@@ -522,18 +546,24 @@ func emit(ctx context.Context, h addon.Host, gen, epoch string, rows []reminder,
 			}
 		}
 		for _, r := range batch {
+			var data []byte
+			if withData {
+				g, ok := got[r.id]
+				if !ok || g.r.list != r.list || g.r.href != r.href {
+					continue // deleted or moved since the list was read
+				}
+				r, data = g.r, g.text
+			}
+			if !r.hasText {
+				data = generate(r)
+			}
 			it := addon.SyncItem{Href: r.href, UID: r.uid, ETag: calobj.ETag(gen, epoch, r.revision),
 				Modified: time.UnixMilli(r.updated).UTC(), Size: r.textSize}
-			if !r.hasText {
-				g := generate(r)
-				it.Size = int64(len(g))
-				if withData {
-					it.Data = g
-				}
-			} else if withData {
-				if it.Data = texts[r.id]; it.Data == nil {
-					continue // deleted since the list was read
-				}
+			if data != nil {
+				it.Size = int64(len(data))
+			}
+			if withData {
+				it.Data = data
 			}
 			if err := fn(it); err != nil {
 				return err
