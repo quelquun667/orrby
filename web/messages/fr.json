@@ -540,6 +540,7 @@
 	"move_reason_source_refused": "Le stockage actuel a refusé trois fois la lecture d’un fichier.",
 	"move_reason_failed_name": "Fichier concerné : {name}.",
 	"move_reason_current_incomplete": "Le fichier {name} manque sur le stockage actuel : l’ancien n’est pas effacé.",
+	"move_reason_current_incomplete_unnamed": "Un fichier manque sur le stockage actuel : l’ancien n’est pas effacé.",
 	"move_reason_old_in_use": "Orrby arrête d’effacer l’ancien stockage : quelque chose a pu y écrire après le changement (une autre installation d’Orrby, ou une autre application du même compartiment), ou la marque qu’Orrby y avait laissée au changement a disparu. Vérifiez ce qu’il contient, puis « Oublier l’ancien stockage » et videz-le vous-même.",
 	"move_reason_erase_failed": "L’effacement de l’ancien stockage s’est arrêté. Réessayez, ou oubliez l’ancien stockage.",
 	"move_problems_text": "{count} fichiers posent problème avant la bascule. Ceux qui sont absents de l’ancien stockage le resteront. Ceux dont la taille ou le contenu diffère de ce que la base a enregistré sont copiés tels quels, sans correction. Jusqu’à 10 problèmes de plus peuvent apparaître pendant la fin de la copie : ils sont acceptés sans redemander. Basculer quand même ?",

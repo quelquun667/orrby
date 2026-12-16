@@ -532,6 +532,7 @@
 	"move_reason_source_refused": "The current storage refused to read a file three times.",
 	"move_reason_failed_name": "File concerned: {name}.",
 	"move_reason_current_incomplete": "The file {name} is missing from the current storage: the old one is not erased.",
+	"move_reason_current_incomplete_unnamed": "A file is missing from the current storage: the old one is not erased.",
 	"move_reason_old_in_use": "Orrby stops erasing the old storage: something may have written to it after the switch (another Orrby installation, or another application in the same bucket), or the marker Orrby left there at the switch is gone. Check what it holds, then choose “Forget the old storage” and empty it yourself.",
 	"move_reason_erase_failed": "The erase of the old storage stopped. Try again, or forget the old storage.",
 	"move_problems_text": "{count} files have a problem before the switch. Those missing from the old storage stay missing. Those whose size or content differs from what the database recorded are copied as they are, without correction. Up to 10 more problems can appear while the last files are copied: they are accepted without asking again. Switch anyway?",

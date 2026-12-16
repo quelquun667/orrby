@@ -280,6 +280,24 @@ describe('the words of the checks after a move', () => {
 		expect(text).toMatch(/Forget the old storage/);
 	});
 
+	it('says a file is missing without a gap when its name is not known (#125)', () => {
+		const named = oldReasonText(
+			move({ state: 'switched', reason: 'current_incomplete', reasonName: 'a.pdf' })
+		);
+		expect(named).toContain('a.pdf');
+		for (const reasonName of [undefined, '']) {
+			const text = oldReasonText(
+				move({ state: 'switched', reason: 'current_incomplete', reasonName })
+			);
+			expect(text).toBe(m.move_reason_current_incomplete_unnamed());
+			expect(text).not.toMatch(/\s{2}|\{|\bThe file is\b/);
+		}
+		// In French too: no "Le fichier  manque".
+		const fr = m.move_reason_current_incomplete_unnamed({}, { locale: 'fr' });
+		expect(fr).not.toMatch(/\s{2}/);
+		expect(fr).toMatch(/^Un fichier manque/);
+	});
+
 	it('says what the problems of the switch really are, and the margin', () => {
 		const text = m.move_problems_text({ count: 3 });
 		expect(text).toMatch(/missing from the old storage stay missing/);
