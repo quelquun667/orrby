@@ -298,3 +298,45 @@ func TestInteractiveLongRetryAfter(t *testing.T) {
 		t.Errorf("sync waited %v; want 10 s (Retry-After)", w)
 	}
 }
+
+// A 429 that Test or the search follows (a short Retry-After) is not "the
+// next try of the running sync": the time the status shows for it stays
+// what it was.
+func TestInteractiveThrottleLeavesTheSyncRetryTime(t *testing.T) {
+	e := setup(t, tenantData(), baseSettings())
+	retryAt := func() *time.Time {
+		e.a.mu.Lock()
+		defer e.a.mu.Unlock()
+		return e.a.status.RetryAt
+	}
+	e.f.ThrottleFor(1, "3")
+	rep := runTest(t, e, baseSettings(), nil)
+	if !rep.OK {
+		t.Fatalf("test: %+v", rep)
+	}
+	if w := e.waited(); fmt.Sprint(w) != "[3s]" {
+		t.Fatalf("test waited %v; want the 3 s that Graph asked", w)
+	}
+	if got := retryAt(); got != nil {
+		t.Errorf("Test wrote the next try of the sync: %v", got)
+	}
+	e.f.ThrottleFor(1, "3")
+	if rec := e.call(t, http.MethodGet, "/groups?q=x", nil); rec.Code != http.StatusOK {
+		t.Fatalf("search: %d %s", rec.Code, rec.Body)
+	}
+	if got := retryAt(); got != nil {
+		t.Errorf("the search wrote the next try of the sync: %v", got)
+	}
+	// A time already there (a sync running) is not overwritten either.
+	prev := time.Date(2027, 1, 1, 12, 5, 0, 0, time.UTC)
+	e.a.mu.Lock()
+	e.a.status.RetryAt = &prev
+	e.a.mu.Unlock()
+	e.f.ThrottleFor(1, "3")
+	if rep := runTest(t, e, baseSettings(), nil); !rep.OK {
+		t.Fatalf("test: %+v", rep)
+	}
+	if got := retryAt(); got == nil || !got.Equal(prev) {
+		t.Errorf("Test changed the next try of the sync: %v, want %v", got, prev)
+	}
+}

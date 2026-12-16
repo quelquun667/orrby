@@ -198,10 +198,14 @@ func (a *Addon) session(h addon.Host, s Settings, secret string, interactive boo
 	if interactive {
 		tok.retry, r.retry = interactiveRetry, interactiveRetry
 	}
-	r.onRetry = func(at time.Time) {
-		a.mu.Lock()
-		a.status.RetryAt = &at
-		a.mu.Unlock()
+	if !interactive {
+		// RetryAt is the next try of the running sync: Test and the search
+		// of groups must not write it.
+		r.onRetry = func(at time.Time) {
+			a.mu.Lock()
+			a.status.RetryAt = &at
+			a.mu.Unlock()
+		}
 	}
 	return r, nil
 }

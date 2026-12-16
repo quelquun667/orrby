@@ -83,6 +83,7 @@ type Server struct {
 	tokenFault  string
 	marker      string
 	throttle    int
+	retryAfter  string
 	unavailable int
 	forbidden   []string
 	loop        bool
@@ -172,7 +173,14 @@ func (f *Server) SetTokenFault(fault, marker string) {
 }
 
 // Throttle answers 429 with Retry-After: 10 to the next n Graph requests.
-func (f *Server) Throttle(n int) { f.mu.Lock(); f.throttle = n; f.mu.Unlock() }
+func (f *Server) Throttle(n int) { f.ThrottleFor(n, "10") }
+
+// ThrottleFor is Throttle with the given Retry-After header.
+func (f *Server) ThrottleFor(n int, retryAfter string) {
+	f.mu.Lock()
+	f.throttle, f.retryAfter = n, retryAfter
+	f.mu.Unlock()
+}
 
 // Unavailable answers 503 to the next n Graph requests (-1: always).
 func (f *Server) Unavailable(n int) { f.mu.Lock(); f.unavailable = n; f.mu.Unlock() }
@@ -344,7 +352,7 @@ func (f *Server) fault(w http.ResponseWriter, path string) bool {
 	}
 	if f.throttle > 0 {
 		f.throttle--
-		w.Header().Set("Retry-After", "10")
+		w.Header().Set("Retry-After", f.retryAfter)
 		graphError(w, http.StatusTooManyRequests, "TooManyRequests", "Too many requests.")
 		return true
 	}
