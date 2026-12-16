@@ -45,6 +45,12 @@ describe('what it says', () => {
 		);
 	});
 
+	it('says a file is missing, with no gap, when its name is not known', () => {
+		show({}, move({ state: 'switched', reason: 'current_incomplete' }));
+		expect(document.body.textContent).toContain(m.move_reason_current_incomplete_unnamed());
+		expect(document.body.textContent).not.toContain('The file  is');
+	});
+
 	it('shows only the progress while the erase runs', () => {
 		show({ erasedObjects: 14700 }, move({ state: 'old_deleting' }));
 		expect(document.querySelector('[data-testid="old-erase-progress"]')?.textContent).toBe(

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadMtlColours, mtlName, paintOf, parseMtl } from './mtl.ts';
+import { loadMtlColours, MTL_MAX_WAIT_MS, mtlName, paintOf, parseMtl } from './mtl.ts';
 import { DEFAULT_MESH_LIMITS } from './mesh.ts';
 import { readMesh } from './read.ts';
 
@@ -79,6 +79,21 @@ describe('mtlName: only a file of the same folder', () => {
 		expect(mtlName('my model.mtl')).toBe('my model.mtl');
 		expect(mtlName('..mtl')).toBe('..mtl');
 	});
+	it('ends in .mtl, in any case: the rule of the server', () => {
+		expect(mtlName('CUBE.MTL')).toBe('CUBE.MTL');
+		expect(mtlName('cube.txt')).toBeNull();
+		expect(mtlName('secret.pdf')).toBeNull();
+		expect(mtlName('cube.mtl.bak')).toBeNull();
+	});
+	it('reads the first file of a line that names several', () => {
+		expect(mtlName('a.mtl b.mtl')).toBe('a.mtl');
+		expect(mtlName('a.mtl\tb.mtl')).toBe('a.mtl');
+		expect(mtlName('my model.mtl other.mtl')).toBe('my model.mtl');
+		// The first that passes the rule: a path or another kind of file is skipped.
+		expect(mtlName('sub/a.mtl b.mtl')).toBe('b.mtl');
+		expect(mtlName('../a.mtl C:b.mtl c.mtl')).toBe('c.mtl');
+		expect(mtlName('sub/a.mtl ../b.mtl')).toBeNull();
+	});
 	it.each([
 		null,
 		'',
@@ -102,6 +117,14 @@ describe('parseMtl: Kd and nothing else', () => {
 		expect(colours.get('red')).toEqual([1, 0, 0]);
 		expect(colours.get('blue')).toEqual([0, 0, 0.5]);
 		expect(colours.size).toBe(2);
+	});
+	it('a Kd with one value is the grey of that value (Kd r r r)', () => {
+		const colours = parseMtl(
+			'newmtl a\nKd 0.5\nnewmtl b\nKd 1\r\nnewmtl c\nKd 2\nnewmtl d\nKd x\nnewmtl e\nKd 0.2 0.4\n'
+		);
+		expect(colours.get('a')).toEqual([0.5, 0.5, 0.5]);
+		expect(colours.get('b')).toEqual([1, 1, 1]);
+		expect([...colours.keys()]).toEqual(['a', 'b']);
 	});
 	it('skips what is not well formed', () => {
 		const colours = parseMtl(
@@ -183,6 +206,55 @@ describe('loadMtlColours: the file next to the model', () => {
 		const big = 'newmtl a\nKd 1 1 1\n' + '#'.repeat(1024 * 1024);
 		vi.stubGlobal('fetch', answer(big));
 		expect((await loadMtlColours('cube.mtl', related, signal)).size).toBe(0);
+	});
+
+	it('does not wait for a file that never comes: after 5 s, no colour', async () => {
+		vi.useFakeTimers();
+		try {
+			// A fetch that never answers, and ignores its signal.
+			const fetcher = vi.fn(() => new Promise<Response>(() => {}));
+			vi.stubGlobal('fetch', fetcher);
+			let colours: Map<string, unknown> | null = null;
+			void loadMtlColours('cube.mtl', related, signal).then((c) => (colours = c));
+			await vi.advanceTimersByTimeAsync(MTL_MAX_WAIT_MS - 1);
+			expect(colours).toBeNull();
+			await vi.advanceTimersByTimeAsync(1);
+			expect(colours).toEqual(new Map());
+			expect(fetcher).toHaveBeenCalledOnce();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('cancels the request at the end of the wait', async () => {
+		vi.useFakeTimers();
+		try {
+			let sent: AbortSignal | undefined;
+			vi.stubGlobal(
+				'fetch',
+				vi.fn((_url: string, init: RequestInit) => {
+					sent = init.signal as AbortSignal;
+					return new Promise<Response>(() => {});
+				})
+			);
+			void loadMtlColours('cube.mtl', related, signal);
+			await vi.advanceTimersByTimeAsync(MTL_MAX_WAIT_MS);
+			expect(sent?.aborted).toBe(true);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('a file that comes in time keeps its timer from running on', async () => {
+		vi.useFakeTimers();
+		try {
+			vi.stubGlobal('fetch', answer('newmtl red\nKd 1 0 0\n'));
+			const colours = await loadMtlColours('cube.mtl', related, signal);
+			expect(colours.get('red')).toEqual([1, 0, 0]);
+			expect(vi.getTimerCount()).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('a badly formed file gives no colour', async () => {

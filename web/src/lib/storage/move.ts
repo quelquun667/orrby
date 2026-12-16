@@ -200,7 +200,10 @@ export function oldReasonText(move: StorageMove | null | undefined): string {
 		case 'erase_failed':
 			return m.move_reason_erase_failed();
 		case 'current_incomplete':
-			return m.move_reason_current_incomplete({ name: move.reasonName ?? '' });
+			// Without a name (the file's name is not always known): a sentence with no gap in it.
+			return move.reasonName
+				? m.move_reason_current_incomplete({ name: move.reasonName })
+				: m.move_reason_current_incomplete_unnamed();
 		case 'old_in_use':
 			return m.move_reason_old_in_use();
 		default:

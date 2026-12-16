@@ -26,6 +26,9 @@ export interface Paint {
 /** More than this much of `.mtl` is not read: a few KiB is what a model has. */
 export const MTL_MAX_BYTES = 1024 * 1024;
 
+/** The longest wait for the `.mtl`: after it, the model shows in the neutral colour (a slow disk or bucket). */
+export const MTL_MAX_WAIT_MS = 5000;
+
 /** The line is read as Latin-1 (eachLine); the names of files and materials are UTF-8. */
 export function utf8(latin1: string): string {
 	const bytes = new Uint8Array(latin1.length);
@@ -40,12 +43,19 @@ export function afterKeyword(line: string, keyword: string): string | null {
 }
 
 /**
- * The file a `mtllib` line names, if it is in the same folder: not empty, no
- * `/`, no `\`, no `:` (a drive or a scheme), no NUL, and not `.` or `..`.
+ * The file a `mtllib` line names, if it is in the same folder: it ends in `.mtl`
+ * (in any case, the server's rule), no `/`, no `\`, no `:` (a drive or a
+ * scheme), no NUL, and not `.` or `..`. The line may name several files
+ * (`mtllib a.mtl b.mtl`): the first one that passes is read. A name may hold
+ * spaces (`my model.mtl`): a file ends at a `.mtl` followed by a blank.
  */
 export function mtlName(name: string | null): string | null {
-	if (name === null || name === '' || name === '.' || name === '..') return null;
-	return /[\\/:\0]/.test(name) ? null : name;
+	if (name === null) return null;
+	for (const match of name.matchAll(/\S.*?\.mtl(?=[ \t]|$)/gi)) {
+		const file = match[0];
+		if (!/[\\/:\0]/.test(file) && file !== '.' && file !== '..') return file;
+	}
+	return null;
 }
 
 /** The `Kd` of each `newmtl` of a `.mtl`; a line that is not well formed is skipped. */
@@ -58,11 +68,13 @@ export function parseMtl(text: string): Map<string, Rgb> {
 			name = material[1];
 			continue;
 		}
-		const kd = /^[ \t]*Kd[ \t]+(\S+)[ \t]+(\S+)[ \t]+(\S+)[ \t\r]*$/.exec(line);
+		// `Kd r` alone means `Kd r r r` (the MTL format); two values are not a colour.
+		const kd = /^[ \t]*Kd[ \t]+(\S+)(?:[ \t]+(\S+)[ \t]+(\S+))?[ \t\r]*$/.exec(line);
 		if (!kd || name === null) continue;
-		const rgb = [Number(kd[1]), Number(kd[2]), Number(kd[3])];
+		const values = kd[2] === undefined ? [kd[1], kd[1], kd[1]] : [kd[1], kd[2], kd[3]];
+		const rgb = values.map(Number);
 		const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
-		if (![kd[1], kd[2], kd[3]].every((v) => DECIMAL.test(v))) continue;
+		if (!values.every((v) => DECIMAL.test(v))) continue;
 		if (rgb.some((v) => !Number.isFinite(v) || v < 0 || v > 1)) continue;
 		colours.set(name, rgb as Rgb);
 	}
@@ -90,8 +102,29 @@ export async function loadMtlColours(
 ): Promise<Map<string, Rgb>> {
 	const file = mtlName(name);
 	if (file === null || related === null) return new Map();
+	// Not waited for longer than MTL_MAX_WAIT_MS: the request is cancelled and the answer is
+	// "no colour", even from a fetch that never settles.
+	const limit = new AbortController();
+	const stop = () => limit.abort();
+	signal.addEventListener('abort', stop);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise<Map<string, Rgb>>((resolve) => {
+		timer = setTimeout(() => {
+			limit.abort();
+			resolve(new Map());
+		}, MTL_MAX_WAIT_MS);
+	});
 	try {
-		const response = await fetch(related(file), { signal, credentials: 'same-origin' });
+		return await Promise.race([readMtl(related(file), limit.signal), late]);
+	} finally {
+		clearTimeout(timer);
+		signal.removeEventListener('abort', stop);
+	}
+}
+
+async function readMtl(url: string, signal: AbortSignal): Promise<Map<string, Rgb>> {
+	try {
+		const response = await fetch(url, { signal, credentials: 'same-origin' });
 		if (!response.ok || !response.body) return new Map();
 		const length = Number(response.headers.get('content-length'));
 		if (length > MTL_MAX_BYTES) return new Map();
