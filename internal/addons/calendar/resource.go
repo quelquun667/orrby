@@ -879,6 +879,9 @@ func mergeEvent(res *calobj.Resource, before, after derived, home *time.Location
 	m := res.Master
 	stamp := ical.UTC(now).Format()
 	floating := before.shape.Floating
+	// The form of the DTSTART the keys of the exceptions were read with:
+	// mergeFields may write it again (a new zone is no longer UTC).
+	wasUTC := startsUTC(m)
 	changed, timing := z.mergeFields(res, m, before.f, after.f, floating)
 	// A new zone, or whole days, moves what UNTIL and the exceptions name
 	// as moments: they are written again in the new form.
@@ -900,7 +903,7 @@ func mergeEvent(res *calobj.Resource, before, after derived, home *time.Location
 		}
 	} else {
 		if moved {
-			z.rekey(res, before.f.times, after.f.times)
+			z.rekey(res, before.f.times, after.f.times, wasUTC)
 		}
 		sp, _ := m.Get("DTSTART")
 		mainForm := formOf(sp, after.f.times)
@@ -948,12 +951,13 @@ func mergeEvent(res *calobj.Resource, before, after derived, home *time.Location
 
 // rekey writes the EXDATE and RECURRENCE-ID of res, read on the clock of
 // before, in the form of the main DTSTART on the clock of after: the same
-// occurrences, keyed on the wall clock of the series.
-func (z *zoneReader) rekey(res *calobj.Resource, before, after times) {
+// occurrences, keyed on the wall clock of the series. utc is whether the
+// DTSTART was a UTC time before the change: it is the form the keys were
+// read in (dateKey), while the DTSTART now holds the new one.
+func (z *zoneReader) rekey(res *calobj.Resource, before, after times, utc bool) {
 	m := res.Master
 	sp, _ := m.Get("DTSTART")
 	f := formOf(sp, after)
-	utc := startsUTC(m)
 	for i, p := range m.Props {
 		if p.Name != "EXDATE" {
 			continue
