@@ -359,3 +359,45 @@ func TestTestHasItsOwnTimeout(t *testing.T) {
 		t.Errorf("Test had %v left at its wait; want at most %v", left, testTimeout)
 	}
 }
+
+// A sync that waits for a 429 says when it tries again: status.RetryAt is
+// the time of the wait plus the Retry-After, seen while it waits.
+func TestSyncStatusAnnouncesTheNextTry(t *testing.T) {
+	e := setup(t, tenantData(), baseSettings())
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	e.h.Clock = now
+	var seen []*time.Time
+	e.a.wait = func(ctx context.Context, d time.Duration) error {
+		e.a.mu.Lock()
+		seen = append(seen, e.a.status.RetryAt)
+		e.a.mu.Unlock()
+		return ctx.Err()
+	}
+	e.f.Throttle(1) // Retry-After: 10
+	if _, err := e.a.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 1 || seen[0] == nil || !seen[0].Equal(now.Add(10*time.Second)) {
+		t.Errorf("the status said %v during the wait; want one time, %v", seen, now.Add(10*time.Second))
+	}
+	e.a.mu.Lock()
+	defer e.a.mu.Unlock()
+	if e.a.status.RetryAt != nil {
+		t.Errorf("the time stayed after the sync: %v", e.a.status.RetryAt)
+	}
+}
+
+// Graph cannot be reached although the token was given (the token endpoint
+// answers, Graph cuts the connection): Test says "unreachable" at step 2
+// after one wait of 1 s, not "Graph does not answer" (a 5xx).
+func TestInteractiveGraphUnreachableWithAToken(t *testing.T) {
+	e := setup(t, tenantData(), baseSettings())
+	e.f.Cut(1000) // more than the tries: the HTTP client may send a cut request again itself
+	rep := runTest(t, e, baseSettings(), nil)
+	if rep.OK || rep.Step != 2 || rep.Key != keyUnreachable {
+		t.Errorf("test: %+v", rep)
+	}
+	if w := e.waited(); fmt.Sprint(w) != "[1s]" {
+		t.Errorf("test waited %v; want one wait of 1 s", w)
+	}
+}

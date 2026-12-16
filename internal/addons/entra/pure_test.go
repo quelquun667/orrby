@@ -66,6 +66,7 @@ func TestRetryAfter(t *testing.T) {
 		{429, "0", 1, time.Second, true}, {429, "-3", 1, time.Second, true}, {429, "abc", 1, time.Second, true}, {429, "", 1, time.Second, true},
 		{503, "", 3, 4 * time.Second, true}, {503, "", 5, 16 * time.Second, true}, {500, "", 2, 2 * time.Second, true},
 		{429, "9999", 2, 300 * time.Second, true},
+		{429, now.Add(10 * time.Minute).Format(http.TimeFormat), 1, 300 * time.Second, true},
 		{429, now.Add(20 * time.Second).Format(http.TimeFormat), 1, 20 * time.Second, true},
 		{429, now.Add(-time.Hour).Format(http.TimeFormat), 1, time.Second, true},
 	}
@@ -97,6 +98,7 @@ func TestRetryPolicies(t *testing.T) {
 		{"sync, network error, try 6", syncRetry, 503, "", 6, 0, false},
 		{"sync, 429 for 10 s", syncRetry, 429, "10", 1, 10 * s, true},
 		{"sync, 429 for 5 min", syncRetry, 429, "9999", 1, 300 * s, true},
+		{"sync, 429 date in 10 min", syncRetry, 429, now.Add(10 * time.Minute).Format(http.TimeFormat), 1, 300 * s, true},
 		{"interactive, network error, try 1", i, 503, "", 1, 1 * s, true},
 		{"interactive, network error, try 2", i, 503, "", 2, 0, false},
 		{"interactive, 500, try 1", i, 500, "", 1, 1 * s, true},

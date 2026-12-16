@@ -84,6 +84,7 @@ type Server struct {
 	marker      string
 	throttle    int
 	retryAfter  string
+	cut         int
 	unavailable int
 	forbidden   []string
 	loop        bool
@@ -181,6 +182,10 @@ func (f *Server) ThrottleFor(n int, retryAfter string) {
 	f.throttle, f.retryAfter = n, retryAfter
 	f.mu.Unlock()
 }
+
+// Cut closes the connection, with no answer, of the next n Graph requests
+// (the token endpoint keeps answering): a Graph that cannot be reached.
+func (f *Server) Cut(n int) { f.mu.Lock(); f.cut = n; f.mu.Unlock() }
 
 // Unavailable answers 503 to the next n Graph requests (-1: always).
 func (f *Server) Unavailable(n int) { f.mu.Lock(); f.unavailable = n; f.mu.Unlock() }
@@ -349,6 +354,13 @@ func (f *Server) fault(w http.ResponseWriter, path string) bool {
 			graphError(w, http.StatusForbidden, "Authorization_RequestDenied", "Insufficient privileges to complete the operation.")
 			return true
 		}
+	}
+	if f.cut > 0 {
+		f.cut--
+		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+		return true
 	}
 	if f.throttle > 0 {
 		f.throttle--
