@@ -86,11 +86,12 @@ func (r *Keyring) describe() string {
 	return "filecrypt.Keyring{ids: [" + strings.Join(ids, " ") + "], current: " + r.current + "}"
 }
 
-// String, GoString, Format and LogValue never show a key (R2).
-func (r *Keyring) String() string             { return r.describe() }
-func (r *Keyring) GoString() string           { return r.describe() }
-func (r *Keyring) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(r.describe())) }
-func (r *Keyring) LogValue() slog.Value       { return slog.StringValue(r.describe()) }
+// String, GoString, Format and LogValue never show a key (R2). Value
+// receivers: a Keyring copied by value is covered too.
+func (r Keyring) String() string             { return r.describe() }
+func (r Keyring) GoString() string           { return r.describe() }
+func (r Keyring) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(r.describe())) }
+func (r Keyring) LogValue() slog.Value       { return slog.StringValue(r.describe()) }
 
 // Identity unwraps the "orrby-files" stanza of an object with the ring's
 // keys: for age.Decrypt, age.DecryptReaderAt and age.DecryptHeader.

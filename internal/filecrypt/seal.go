@@ -34,13 +34,14 @@ func NewSealer(ring *Keyring) (*Sealer, error) {
 	return &Sealer{ring: ring, id: id, key: k, rand: rand.Reader}, nil
 }
 
-func (s *Sealer) describe() string { return "filecrypt.Sealer{id: " + s.id + "}" }
+func (s Sealer) describe() string { return "filecrypt.Sealer{id: " + s.id + "}" }
 
-// String, GoString, Format and LogValue never show a key (R2).
-func (s *Sealer) String() string             { return s.describe() }
-func (s *Sealer) GoString() string           { return s.describe() }
-func (s *Sealer) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(s.describe())) }
-func (s *Sealer) LogValue() slog.Value       { return slog.StringValue(s.describe()) }
+// String, GoString, Format and LogValue never show a key (R2), by value
+// or by pointer.
+func (s Sealer) String() string             { return s.describe() }
+func (s Sealer) GoString() string           { return s.describe() }
+func (s Sealer) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(s.describe())) }
+func (s Sealer) LogValue() slog.Value       { return slog.StringValue(s.describe()) }
 
 // object is what one new object needs: its header and payload nonce, and
 // the payload cipher.

@@ -48,7 +48,7 @@ func TestClassify(t *testing.T) {
 		}
 		return b
 	}
-	x25519, err := age.GenerateX25519Identity()
+	x25519, err := age.GenerateX25519Identity() //nolint:staticcheck // a person's X25519 file, as people still make them
 	if err != nil {
 		t.Fatal(err)
 	}
