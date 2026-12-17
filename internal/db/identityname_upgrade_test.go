@@ -29,7 +29,7 @@ func TestIdentityNameUpgradeFrom34(t *testing.T) {
 	before, cols := tableDump(t, d, nil)
 	objects := schemaObjects(t, d)
 
-	if v, err := migrate(ctx, d, embedded(), t.TempDir(), time.Now, nil); err != nil || v != 43 {
+	if v, err := migrate(ctx, d, embedded(), t.TempDir(), time.Now, nil); err != nil || v != 44 {
 		t.Fatalf("migration from 34: schema %d, %v", v, err)
 	}
 	after, _ := tableDump(t, d, cols)
