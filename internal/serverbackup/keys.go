@@ -50,6 +50,9 @@ var notBackedUp = map[string]string{
 	"node_history.object_key":         "a version is readable only while history_blobs or nodes names its object",
 	"pending_blob_deletes.object_key": "objects waiting to be deleted",
 	"upload_intents.object_key":       "uploads in progress, not in the backup",
+	"files_crypt_problems.object_key": "a problem of the encryption pass names an object another table names; the archive holds its plain bytes",
+	"files_crypt_keys.object_key":     "the encryption pass's ledger of the keys it handled; each object is named by another table",
+	"files_crypt_inflight.object_key": "the versions a pass is promoting; each object is named by another table",
 	// A storage move only follows keys that the tables above already name
 	// (the copies on the target, then the old storage's after the switch),
 	// or that are missing or damaged at the source.
