@@ -524,13 +524,24 @@ func fileExists(path string) bool {
 // logged, not fatal: the encrypted files answer 503 until an admin repairs
 // it, and the others stay reachable.
 func loadCrypt(ctx context.Context, database *sql.DB, vault storage.SecretsReader, logger *slog.Logger) (*storage.Crypt, error) {
+	return loadCryptWith(ctx, database, vault, logger, (*storage.Crypt).Load)
+}
+
+// loadCryptWith is loadCrypt with the second read of files_crypt (load,
+// storage.Crypt.Load in production) given: a test makes only that read
+// fail. When it fails after the first read said a state other than the
+// one Crypt holds (off), the boot stops: Orrby would otherwise serve the
+// encrypted bytes as plain ones.
+func loadCryptWith(ctx context.Context, database *sql.DB, vault storage.SecretsReader, logger *slog.Logger,
+	load func(*storage.Crypt, context.Context, *store.Queries, storage.SecretsReader) error,
+) (*storage.Crypt, error) {
 	q := store.New(database)
 	row, err := q.GetFilesCrypt(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read the encryption of the files: %w", err)
 	}
 	c := storage.NewCrypt()
-	if err := c.Load(ctx, q, vault); err != nil {
+	if err := load(c, ctx, q, vault); err != nil {
 		if string(c.State()) != row.State {
 			return nil, err
 		}

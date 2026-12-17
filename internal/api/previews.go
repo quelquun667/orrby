@@ -610,7 +610,7 @@ func (s *Server) makePreview(ctx context.Context, n store.Node) (previewResult, 
 		}
 		obj, err = ms.Open(ctx, nodeRef(n))
 	case n.ObjectKey.Valid:
-		obj, err = s.storage.Open(ctx, n.ObjectKey.String)
+		obj, err = s.openReopening(ctx, n.ObjectKey.String)
 	default:
 		return previewResult{mime: n.Mime, state: preview.StateNone}, nil
 	}
@@ -760,4 +760,89 @@ func (s *Server) commitPreview(ctx context.Context, job store.PreviewJob, n stor
 	s.previews.setStoring(keys, false)
 	s.deleteQueuedBlobs(ctx, old)
 	return nil
+}
+
+// openReopening opens an object of the managed storage for a long read
+// (previews, archive listings): when the encryption pass replaces it under
+// the read (storage.ErrObjectChanged, V3), it is opened again once and the
+// read goes on where it was. The pass changes the stored form, never the
+// plain bytes, so the same position holds the same bytes.
+func (s *Server) openReopening(ctx context.Context, key string) (storage.Object, error) {
+	st := s.storage
+	o := &reopeningObject{ctx: ctx, open: func(ctx context.Context) (storage.Object, error) { return st.Open(ctx, key) }}
+	obj, err := o.open(ctx)
+	if errors.Is(err, storage.ErrObjectChanged) {
+		o.reopened = true
+		obj, err = o.open(ctx)
+	}
+	if err != nil {
+		return nil, err
+	}
+	o.Object = obj
+	return o, nil
+}
+
+// reopeningObject is an object opened again, once, on ErrObjectChanged.
+// A second change, or an object of another size, is the error.
+type reopeningObject struct {
+	storage.Object
+	ctx      context.Context
+	open     func(context.Context) (storage.Object, error)
+	pos      int64
+	reopened bool
+}
+
+// reopen replaces the object after err, at the same position; err itself
+// when it is not a change or the one reopen is spent.
+func (o *reopeningObject) reopen(err error) error {
+	if o.reopened || !errors.Is(err, storage.ErrObjectChanged) {
+		return err
+	}
+	o.reopened = true
+	obj, oerr := o.open(o.ctx)
+	if oerr != nil {
+		return errors.Join(err, oerr)
+	}
+	if obj.Info().Size != o.Object.Info().Size {
+		_ = obj.Close()
+		return err
+	}
+	if _, serr := obj.Seek(o.pos, io.SeekStart); serr != nil {
+		_ = obj.Close()
+		return errors.Join(err, serr)
+	}
+	_ = o.Close()
+	o.Object = obj
+	return nil
+}
+
+func (o *reopeningObject) Read(p []byte) (int, error) {
+	n, err := o.Object.Read(p)
+	o.pos += int64(n)
+	if err == nil || errors.Is(err, io.EOF) {
+		return n, err
+	}
+	if rerr := o.reopen(err); rerr != nil {
+		return n, rerr
+	}
+	if n > 0 {
+		return n, nil
+	}
+	n, err = o.Object.Read(p)
+	o.pos += int64(n)
+	return n, err
+}
+
+func (o *reopeningObject) Seek(offset int64, whence int) (int64, error) {
+	pos, err := o.Object.Seek(offset, whence)
+	if err != nil {
+		if rerr := o.reopen(err); rerr != nil {
+			return pos, rerr
+		}
+		pos, err = o.Object.Seek(offset, whence)
+	}
+	if err == nil {
+		o.pos = pos
+	}
+	return pos, err
 }

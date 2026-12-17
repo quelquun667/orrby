@@ -27,6 +27,7 @@ import (
 
 	"github.com/quelquun667/orrby/internal/audit"
 	"github.com/quelquun667/orrby/internal/db/store"
+	"github.com/quelquun667/orrby/internal/filecrypt"
 	"github.com/quelquun667/orrby/internal/secrets"
 	"github.com/quelquun667/orrby/internal/serverbackup"
 	"github.com/quelquun667/orrby/internal/storage"
@@ -588,6 +589,10 @@ func (s *Server) offsiteFolder() (entries []serverbackup.ArchiveEntry, sizes map
 // offsiteSend sends one archive of the folder, opened just now, as it is:
 // false without error when the rotation removed it meanwhile. open: its
 // header says it has no passphrase.
+// errOffsiteOpenEncrypted: an archive without a passphrase, refused while
+// the files are encrypted.
+var errOffsiteOpenEncrypted = errors.New("off-site copy: a backup without a passphrase is not sent while the files are encrypted")
+
 func (s *Server) offsiteSend(ctx context.Context, job *offsiteJob, bucket offsiteBucket, name string) (sent, open bool, err error) {
 	f, info, err := openArchiveFile(filepath.Join(s.backupDir, name))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -599,6 +604,11 @@ func (s *Server) offsiteSend(ctx context.Context, job *offsiteJob, bucket offsit
 	defer func() { _ = f.Close() }()
 	prot, perr := serverbackup.Protection(f)
 	open = perr == nil && prot == serverbackup.ProtectionNone
+	if open && s.factory.Crypt().State() != filecrypt.StateOff {
+		// An archive without a passphrase holds the files in the clear: it
+		// is not sent while they are encrypted in the bucket (A-F-e).
+		return false, true, errOffsiteOpenEncrypted
+	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return false, false, err
 	}
