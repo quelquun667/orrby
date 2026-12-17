@@ -326,6 +326,8 @@ type fakeHost struct {
 
 	mu     sync.Mutex
 	events []audit.Event
+	// logw gets the engine's logs (nil: dropped).
+	logw io.Writer
 }
 
 func (h *fakeHost) Queries() *store.Queries { return h.q }
@@ -348,7 +350,12 @@ func (h *fakeHost) Audit(_ context.Context, ev audit.Event) {
 	defer h.mu.Unlock()
 	h.events = append(h.events, ev)
 }
-func (h *fakeHost) Logger() *slog.Logger  { return slog.New(slog.DiscardHandler) }
+func (h *fakeHost) Logger() *slog.Logger {
+	if h.logw != nil {
+		return slog.New(slog.NewTextHandler(h.logw, nil))
+	}
+	return slog.New(slog.DiscardHandler)
+}
 func (h *fakeHost) Vault() *secrets.Store { return h.vault }
 func (h *fakeHost) HeavySlot(ctx context.Context) (func(), error) {
 	select {
