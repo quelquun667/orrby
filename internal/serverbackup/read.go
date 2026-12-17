@@ -17,6 +17,7 @@ import (
 	"github.com/quelquun667/orrby/internal/addons/all"
 	"github.com/quelquun667/orrby/internal/agecrypt"
 	"github.com/quelquun667/orrby/internal/db"
+	"github.com/quelquun667/orrby/internal/filecrypt"
 	"github.com/quelquun667/orrby/internal/storage"
 )
 
@@ -540,18 +541,19 @@ func (a *archive) restoreDatabase(ctx context.Context, path string, p *Progress,
 	return nil
 }
 
-// restoreObject writes one object to st, unless it is there with that size.
+// restoreObject writes one object to st, unless KeepOnRestore keeps the
+// one there.
 func (a *archive) restoreObject(ctx context.Context, st storage.Storage, key string, size int64, p *Progress) error {
-	info, err := st.Stat(ctx, key)
+	keep, err := KeepOnRestore(ctx, st, key, size)
 	switch {
-	case err == nil && info.Size == size:
-		p.BytesDone += size
-		return nil // read past by the next entry
-	case err != nil && !errors.Is(err, storage.ErrNotFound):
+	case err != nil:
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		return fmt.Errorf("%w: %w", ErrStorage, err)
+	case keep:
+		p.BytesDone += size
+		return nil // read past by the next entry
 	}
 	n, err := st.Put(ctx, key, progressReader{ctx: ctx, r: io.LimitReader(a.tr, size), p: p, progress: func(Progress) {}})
 	switch {
@@ -615,4 +617,74 @@ func addonMigrations() []db.MigrationSet {
 		}
 	}
 	return out
+}
+
+// ObjectKeeper is a storage that has the last word on keeping an object a
+// restore finds there with the archive's plain size: the encrypted bucket
+// of a restored server keeps only an object sealed under the restored
+// keyring (A-B1, internal/api/files_crypt_restore.go).
+type ObjectKeeper interface {
+	KeepObject(ctx context.Context, key string) (bool, error)
+}
+
+// KeepOnRestore says whether the object st holds under key may stay
+// instead of the archive's size bytes: it is there, its plain size is
+// size, and an ObjectKeeper agrees. An object the encryption cannot read
+// (damaged, another key, a locked key, a size no encrypted object has) is
+// written again from the archive, which holds the plain bytes: never an
+// error that stops the restore (A-B1).
+func KeepOnRestore(ctx context.Context, st storage.Storage, key string, size int64) (bool, error) {
+	info, err := st.Stat(ctx, key)
+	switch {
+	case errors.Is(err, storage.ErrNotFound) || unreadable(err):
+		return false, nil
+	case err != nil:
+		return false, err
+	case info.Size != size:
+		return false, nil
+	}
+	if k, ok := st.(ObjectKeeper); ok {
+		return k.KeepObject(ctx, key)
+	}
+	return true, nil
+}
+
+// unreadable reports an error of the encryption on an object, or one
+// replaced under the read: the object is written again.
+func unreadable(err error) bool {
+	for _, e := range []error{filecrypt.ErrDamaged, filecrypt.ErrUnknownKey, filecrypt.ErrKeyLocked,
+		filecrypt.ErrNotOurs, filecrypt.ErrImpossibleSize, storage.ErrObjectChanged} {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
+}
+
+// The lines a check or a restore says about the files' encryption (V5).
+const (
+	FilesLineNone            = ""
+	FilesLineClearBefore     = "Files will be stored in the clear: this backup was made before the files were encrypted."
+	FilesLineEncryptedAfter  = "Files will be encrypted in the bucket after the restore."
+	FilesLineClearOnThisDisk = "Files will be stored in the clear on this server's disk."
+)
+
+// FilesLine is the line about the files' encryption for a backup whose
+// manifest is m, restored to a local disk (toLocal) or to a bucket, on a
+// server whose files are in state current ("" when unknown, as for orrby
+// backup check of a file alone).
+func FilesLine(m Manifest, toLocal bool, current filecrypt.State) string {
+	archived := filecrypt.State(m.FilesCrypt)
+	if archived == "" {
+		archived = filecrypt.StateOff
+	}
+	switch {
+	case archived != filecrypt.StateOff && toLocal:
+		return FilesLineClearOnThisDisk
+	case archived != filecrypt.StateOff:
+		return FilesLineEncryptedAfter
+	case !toLocal && current != "" && current != filecrypt.StateOff:
+		return FilesLineClearBefore
+	}
+	return FilesLineNone
 }

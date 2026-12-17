@@ -108,6 +108,10 @@ type Manifest struct {
 	// BaseURL is the address of Orrby saved in the copy of the database
 	// (setting base_url), "" without one.
 	BaseURL string `json:"base_url"`
+	// FilesCrypt is the state of the files' encryption in the copy of the
+	// database (files_crypt.state). "" in a manifest of Orrby 1.11.1 or
+	// older: off. The archive always holds the files' plain bytes.
+	FilesCrypt string `json:"files_crypt,omitempty"`
 }
 
 // End is the archive's last entry, end.json.

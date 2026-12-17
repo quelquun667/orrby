@@ -19,6 +19,7 @@ import (
 
 	"github.com/quelquun667/orrby/internal/agecrypt"
 	"github.com/quelquun667/orrby/internal/db"
+	"github.com/quelquun667/orrby/internal/filecrypt"
 	"github.com/quelquun667/orrby/internal/storage"
 )
 
@@ -172,6 +173,13 @@ func manifestOf(ctx context.Context, conn *sql.DB, path string) (Manifest, error
 	}
 	if m.BaseURL, err = setting(baseURLSetting); err != nil {
 		return Manifest{}, fmt.Errorf("read the address: %w", err)
+	}
+	var crypt string
+	if err := conn.QueryRowContext(ctx, `SELECT state FROM files_crypt WHERE id = 1`).Scan(&crypt); err != nil {
+		return Manifest{}, fmt.Errorf("read the encryption of the files: %w", err)
+	}
+	if crypt != string(filecrypt.StateOff) {
+		m.FilesCrypt = crypt // off is left out, as in the manifests of 1.11.1
 	}
 	kind, err := setting(storage.SettingKind)
 	if err != nil {
