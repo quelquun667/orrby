@@ -294,11 +294,17 @@ func (s *Server) makeFilesKey(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 	n, err := s.q.SetFilesCryptKey(ctx, store.SetFilesCryptKeyParams{KeyID: id, Now: s.now().Unix()})
-	if err != nil {
-		return nil, err
+	if err == nil && n != 1 {
+		err = filecrypt.RefuseFilesCryptRunning
 	}
-	if n != 1 {
-		return nil, filecrypt.RefuseFilesCryptRunning
+	if err != nil {
+		// No key_id names it: the key just put goes (C5 of the 1.12.0
+		// review), even when ctx is done. Its id is new (32 random bytes),
+		// so no key in use is ever erased here.
+		if derr := s.secrets.Delete(context.WithoutCancel(ctx), filesKeySecret(id)); derr != nil {
+			s.logger.WarnContext(ctx, "files key: remove the key no key_id names", "keyId", id, "error", derr.Error())
+		}
+		return nil, err
 	}
 	ring, err := filecrypt.NewKeyring(map[string][]byte{id: key})
 	if err != nil {
