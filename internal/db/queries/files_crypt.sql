@@ -47,6 +47,14 @@ UPDATE files_crypt SET state = sqlc.arg(to), updated_at = sqlc.arg(now), finishe
     key_id = CASE WHEN sqlc.arg(to) = 'off' THEN '' ELSE key_id END
 WHERE id = 1 AND state = sqlc.arg(from) AND pass_id = sqlc.arg(pass_id);
 
+-- name: FinishFilesCryptPassUnpaused :execrows
+-- The engine's end of a pass: as FinishFilesCryptPass, but a pause written
+-- since the engine read the row is kept (the row stays in its pass).
+UPDATE files_crypt SET state = sqlc.arg(to), updated_at = sqlc.arg(now), finished_at = sqlc.arg(now),
+    paused = 0, pause_reason = '',
+    key_id = CASE WHEN sqlc.arg(to) = 'off' THEN '' ELSE key_id END
+WHERE id = 1 AND state = sqlc.arg(from) AND pass_id = sqlc.arg(pass_id) AND paused = 0;
+
 -- name: InsertFilesCryptKey :exec
 INSERT INTO files_crypt_keys (pass_id, object_key, size) VALUES (?, ?, ?)
 ON CONFLICT (pass_id, object_key) DO UPDATE SET size = excluded.size;
@@ -111,8 +119,11 @@ SELECT pass_id, object_key, old_version, temp_version FROM files_crypt_inflight 
 DELETE FROM files_crypt_inflight WHERE pass_id = ? AND object_key = ?;
 
 -- name: FilesCryptKeyAnnounced :one
--- An announced key whose object is not there yet is not missing.
-SELECT EXISTS (SELECT 1 FROM upload_intents WHERE object_key = ?) AS announced;
+-- An announced key whose object is not there yet is not missing: an upload
+-- intent, or a pending delete (a preview queued before its Put, or an
+-- object deleted whose row is not gone yet; V4 point 4).
+SELECT EXISTS (SELECT 1 FROM upload_intents i WHERE i.object_key = sqlc.arg(key)
+    UNION ALL SELECT 1 FROM pending_blob_deletes d WHERE d.object_key = sqlc.arg(key)) AS announced;
 
 -- name: ListFilesCryptMissingProblems :many
 -- The last round under the freeze takes them again.

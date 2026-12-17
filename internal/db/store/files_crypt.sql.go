@@ -133,12 +133,15 @@ func (q *Queries) DeleteFilesCryptProblemsOfKinds(ctx context.Context, passID in
 }
 
 const filesCryptKeyAnnounced = `-- name: FilesCryptKeyAnnounced :one
-SELECT EXISTS (SELECT 1 FROM upload_intents WHERE object_key = ?) AS announced
+SELECT EXISTS (SELECT 1 FROM upload_intents i WHERE i.object_key = ?1
+    UNION ALL SELECT 1 FROM pending_blob_deletes d WHERE d.object_key = ?1) AS announced
 `
 
-// An announced key whose object is not there yet is not missing.
-func (q *Queries) FilesCryptKeyAnnounced(ctx context.Context, objectKey string) (bool, error) {
-	row := q.db.QueryRowContext(ctx, filesCryptKeyAnnounced, objectKey)
+// An announced key whose object is not there yet is not missing: an upload
+// intent, or a pending delete (a preview queued before its Put, or an
+// object deleted whose row is not gone yet; V4 point 4).
+func (q *Queries) FilesCryptKeyAnnounced(ctx context.Context, key string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, filesCryptKeyAnnounced, key)
 	var announced bool
 	err := row.Scan(&announced)
 	return announced, err
@@ -446,6 +449,35 @@ type FinishFilesCryptPassParams struct {
 // key is forgotten in the same statement.
 func (q *Queries) FinishFilesCryptPass(ctx context.Context, arg FinishFilesCryptPassParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, finishFilesCryptPass,
+		arg.To,
+		arg.Now,
+		arg.From,
+		arg.PassID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const finishFilesCryptPassUnpaused = `-- name: FinishFilesCryptPassUnpaused :execrows
+UPDATE files_crypt SET state = ?1, updated_at = ?2, finished_at = ?2,
+    paused = 0, pause_reason = '',
+    key_id = CASE WHEN ?1 = 'off' THEN '' ELSE key_id END
+WHERE id = 1 AND state = ?3 AND pass_id = ?4 AND paused = 0
+`
+
+type FinishFilesCryptPassUnpausedParams struct {
+	To     string
+	Now    int64
+	From   string
+	PassID int64
+}
+
+// The engine's end of a pass: as FinishFilesCryptPass, but a pause written
+// since the engine read the row is kept (the row stays in its pass).
+func (q *Queries) FinishFilesCryptPassUnpaused(ctx context.Context, arg FinishFilesCryptPassUnpausedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, finishFilesCryptPassUnpaused,
 		arg.To,
 		arg.Now,
 		arg.From,

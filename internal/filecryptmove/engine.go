@@ -60,11 +60,17 @@ type Engine struct {
 	mu       sync.Mutex
 	cancel   context.CancelFunc // the running round's
 	approved map[int64]int64    // pass id -> problems approved (in memory: asked again after a restart)
+	// The bucket's guards of the pass guardsPass (guardsOf).
+	guards     storage.BucketGuards
+	guardsPass int64
+	guardsSet  bool
 
-	clean      atomic.Bool // the cleanup of temporaries is due
-	bootFreeze atomic.Bool // the boot's freeze is due
-	bucket     *bucket
-	sleep      func(ctx context.Context, d time.Duration) error
+	clean atomic.Bool // the cleanup of temporaries is due
+	// pauseFailed: an auto-pause set stop but did not pause the row (S1).
+	pauseFailed atomic.Bool
+	bootFreeze  atomic.Bool // the boot's freeze is due
+	bucket      *bucket
+	sleep       func(ctx context.Context, d time.Duration) error
 
 	// For the tests: at is called at each step of an object (key) and of
 	// the end (key ""); true stops the object there, as a crash would.
@@ -177,6 +183,17 @@ func (e *Engine) step(ctx context.Context) time.Duration {
 	if !inPass(st) {
 		return 0
 	}
+	if row.Paused == 0 && e.stop.Load() && e.pauseFailed.Load() && !e.objs.busy() && e.actMu.TryLock() {
+		// stop without a paused row after an auto-pause whose read or
+		// write failed (S1). No action runs (actMu) and no object is in
+		// progress (none still inside autoPause): the loop goes on, and
+		// pauses again if the reason still holds.
+		if cur, err := e.h.Queries().GetFilesCrypt(ctx); err == nil && cur.Paused == 0 && cur.PassID == row.PassID {
+			e.pauseFailed.Store(false)
+			e.stop.Store(false)
+		}
+		e.actMu.Unlock()
+	}
 	ring := e.h.Crypt().Ring()
 	if row.Paused != 0 {
 		if filecrypt.PauseReason(row.PauseReason) != filecrypt.PauseKeyLocked || !ringHas(ring, row.KeyID) {
@@ -235,6 +252,7 @@ func ringHas(ring *filecrypt.Keyring, id string) bool {
 // autoPause pauses the pass on its own (service_down, key_locked,
 // problems); no new object starts.
 func (e *Engine) autoPause(ctx context.Context, reason filecrypt.PauseReason) {
+	e.pauseFailed.Store(true) // until the row is paused
 	e.stop.Store(true)
 	row, err := e.h.Queries().GetFilesCrypt(ctx)
 	if err != nil {
@@ -246,6 +264,7 @@ func (e *Engine) autoPause(ctx context.Context, reason filecrypt.PauseReason) {
 	if n, err := e.h.Queries().PauseFilesCrypt(ctx, string(reason)); err != nil || n != 1 {
 		return
 	}
+	e.pauseFailed.Store(false)
 	e.log().Warn("files encryption: the pass paused", "reason", string(reason))
 	e.audit(ctx, audit.StorageFilesCryptPaused, map[string]any{"direction": direction(filecrypt.State(row.State)), "reason": string(reason)})
 }
@@ -274,6 +293,13 @@ func (o *objects) add() {
 		o.idle = make(chan struct{})
 	}
 	o.n++
+}
+
+// busy: an object is in progress.
+func (o *objects) busy() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.n > 0
 }
 
 func (o *objects) done() {
@@ -489,6 +515,7 @@ func (e *Engine) Resume(ctx context.Context) error {
 
 // restartPass lets the loop run the pass again, after the cleanup.
 func (e *Engine) restartPass() {
+	e.forgetGuards()
 	e.stop.Store(false)
 	e.clean.Store(true)
 	e.poke()
@@ -565,7 +592,8 @@ func (e *Engine) unapproved(ctx context.Context, q *store.Queries, passID int64)
 
 // Approve accepts the problems of a decrypting pass paused on problems
 // (damaged, unknown_key, foreign_header): problems is the count the
-// administrator saw (ErrProblemsChanged when it changed). The approval is
+// administrator saw, every kind included as GET .../encryption shows it
+// (ErrProblemsChanged when it changed). The approval is
 // kept in memory: after a restart the end asks for it again.
 func (e *Engine) Approve(ctx context.Context, problems int64) error {
 	e.actMu.Lock()
@@ -582,7 +610,9 @@ func (e *Engine) Approve(ctx context.Context, problems int64) error {
 	if err != nil {
 		return err
 	}
-	if all != problems {
+	// The screen shows the row's count, every kind included (a missing key
+	// too): the administrator approves what it saw, all only is kept.
+	if row.ProblemsCount != problems {
 		return ErrProblemsChanged
 	}
 	if err := e.waitObjects(ctx); err != nil {

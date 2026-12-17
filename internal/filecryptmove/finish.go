@@ -22,13 +22,39 @@ func (e *Engine) cleanup(ctx context.Context, raw storage.RawObjects, row store.
 	if err := e.cleanInflight(ctx, raw); err != nil {
 		return err
 	}
-	temps, err := raw.ListTemps(ctx)
+	guards := e.guardsOf(ctx, raw, row.PassID)
+	temps, err := listTemps(ctx, raw, guards)
 	if err != nil {
 		return err
 	}
+	// A version refused is logged and counted kept, never fatal (R3): the
+	// temporary itself (no version) must go, or the cleanup fails.
+	var kept int64
+	refused := map[string]bool{}
 	for _, t := range temps {
-		if err := raw.DeleteTemp(ctx, t.Key, t.VersionID); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		err := raw.DeleteTemp(ctx, t.Key, t.VersionID)
+		switch {
+		case err == nil, errors.Is(err, storage.ErrNotFound):
+		case t.VersionID == "":
 			return err
+		default:
+			e.log().Warn("files encryption: a version of a temporary is kept", "key", t.Key, "version", t.VersionID, "err", err)
+			kept++
+			refused[t.Key] = true
+		}
+	}
+	for k := range refused {
+		if err := raw.DeleteTemp(ctx, k, ""); err != nil && !errors.Is(err, storage.ErrNotFound) {
+			return err
+		}
+	}
+	if kept > 0 {
+		// Read again: cleanInflight above wrote the progress.
+		cur, err := e.h.Queries().GetFilesCrypt(ctx)
+		if err == nil && inPass(filecrypt.State(cur.State)) {
+			pr := e.progressOf(cur)
+			pr.add(ctx, 0, 0, 0, kept)
+			pr.flush(ctx, true)
 		}
 	}
 	if err := raw.AbortTemps(ctx); err != nil {
@@ -48,6 +74,36 @@ func (e *Engine) cleanup(ctx context.Context, raw storage.RawObjects, row store.
 			return nil
 		}
 	}
+}
+
+// currentTemps lists the temporaries a key reads now, with no version
+// (storage.s3Raw).
+type currentTemps interface {
+	ListCurrentTemps(ctx context.Context) ([]storage.TempObject, error)
+}
+
+// listTemps: every version of the temporaries when the guards let a version
+// go; else only the current ones, with no version (each delete leaves a
+// marker, and the versions kept are not tried again at every cleanup).
+func listTemps(ctx context.Context, raw storage.RawObjects, guards storage.BucketGuards) ([]storage.TempObject, error) {
+	if versionsGo(guards) {
+		return raw.ListTemps(ctx)
+	}
+	if c, ok := raw.(currentTemps); ok {
+		return c.ListCurrentTemps(ctx)
+	}
+	all, err := raw.ListTemps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	seen, out := map[string]bool{}, all[:0]
+	for _, t := range all {
+		if !seen[t.Key] {
+			seen[t.Key] = true
+			out = append(out, storage.TempObject{Key: t.Key})
+		}
+	}
+	return out, nil
 }
 
 // cleanInflight finishes the lines of files_crypt_inflight (B-B12): the
@@ -72,7 +128,7 @@ func (e *Engine) cleanInflight(ctx context.Context, raw storage.RawObjects) erro
 		return err
 	}
 	pr := e.progressOf(row)
-	guards := raw.BucketGuards(ctx)
+	guards := e.guardsOf(ctx, raw, row.PassID)
 	for _, l := range lines {
 		old := l.OldVersion
 		obj, err := raw.GetRaw(ctx, l.ObjectKey)
@@ -114,6 +170,9 @@ func (e *Engine) finish(ctx context.Context, raw storage.RawObjects, row store.F
 		return 0
 	}
 	if err := e.cleanInflight(ctx, raw); err != nil {
+		if ctx.Err() == nil {
+			e.log().Warn("files encryption: finish the promotions before the end", "err", err)
+		}
 		return e.t.FinishFreezeRetry
 	}
 	e.finishFreezes.Add(1)
@@ -165,9 +224,12 @@ func (e *Engine) finish(ctx context.Context, raw storage.RawObjects, row store.F
 		e.autoPause(ctx, filecrypt.PauseProblems)
 		return 0
 	}
-	n, err := q.FinishFilesCryptPass(ctx, store.FinishFilesCryptPassParams{To: string(next.State), Now: e.now(), From: cur.State, PassID: cur.PassID})
-	if err != nil || n != 1 {
+	n, err := q.FinishFilesCryptPassUnpaused(ctx, store.FinishFilesCryptPassUnpausedParams{To: string(next.State), Now: e.now(), From: cur.State, PassID: cur.PassID})
+	if err != nil {
 		return e.t.FinishFreezeRetry
+	}
+	if n != 1 {
+		return 0 // a pause (or another action) came first: it is kept
 	}
 	e.h.Crypt().SetState(next.State)
 	if next.State == filecrypt.StateOn {
@@ -181,7 +243,8 @@ func (e *Engine) finish(ctx context.Context, raw storage.RawObjects, row store.F
 // lastTour is the last tour of the inventory, under the freeze: a key not
 // handled yet with an object reopens; a key without its object is noted
 // missing unless gone or only announced; a missing key whose object is
-// there now leaves the problems and reopens.
+// there now leaves the problems and reopens; a missing key still absent but
+// gone or only announced now leaves the problems.
 func (e *Engine) lastTour(ctx context.Context, raw storage.RawObjects, row store.FilesCrypt) (bool, error) {
 	q := e.h.Queries()
 	for _, list := range e.lists() {
@@ -222,17 +285,24 @@ func (e *Engine) lastTour(ctx context.Context, raw storage.RawObjects, row store
 		}
 		for _, k := range keys {
 			after = k
-			if e.gone(ctx, k) {
-				continue
-			}
 			obj, err := raw.GetRaw(ctx, k)
-			if errors.Is(err, storage.ErrNotFound) {
-				continue
-			}
-			if err != nil {
+			switch {
+			case err == nil:
+				_ = obj.Body.Close()
+				reopen = true // the object is back: the round handles it
+			case !errors.Is(err, storage.ErrNotFound):
 				return false, err
+			default:
+				// Still absent: the problem stays unless the key is gone
+				// or only announced now (B-B1, as absent decides).
+				still, err := e.stillMissing(ctx, k)
+				if err != nil {
+					return false, err
+				}
+				if still {
+					continue
+				}
 			}
-			_ = obj.Body.Close()
 			err = e.h.InTx(ctx, func(q *store.Queries) error {
 				n, err := q.DeleteFilesCryptProblem(ctx, store.DeleteFilesCryptProblemParams{PassID: row.PassID, ObjectKey: k})
 				if err != nil || n != 1 {
@@ -243,7 +313,6 @@ func (e *Engine) lastTour(ctx context.Context, raw storage.RawObjects, row store
 			if err != nil {
 				return false, err
 			}
-			reopen = true
 		}
 		if int64(len(keys)) < e.t.PassLot {
 			return reopen, nil
