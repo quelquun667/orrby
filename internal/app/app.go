@@ -187,7 +187,11 @@ func Run(ctx context.Context, o Options) (err error) {
 	// contacted here: a service that is down shows in the checkup.
 	// Every storage is built by one factory, which shares the encryption of
 	// the files with every S3 of the managed storage.
-	factory := storage.NewFactory(storage.NewCrypt())
+	crypt, err := loadCrypt(ctx, database, vault, logger)
+	if err != nil {
+		return err
+	}
+	factory := storage.NewFactory(crypt)
 	chosen, status, err := factory.Select(ctx, store.New(database), vault, filepath.Join(cfg.DataDir, "files"))
 	if err != nil {
 		return err
@@ -512,4 +516,26 @@ func memoryLimit(logger *slog.Logger, heavyJobs int) int64 {
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+// loadCrypt reads the encryption of the files before the storage is built.
+// Its state must be known: an S3 that missed state on would serve sealed
+// bytes as if they were the file. A files key that cannot be read is
+// logged, not fatal: the encrypted files answer 503 until an admin repairs
+// it, and the others stay reachable.
+func loadCrypt(ctx context.Context, database *sql.DB, vault storage.SecretsReader, logger *slog.Logger) (*storage.Crypt, error) {
+	q := store.New(database)
+	row, err := q.GetFilesCrypt(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the encryption of the files: %w", err)
+	}
+	c := storage.NewCrypt()
+	if err := c.Load(ctx, q, vault); err != nil {
+		if string(c.State()) != row.State {
+			return nil, err
+		}
+		logger.Error("the files key cannot be read: encrypted files answer 503 until it is repaired",
+			"state", row.State, "err", err)
+	}
+	return c, nil
 }
