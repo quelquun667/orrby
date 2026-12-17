@@ -29,6 +29,11 @@
 //	                   which lists its prefix): problem list_denied
 //	s3.keys            only when S3 is the storage and its keys cannot be read:
 //	                   problem vault_locked | problem keys_missing | problem misconfigured
+//	s3.encryption      only when S3 is the storage and Input.FilesCrypt is set:
+//	                   ok (on, encrypting) | ok off | ok decrypting | warning pending |
+//	                   warning key_not_downloaded | warning problems (params: count) |
+//	                   warning paused (params: pauseReason); see FilesCryptFindings
+//	s3.versions        the same, and only when Input.Guards is set: ok | warning kept
 //	secrets.key        ok saved (no secret stored yet: reminder) | warning backup
 //	                   (secrets stored: losing secret.key loses them) |
 //	                   problem locked, params: path, reason (secrets.LockReason), count
@@ -185,6 +190,12 @@ type Input struct {
 	SecretCount int
 	// Mounts are the mounted spaces (setup: the ones being created).
 	Mounts []MountInput
+	// FilesCrypt is the encryption of the files (nil: not looked at, as in
+	// the wizard before the server is set up).
+	FilesCrypt *FilesCrypt
+	// Guards are the S3 bucket's versioning, object lock and replication
+	// (nil: not read, as in the overview, which stays off the network).
+	Guards *storage.BucketGuards
 }
 
 // Checker runs the checkup. Its functions are replaced in tests; the zero
@@ -226,6 +237,7 @@ func (c Checker) Run(ctx context.Context, in Input) Report {
 	out = append(out, c.checkDisk(in)...)
 	out = append(out, checkDataDir(in)...)
 	out = append(out, c.checkS3(ctx, in)...)
+	out = append(out, checkFilesCrypt(in)...)
 	out = append(out, checkSecretKey(in))
 	out = append(out, c.checkCertificate(ctx, in, c.Now()))
 	out = append(out, checkProxy(in))

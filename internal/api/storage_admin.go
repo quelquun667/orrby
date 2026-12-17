@@ -61,6 +61,7 @@ import (
 	"github.com/quelquun667/orrby/internal/auth"
 	"github.com/quelquun667/orrby/internal/db"
 	"github.com/quelquun667/orrby/internal/db/store"
+	"github.com/quelquun667/orrby/internal/filecrypt"
 	"github.com/quelquun667/orrby/internal/inflight"
 	"github.com/quelquun667/orrby/internal/netguard"
 
@@ -591,13 +592,46 @@ func (s *Server) checkupInput(ctx context.Context, st storage.Status, cfg *stora
 	if err != nil {
 		return checkup.Input{}, err
 	}
+	fc, guards, err := s.checkupFilesCrypt(ctx, st, cfg)
+	if err != nil {
+		return checkup.Input{}, err
+	}
 	return checkup.Input{
 		Mounts:  mounts,
 		DataDir: s.dataDir, SecretKeyPath: s.secretKeyPath, BaseURL: s.baseURL(),
 		TrustedProxies: s.trusted, UntrustedProxy: s.proxyPeers.top(),
 		Storage: st, S3: cfg,
 		VaultLocked: v.Locked, VaultReason: v.Reason, SecretCount: len(v.Secrets),
+		FilesCrypt: fc, Guards: guards,
 	}, nil
+}
+
+// checkupFilesCrypt is the encryption of the files for the checkup: only
+// when S3 is both the storage judged and the storage in effect (the wizard
+// judges an unsaved choice, before any file is written). The bucket's
+// guards go out on the network (and probe a version delete when the bucket
+// is versioned): they are read only once the files are not off, and only
+// with the saved S3 config (the overview passes an empty one and stays off
+// the network).
+func (s *Server) checkupFilesCrypt(ctx context.Context, st storage.Status, cfg *storage.S3Config) (*checkup.FilesCrypt, *storage.BucketGuards, error) {
+	if _, cur := s.blobs.Current(); st.Kind != storage.KindS3 || cur.Kind != storage.KindS3 {
+		return nil, nil, nil
+	}
+	row, err := s.q.GetFilesCrypt(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	fc := &checkup.FilesCrypt{State: filecrypt.State(row.State), KeyPrepared: row.KeyID != "",
+		Paused: row.Paused != 0, PauseReason: filecrypt.PauseReason(row.PauseReason),
+		Problems: row.ProblemsCount, RecoveryShown: row.RecoveryShownAt.Valid}
+	if fc.State == filecrypt.StateOff || cfg == nil || cfg.Bucket == "" {
+		return fc, nil, nil
+	}
+	g, ok := s.bucketGuards(ctx)
+	if !ok {
+		return fc, nil, nil
+	}
+	return fc, &g, nil
 }
 
 func (s *Server) runCheckup(w http.ResponseWriter, r *http.Request, st storage.Status, cfg *storage.S3Config, planned ...setupCheckupMount) {

@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/quelquun667/orrby/internal/serverbackup"
+	"github.com/quelquun667/orrby/internal/storage"
 )
 
 // OpBackup asks the running Orrby to write a backup of the server to
@@ -301,8 +302,30 @@ func checkBackup(path, pass string, env Env, lang string) int {
 		return ExitFailed
 	}
 	printSummary(env.Stdout, lang, path, &m, end)
+	if line := filesLineText(lang, m); line != "" {
+		_, _ = fmt.Fprintln(env.Stdout, line)
+	}
 	_, _ = fmt.Fprintln(env.Stdout, bmsg(lang, "check_ok"))
 	return ExitOK
+}
+
+// filesLineKeys are the texts of serverbackup.FilesLine.
+var filesLineKeys = map[string]string{
+	serverbackup.FilesLineClearBefore:     "files_clear_before",
+	serverbackup.FilesLineEncryptedAfter:  "files_encrypted_after",
+	serverbackup.FilesLineClearOnThisDisk: "files_clear_on_disk",
+}
+
+// filesLineText is the line about the files' encryption of a backup checked
+// alone (V5): the server it goes to is not known, so the restore is taken
+// to the same kind of storage as the backup's, on a server whose state is
+// unknown. "" when there is nothing to say.
+func filesLineText(lang string, m serverbackup.Manifest) string {
+	line := serverbackup.FilesLine(m, m.Storage.Kind != storage.KindS3, "")
+	if key, ok := filesLineKeys[line]; ok {
+		return bmsg(lang, key)
+	}
+	return line
 }
 
 func progressLine(lang string, p serverbackup.Progress) string {
@@ -352,6 +375,9 @@ var backupMessages = map[string]map[string]string{
 		"check_incomplete":       "The backup is incomplete: it ends before its closing record (%v).",
 		"check_not_backup":       "This is not an Orrby server backup, or one this version cannot read (%v).",
 		"check_ok":               "The backup is complete and readable.",
+		"files_clear_before":     "Files will be stored in the clear: this backup was made before the files were encrypted.",
+		"files_encrypted_after":  "Files will be encrypted in the bucket after the restore.",
+		"files_clear_on_disk":    "Files will be stored in the clear on this server's disk.",
 		"check_too_new":          "This backup comes from a newer version of Orrby: install that version to read it (%v).",
 		"summary_no_passphrase":  "Without a passphrase: anyone who has this file reads everything in it.",
 		"no_passphrase_conflict": "--no-passphrase cannot go with --passphrase-file or %s: choose one. Nothing was written.",
@@ -378,6 +404,9 @@ var backupMessages = map[string]map[string]string{
 		"check_incomplete":       "La sauvegarde est incomplète : elle s’arrête avant son enregistrement de fin (%v).",
 		"check_not_backup":       "Ce n’est pas une sauvegarde de serveur Orrby, ou cette version ne sait pas la lire (%v).",
 		"check_ok":               "La sauvegarde est complète et lisible.",
+		"files_clear_before":     "Les fichiers seront rangés en clair : cette sauvegarde date d’avant le chiffrement.",
+		"files_encrypted_after":  "Les fichiers seront chiffrés dans le compartiment après la restauration.",
+		"files_clear_on_disk":    "Les fichiers seront rangés en clair sur le disque de ce serveur.",
 		"check_too_new":          "Cette sauvegarde vient d’une version plus récente d’Orrby : installez cette version pour la lire (%v).",
 		"summary_no_passphrase":  "Sans phrase de passe : quiconque a ce fichier lit tout ce qu’il contient.",
 		"no_passphrase_conflict": "--no-passphrase ne va pas avec --passphrase-file ni avec %s : choisissez l’un ou l’autre. Rien n’a été écrit.",
