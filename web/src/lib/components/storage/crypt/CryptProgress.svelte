@@ -95,6 +95,11 @@
 				{m.crypt_versions_removed({ count: encryption.versionsRemoved })}
 			</p>
 		{/if}
+		{#if encryption.versionsKept > 0}
+			<p class="text-sm text-muted-foreground" data-testid="crypt-versions-kept">
+				{m.crypt_versions_kept({ count: encryption.versionsKept })}
+			</p>
+		{/if}
 		{#if why && encryption.reason === 'admin'}
 			<!-- A pause the administrator asked for is no problem: said plainly, not as an alert. -->
 			<p class="text-sm text-muted-foreground" data-testid="crypt-paused-by-admin">{why}</p>

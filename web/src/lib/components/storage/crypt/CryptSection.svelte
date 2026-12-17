@@ -148,6 +148,11 @@
 						{m.crypt_versions_removed({ count: encryption.versionsRemoved })}
 					</p>
 				{/if}
+				{#if encryption.versionsKept > 0}
+					<p class="text-sm text-muted-foreground" data-testid="crypt-versions-kept">
+						{m.crypt_versions_kept({ count: encryption.versionsKept })}
+					</p>
+				{/if}
 				<div class="flex flex-wrap gap-2">
 					<Button
 						variant="secondary"

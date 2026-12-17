@@ -2461,6 +2461,7 @@
 	"upload_error_network": "{name} was not uploaded: the connection was lost. Use Retry to try again.",
 	"upload_error_quota": "{name} was not uploaded: the space is full.",
 	"upload_error_disk_full": "{name} was not uploaded: there is not enough room left on the server’s disk.",
+	"upload_error_key_locked": "{name} was not uploaded: the files key is locked. An administrator must unlock the vault (Administration > Storage), then use Retry.",
 	"upload_error_session": "{name} was not uploaded: your session has ended. Sign in again, then use Retry.",
 	"upload_error_too_large": "{name} was not uploaded: the file is over 5 TB, the limit of S3 storage.",
 	"upload_error_unknown": "{name} was not uploaded: something went wrong. Use Retry to try again.",
@@ -5366,7 +5367,7 @@
 	"crypt_enable_title": "Encrypt the files?",
 	"crypt_enable_step1": "First download the recovery key, and keep it somewhere other than this server.",
 	"crypt_enable_files": "{count} files ({size}) already in the bucket will be encrypted in the background. Orrby stays usable meanwhile.",
-	"crypt_warn_versions_kept": "The bucket keeps old versions, and the key cannot remove them: the versions in the clear stay at the provider.",
+	"crypt_warn_versions_kept": "The bucket keeps old versions, and the key cannot remove them: the versions in the clear stay at the provider, with an encrypted copy of each file, made during the encryption.",
 	"crypt_warn_versions_history": "The bucket keeps old versions: the versions written before the encryption, deleted files included, stay in the clear until you remove them at the provider.",
 	"crypt_warn_versions_unknown": "Orrby could not find out whether the bucket keeps old versions.",
 	"crypt_warn_object_lock": "The bucket locks its objects (or Orrby could not find out): locked versions in the clear stay until their retention ends.",
@@ -5401,6 +5402,16 @@
 	"crypt_problem_read_failed": "could not be read",
 	"crypt_problem_foreign_header": "already looks encrypted, but its content differs",
 	"crypt_versions_removed": "{count} old versions in the clear removed",
+	"crypt_versions_kept": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural", "local countText = count: number"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} old version in the clear kept at the provider",
+				"countPlural=other": "{countText} old versions in the clear kept at the provider"
+			}
+		}
+	],
 	"crypt_pending": "The encryption was prepared but not started yet.",
 	"crypt_finish_enable": "Finish turning on",
 	"crypt_enable_again": "Encrypt again",
