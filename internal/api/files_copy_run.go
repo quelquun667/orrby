@@ -740,6 +740,11 @@ func (r *copyRun) copyBytes(ctx context.Context, top int, cur store.Node) (copie
 	var err error
 	if c, ok := r.s.storage.(storage.Copier); ok && !r.plan.tops[top].mounted {
 		n, err = c.Copy(ctx, cur.ObjectKey.String, key)
+		if errors.Is(err, storage.ErrObjectChanged) {
+			// The encryption pass replaced the source under the copy (V3):
+			// once more, from its new form; the plain bytes are the same.
+			n, err = c.Copy(ctx, cur.ObjectKey.String, key)
+		}
 	} else {
 		var rc io.ReadCloser
 		if rc, err = r.openSource(ctx, top, cur); err == nil {

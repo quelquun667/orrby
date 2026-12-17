@@ -116,3 +116,26 @@ func objectKeyOf(t *testing.T, f *filesTest, id string) string {
 	}
 	return key
 }
+
+// TestCopyRetriesChangedObject (V3): a source replaced under its copy
+// (S3.Copy answers ErrObjectChanged) is copied again once, and the copy is
+// whole.
+func TestCopyRetriesChangedObject(t *testing.T) {
+	t.Parallel()
+	c := newCopyTest(t)
+	c.addFile("f", c.alexSpace, "", "f.txt", "the content of f")
+	c.addNode("dest", c.alexSpace, "", "Dest", true)
+	key := objectKeyOf(t, c.filesTest, "f")
+	ch := newChanging(c.srv.currentStorage())
+	c.srv.storage = ch
+	rec := c.post(c.alexC, map[string]any{"ids": []string{"f"}, "spaceId": c.alexSpace, "parentId": "dest"})
+	if rec.Code >= 300 {
+		t.Fatalf("copy: %d %s", rec.Code, rec.Body)
+	}
+	if got := c.content(c.alexSpace, "dest", "f.txt"); got != "the content of f" {
+		t.Errorf("copied content %q", got)
+	}
+	if got := ch.count(ch.copies, key) - 1; got != 2 {
+		t.Errorf("%d copies of the source, want 2", got)
+	}
+}
