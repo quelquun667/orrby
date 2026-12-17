@@ -840,6 +840,10 @@ func (s *Server) internalError(w http.ResponseWriter, r *http.Request, err error
 		writeError(w, ae.status, ae.code, ae.message)
 		return
 	}
+	// An encrypted object that cannot be read (1.12.0, blobs.go).
+	if s.writeFileCryptError(w, r, err) {
+		return
+	}
 	if errors.Is(err, storage.ErrUnavailable) {
 		s.logger.WarnContext(r.Context(), "storage unavailable",
 			slog.String("request_id", middleware.GetReqID(r.Context())),
