@@ -58,12 +58,7 @@ export function restoreErrorMessage(error: unknown, isDir: boolean): string {
 
 /** What a folder or the trash that failed to load shows: a missing one gets its own words. */
 export type LoadFailure =
-	| 'not_found'
-	| 'forbidden'
-	| 'storage_unavailable'
-	| 'space_offline'
-	| 'key_locked'
-	| 'other';
+	'not_found' | 'forbidden' | 'storage_unavailable' | 'space_offline' | 'key_locked' | 'other';
 
 export function loadFailure(error: unknown): LoadFailure {
 	if (error instanceof ApiError) {

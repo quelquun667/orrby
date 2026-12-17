@@ -186,8 +186,7 @@ describe('the end of the installation', () => {
 
 describe('the end of the installation, a long time after the last confirmation (review M3)', () => {
 	const PASSWORD = { method: 'password' as const, needsCode: false };
-	const refused = () =>
-		new ApiError(403, 'confirm_required', 'confirm', { confirm: PASSWORD });
+	const refused = () => new ApiError(403, 'confirm_required', 'confirm', { confirm: PASSWORD });
 
 	async function ready() {
 		const onopen = vi.fn();
@@ -275,7 +274,9 @@ describe('a bucket that does not answer, or refuses (review F1)', () => {
 	});
 
 	it('shows the refusal of the check, no key box, and leaves "Encrypt later"', async () => {
-		vi.mocked(api.filesCryptCheck).mockResolvedValue(check({ refusal: 'storage_move_running' }));
+		vi.mocked(api.filesCryptCheck).mockResolvedValue(
+			check({ refusal: 'storage_move_running' })
+		);
 		const onopen = done();
 		await settle();
 		const text = document.querySelector('[data-testid="setup-encrypt-refusal"]')?.textContent;
@@ -300,7 +301,9 @@ describe('the ready screen when the code of the key cannot be fetched (review F2
 		expect(document.querySelector('[data-testid="setup-open-fallback"]')).toBeNull();
 		await settle();
 		expect(load).toHaveBeenCalled();
-		const open = document.querySelector<HTMLButtonElement>('[data-testid="setup-open-fallback"]');
+		const open = document.querySelector<HTMLButtonElement>(
+			'[data-testid="setup-open-fallback"]'
+		);
 		expect(open?.textContent).toContain(m.setup_ready_open());
 		click(open);
 		expect(onopen).toHaveBeenCalledOnce();

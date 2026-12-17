@@ -46,7 +46,10 @@ describe('an encrypted file the server cannot serve (1.12.0)', () => {
 	});
 
 	it('tells the administrator where to go, in both languages', () => {
-		for (const text of [m.err_files_key_locked(), m.err_files_key_locked({}, { locale: 'fr' })]) {
+		for (const text of [
+			m.err_files_key_locked(),
+			m.err_files_key_locked({}, { locale: 'fr' })
+		]) {
 			expect(text).toMatch(/Administration/);
 		}
 		expect(m.err_files_key_locked({}, { locale: 'fr' })).toContain('verrouillée');

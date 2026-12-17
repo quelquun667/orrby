@@ -76,7 +76,11 @@
 	<p class="text-sm">{m.crypt_loss()}</p>
 	{#if check?.refusal}
 		<!-- The server will not encrypt now (a move or a restore is running...): say why, and leave "Encrypt later". -->
-		<p role="alert" class="flex items-start gap-1.5 text-sm" data-testid="setup-encrypt-refusal">
+		<p
+			role="alert"
+			class="flex items-start gap-1.5 text-sm"
+			data-testid="setup-encrypt-refusal"
+		>
 			<CircleAlertIcon class="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
 			<span>{refusalText(check.refusal)} {m.setup_encrypt_refused_later()}</span>
 		</p>
