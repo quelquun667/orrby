@@ -8,6 +8,7 @@ package api
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -103,7 +104,12 @@ func (s *Server) FilesCryptLoop(ctx context.Context) {
 		<-ctx.Done()
 		return
 	}
-	s.filesCrypt.engine.Boot(ctx)
+	if ctx.Err() != nil {
+		return // stopped before it began: nothing to resume
+	}
+	// Boot only reads the row and wakes the loop: a stop during it must
+	// not log its reads as failed (a stop is not an error).
+	s.filesCrypt.engine.Boot(context.WithoutCancel(ctx))
 	s.filesCrypt.engine.Run(ctx)
 }
 
@@ -111,7 +117,7 @@ func (s *Server) FilesCryptLoop(ctx context.Context) {
 // after the migration 44 (one row, id 1).
 func (s *Server) filesCryptRow(ctx context.Context) (store.FilesCrypt, error) {
 	row, err := s.q.GetFilesCrypt(ctx)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return store.FilesCrypt{State: "off"}, nil
 	}
 	return row, err

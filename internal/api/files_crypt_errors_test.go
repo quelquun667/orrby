@@ -36,7 +36,7 @@ func TestFileErrorsCodes(t *testing.T) {
 	} {
 		logs.Reset()
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/nodes/n1/content", nil)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/nodes/n1/content", nil)
 		e.srv.internalError(rec, req, fmt.Errorf("open object 0f0e-key: %w", c.err))
 		wantError(t, rec, c.status, c.code)
 		if got := rec.Header().Get("Retry-After"); got != c.retry {
