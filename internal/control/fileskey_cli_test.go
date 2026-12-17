@@ -3,6 +3,7 @@ package control
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -10,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"filippo.io/age"
 
 	"github.com/quelquun667/orrby/internal/filecrypt"
 )
@@ -140,5 +143,79 @@ func TestFilesKeyExportStdout(t *testing.T) {
 		if code, _, _ := run(dir, "", false, args...); code != ExitUsage {
 			t.Errorf("%v = %d, want usage", args, code)
 		}
+	}
+}
+
+// TestFilesKeyDecryptPartial: decrypt writes the whole file, or nothing:
+// a damaged (cut) object, or one of another key, leaves neither <out> nor
+// <out>.part; a file that exists is never replaced; --out - writes to the
+// standard output.
+func TestFilesKeyDecryptPartial(t *testing.T) {
+	dir := t.TempDir()
+	ring, err := filecrypt.NewKeyring(map[string][]byte{filecrypt.KeyID(testFilesKey()): testFilesKey()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := bytes.Repeat([]byte("orrby files "), 30000) // several 64 KiB chunks
+	var obj bytes.Buffer
+	w, err := age.Encrypt(&obj, filecrypt.Recipient(ring))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(content); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	put := func(name string, b []byte) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	_, keyFile := filecrypt.RecoveryFile(testFilesKey(), testNow)
+	key := put("key.txt", keyFile)
+	other := make([]byte, 32)
+	other[5] = 7
+	otherKey := put("other.txt", []byte(filecrypt.EncodeRecovery(other)))
+	good := put("good.obj", obj.Bytes())
+	cut := put("cut.obj", obj.Bytes()[:obj.Len()-100])
+	gone := func(p string) bool {
+		_, e1 := os.Lstat(p)
+		_, e2 := os.Lstat(p + ".part")
+		return errors.Is(e1, os.ErrNotExist) && errors.Is(e2, os.ErrNotExist)
+	}
+
+	for name, tc := range map[string]struct{ key, in string }{
+		"cut object": {key, cut},
+		"other key":  {otherKey, good},
+	} {
+		out := filepath.Join(dir, strings.ReplaceAll(name, " ", "-")+".out")
+		code, _, errOut := run(dir, "", false, "files-key", "decrypt", "--key", tc.key, "--in", tc.in, "--out", out)
+		if code != ExitFailed || !strings.Contains(errOut, "not encrypted with this key, or it is damaged") {
+			t.Errorf("%s: decrypt = %d %q", name, code, errOut)
+		}
+		if !gone(out) {
+			t.Errorf("%s: a file was left", name)
+		}
+	}
+
+	out := filepath.Join(dir, "good.out")
+	if code, stdout, errOut := run(dir, "", false, "files-key", "decrypt", "--key", key, "--in", good, "--out", out); code != ExitOK || stdout != "" {
+		t.Fatalf("decrypt = %d %q %q", code, stdout, errOut)
+	}
+	if b, err := os.ReadFile(out); err != nil || !bytes.Equal(b, content) {
+		t.Fatalf("decrypted file: %d bytes, %v", len(b), err)
+	}
+	if _, err := os.Lstat(out + ".part"); !errors.Is(err, os.ErrNotExist) {
+		t.Error("the .part file was left")
+	}
+	if code, _, errOut := run(dir, "", false, "files-key", "decrypt", "--key", key, "--in", good, "--out", out); code != ExitFailed || !strings.Contains(errOut, "exists already") {
+		t.Errorf("decrypt over a file = %d %q", code, errOut)
+	}
+	if code, stdout, _ := run(dir, "", false, "files-key", "decrypt", "--key", key, "--in", good, "--out", "-"); code != ExitOK || stdout != string(content) {
+		t.Errorf("decrypt --out - = %d, %d bytes", code, len(stdout))
 	}
 }

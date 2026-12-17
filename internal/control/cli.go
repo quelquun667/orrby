@@ -263,6 +263,9 @@ func Main(args []string, env Env) int {
 		_, _ = fmt.Fprint(env.Stdout, msg(lang, "usage"))
 		return ExitOK
 	}
+	if c.op == opFilesKeyDecrypt {
+		return decryptFilesKey(c, env, lang)
+	}
 	req := Request{V: Version, Op: c.op, ID: c.id, Erase: c.erase, Confirm: c.confirm}
 	if c.configSet {
 		cfg, key, err := readConfig(c.config, env.Stdin)

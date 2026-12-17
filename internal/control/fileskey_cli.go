@@ -8,6 +8,8 @@ import (
 	"os"
 	"strings"
 
+	"filippo.io/age"
+
 	"github.com/quelquun667/orrby/internal/api"
 	"github.com/quelquun667/orrby/internal/filecrypt"
 )
@@ -225,4 +227,110 @@ func writeNew(path string, b []byte) error {
 		_ = os.Remove(path)
 	}
 	return err
+}
+
+// decryptFilesKey runs `orrby files-key decrypt`, offline (no server, no
+// database): the object (--in, - for stdin) is decrypted with the recovery
+// key (--key) into <out>.part, renamed to <out> only once the whole object
+// read and authenticated; a failure removes <out>.part, so no half-written
+// file is ever left under <out>. --out - writes to the standard output,
+// where a failure at the end leaves what was already written: exit 1 says
+// so.
+func decryptFilesKey(c command, env Env, lang string) int {
+	if c.keyFile == "-" && c.in == "-" {
+		_, _ = fmt.Fprintln(env.Stderr, msg(lang, "bad_usage", msg(lang, "files_key_usage")))
+		return ExitUsage
+	}
+	text, err := readRecoveryFile(c.keyFile, env.Stdin)
+	if err != nil {
+		_, _ = fmt.Fprintln(env.Stderr, msg(lang, "recovery_key_unreadable", c.keyFile, err))
+		return ExitFailed
+	}
+	key, err := filecrypt.DecodeRecovery(text)
+	if err != nil {
+		_, _ = fmt.Fprintln(env.Stderr, msg(lang, "recovery_key_invalid"))
+		return ExitFailed
+	}
+	ring, err := filecrypt.NewKeyring(map[string][]byte{filecrypt.KeyID(key): key})
+	if err != nil {
+		_, _ = fmt.Fprintln(env.Stderr, msg(lang, "recovery_key_invalid"))
+		return ExitFailed
+	}
+	if c.out != "-" {
+		if _, err := os.Lstat(c.out); !errors.Is(err, os.ErrNotExist) {
+			_, _ = fmt.Fprintln(env.Stderr, msg(lang, "file_exists", c.out))
+			return ExitFailed
+		}
+	}
+	var in io.Reader = env.Stdin
+	if c.in != "-" {
+		f, err := os.Open(c.in) //nolint:gosec // G304: the administrator's own file
+		if err != nil {
+			_, _ = fmt.Fprintln(env.Stderr, msg(lang, "read_failed", c.in, err))
+			return ExitFailed
+		}
+		defer func() { _ = f.Close() }()
+		in = f
+	}
+	plain, err := age.Decrypt(in, filecrypt.Identity(ring))
+	if err != nil {
+		_, _ = fmt.Fprintln(env.Stderr, msg(lang, "decrypt_failed"))
+		return ExitFailed
+	}
+	if c.out == "-" {
+		if _, err := io.Copy(env.Stdout, plain); err != nil {
+			_, _ = fmt.Fprintln(env.Stderr, msg(lang, "decrypt_failed_stdout"))
+			return ExitFailed
+		}
+		return ExitOK
+	}
+	if err := writeThenRename(c.out, plain); err != nil {
+		if errors.Is(err, errDecrypt) {
+			_, _ = fmt.Fprintln(env.Stderr, msg(lang, "decrypt_failed"))
+		} else {
+			_, _ = fmt.Fprintln(env.Stderr, msg(lang, "write_failed", c.out, err))
+		}
+		return ExitFailed
+	}
+	return ExitOK
+}
+
+// errDecrypt marks a failure of the object's reading (damaged, or another
+// key) in writeThenRename.
+var errDecrypt = errors.New("the object could not be decrypted")
+
+// writeThenRename copies r into the new file <path>.part (0600), then
+// links it as path, which must not exist; <path>.part is removed whatever
+// happens.
+func writeThenRename(path string, r io.Reader) error {
+	part := path + ".part"
+	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // G304: the administrator's own path
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(part) }()
+	_, err = io.Copy(f, readErr{r})
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	// A link, not a rename: a file put at path meanwhile is never replaced.
+	return os.Link(part, path)
+}
+
+// readErr wraps the errors of the object's reading in errDecrypt (the
+// writes' errors stay as they are).
+type readErr struct{ r io.Reader }
+
+func (e readErr) Read(p []byte) (int, error) {
+	n, err := e.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		err = fmt.Errorf("%w: %w", errDecrypt, err)
+	}
+	return n, err
 }
