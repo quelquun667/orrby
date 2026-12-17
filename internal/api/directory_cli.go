@@ -125,6 +125,16 @@ func (s *Server) ResetPassword(ctx context.Context, actor, username string, enab
 // entered again. The way out when secret.key is lost and the page cannot be
 // reached.
 func (s *Server) ResetSecrets(ctx context.Context, actor string) (string, error) {
+	return s.ResetSecretsKeeping(ctx, actor, "")
+}
+
+// ResetSecretsKeeping is ResetSecrets with the recovery key of the files
+// key (`orrby secrets reset --recovery-key <file>`, recovery its text; ""
+// without). While files are encrypted it is needed (ErrFilesEncrypted);
+// it is checked before anything, the copy included (ErrRecoveryKeyInvalid,
+// ErrRecoveryKeyMismatch: nothing erased, the refusal journaled, A-F-a),
+// and the reset keeps the files key in its transaction (R8).
+func (s *Server) ResetSecretsKeeping(ctx context.Context, actor, recovery string) (string, error) {
 	if s.secrets == nil || s.resetVault == nil || s.dataDir == "" {
 		return "", ErrNoSecretsStore
 	}
@@ -135,12 +145,23 @@ func (s *Server) ResetSecrets(ctx context.Context, actor string) (string, error)
 	if err := s.storageChangeRefusal(ctx, true); err != nil {
 		return "", errors.Join(ErrStorageMoveRunning, err)
 	}
+	keyReset, reason, err := s.judgeFilesKeyReset(ctx, recovery)
+	if reason != "" {
+		ev := filesKeyRefusedEvent(s.now(), reason, "command")
+		if aerr := s.withTx(ctx, func(q *store.Queries) error { return audit.Record(ctx, q, ev) }); aerr != nil {
+			s.logger.ErrorContext(ctx, "audit: secrets reset refused", "error", aerr.Error())
+		}
+		s.logger.WarnContext(ctx, "secrets reset refused: the files key would be lost", "by", actor, "reason", reason)
+	}
+	if err != nil {
+		return "", err
+	}
 	backups := filepath.Join(s.dataDir, "backups")
 	backup, err := db.BackupBefore(ctx, s.db, backups, vaultResetCopy, s.now(), s.logger)
 	if err != nil {
 		return "", fmt.Errorf("copy the database first: %w; nothing was erased", err)
 	}
-	resetErr := s.resetVault(ctx)
+	resetErr := s.resetVaultKeeping(ctx, keyReset)
 	if backend, err := s.setting(ctx, storage.SettingKind, storage.KindLocal); err == nil && backend == storage.KindS3 {
 		if err := s.reloadS3(ctx); err != nil {
 			resetErr = errors.Join(resetErr, err)

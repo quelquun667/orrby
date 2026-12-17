@@ -3,11 +3,14 @@ package api
 import (
 	"bytes"
 	"crypto/rand"
+	"errors"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/quelquun667/orrby/internal/filecrypt"
+	"github.com/quelquun667/orrby/internal/secrets"
 	"github.com/quelquun667/orrby/internal/storage"
 )
 
@@ -160,5 +163,62 @@ func TestVaultResetKeepsFilesKey(t *testing.T) {
 	read("with the ring read back from the vault")
 	if row := e.cryptRow(); row.KeyID != f.KeyID || row.State != "on" {
 		t.Errorf("after the reset: key_id %q, state %q", row.KeyID, row.State)
+	}
+}
+
+// TestSecretsResetRecoveryKey: `orrby secrets reset` while files are
+// encrypted. Without a recovery key, with a mistyped one or with another
+// key's, it is refused before anything: no copy of the database, every
+// secret still there, the refusal journaled (A-F-a). With the right one,
+// the other secrets go and the files key stays.
+func TestSecretsResetRecoveryKey(t *testing.T) {
+	e, admin := newCryptEnv(t, storage.KindS3, nil)
+	ctx := t.Context()
+	f := e.cryptOn(admin)
+	if err := e.srv.secrets.Put(ctx, storage.SecretS3SecretKey, secrets.NewValue("made-up-secret")); err != nil {
+		t.Fatal(err)
+	}
+	copies := func() int {
+		m, _ := filepath.Glob(filepath.Join(e.srv.dataDir, "backups", "*vault-reset*"))
+		return len(m)
+	}
+	for recovery, want := range map[string]error{
+		"":               ErrFilesEncrypted,
+		"not a key":      ErrRecoveryKeyInvalid,
+		mistyped(f.Text): ErrRecoveryKeyInvalid,
+		otherRecovery(t): ErrRecoveryKeyMismatch,
+	} {
+		_, err := e.srv.ResetSecretsKeeping(ctx, "test", recovery)
+		if !errors.Is(err, want) {
+			t.Errorf("reset error = %v, want %v", err, want)
+		}
+		if err != nil && strings.Contains(err.Error(), "ORRBY-FILES-KEY") {
+			t.Errorf("the error shows the recovery key: %v", err)
+		}
+	}
+	if _, err := e.srv.secrets.Get(ctx, storage.SecretS3SecretKey); err != nil {
+		t.Errorf("a refused reset erased a secret: %v", err)
+	}
+	if n := copies(); n != 0 {
+		t.Errorf("%d database copies taken for refused resets", n)
+	}
+	if n := e.auditCount("storage.files_key_refused", "command"); n != 4 {
+		t.Errorf("journal lines of the refusals = %d, want 4", n)
+	}
+	if _, err := e.srv.ResetSecrets(ctx, "test"); !errors.Is(err, ErrFilesEncrypted) {
+		t.Errorf("ResetSecrets without a key: %v", err)
+	}
+
+	if _, err := e.srv.ResetSecretsKeeping(ctx, "test", f.Text); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.srv.secrets.Get(ctx, storage.SecretS3SecretKey); !errors.Is(err, secrets.ErrNotFound) {
+		t.Errorf("the other secret after the reset: %v", err)
+	}
+	if _, err := e.srv.readFilesKey(ctx, f.KeyID); err != nil {
+		t.Errorf("the files key after the reset: %v", err)
+	}
+	if n := copies(); n != 1 {
+		t.Errorf("%d database copies, want 1", n)
 	}
 }

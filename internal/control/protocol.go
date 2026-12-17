@@ -110,6 +110,14 @@ const (
 	// CodeUserDisabled: OpPasswordReset of an account an administrator
 	// disabled, without Request.Enable.
 	CodeUserDisabled = "user_disabled"
+	// The refusals around the files key (OpSecretsReset with or without
+	// Request.RecoveryKey, and the files-key commands): nothing changed.
+	// CodeFilesEncrypted: files are encrypted and no recovery key was
+	// given; CodeRecoveryKeyInvalid: not a recovery key, or mistyped;
+	// CodeRecoveryKeyMismatch: not the files key in use.
+	CodeFilesEncrypted      = "files_encrypted"
+	CodeRecoveryKeyInvalid  = "recovery_key_invalid"
+	CodeRecoveryKeyMismatch = "recovery_key_mismatch"
 )
 
 // Request is what the command sends.
@@ -144,6 +152,9 @@ type Request struct {
 	// NoPassphrase asks OpBackup for a backup without a passphrase
 	// (`orrby backup --no-passphrase`); never with Passphrase.
 	NoPassphrase bool `json:"no_passphrase,omitempty"`
+	// RecoveryKey is the text of a recovery key file: OpSecretsReset keeps
+	// the files key with it (`--recovery-key`). Never logged.
+	RecoveryKey string `json:"recoveryKey,omitempty"` //nolint:gosec // G117: sent on the local socket only
 }
 
 // Response is what the running Orrby answers.
@@ -170,6 +181,8 @@ type Response struct {
 	Enabled bool `json:"enabled,omitempty"`
 	// Backup answers OpSecretsReset: the copy of the database taken first.
 	Backup string `json:"backup,omitempty"`
+	// KeyKept (OpSecretsReset): the files key was kept.
+	KeyKept bool `json:"keyKept,omitempty"`
 	// Old answers OpAddressReset: the address cleared, "" when none was
 	// saved; Env is ORRBY_BASE_URL, "" when unset (it still wins then).
 	Old string `json:"old,omitempty"`

@@ -52,6 +52,13 @@ type SecretsResetter interface {
 	ResetSecrets(ctx context.Context, actor string) (string, error)
 }
 
+// SecretsKeeper is the Admin that answers OpSecretsReset with the files
+// key's checks (R8): the API server's ResetSecretsKeeping. recovery is
+// Request.RecoveryKey, "" without.
+type SecretsKeeper interface {
+	ResetSecretsKeeping(ctx context.Context, actor, recovery string) (string, error)
+}
+
 // SyncRenewer is the Admin that answers OpSyncRenew: the API server's
 // RenewSyncGeneration.
 type SyncRenewer interface {
@@ -310,7 +317,7 @@ func (s *Server) resetTwoFactor(ctx context.Context, actor string, req Request) 
 // OpAddressReset.
 func (s *Server) resetAccess(ctx context.Context, actor string, req Request) Response {
 	if req.ID != "" || req.Erase || req.Confirm != "" || len(req.Config) > 0 ||
-		(req.Op == OpPasswordReset) != (req.User != "") {
+		(req.Op == OpPasswordReset) != (req.User != "") || (req.RecoveryKey != "" && req.Op != OpSecretsReset) {
 		return Response{Error: &Error{Code: CodeBadRequest, Message: req.Op + " takes a user only, or nothing"}}
 	}
 	if req.Op == OpAddressReset {
@@ -338,11 +345,18 @@ func (s *Server) resetAccess(ctx context.Context, actor string, req Request) Res
 		return Response{}
 	}
 	if req.Op == OpSecretsReset {
-		rs, ok := s.o.Admin.(SecretsResetter)
-		if !ok {
+		var backup string
+		var err error
+		if rk, ok := s.o.Admin.(SecretsKeeper); ok {
+			backup, err = rk.ResetSecretsKeeping(ctx, actor, req.RecoveryKey)
+		} else if rs, ok := s.o.Admin.(SecretsResetter); ok && req.RecoveryKey == "" {
+			backup, err = rs.ResetSecrets(ctx, actor)
+		} else {
 			return Response{Error: &Error{Code: CodeBadRequest, Message: "secrets reset is not available"}}
 		}
-		backup, err := rs.ResetSecrets(ctx, actor)
+		if e := filesKeyError(err); e != nil {
+			return Response{Error: e}
+		}
 		if errors.Is(err, api.ErrStorageMoveRunning) {
 			return Response{Error: &Error{Code: CodeStorageMoveRunning,
 				Message: "a storage move is running, or an old S3 storage is kept: nothing was erased"}}
@@ -351,7 +365,7 @@ func (s *Server) resetAccess(ctx context.Context, actor string, req Request) Res
 			s.o.Logger.Error("control socket: secrets reset", "by", actor, "error", err.Error())
 			return Response{Error: &Error{Code: CodeInternal, Message: "the reset failed (see the server log)"}, Backup: backup}
 		}
-		return Response{Backup: backup}
+		return Response{Backup: backup, KeyKept: req.RecoveryKey != ""}
 	}
 	rs, ok := s.o.Admin.(PasswordResetter)
 	if !ok {
