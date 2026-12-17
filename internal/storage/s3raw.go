@@ -55,7 +55,9 @@ func (r s3Raw) GetRaw(ctx context.Context, key string) (RawObject, error) {
 }
 
 // PutTemp writes the temporary of key, as is (never sealed again), and
-// returns its VersionID ("" without versioning).
+// returns its VersionID ("" without versioning). A failure of rd comes
+// back wrapped by %w, not as a failure of the service: a damaged block of
+// the original read on the way is ErrDamaged, never ErrUnavailable.
 func (r s3Raw) PutTemp(ctx context.Context, key string, rd io.Reader, size int64) (string, error) {
 	name, err := r.tempName(key)
 	if err != nil {
@@ -64,8 +66,12 @@ func (r s3Raw) PutTemp(ctx context.Context, key string, rd io.Reader, size int64
 	if size > S3MaxObjectSize {
 		return "", fmt.Errorf("storage: s3 put temporary of %s: %d bytes: %w", key, size, ErrTooLarge)
 	}
-	info, err := r.s.send(ctx, name, rd, size, false, nil)
+	src := &firstErrReader{r: rd}
+	info, err := r.s.send(ctx, name, src, size, false, nil)
 	if err != nil {
+		if src.err != nil {
+			return "", fmt.Errorf("storage: s3 put temporary of %s: %w", key, src.err)
+		}
 		return "", err
 	}
 	if size >= 0 && info.Size != size {
@@ -73,6 +79,22 @@ func (r s3Raw) PutTemp(ctx context.Context, key string, rd io.Reader, size int64
 		return "", fmt.Errorf("storage: s3 put temporary of %s: stored %d bytes, sent %d", key, info.Size, size)
 	}
 	return info.VersionID, nil
+}
+
+// firstErrReader keeps the first error of the reader it wraps, io.EOF
+// aside. minio-go reads it from one goroutine, and send returns after the
+// last read.
+type firstErrReader struct {
+	r   io.Reader
+	err error
+}
+
+func (f *firstErrReader) Read(p []byte) (int, error) {
+	n, err := f.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) && f.err == nil {
+		f.err = err
+	}
+	return n, err
 }
 
 // OpenTemp reads the temporary of key whole, with its size and the ETag

@@ -245,3 +245,28 @@ func TestS3RawPromotePinned(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// damagedReader gives n bytes, then filecrypt.ErrDamaged: a block of the
+// original found damaged while the temporary is sent.
+type damagedReader struct{ n int }
+
+func (d *damagedReader) Read(p []byte) (int, error) {
+	if d.n == 0 {
+		return 0, filecrypt.ErrDamaged
+	}
+	k := min(len(p), d.n)
+	clear(p[:k])
+	d.n -= k
+	return k, nil
+}
+
+// TestS3RawPutTempReaderErr: PutTemp's reader fails half way with
+// ErrDamaged; the error says ErrDamaged, not a failure of the service.
+func TestS3RawPutTempReaderErr(t *testing.T) {
+	e := newCryptEnv(t, filecrypt.StateEncrypting)
+	raw := e.s.RawObjects()
+	_, err := raw.PutTemp(t.Context(), uuid.NewString(), &damagedReader{n: 100_000}, 200_000)
+	if !errors.Is(err, filecrypt.ErrDamaged) || errors.Is(err, ErrUnavailable) {
+		t.Fatalf("PutTemp with a damaged reader = %v, want ErrDamaged and not ErrUnavailable", err)
+	}
+}
