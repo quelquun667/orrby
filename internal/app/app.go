@@ -185,7 +185,10 @@ func Run(ctx context.Context, o Options) (err error) {
 	// 503 storage_unavailable, and an admin repairs it in Administration >
 	// Storage, which swaps the storage in without a restart. S3 is not
 	// contacted here: a service that is down shows in the checkup.
-	chosen, status, err := storage.Select(ctx, store.New(database), vault, filepath.Join(cfg.DataDir, "files"))
+	// Every storage is built by one factory, which shares the encryption of
+	// the files with every S3 of the managed storage.
+	factory := storage.NewFactory(storage.NewCrypt())
+	chosen, status, err := factory.Select(ctx, store.New(database), vault, filepath.Join(cfg.DataDir, "files"))
 	if err != nil {
 		return err
 	}
@@ -274,6 +277,7 @@ func Run(ctx context.Context, o Options) (err error) {
 		o.onRestart(askRestart)
 	}
 	apiServer, err := api.NewServer(api.Options{
+		StorageFactory: factory,
 		Logger:         logger,
 		PrintSetupCode: func(code string) { logSetupCode(logger, code, cfg.BaseURL) },
 		DB:             database,

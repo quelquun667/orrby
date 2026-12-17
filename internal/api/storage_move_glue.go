@@ -31,6 +31,7 @@ func (h moveHost) Vault() *secrets.Store               { return h.s.secrets }
 func (h moveHost) Logger() *slog.Logger                { return h.s.logger }
 func (h moveHost) Now() time.Time                      { return h.s.now() }
 func (h moveHost) DataDir() string                     { return h.s.dataDir }
+func (h moveHost) Factory() *storage.Factory           { return h.s.factory }
 func (h moveHost) BackupRunning() bool                 { return h.s.backups.running() != nil }
 func (h moveHost) ReservedBytes() int64                { return h.s.uploads.reservedBytes() }
 func (h moveHost) DiskFree(dir string) (uint64, error) { return diskFree(dir) }

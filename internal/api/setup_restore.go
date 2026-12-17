@@ -1044,7 +1044,7 @@ func (s *Server) openRestoredStorage(ctx context.Context, dbPath string, key []b
 	if err != nil {
 		return nil, err
 	}
-	st, status, err := storage.Select(ctx, store.New(conn), vault, filepath.Join(s.dataDir, "files"))
+	st, status, err := s.factory.Select(ctx, store.New(conn), vault, filepath.Join(s.dataDir, "files"))
 	if err != nil {
 		return nil, err
 	}

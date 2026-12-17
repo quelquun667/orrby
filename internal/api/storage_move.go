@@ -340,7 +340,7 @@ func (s *Server) probeMoveTarget(ctx context.Context, mt moveTarget) (moveProbe,
 		}
 		_ = f.Close()
 		_ = os.Remove(f.Name())
-		l, err := storage.NewLocal(dir)
+		l, err := s.factory.Local(dir)
 		if err != nil {
 			return p, nil
 		}

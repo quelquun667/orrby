@@ -46,6 +46,9 @@ type S3 struct {
 	// NotImplemented: later copies read and put the bytes (CopyStream)
 	// without asking again, and the logs say it once.
 	noServerCopy atomic.Bool
+	// crypt is the encryption of the managed storage (Factory.S3); nil
+	// for every other S3, which never encrypts (R1).
+	crypt *Crypt
 }
 
 var _ Storage = (*S3)(nil)

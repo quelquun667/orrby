@@ -157,30 +157,3 @@ type RawProvider interface{ RawObjects() RawObjects }
 
 // BucketGuards is what a bucket keeps of the objects it replaces (V1).
 type BucketGuards = filecrypt.Guards
-
-// Factory builds every storage of the server (R1: only the managed S3
-// encrypts). Declared here so that the other parts compile; STOCKAGE gives
-// S3 its Crypt and moves it to factory.go. Until then nothing encrypts.
-type Factory struct{ crypt *Crypt }
-
-// NewFactory builds with c.
-func NewFactory(c *Crypt) *Factory { return &Factory{crypt: c} }
-
-// Crypt is the encryption shared by the S3 storages the factory builds.
-func (f *Factory) Crypt() *Crypt { return f.crypt }
-
-// Local never encrypts (R1).
-func (f *Factory) Local(root string) (*Local, error) { return NewLocal(root) }
-
-// S3 is the managed storage's S3: it shares f.Crypt().
-func (f *Factory) S3(cfg S3Config) (*S3, error) { return NewS3(cfg) }
-
-// S3Plain never encrypts: the 1.11.1 behaviour, for the old storage of a
-// move (A-M4).
-func (f *Factory) S3Plain(cfg S3Config) (*S3, error) { return NewS3(cfg) }
-
-// Select is storage.Select through f.Local and f.S3.
-func (f *Factory) Select(ctx context.Context, settings SettingsReader, vault SecretsReader,
-	localRoot string) (Storage, Status, error) {
-	return Select(ctx, settings, vault, localRoot)
-}

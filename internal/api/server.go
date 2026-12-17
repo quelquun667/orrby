@@ -114,6 +114,9 @@ type Options struct {
 	// HeavySlots limits the heavy jobs running at once, shared with the
 	// addons (internal/scheduler, ORRBY_HEAVY_JOBS). nil: no limit (tests).
 	HeavySlots HeavySlots
+	// StorageFactory builds every storage of the server (nil: one that
+	// never encrypts, for the tests).
+	StorageFactory *storage.Factory
 	// Addons is the addon registry: the routes under /api/v1/addons/{id}/
 	// and the added addons of GET /auth/me (nil: none is added).
 	Addons AddonRoutes
@@ -338,6 +341,8 @@ type Server struct {
 	checker checkup.Checker
 	// newS3 builds the S3 storage (storage.NewS3); tests serve a local one.
 	newS3 func(storage.S3Config) (storage.Storage, error)
+	// factory builds every storage (Options.StorageFactory).
+	factory *storage.Factory
 	// lookupIP resolves an S3 endpoint's host (endpointAllowed).
 	lookupIP func(ctx context.Context, host string) ([]netip.Addr, error)
 	// hostCookiesSince is the first start of the version that names the
@@ -522,10 +527,14 @@ func NewServer(o Options) (*Server, error) {
 		printSetupCode:    o.PrintSetupCode,
 		now:               time.Now,
 		checker:           checkup.Checker{TestS3: storage.TestS3},
-		newS3:             func(c storage.S3Config) (storage.Storage, error) { return storage.NewS3(c) },
+		factory:           o.StorageFactory,
 		lookupIP:          lookupIP,
 		hostCookiesSince:  since,
 	}
+	if srv.factory == nil {
+		srv.factory = storage.NewFactory(storage.NewCrypt())
+	}
+	srv.newS3 = func(c storage.S3Config) (storage.Storage, error) { return srv.factory.S3(c) }
 	if srv.tasks == nil {
 		srv.tasks = tasks.New(tasks.Options{DB: o.DB, Logger: srv.logger, Limit: 1, Slots: o.HeavySlots})
 	}
