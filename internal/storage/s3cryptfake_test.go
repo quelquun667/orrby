@@ -32,8 +32,11 @@ type cryptFake struct {
 	reqs    []string
 	// noRange answers every GET with the whole object (200).
 	noRange bool
-	// partDelay holds each part, to see the parts sent at once.
-	partDelay           time.Duration
+	// holdFirstPart holds the first part until a second one arrives (or
+	// for that long at most), to see two parts sent at once whatever the
+	// time the sealing takes.
+	holdFirstPart       time.Duration
+	second              chan struct{} // closed when the second part arrives
 	running, maxRunning int
 	parts               int
 	// onPut runs when a PUT's body is received; beforeCopy before a copy.
@@ -124,8 +127,25 @@ func (f *cryptFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.running++
 		f.parts++
 		f.maxRunning = max(f.maxRunning, f.running)
+		var wait chan struct{}
+		if f.holdFirstPart > 0 {
+			if f.second == nil {
+				f.second = make(chan struct{})
+			}
+			switch f.parts {
+			case 1:
+				wait = f.second
+			case 2:
+				close(f.second)
+			}
+		}
 		f.mu.Unlock()
-		time.Sleep(f.partDelay)
+		if wait != nil {
+			select {
+			case <-wait:
+			case <-time.After(f.holdFirstPart):
+			}
+		}
 		f.mu.Lock()
 		f.running--
 		f.mu.Unlock()

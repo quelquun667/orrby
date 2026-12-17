@@ -174,11 +174,13 @@ func TestS3CryptOpenOneRequest(t *testing.T) {
 }
 
 // TestS3CryptParallelPut: a file of 40 MiB is sealed in place and sent in
-// 3 parts, 2 at once (s3PutThreads), as in state off.
+// 3 parts, 2 at once (s3PutThreads), as in state off. The fake holds the
+// first part until the second arrives (10 s at most): one part at a time
+// leaves it alone for those 10 s, and the count says 1.
 func TestS3CryptParallelPut(t *testing.T) {
 	t.Parallel()
 	e := newCryptEnv(t, filecrypt.StateOn)
-	e.fake.partDelay = 300 * time.Millisecond
+	e.fake.holdFirstPart = 10 * time.Second
 	data := randomBytes(40 << 20)
 	p := filepath.Join(t.TempDir(), "upload")
 	if err := os.WriteFile(p, data, 0o600); err != nil {
