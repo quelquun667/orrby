@@ -2,6 +2,24 @@
 
 Last checked: 2026-12-16, with Docker Compose and the `deploy/docker-compose.yml` of `main` at d427cc5: the published image of 1.11.0 (schema 43) updated to an image of 1.11.1 built from `main` (schema 43, no migration), put back to 1.11.0 with the image alone, then updated again; a second server built the same way stayed on 1.11.0, to compare. Entra ID was not added: the Compose file of the trial still pointed the names of Microsoft's servers at the container itself, as for 1.11.0. The published image was tagged locally, so there was no `docker compose pull`. The trial used the project names `rel1111a` and `rel1111b` (volumes `rel1111a_data` and `rel1111b_data`, where yours is `orrby_data`), the container names `rel1111a-orrby` and `rel1111b-orrby` and the ports 18900 and 18901 in place of `orrby` and 8080. "Without Docker" was not run on these images. The sections "From X to Y" below keep the date and the trial of their own update: they were not run again.
 
+## From 1.11.1 to 1.12.0
+
+Last checked: 2026-12-17, by reading the migration `00044_files_crypt.sql`, the refusal of a newer schema (`internal/db/inspect.go`) and the code of the encryption of the files; this section was not run on images yet, and the way back below is what the code says, not a trial.
+
+This version can encrypt the files of an S3 bucket ([Encryption](files.md#encryption)). **This update migrates**, and only adds: the schema goes from 43 to 44 (the state of the encryption, its progress and the list of the files it has handled; no existing row is rewritten). Orrby takes a copy of the database first, as for any migration. **Nothing is encrypted after the update**: the encryption is off, the files stay as they are, and an administrator turns it on, or not, in **Administration** > **Storage**. **There is nothing to do.**
+
+1. Back up first ([Back up and restore](backup-restore.md)) and note that you run 1.11.1.
+2. The Compose file does not change: set `ORRBY_IMAGE_TAG=1.12.0`, then `docker compose pull` and `docker compose up -d`.
+3. Read the log: `docker logs orrby | grep -E 'copying|copied|database ready|listening'`. You should see the copy `orrby-43-to-44-<date>.db`, then `database ready` with `schema_version` 44, then `orrby listening` with `version` 1.12.0.
+
+**Going back to 1.11.1 needs the copy** of the database (`orrby-43-to-44-<date>.db`), as for any migration. Started on the database at schema 44, 1.11.1 stops with:
+
+```
+database schema 44 comes from a newer version of Orrby (this one knows up to 43)
+```
+
+Follow [Roll back](#roll-back): it puts the copy back, so everything done since the update is lost. **If you turned the encryption on after the update, turn it off first and wait until the page says the files are stored in the clear again** (the state `off`), **then** put the copy back: a 1.11.1 does not know the key, and it would find the files of the bucket encrypted and unreadable. If the encryption was never turned on, there is nothing more to do. If it is too late (the copy is already back, the files are still encrypted), update to 1.12.0 again, turn the encryption off, and go back as above; the recovery key you downloaded reads any object ([Encryption](files.md#the-recovery-key)). A backup made before the update, restored on a 1.11.1, is the other way back ([Back up and restore](backup-restore.md#encrypted-files-and-backups)).
+
 ## From 1.11.0 to 1.11.1
 
 Last checked: 2026-12-16, on the images: the published `ghcr.io/quelquun667/orrby:1.11.0` and an image built from `main` for 1.11.1, with Docker Compose (amd64), changing only the image. On a 1.11.0 server set up for oneself and family on the local disk, with an administrator, Alex, the Notes, the Calendar, the Reminders and Calendar sync; for Alex 15 files, among them a folder `3d` with `cube.obj` (two materials, `mtllib cube.mtl`), `cube.mtl` (red and blue) and `secret.txt`, a share link of that folder, a note, and over CalDAV (with an API token) a daily series with a date-only exception (`EXDATE;VALUE=DATE`) and three reminders: `up -d` took 0.3 s and `/healthz` answered 143 ms later, with no copy of the database and no warning in the log; the API gave the same values as before for every file (same SHA-256), the link and its public page, the note, the 9 occurrences of the series over 10 days, the reminders and the components, field by field, with no new field, and the four CalDAV ETags stayed the same. The return to 1.11.0 below was run too. Image: 32,320 KB on disk (`du -skx /` in the container; 1.11.0: 32,300). Memory at rest a minute after the update: 23 MiB (`docker stats`).
