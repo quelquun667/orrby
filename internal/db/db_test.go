@@ -95,8 +95,8 @@ func TestMigrateUpDownUp(t *testing.T) {
 	if v != 44 {
 		t.Errorf("schema version = %d, want 44", v)
 	}
-	if n := count(t, db, userTables); n != 53 {
-		t.Errorf("after up: %d tables, want 53", n)
+	if n := count(t, db, userTables); n != 57 {
+		t.Errorf("after up: %d tables, want 57", n)
 	}
 
 	p, err := newProvider(db)
