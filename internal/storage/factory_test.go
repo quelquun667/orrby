@@ -156,10 +156,12 @@ func assertedType(e ast.Expr) string {
 
 // TestStorageAssertionsCount: the type assertions that see a storage are
 // those the contract of 1.12.0 went through, one by one, for what they
-// see of an encrypted S3 (issue #138): 25 to a storage type outside the
+// see of an encrypted S3 (issue #138): 26 to a storage type outside the
 // package, 3 to an exported type inside it, 4 to a local interface that has
-// a method of *storage.S3. The 25th is filecryptmove's RawProvider: the
-// pass reads and writes the raw bytes on purpose. The contract counted 22 and
+// a method of *storage.S3. Two of them are RawProvider on purpose: the pass
+// of filecryptmove reads and writes the raw bytes, and a restore
+// (api/files_crypt_restore.go) reads the raw header of each object to keep
+// only what the restored key encrypts. The contract counted 22 and
 // 6 with git grep: its pattern missed the two .(*storage.S3) of
 // storagemove/freeze.go (a digit in the name), which only call AbortStale,
 // unchanged in every state; and copyStager and rootPather (api) have no
@@ -231,7 +233,7 @@ func TestStorageAssertionsCount(t *testing.T) {
 		found []string
 		want  int
 	}{
-		{"to a storage type outside internal/storage", outside, 25},
+		{"to a storage type outside internal/storage", outside, 26},
 		{"to an exported type inside internal/storage", inside, 3},
 		{"to a local interface with a method of *storage.S3", local, 4},
 	} {
