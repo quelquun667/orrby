@@ -208,7 +208,7 @@ func (e *Engine) step(ctx context.Context) time.Duration {
 		if e.stop.Load() {
 			return 0
 		}
-		n, err := e.round(ctx, raw, row)
+		n, err := e.round(ctx, raw)
 		if err != nil {
 			if !errors.Is(err, errStopped) && ctx.Err() == nil {
 				e.log().Warn("files encryption: a round of the pass", "err", err)

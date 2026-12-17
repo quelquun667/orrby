@@ -56,7 +56,6 @@ func TestPassEncryptAll(t *testing.T) {
 			want := int64(len(sizes) + 1)
 			switch {
 			case !c.versioned:
-				want = 0
 				if r.VersionsRemoved != 0 || r.VersionsKept != 0 {
 					t.Errorf("versions %d/%d on a plain bucket", r.VersionsRemoved, r.VersionsKept)
 				}

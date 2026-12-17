@@ -160,14 +160,15 @@ func (e *Engine) yieldToBackup(ctx context.Context) error {
 // how many it noted or left for later (0: nothing new). Stopped by a pause,
 // it returns errStopped at once: the objects in progress are abandoned,
 // their temporaries removed (Resume waits for them).
-func (e *Engine) round(ctx context.Context, raw storage.RawObjects, row store.FilesCrypt) (int, error) {
+func (e *Engine) round(ctx context.Context, raw storage.RawObjects) (int, error) {
 	release, err := e.h.HeavySlot(ctx)
 	if err != nil {
 		return 0, err
 	}
 	defer release()
 	q := e.h.Queries()
-	if row, err = q.GetFilesCrypt(ctx); err != nil {
+	row, err := q.GetFilesCrypt(ctx)
+	if err != nil {
 		return 0, err
 	}
 	rctx, cancel := context.WithCancel(ctx)
