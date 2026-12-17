@@ -2,6 +2,7 @@ package filecryptmove
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/quelquun667/orrby/internal/audit"
@@ -10,14 +11,243 @@ import (
 	"github.com/quelquun667/orrby/internal/storage"
 )
 
-// cleanup: the promotions cut by a stop, then every temporary.
+// clearLot: the rows of earlier passes removed per statement.
+const clearLot = 500
+
+// cleanup runs at Boot and at the start of each pass (Start, Resume,
+// Retry, Approve): the promotions a stop cut are finished, then every
+// temporary is removed (a temporary is not a key: List, AbortStale and the
+// orphan sweep never see it), then the rows of the earlier passes.
 func (e *Engine) cleanup(ctx context.Context, raw storage.RawObjects, row store.FilesCrypt) error {
+	if err := e.cleanInflight(ctx, raw); err != nil {
+		return err
+	}
+	temps, err := raw.ListTemps(ctx)
+	if err != nil {
+		return err
+	}
+	for _, t := range temps {
+		if err := raw.DeleteTemp(ctx, t.Key, t.VersionID); err != nil && !errors.Is(err, storage.ErrNotFound) {
+			return err
+		}
+	}
+	if err := raw.AbortTemps(ctx); err != nil {
+		return err
+	}
+	q := e.h.Queries()
+	for {
+		n, err := q.ClearFilesCryptKeysChunk(ctx, store.ClearFilesCryptKeysChunkParams{PassID: row.PassID, Limit: clearLot})
+		if err != nil {
+			return err
+		}
+		m, err := q.ClearFilesCryptProblemsChunk(ctx, store.ClearFilesCryptProblemsChunkParams{PassID: row.PassID, Limit: clearLot})
+		if err != nil {
+			return err
+		}
+		if n < clearLot && m < clearLot {
+			return nil
+		}
+	}
+}
+
+// cleanInflight finishes the lines of files_crypt_inflight (B-B12): the
+// key in the target form and its version no longer the one noted, the
+// promotion took place: the temporary and the version replaced go. Else
+// only the temporary goes (the round handles the key again). A locked ring
+// cannot tell: the lines wait. The keys are never noted done here.
+func (e *Engine) cleanInflight(ctx context.Context, raw storage.RawObjects) error {
+	q := e.h.Queries()
+	lines, err := q.ListFilesCryptInflight(ctx)
+	if err != nil || len(lines) == 0 {
+		return err
+	}
+	ring := e.h.Crypt().Ring()
+	if ring == nil {
+		return nil
+	}
+	cur, _ := ring.Current()
+	st := e.h.Crypt().State()
+	row, err := q.GetFilesCrypt(ctx)
+	if err != nil {
+		return err
+	}
+	pr := e.progressOf(row)
+	for _, l := range lines {
+		old := l.OldVersion
+		obj, err := raw.GetRaw(ctx, l.ObjectKey)
+		switch {
+		case errors.Is(err, storage.ErrNotFound):
+			old = ""
+		case err != nil:
+			return err
+		default:
+			first, _, werr := e.window(ctx, obj)
+			_ = obj.Body.Close()
+			if werr != nil {
+				return werr
+			}
+			k := filecrypt.Classify(first, obj.Size, ring)
+			target := (st == filecrypt.StateEncrypting && k.Class == filecrypt.Ours && k.KeyID == cur) ||
+				(st == filecrypt.StateDecrypting && k.Class == filecrypt.Plain)
+			if !target || obj.VersionID == l.OldVersion {
+				old = "" // not promoted: the version noted is the object itself
+			}
+		}
+		if err := e.finishLine(ctx, raw, pr, l.PassID, l.ObjectKey, old, l.TempVersion); err != nil {
+			return err
+		}
+	}
+	pr.flush(ctx, true)
 	return nil
 }
 
-// finish ends the pass under the freeze.
+// finish ends the pass (B-B1, B-B10): under Holder.Freeze, a last tour of
+// the inventory; a key to rewrite opens the gate again for a normal round
+// (nothing is rewritten under the freeze). Else, still frozen: problems
+// pause, or the row goes on/off, then Crypt.SetState, the unfinished
+// uploads aborted (towards on), the gate opens, the key leaves the vault
+// (towards off). A freeze that fails is tried again after
+// FinishFreezeRetry, with no count and no pause.
 func (e *Engine) finish(ctx context.Context, raw storage.RawObjects, row store.FilesCrypt) time.Duration {
+	if e.cut("finish", "") {
+		return 0
+	}
+	if err := e.cleanInflight(ctx, raw); err != nil {
+		return e.t.FinishFreezeRetry
+	}
+	e.finishFreezes.Add(1)
+	thaw, err := e.h.Holder().Freeze(ctx, e.t.FreezeWait)
+	if err != nil {
+		if ctx.Err() == nil {
+			e.log().Info("files encryption: the end of the pass waits for the writes", "err", err)
+		}
+		return e.t.FinishFreezeRetry
+	}
+	defer thaw()
+	reopen, err := e.lastTour(ctx, raw, row)
+	if err != nil {
+		if ctx.Err() == nil {
+			e.log().Warn("files encryption: the last tour", "err", err)
+		}
+		return e.t.FinishFreezeRetry
+	}
+	if reopen {
+		thaw()
+		e.poke()
+		return 0
+	}
+	q := e.h.Queries()
+	cur, err := q.GetFilesCrypt(ctx)
+	if err != nil {
+		return e.t.FinishFreezeRetry
+	}
+	if cur.State != row.State || cur.PassID != row.PassID || cur.Paused != 0 {
+		return 0 // an action came first
+	}
+	from := filecrypt.State(cur.State)
+	blocking, err := q.CountFilesCryptBlocking(ctx, cur.PassID)
+	if err != nil {
+		return e.t.FinishFreezeRetry
+	}
+	var left int64
+	if from == filecrypt.StateDecrypting {
+		if _, left, err = e.unapproved(ctx, q, cur.PassID); err != nil {
+			return e.t.FinishFreezeRetry
+		}
+	}
+	next, err := filecrypt.Next(status(cur), filecrypt.Event{Kind: filecrypt.EvPassDone, Blocking: blocking, Unapproved: left})
+	if err != nil {
+		return 0
+	}
+	if next.Paused {
+		thaw()
+		e.autoPause(ctx, filecrypt.PauseProblems)
+		return 0
+	}
+	n, err := q.FinishFilesCryptPass(ctx, store.FinishFilesCryptPassParams{To: string(next.State), Now: e.now(), From: cur.State, PassID: cur.PassID})
+	if err != nil || n != 1 {
+		return e.t.FinishFreezeRetry
+	}
+	e.h.Crypt().SetState(next.State)
+	if next.State == filecrypt.StateOn {
+		e.abortStale(ctx)
+	}
+	thaw()
+	e.finished(ctx, from, cur, cur.ProblemsCount)
 	return 0
+}
+
+// lastTour is the last tour of the inventory, under the freeze: a key not
+// handled yet with an object reopens; a key without its object is noted
+// missing unless gone or only announced; a missing key whose object is
+// there now leaves the problems and reopens.
+func (e *Engine) lastTour(ctx context.Context, raw storage.RawObjects, row store.FilesCrypt) (bool, error) {
+	q := e.h.Queries()
+	for _, list := range e.lists() {
+		after := ""
+		for {
+			page, err := list(ctx, q, row.PassID, after)
+			if err != nil {
+				return false, err
+			}
+			for _, en := range page {
+				after = en.key
+				if en.key == "" {
+					continue
+				}
+				obj, err := raw.GetRaw(ctx, en.key)
+				if errors.Is(err, storage.ErrNotFound) {
+					if _, err := e.absent(ctx, row, en.key); err != nil {
+						return false, err
+					}
+					continue
+				}
+				if err != nil {
+					return false, err
+				}
+				_ = obj.Body.Close()
+				return true, nil
+			}
+			if int64(len(page)) < e.t.PassLot {
+				break
+			}
+		}
+	}
+	reopen, after := false, ""
+	for {
+		keys, err := q.ListFilesCryptMissingProblems(ctx, store.ListFilesCryptMissingProblemsParams{PassID: row.PassID, After: after, Limit: e.t.PassLot})
+		if err != nil {
+			return false, err
+		}
+		for _, k := range keys {
+			after = k
+			if e.gone(ctx, k) {
+				continue
+			}
+			obj, err := raw.GetRaw(ctx, k)
+			if errors.Is(err, storage.ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				return false, err
+			}
+			_ = obj.Body.Close()
+			err = e.h.InTx(ctx, func(q *store.Queries) error {
+				n, err := q.DeleteFilesCryptProblem(ctx, store.DeleteFilesCryptProblemParams{PassID: row.PassID, ObjectKey: k})
+				if err != nil || n != 1 {
+					return err
+				}
+				return q.DecFilesCryptProblems(ctx, 1)
+			})
+			if err != nil {
+				return false, err
+			}
+			reopen = true
+		}
+		if int64(len(keys)) < e.t.PassLot {
+			return reopen, nil
+		}
+	}
 }
 
 // finished writes the end of a pass from the state from: the journal line

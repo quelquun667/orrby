@@ -147,7 +147,7 @@ func lookalikes(v *env) map[string][]byte {
 	return map[string][]byte{
 		"u-ours":    ours,
 		"u-unknown": otherSealed(v.t, randBytes(3000)),
-		"u-damaged": ours[:len(ours)-7],
+		"u-damaged": ours[:filecrypt.PayloadStart+5], // a size no object of ours has
 	}
 }
 
