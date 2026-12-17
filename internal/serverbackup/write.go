@@ -515,7 +515,7 @@ func (o *reopeningObject) reopen(err error) error {
 		_ = obj.Close()
 		return errors.Join(err, serr)
 	}
-	_ = o.Object.Close()
+	_ = o.Close()
 	o.Object = obj
 	return nil
 }
