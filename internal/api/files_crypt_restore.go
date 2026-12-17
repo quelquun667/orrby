@@ -11,6 +11,7 @@ import (
 	"github.com/quelquun667/orrby/internal/audit"
 	"github.com/quelquun667/orrby/internal/db/store"
 	"github.com/quelquun667/orrby/internal/filecrypt"
+	"github.com/quelquun667/orrby/internal/inflight"
 	"github.com/quelquun667/orrby/internal/storage"
 )
 
@@ -48,6 +49,12 @@ func restoredToLocal(ctx context.Context, conn *sql.DB, now time.Time) error {
 	}
 	if row.State == string(filecrypt.StateOff) {
 		return nil
+	}
+	// The restore at setup writes the database it is about to put in place,
+	// before any account exists: no session can have ended. Asked all the
+	// same, as every write transaction of the server does (#352).
+	if cause := inflight.Cause(ctx); cause != nil {
+		return cause
 	}
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
