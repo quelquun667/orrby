@@ -615,12 +615,12 @@ func (e *Engine) Boot(ctx context.Context) {
 	q := e.h.Queries()
 	row, err := q.GetFilesCrypt(ctx)
 	if err != nil {
-		e.log().Error("files encryption: read the state at boot", "err", err)
+		e.bootFailed(ctx, "files encryption: read the state at boot", err)
 		return
 	}
 	lines, err := q.ListFilesCryptInflight(ctx)
 	if err != nil {
-		e.log().Error("files encryption: read the promotions at boot", "err", err)
+		e.bootFailed(ctx, "files encryption: read the promotions at boot", err)
 		return
 	}
 	st := filecrypt.State(row.State)
@@ -631,6 +631,16 @@ func (e *Engine) Boot(ctx context.Context) {
 		e.bootFreeze.Store(true)
 	}
 	e.poke()
+}
+
+// bootFailed logs an error of Boot, unless ctx has ended: the server is
+// stopping, which is not a failure, and the next start boots again.
+func (e *Engine) bootFailed(ctx context.Context, msg string, err error) {
+	if ctx.Err() != nil {
+		e.log().Info(msg+": the server is stopping", "err", err)
+		return
+	}
+	e.log().Error(msg, "err", err)
 }
 
 // Running tells whether a pass is open (paused or not).
