@@ -274,6 +274,19 @@ func newCryptEnv(t *testing.T, st filecrypt.State) *cryptEnv {
 	t.Cleanup(ts.Close)
 	cfg := fakeConfig(ts.URL)
 	cfg.Prefix = "files/"
+	c := testCrypt(t, st)
+	f := NewFactory(c)
+	s, err := f.S3(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &cryptEnv{fake: fake, crypt: c, f: f, cfg: cfg, s: s}
+}
+
+// testCrypt is a Crypt in state st with a key of its own (drawn at
+// random: never a real key).
+func testCrypt(t *testing.T, st filecrypt.State) *Crypt {
+	t.Helper()
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
 	ring, err := filecrypt.NewKeyring(map[string][]byte{filecrypt.KeyID(key): key})
@@ -283,12 +296,7 @@ func newCryptEnv(t *testing.T, st filecrypt.State) *cryptEnv {
 	c := NewCrypt()
 	c.SetRing(ring)
 	c.SetState(st)
-	f := NewFactory(c)
-	s, err := f.S3(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &cryptEnv{fake: fake, crypt: c, f: f, cfg: cfg, s: s}
+	return c
 }
 
 // raw is the object of key as stored.
