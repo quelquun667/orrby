@@ -99,17 +99,18 @@ func TestReaderIntegrity(t *testing.T) {
 	copy(swapped[chunk(2):chunk(3)], enc[chunk(1):chunk(2)])
 	removed := append(bytes.Clone(enc[:chunk(1)]), enc[chunk(2):]...)
 	for name, bad := range map[string][]byte{
-		"header salt":   flip(80 - 10),
-		"stanza body":   flip(90),
-		"mac":           flip(140),
-		"nonce":         flip(180),
-		"first chunk":   flip(chunk(0) + 100),
-		"middle chunk":  flip(chunk(2) + 100),
-		"last tag":      flip(len(enc) - 1),
-		"swapped":       swapped,
-		"removed":       removed,
-		"truncated":     enc[:chunk(2)+30000],
-		"one byte more": append(bytes.Clone(enc), 0),
+		"header salt":    flip(80 - 10),
+		"stanza body":    flip(90),
+		"mac":            flip(140),
+		"nonce":          flip(180),
+		"first chunk":    flip(chunk(0) + 100),
+		"middle chunk":   flip(chunk(2) + 100),
+		"last tag":       flip(len(enc) - 1),
+		"swapped":        swapped,
+		"removed":        removed,
+		"truncated":      enc[:chunk(2)+30000],
+		"cut at a chunk": enc[:chunk(3)],
+		"one byte more":  append(bytes.Clone(enc), 0),
 	} {
 		got, err := openAll(t, bad, ring)
 		if !errors.Is(err, ErrDamaged) {
@@ -117,6 +118,13 @@ func TestReaderIntegrity(t *testing.T) {
 		}
 		if !bytes.Equal(got, plain[:len(got)]) || len(got)%ChunkSize != 0 {
 			t.Errorf("%s: %d bytes given out, not whole good chunks", name, len(got))
+		}
+	}
+	// A damaged first chunk is refused by Open itself, before any read.
+	for name, bad := range map[string][]byte{"nonce": flip(180), "first chunk": flip(chunk(0) + 100)} {
+		var calls int
+		if _, err := Open(context.Background(), bad[:FirstWindow], int64(len(bad)), fetchFrom(bad, &calls), ring); !errors.Is(err, ErrDamaged) {
+			t.Errorf("%s: Open gave %v, want ErrDamaged", name, err)
 		}
 	}
 	// A chunk from another object of the same key does not pass either.

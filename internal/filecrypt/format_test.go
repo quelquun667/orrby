@@ -70,7 +70,7 @@ func sealAllAt(t testing.TB, s *Sealer, plain []byte) []byte {
 func fetchFrom(enc []byte, calls *int) Fetch {
 	return func(_ context.Context, off int64) (io.ReadCloser, error) {
 		*calls++
-		return io.NopCloser(bytes.NewReader(enc[off:])), nil
+		return io.NopCloser(bytes.NewReader(enc[min(off, int64(len(enc))):])), nil
 	}
 }
 

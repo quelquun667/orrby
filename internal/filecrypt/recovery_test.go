@@ -120,7 +120,7 @@ func TestNoKeyInFormat(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(&logs, nil))
 	log.Info("ring", "ring", ring, "sealer", s)
 	slog.New(slog.NewJSONHandler(&logs, nil)).Info("ring", "ring", ring, "sealer", s)
-	out := logs.String()
+	out := logs.String() + ring.String() + ring.GoString() + s.String() + s.GoString() + "\n"
 	for _, v := range []any{ring, s, *ring, *s, []any{ring}, map[string]any{"s": s}} {
 		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%x", "%q"} {
 			out += fmt.Sprintf(verb, v) + "\n"

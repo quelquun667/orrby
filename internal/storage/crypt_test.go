@@ -117,7 +117,8 @@ func TestCryptLoad(t *testing.T) {
 	// A missing or bad key: an error, and the ring locked.
 	for _, v := range []cryptVault{{vals: map[string]string{}}, {vals: map[string]string{"files.key." + id: "not base64!"}},
 		{vals: map[string]string{"files.key." + id: base64.StdEncoding.EncodeToString(key[:31])}}} {
-		c.SetRing(nil)
+		open, _ := filecrypt.NewKeyring(nil)
+		c.SetRing(open)
 		if err := c.Load(ctx, q, v); err == nil || c.Ring() != nil {
 			t.Fatalf("bad key: %v, %v", err, c)
 		} else if strings.Contains(err.Error(), base64.StdEncoding.EncodeToString(key[:31])) {
