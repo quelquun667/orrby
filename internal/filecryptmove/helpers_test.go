@@ -344,6 +344,8 @@ type fakeHost struct {
 
 	mu     sync.Mutex
 	events []audit.Event
+	// lostAudits: the lines given an ended ctx (Audit).
+	lostAudits []audit.Action
 	// logw gets the engine's logs (nil: dropped).
 	logw io.Writer
 }
@@ -363,10 +365,15 @@ func (h *fakeHost) InTx(ctx context.Context, fn func(q *store.Queries) error) er
 func (h *fakeHost) Holder() *storage.Holder { return h.holder }
 func (h *fakeHost) Crypt() *storage.Crypt   { return h.crypt }
 func (h *fakeHost) BackupRunning() bool     { return h.backup.Load() }
-func (h *fakeHost) Audit(_ context.Context, ev audit.Event) {
+func (h *fakeHost) Audit(ctx context.Context, ev audit.Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.events = append(h.events, ev)
+	if ctx.Err() != nil {
+		// The server's Audit writes in its own transaction: on an ended
+		// ctx, the line is lost.
+		h.lostAudits = append(h.lostAudits, ev.Action)
+	}
 }
 func (h *fakeHost) Logger() *slog.Logger {
 	if h.logw != nil {

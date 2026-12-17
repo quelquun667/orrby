@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -654,6 +655,9 @@ func (e *Engine) Boot(ctx context.Context) {
 		return
 	}
 	st := filecrypt.State(row.State)
+	if st == filecrypt.StateOff {
+		e.dropLeftKeys(ctx, row)
+	}
 	if inPass(st) || len(lines) > 0 {
 		e.clean.Store(true)
 	}
@@ -661,6 +665,33 @@ func (e *Engine) Boot(ctx context.Context) {
 		e.bootFreeze.Store(true)
 	}
 	e.poke()
+}
+
+// dropLeftKeys removes, in state off, the files keys a pass towards off
+// left in the vault (a stop between the end written and the key removed):
+// those put before the end of the last pass, row.FinishedAt (none when no
+// pass ever ended: NULL reads 0). The key of
+// row.KeyID stays (off with a key id: a key made for an activation not
+// started yet, whose recovery key may be out), and so does a key put
+// after that end (made by a request while the server starts).
+func (e *Engine) dropLeftKeys(ctx context.Context, row store.FilesCrypt) {
+	const prefix = "files.key."
+	left, err := e.h.Vault().List(ctx, prefix)
+	if err != nil {
+		e.bootFailed(ctx, "files encryption: list the files keys at boot", err)
+		return
+	}
+	for _, s := range left {
+		id := strings.TrimPrefix(s.Name, prefix)
+		if (row.KeyID != "" && id == row.KeyID) || s.UpdatedAt.Unix() > row.FinishedAt.Int64 {
+			continue
+		}
+		if err := e.h.Vault().Delete(ctx, s.Name); err != nil && !errors.Is(err, secrets.ErrNotFound) {
+			e.bootFailed(ctx, "files encryption: remove a files key left at boot", err)
+			continue
+		}
+		e.log().Info("files encryption: removed a files key left by the pass towards off", "keyId", id)
+	}
 }
 
 // bootFailed logs an error of Boot, unless ctx has ended: the server is

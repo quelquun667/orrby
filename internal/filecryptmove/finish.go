@@ -236,7 +236,12 @@ func (e *Engine) finish(ctx context.Context, raw storage.RawObjects, row store.F
 		e.abortStale(ctx)
 	}
 	thaw()
-	e.finished(ctx, from, cur, cur.ProblemsCount)
+	if e.cut("finished", "") {
+		return 0 // a stop here: Boot removes the files key left behind
+	}
+	// The row says on/off now: its end is written whatever ctx does, or a
+	// stop at this point would leave the files key in the vault for good.
+	e.finished(context.WithoutCancel(ctx), from, cur, cur.ProblemsCount)
 	return 0
 }
 
