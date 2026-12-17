@@ -38,7 +38,7 @@ func filesKeyError(err error) *Error {
 // readRecoveryFile reads a recovery key file (path, or - for stdin), at
 // most maxRecoveryFile bytes. The error names the file, never its text.
 func readRecoveryFile(path string, stdin io.Reader) (string, error) {
-	var r io.Reader = stdin
+	r := stdin
 	if path != "-" {
 		f, err := os.Open(path) //nolint:gosec // G304: the administrator's own file
 		if err != nil {
@@ -150,7 +150,7 @@ func parseFilesKey(args []string) (command, error) {
 				return c, usageError{key: "files_key_usage"}
 			}
 			i++
-			value = args[i]
+			value = args[i] //nolint:gosec // G602: i < len(args), checked by the loop
 		}
 		if value == "" {
 			return c, usageError{key: "files_key_usage"}
@@ -262,7 +262,7 @@ func decryptFilesKey(c command, env Env, lang string) int {
 			return ExitFailed
 		}
 	}
-	var in io.Reader = env.Stdin
+	in := env.Stdin
 	if c.in != "-" {
 		f, err := os.Open(c.in) //nolint:gosec // G304: the administrator's own file
 		if err != nil {

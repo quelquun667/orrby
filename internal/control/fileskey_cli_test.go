@@ -126,7 +126,7 @@ func TestFilesKeyExportStdout(t *testing.T) {
 	if code, out, errOut := run(dir, "", false, "files-key", "export", "--out="+p); code != ExitOK || strings.Contains(out, "ORRBY-FILES-KEY") {
 		t.Fatalf("export --out file = %d %q %q", code, out, errOut)
 	}
-	if b, err := os.ReadFile(p); err != nil || !bytes.Equal(b, want) {
+	if b, err := os.ReadFile(p); err != nil || !bytes.Equal(b, want) //nolint:gosec // G304: the test's own file {
 		t.Fatalf("file written: %v", err)
 	}
 	if st, err := os.Stat(p); err != nil || st.Mode().Perm() != 0o600 {
@@ -206,7 +206,7 @@ func TestFilesKeyDecryptPartial(t *testing.T) {
 	if code, stdout, errOut := run(dir, "", false, "files-key", "decrypt", "--key", key, "--in", good, "--out", out); code != ExitOK || stdout != "" {
 		t.Fatalf("decrypt = %d %q %q", code, stdout, errOut)
 	}
-	if b, err := os.ReadFile(out); err != nil || !bytes.Equal(b, content) {
+	if b, err := os.ReadFile(out); err != nil || !bytes.Equal(b, content) //nolint:gosec // G304: the test's own file {
 		t.Fatalf("decrypted file: %d bytes, %v", len(b), err)
 	}
 	if _, err := os.Lstat(out + ".part"); !errors.Is(err, os.ErrNotExist) {
