@@ -515,6 +515,25 @@ export type ServerErrorCode =
 	| 'confirm_by_password'
 	/** 409, PUT /admin/base-url: `ORRBY_BASE_URL` is set on the server and wins over the saved address. */
 	| 'base_url_from_env'
+	/** 1.12.0, the encryption of the files (see `FilesCryptApi`). */
+	| 'files_crypt_running'
+	| 'recovery_not_stored'
+	| 'plain_copies_not_accepted'
+	| 'files_key_none'
+	| 'local_storage'
+	| 'not_allowed'
+	| 'files_crypt_off'
+	| 'files_encrypted'
+	| 'files_key_locked'
+	| 'files_key_unknown'
+	| 'file_damaged'
+	| 'files_key_changed'
+	| 'recovery_not_downloaded'
+	| 'not_running'
+	| 'not_paused'
+	| 'problems_left'
+	| 'problems_changed'
+	| 'writes_running'
 	| 'internal';
 
 /** Codes the client makes up when there is no usable server answer. */
@@ -1701,6 +1720,123 @@ export interface AdminStorage {
 	move: StorageMove | null;
 	/** 1.10.0: the old storage a move keeps until it is erased or forgotten. */
 	old: OldStorage | null;
+	/**
+	 * 1.12.0: the encryption of the files in the S3 bucket; null on the
+	 * local disk. Optional until the server and the mock send it.
+	 */
+	encryption?: FilesEncryption | null;
+}
+
+/** 1.12.0: the encryption of the files in the S3 bucket. */
+export type FilesCryptState = 'off' | 'encrypting' | 'on' | 'decrypting';
+export type FilesCryptPauseReason = 'admin' | 'service_down' | 'key_locked' | 'problems';
+export type BucketVersioning = 'enabled' | 'suspended' | 'off' | 'unknown';
+export type BucketSetting = 'on' | 'off' | 'unknown';
+export type FilesCryptWarning =
+	| 'versions_kept'
+	| 'versions_history'
+	| 'versions_unknown'
+	| 'object_lock'
+	| 'replication'
+	| 'old_storage_plain'
+	| 'offsite_unprotected';
+export type FilesCryptRefusal =
+	| 'local_storage'
+	| 'storage_move_running'
+	| 'restore_running'
+	| 'files_crypt_running'
+	| 'vault_locked';
+export type FilesCryptProblemKind =
+	'missing' | 'damaged' | 'unknown_key' | 'mismatch' | 'read_failed' | 'foreign_header';
+
+export interface FilesEncryption {
+	state: FilesCryptState;
+	paused: boolean;
+	reason?: FilesCryptPauseReason;
+	/** The pass waits for a server backup to end (not a pause). */
+	waitingForBackup: boolean;
+	/** The key in use, or made for an activation not started yet. */
+	keyId?: string;
+	/** Unix seconds: the recovery key was last given out; absent: never. */
+	recoveryShownAt?: number;
+	objectsTotal: number;
+	objectsDone: number;
+	bytesTotal: number;
+	bytesDone: number;
+	/** Bytes per second over the last minute; absent when nothing runs. */
+	rate?: number;
+	etaSeconds?: number;
+	problems: number;
+	/** Problems that stop the end: mismatch, read_failed. */
+	blockingProblems: number;
+	versionsRemoved: number;
+	versionsKept: number;
+	startedAt?: number;
+	finishedAt?: number;
+}
+
+/** POST /admin/storage/encryption/check: what the bucket keeps in the clear. */
+export interface FilesEncryptionCheck {
+	versioning: BucketVersioning;
+	objectLock: BucketSetting;
+	replication: BucketSetting;
+	/** Only probed when versioning is enabled or suspended. */
+	canDeleteVersions?: boolean;
+	warnings: FilesCryptWarning[];
+	refusal?: FilesCryptRefusal;
+	objects: number;
+	bytes: number;
+	/** The old storage's bucket, for old_storage_plain. */
+	oldBucket?: string;
+}
+
+/** POST /admin/storage/encryption/key: the recovery file to download. */
+export interface RecoveryKeyFile {
+	keyId: string;
+	fileName: string;
+	text: string;
+}
+
+/** POST /admin/storage/encryption/start. */
+export interface FilesEncryptionStart {
+	keyId: string;
+	keyStored: true;
+	acceptPlainCopies: boolean;
+}
+
+/** GET /admin/storage/encryption/problems: one object the pass could not handle. */
+export interface FilesCryptProblem {
+	key: string;
+	kind: FilesCryptProblemKind;
+	nodeName?: string;
+	thumbOf?: string;
+	versionOf?: string;
+	addonId?: string;
+}
+
+/**
+ * 1.12.0: the routes of the encryption of the files (admin only). The four
+ * marked "confirm" ask for the password again (`confirm_required`).
+ */
+export interface FilesCryptApi {
+	/** POST /admin/storage/encryption/check */
+	filesCryptCheck(): Promise<FilesEncryptionCheck>;
+	/** POST /admin/storage/encryption/key (confirm): makes the key, or gives the same one again. */
+	filesCryptKey(): Promise<RecoveryKeyFile>;
+	/** POST /admin/storage/encryption/start (confirm) */
+	filesCryptStart(request: FilesEncryptionStart): Promise<{ encryption: FilesEncryption }>;
+	/** POST /admin/storage/encryption/disable (confirm), body `{ confirm: true }` */
+	filesCryptDisable(): Promise<{ encryption: FilesEncryption }>;
+	/** POST /admin/storage/encryption/pause */
+	filesCryptPause(): Promise<{ encryption: FilesEncryption }>;
+	/** POST /admin/storage/encryption/resume */
+	filesCryptResume(): Promise<{ encryption: FilesEncryption }>;
+	/** POST /admin/storage/encryption/retry */
+	filesCryptRetry(): Promise<{ encryption: FilesEncryption }>;
+	/** POST /admin/storage/encryption/approve (confirm): the number of problems seen. */
+	filesCryptApprove(problems: number): Promise<{ encryption: FilesEncryption }>;
+	/** GET /admin/storage/encryption/problems?after= (100 per page) */
+	filesCryptProblems(cursor?: string): Promise<{ problems: FilesCryptProblem[]; next: string }>;
 }
 
 /** One sweep of the stored objects nothing names (once a day). */
@@ -1746,6 +1882,8 @@ export interface S3KeysResponse {
 export interface VaultResetRequest {
 	confirm: true;
 	fingerprint: string;
+	/** 1.12.0: required while files are encrypted (409 `files_encrypted` without it). */
+	recoveryKey?: string;
 }
 
 /**
@@ -1785,6 +1923,8 @@ export interface SetupRequest {
 		backend: StorageBackend;
 		s3?: S3Config;
 		mounts: MountChoice[];
+		/** 1.12.0: S3 only; makes the files key and leaves the state off (422 `fields.encrypt` with local). */
+		encrypt?: boolean;
 	};
 }
 

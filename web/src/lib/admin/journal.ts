@@ -646,6 +646,83 @@ export function describeEvent(event: AuditEvent, locale: Locale = getLocale()): 
 					);
 			}
 		}
+		// 1.12.0, the encryption of the files in the bucket: counts, words
+		// and the key's id (a fingerprint), never a key.
+		case 'storage.files_encryption_started':
+		case 'storage.files_decryption_started':
+		case 'storage.files_crypt_paused':
+		case 'storage.files_crypt_resumed':
+		case 'storage.files_encryption_finished':
+		case 'storage.files_decryption_finished':
+		case 'storage.files_crypt_problems_approved':
+		case 'storage.files_key_exported':
+		case 'storage.files_key_imported':
+		case 'storage.files_key_refused': {
+			const reasons: Record<string, () => string> = {
+				service_down: () => m.journal_storage_files_reason_service_down({}, o),
+				key_locked: () => m.journal_storage_files_reason_key_locked({}, o),
+				problems: () => m.journal_storage_files_reason_problems({}, o),
+				files_encrypted: () => m.journal_storage_files_reason_files_encrypted({}, o),
+				recovery_key_invalid: () =>
+					m.journal_storage_files_reason_recovery_key_invalid({}, o),
+				recovery_key_mismatch: () =>
+					m.journal_storage_files_reason_recovery_key_mismatch({}, o)
+			};
+			const reason = text(d.reason);
+			const why = reason ? m.journal_parens({ text: reasons[reason]?.() ?? reason }, o) : '';
+			const size =
+				typeof d.bytes === 'number'
+					? m.journal_parens({ text: formatBytes(d.bytes, locale) }, o)
+					: '';
+			const decrypt = d.direction === 'decrypt';
+			const keyId = text(d.keyId);
+			switch (event.action) {
+				case 'storage.files_encryption_started':
+					return m.journal_storage_files_encryption_started({ actor, detail: size }, o);
+				case 'storage.files_decryption_started':
+					return m.journal_storage_files_decryption_started({ actor, detail: size }, o);
+				case 'storage.files_crypt_paused':
+					if (reason === 'admin') {
+						return decrypt
+							? m.journal_storage_files_decryption_paused_admin({ actor }, o)
+							: m.journal_storage_files_encryption_paused_admin({ actor }, o);
+					}
+					return decrypt
+						? m.journal_storage_files_decryption_paused({ detail: why }, o)
+						: m.journal_storage_files_encryption_paused({ detail: why }, o);
+				case 'storage.files_crypt_resumed':
+					if (d.by === 'boot') {
+						return decrypt
+							? m.journal_storage_files_decryption_resumed_boot({}, o)
+							: m.journal_storage_files_encryption_resumed_boot({}, o);
+					}
+					return decrypt
+						? m.journal_storage_files_decryption_resumed({ actor }, o)
+						: m.journal_storage_files_encryption_resumed({ actor }, o);
+				case 'storage.files_encryption_finished':
+					return m.journal_storage_files_encryption_finished({ detail: size }, o);
+				case 'storage.files_decryption_finished':
+					return reason === 'restored_to_local'
+						? m.journal_storage_files_decryption_finished_restore({}, o)
+						: m.journal_storage_files_decryption_finished({ detail: size }, o);
+				case 'storage.files_crypt_problems_approved':
+					return m.journal_storage_files_crypt_problems_approved(
+						{ actor, count: countOf(d.problems) },
+						o
+					);
+				case 'storage.files_key_exported':
+					if (d.by === 'command') {
+						return m.journal_storage_files_key_exported_command({ keyId }, o);
+					}
+					return d.by === 'setup'
+						? m.journal_storage_files_key_exported_setup({ actor, keyId }, o)
+						: m.journal_storage_files_key_exported({ actor, keyId }, o);
+				case 'storage.files_key_imported':
+					return m.journal_storage_files_key_imported({ keyId }, o);
+				default:
+					return m.journal_storage_files_key_refused({ detail: why }, o);
+			}
+		}
 		case 'mount.add':
 			return (
 				m.journal_mount_add({ actor, target: text(d.name) || target }, o) +
