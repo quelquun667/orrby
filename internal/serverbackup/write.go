@@ -402,7 +402,7 @@ func writeEntries(ctx context.Context, tw *tar.Writer, conn *sql.DB, m *Manifest
 			missing.add(key)
 			return nil
 		}
-		obj, err := src.Storage.Open(ctx, key)
+		obj, err := openReopening(ctx, src.Storage, key)
 		if errors.Is(err, storage.ErrNotFound) {
 			missing.add(key)
 			return nil
@@ -460,4 +460,85 @@ func (r progressReader) Read(b []byte) (int, error) {
 		r.progress(*r.p)
 	}
 	return n, err
+}
+
+// openReopening opens key for the backup: when the encryption pass
+// replaces the object under the read (storage.ErrObjectChanged, B-B8), it
+// is opened again once and the read goes on where it was. The pass
+// changes the stored form, never the plain bytes or their size.
+func openReopening(ctx context.Context, st storage.Storage, key string) (storage.Object, error) {
+	o := &reopeningObject{ctx: ctx, open: func(ctx context.Context) (storage.Object, error) { return st.Open(ctx, key) }}
+	obj, err := o.open(ctx)
+	if errors.Is(err, storage.ErrObjectChanged) {
+		o.reopened = true
+		obj, err = o.open(ctx)
+	}
+	if err != nil {
+		return nil, err
+	}
+	o.Object = obj
+	return o, nil
+}
+
+// reopeningObject is an object opened again, once, on ErrObjectChanged.
+// A second change, or an object of another size, is the error.
+type reopeningObject struct {
+	storage.Object
+	ctx      context.Context
+	open     func(context.Context) (storage.Object, error)
+	pos      int64
+	reopened bool
+}
+
+func (o *reopeningObject) reopen(err error) error {
+	if o.reopened || !errors.Is(err, storage.ErrObjectChanged) {
+		return err
+	}
+	o.reopened = true
+	obj, oerr := o.open(o.ctx)
+	if oerr != nil {
+		return errors.Join(err, oerr)
+	}
+	if obj.Info().Size != o.Object.Info().Size {
+		_ = obj.Close()
+		return err
+	}
+	if _, serr := obj.Seek(o.pos, io.SeekStart); serr != nil {
+		_ = obj.Close()
+		return errors.Join(err, serr)
+	}
+	_ = o.Object.Close()
+	o.Object = obj
+	return nil
+}
+
+func (o *reopeningObject) Read(p []byte) (int, error) {
+	n, err := o.Object.Read(p)
+	o.pos += int64(n)
+	if err == nil || errors.Is(err, io.EOF) {
+		return n, err
+	}
+	if rerr := o.reopen(err); rerr != nil {
+		return n, rerr
+	}
+	if n > 0 {
+		return n, nil
+	}
+	n, err = o.Object.Read(p)
+	o.pos += int64(n)
+	return n, err
+}
+
+func (o *reopeningObject) Seek(offset int64, whence int) (int64, error) {
+	pos, err := o.Object.Seek(offset, whence)
+	if err != nil {
+		if rerr := o.reopen(err); rerr != nil {
+			return pos, rerr
+		}
+		pos, err = o.Object.Seek(offset, whence)
+	}
+	if err == nil {
+		o.pos = pos
+	}
+	return pos, err
 }
