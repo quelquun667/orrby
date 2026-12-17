@@ -609,7 +609,7 @@ docker compose up -d
 
 The log then says `secret key matches 1 stored secret`. A key of another installation gives `secret.key does not match the stored secrets`: the same fix applies.
 
-**With the encryption of the files turned on** ([Encryption](files.md#encryption)), the files key lives in the vault, so a lost `secret.key` without any copy also locks the files: they answer `503 files_key_locked` and Orrby pauses the pass if one is running. The recovery key you downloaded brings everything back. Reset the vault with it, giving the file as it was downloaded. With Docker, read it on the standard input (`--recovery-key -`), which needs `--yes` since the standard input is then taken by the key:
+**With the encryption of the files turned on** (added in 1.12.0 and read from the code, not run on a real bucket) ([Encryption](files.md#encryption)), the files key lives in the vault, so a lost `secret.key` without any copy also locks the files: they answer `503 files_key_locked` and Orrby pauses the pass if one is running. The recovery key you downloaded brings everything back. Reset the vault with it, giving the file as it was downloaded. With Docker, read it on the standard input (`--recovery-key -`), which needs `--yes` since the standard input is then taken by the key:
 
 ```sh
 docker exec -i orrby orrby secrets reset --yes --recovery-key - < orrby-files-key-2026-12-17.txt
