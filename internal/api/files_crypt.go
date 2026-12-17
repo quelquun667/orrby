@@ -10,6 +10,7 @@ package api
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -475,4 +476,26 @@ func (s *Server) filesCryptProblems(w http.ResponseWriter, r *http.Request) {
 		next = rows[len(rows)-1].ObjectKey
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"problems": out, "next": next})
+}
+
+// makeSetupFilesKey makes the files key in the setup's transaction (1.12.0,
+// encrypt: true): files.key.<id> in the vault and key_id in the row, the
+// state left off (A-M3). The ring is set once the transaction is kept.
+func (s *Server) makeSetupFilesKey(ctx context.Context, tx *sql.Tx, q *store.Queries) (*filecrypt.Keyring, error) {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, err
+	}
+	id := filecrypt.KeyID(key)
+	if err := s.putSecretTx(ctx, tx, filesKeySecret(id), secrets.NewValue(base64.StdEncoding.EncodeToString(key))); err != nil {
+		return nil, err
+	}
+	n, err := q.SetFilesCryptKey(ctx, store.SetFilesCryptKeyParams{KeyID: id, Now: s.now().Unix()})
+	if err != nil {
+		return nil, err
+	}
+	if n != 1 {
+		return nil, errors.New("setup: the encryption of the files is not off")
+	}
+	return filecrypt.NewKeyring(map[string][]byte{id: key})
 }
