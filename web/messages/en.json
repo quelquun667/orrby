@@ -5435,6 +5435,8 @@
 	"checkup_s3_encryption_title": "Encryption of the files",
 	"checkup_s3_encryption_ok": "The files are encrypted in the bucket (or being encrypted).",
 	"checkup_s3_encryption_off": "The files are stored in the clear in the bucket.",
+	"checkup_s3_encryption_decrypting": "The files are being decrypted in the bucket: they will be stored in the clear.",
+	"checkup_s3_encryption_decrypting_todo": "Nothing to do: the decryption goes on by itself. Follow it in Administration > Storage.",
 	"checkup_s3_encryption_key_not_downloaded": "The recovery key was never downloaded.",
 	"checkup_s3_encryption_key_not_downloaded_todo": "Download it in Administration > Storage, and keep it somewhere other than this server.",
 	"checkup_s3_encryption_pending_todo": "Open Administration > Storage and use \"Finish turning on\".",

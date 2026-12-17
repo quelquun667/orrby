@@ -5513,6 +5513,8 @@
 	"checkup_s3_encryption_title": "Chiffrement des fichiers",
 	"checkup_s3_encryption_ok": "Les fichiers sont chiffrés dans le compartiment (ou en cours de chiffrement).",
 	"checkup_s3_encryption_off": "Les fichiers sont rangés en clair dans le compartiment.",
+	"checkup_s3_encryption_decrypting": "Les fichiers sont en cours de déchiffrement dans le compartiment : ils y seront rangés en clair.",
+	"checkup_s3_encryption_decrypting_todo": "Rien à faire : le déchiffrement se poursuit tout seul. Suivez-le dans Administration > Stockage.",
 	"checkup_s3_encryption_key_not_downloaded": "La clé de secours n’a jamais été téléchargée.",
 	"checkup_s3_encryption_key_not_downloaded_todo": "Téléchargez-la dans Administration > Stockage, et rangez-la ailleurs que sur ce serveur.",
 	"checkup_s3_encryption_pending_todo": "Ouvrez Administration > Stockage et utilisez « Finir l’activation ».",

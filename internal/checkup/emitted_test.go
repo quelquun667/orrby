@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/quelquun667/orrby/internal/filecrypt"
 	"github.com/quelquun667/orrby/internal/space"
 	"github.com/quelquun667/orrby/internal/storage"
 )
@@ -122,6 +123,30 @@ func emitAll(t *testing.T) []emitted {
 	for _, state := range []storage.State{storage.StateVaultLocked, storage.StateKeysMissing, storage.StateMisconfigured, storage.StateReady} {
 		// Ready without a config is "misconfigured" too.
 		collect(set, Checker{}.checkS3(ctx, Input{Storage: storage.Status{Kind: storage.KindS3, State: state}})...)
+	}
+
+	// s3.encryption and s3.versions: every state, pause and guard that
+	// changes what they say.
+	guards := []storage.BucketGuards{
+		{Versioning: "off", ObjectLock: "off", Replication: "off"},
+		{Versioning: "enabled", ObjectLock: "off", Replication: "off"},
+		{Versioning: "enabled", ObjectLock: "off", Replication: "off", CanDeleteVersions: true},
+		{Versioning: "unknown", ObjectLock: "unknown", Replication: "unknown"},
+	}
+	for _, state := range []filecrypt.State{filecrypt.StateOff, filecrypt.StateEncrypting, filecrypt.StateOn, filecrypt.StateDecrypting} {
+		for _, key := range []bool{false, true} {
+			for _, shown := range []bool{false, true} {
+				for _, reason := range []filecrypt.PauseReason{"", filecrypt.PauseAdmin, filecrypt.PauseProblems} {
+					for _, problems := range []int64{0, 2} {
+						fc := FilesCrypt{State: state, KeyPrepared: key, RecoveryShown: shown,
+							Paused: reason != "", PauseReason: reason, Problems: problems}
+						for i := range guards {
+							collect(set, FilesCryptFindings(fc, &guards[i])...)
+						}
+					}
+				}
+			}
+		}
 	}
 
 	// secrets.key
