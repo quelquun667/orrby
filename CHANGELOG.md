@@ -10,6 +10,18 @@ published.
 
 ## [Unreleased]
 
+Encryption of the files in an S3 bucket. The schema goes from 43 to 44 (a migration that only adds, and Orrby copies the database first).
+
+### Added
+
+- Encryption of the files in an S3 bucket, with a recovery key: each file is encrypted before it is sent, so the provider can no longer read them. The provider still sees how many files there are, the size of each, and when they are written and read. The files already in the bucket are encrypted in the background, and Orrby stays usable meanwhile. It is off after the update: an administrator turns it on in **Administration** > **Storage**, or at the setup. [Encryption](docs/files.md#encryption).
+- `orrby files-key export`, `import` and `decrypt`: write the recovery key, give it back to a server, and read one encrypted object without Orrby. `orrby secrets reset --recovery-key <file>` resets the vault of a server whose files are encrypted.
+
+### Changed
+
+- A server backup made without a passphrase is no longer copied off site while the files are encrypted: it holds them in the clear. `orrby backup check` tells what a restore will do with the encryption.
+- A change of storage from an encrypted S3 to the local disk is refused: turn the encryption off first.
+
 ## [1.11.1] - 2026-12-16
 
 Fixes for the calendar and reminder sync, Entra ID, the setup code and the forms, and the colours of OBJ files in the 3D preview. No migration: the schema stays at 43.
