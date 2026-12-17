@@ -670,7 +670,7 @@ export function createMockApi(options: MockOptions = {}): Api {
 			cryptSeeded = true;
 			state.storage.crypt = crypt.seedCrypt(now(), options.demoCrypt);
 			if (crypt.demoKeepsOldS3(options.demoCrypt) && state.storage.backend === 's3') {
-				store.seedOldS3(state.storage, now());
+				store.seedOldS3(state.storage, now(), options.demoCrypt === 'old_encrypted');
 			}
 			changed = true;
 		}

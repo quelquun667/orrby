@@ -1662,6 +1662,8 @@ export interface OldStorage {
 	/** Past 30 days (and 30 days after "remind me later"). */
 	remind: boolean;
 	erasedObjects: number;
+	/** 1.12.0: an S3 bucket whose files were encrypted when the move started (keep the recovery key until it is erased). */
+	encrypted?: boolean;
 }
 
 /** GET /admin/storage/move: the last move (null without any), and the old storage kept. */

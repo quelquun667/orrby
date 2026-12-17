@@ -17,12 +17,15 @@ import (
 )
 
 // engineMover is storageMover over the real engine.
-type engineMover struct{ e *storagemove.Engine }
+type engineMover struct {
+	e *storagemove.Engine
+	s *Server
+}
 
 // newEngineMover builds the engine on s; its loop starts with the server's
 // core tasks (StorageMoveLoop) and stops with them.
 func newEngineMover(s *Server) engineMover {
-	return engineMover{e: storagemove.New(moveHost{s: s})}
+	return engineMover{e: storagemove.New(moveHost{s: s}), s: s}
 }
 
 // The engine finds storageMu through its own interface: without it, the
@@ -39,6 +42,9 @@ func (m engineMover) Start(ctx context.Context, by int64, t storagemove.Target, 
 		keys = &storagemove.S3Keys{AccessKey: cfg.AccessKey, SecretKey: cfg.SecretKey, Region: cfg.Region, PathStyle: cfg.PathStyle}
 	}
 	row, err := m.e.Start(ctx, by, t, keys)
+	if err == nil {
+		m.s.noteOldEncrypted(ctx, row)
+	}
 	return row, moveEngineError(err)
 }
 

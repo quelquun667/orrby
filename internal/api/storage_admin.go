@@ -214,6 +214,9 @@ type adminStorageResponse struct {
 	// OrphanSweep is the last sweep of the objects nothing names
 	// (orphans.go); absent until the first one, an hour after the start.
 	OrphanSweep *orphanSweepJSON `json:"orphanSweep,omitempty"`
+	// Encryption is the encryption of the files in the S3 bucket (1.12.0);
+	// null on the local disk.
+	Encryption *filesEncryptionJSON `json:"encryption"`
 }
 
 // s3KeysRequest is PUT /admin/storage/s3/keys: both keys, always together.
@@ -702,6 +705,13 @@ func (s *Server) storageState(ctx context.Context) (adminStorageResponse, error)
 	resp.Move, resp.Old = mv.Move, mv.Old
 	if resp.Backend != storage.KindS3 {
 		return resp, nil
+	}
+	row, err := s.filesCryptRow(ctx)
+	if err != nil {
+		return adminStorageResponse{}, err
+	}
+	if resp.Encryption, err = s.filesEncryptionOf(ctx, row); err != nil {
+		return adminStorageResponse{}, err
 	}
 	s3 := &adminS3JSON{}
 	for key, dst := range map[string]*string{

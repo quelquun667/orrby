@@ -258,12 +258,30 @@ describe('turning off from on', () => {
 				bytes: 1,
 				keptSince: '2026-12-10T00:00:00Z',
 				remind: false,
-				erasedObjects: 0
+				erasedObjects: 0,
+				encrypted: true
 			}
 		});
 		click(button(m.crypt_disable()));
 		await until(() => button(m.crypt_disable_confirm()));
 		expect(document.body.textContent).toContain(m.crypt_disable_old_storage());
+	});
+
+	it('does not add it for an old S3 storage kept in the clear', async () => {
+		await show(enc({ state: 'on', keyId: 'k' }), {
+			old: {
+				side: { backend: 's3' },
+				objects: 1,
+				bytes: 1,
+				keptSince: '2026-12-10T00:00:00Z',
+				remind: false,
+				erasedObjects: 0,
+				encrypted: false
+			}
+		});
+		click(button(m.crypt_disable()));
+		await until(() => button(m.crypt_disable_confirm()));
+		expect(document.body.textContent).not.toContain(m.crypt_disable_old_storage());
 	});
 
 	it('does not add it for an old storage on the local disk', async () => {

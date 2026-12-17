@@ -155,6 +155,9 @@ type oldStorageJSON struct {
 	KeptSince     string          `json:"keptSince"`
 	Remind        bool            `json:"remind"`
 	ErasedObjects int64           `json:"erasedObjects"`
+	// Encrypted: the old storage is an S3 bucket whose files were encrypted
+	// when the move started (1.12.0, a move from S3 to S3 in state on).
+	Encrypted bool `json:"encrypted"`
 }
 
 // storageMoveResponse is GET /admin/storage/move (and the move's part of
@@ -253,7 +256,7 @@ func (s *Server) oldStorage(ctx context.Context, m store.StorageMove) (*oldStora
 	}
 	return &oldStorageJSON{Side: sideOf(m.SourceKind, m.SourceJson), Objects: n.Objects, Bytes: anyInt64(n.Bytes),
 		KeptSince: nullRFC3339(m.SwitchedAt), Remind: storagemove.RemindOld(state, switched, reminded, s.now()),
-		ErasedObjects: m.OldErasedKeys}, nil
+		ErasedObjects: m.OldErasedKeys, Encrypted: s.oldEncrypted(ctx, m)}, nil
 }
 
 // anyInt64 is a sum SQLite returns as int64 (coalesce(sum(x), 0)).

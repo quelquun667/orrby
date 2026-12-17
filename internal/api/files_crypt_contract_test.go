@@ -15,7 +15,13 @@ import (
 // files, by their TypeScript name: each one's JSON fields must be the
 // line of testdata/files-crypt-fields.txt. The server's types
 // (files_crypt_json.go) are added here as they are written.
-var filesCryptGoTypes = map[string]any{}
+var filesCryptGoTypes = map[string]any{
+	"FilesEncryption":      filesEncryptionJSON{},
+	"FilesEncryptionCheck": filesEncryptionCheckJSON{},
+	"RecoveryKeyFile":      RecoveryKeyFile{},
+	"FilesEncryptionStart": filesEncryptionStartRequest{},
+	"FilesCryptProblem":    filesCryptProblemJSON{},
+}
 
 // readFields reads testdata/files-crypt-fields.txt: the interfaces and
 // the unions, each with its fields or values in order.

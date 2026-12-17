@@ -221,7 +221,7 @@ export function problemName(problem: FilesCryptProblem): string {
 
 /** The old S3 storage a move keeps: the window of the turning off says it stays encrypted when the files are. */
 export function oldS3Kept(storage: Pick<AdminStorage, 'old'>): boolean {
-	return storage.old?.side.backend === 's3';
+	return storage.old?.side.backend === 's3' && storage.old.encrypted === true;
 }
 
 /** Gives the recovery file to the browser as a download (the text is never kept or shown). */

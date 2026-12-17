@@ -421,12 +421,12 @@ function adopt(storage: MockStorage, target: StorageSide): void {
 }
 
 /** An old S3 storage kept after a move (the `&mockCrypt=old_*` demos); the move itself is gone. */
-export function seedOldS3(storage: MockStorage, nowMs: number): void {
+export function seedOldS3(storage: MockStorage, nowMs: number, encrypted = false): void {
 	const side: StorageSide = {
 		backend: 's3',
 		s3: { ...S3_SIDE.s3!, bucket: 'orrby-old' }
 	};
-	storage.moving = { move: null, old: oldOf(side, nowMs, 3), problems: [] };
+	storage.moving = { move: null, old: { ...oldOf(side, nowMs, 3), encrypted }, problems: [] };
 }
 
 /** Puts the move of a demo (`none`: no move at all). From S3 the target is the local disk. */
