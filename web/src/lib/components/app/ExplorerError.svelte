@@ -8,6 +8,7 @@
 	import {
 		action_retry,
 		action_to_my_files,
+		err_files_key_locked,
 		explorer_error_text,
 		explorer_error_title,
 		explorer_forbidden_text,
@@ -37,11 +38,13 @@
 							? explorer_storage_text_admin()
 							: explorer_storage_text_member()
 					}
-				: explorer.failure === 'not_found'
-					? { title: explorer_not_found_title(), text: explorer_not_found_text() }
-					: explorer.failure === 'forbidden'
-						? { title: explorer_forbidden_title(), text: explorer_forbidden_text() }
-						: { title: explorer_error_title(), text: explorer_error_text() }
+				: explorer.failure === 'key_locked'
+					? { title: explorer_error_title(), text: err_files_key_locked() }
+					: explorer.failure === 'not_found'
+						? { title: explorer_not_found_title(), text: explorer_not_found_text() }
+						: explorer.failure === 'forbidden'
+							? { title: explorer_forbidden_title(), text: explorer_forbidden_text() }
+							: { title: explorer_error_title(), text: explorer_error_text() }
 	);
 </script>
 
@@ -51,7 +54,7 @@
 	</span>
 	<h2 class="mt-1.5 text-lg font-bold">{texts.title}</h2>
 	<p class="text-muted-foreground">{texts.text}</p>
-	{#if explorer.failure === 'storage_unavailable' || explorer.failure === 'space_offline'}
+	{#if explorer.failure === 'storage_unavailable' || explorer.failure === 'space_offline' || explorer.failure === 'key_locked'}
 		{#if isAdmin}
 			<Button class="mt-2 max-md:h-12" href={resolve('/(app)/admin/storage')}>
 				{explorer_storage_admin_link()}

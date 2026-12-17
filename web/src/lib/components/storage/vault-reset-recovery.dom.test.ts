@@ -46,6 +46,12 @@ function type(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
 }
 
 describe('with encrypted files', () => {
+	it('opens with the focus on the recovery key, the first control', async () => {
+		await show(true);
+		expect(document.activeElement).toBe(field());
+		expect(document.activeElement).not.toBe(word());
+	});
+
 	it('shows the recovery key field and says why', async () => {
 		await show(true);
 		expect(field()).not.toBeNull();
@@ -93,5 +99,12 @@ describe('without encryption', () => {
 		await show(false);
 		expect(field()).toBeNull();
 		expect(document.body.textContent).not.toContain(m.vault_reset_recovery_text());
+	});
+});
+
+describe('without encryption', () => {
+	it('opens with the focus on the word to type', async () => {
+		await show(false);
+		expect(document.activeElement).toBe(word());
 	});
 });

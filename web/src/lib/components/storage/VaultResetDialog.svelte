@@ -41,6 +41,7 @@
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
 	let input = $state<HTMLInputElement | null>(null);
+	let recoveryInput = $state<HTMLTextAreaElement | null>(null);
 	/** The fingerprint of the secrets the person was shown: the reset only applies to those. */
 	let shown = $state('');
 
@@ -63,7 +64,8 @@
 
 	function focusField(event: Event) {
 		event.preventDefault();
-		input?.focus();
+		// The first control: the recovery key comes before the word to type.
+		(encrypted ? recoveryInput : input)?.focus();
 	}
 
 	async function confirm() {
@@ -146,6 +148,7 @@
 					</label>
 					<textarea
 						id="vault-reset-recovery"
+						bind:this={recoveryInput}
 						rows="3"
 						bind:value={recovery}
 						autocomplete="off"

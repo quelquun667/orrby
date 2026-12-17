@@ -177,6 +177,10 @@ export function errorText(error: unknown): string {
 			return m.crypt_err_not_ticked();
 		case 'files_key_locked':
 			return m.crypt_err_key_locked();
+		case 'files_key_unknown':
+			return m.err_files_key_unknown();
+		case 'file_damaged':
+			return m.err_file_damaged();
 		case 'vault_locked':
 			return m.move_err_vault();
 		case 'storage_move_running':

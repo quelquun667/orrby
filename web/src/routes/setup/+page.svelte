@@ -28,7 +28,7 @@
 	import AudienceStep from '#lib/components/setup/AudienceStep.svelte';
 	import StorageStep from '#lib/components/setup/StorageStep.svelte';
 	import SummaryStep from '#lib/components/setup/SummaryStep.svelte';
-	import Deferred from '#lib/components/app/Deferred.svelte';
+	import ReadyActions from '#lib/components/setup/ReadyActions.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as m from '#lib/paraglide/messages.js';
 	import { createBlock } from '#lib/setup/block.ts';
@@ -462,18 +462,11 @@
 				{m.setup_ready_title()}
 			</h1>
 			<p class="max-w-sm text-muted-foreground">{m.setup_ready_text()}</p>
-			{#if usesS3(form) && form.encrypt}
-				<!-- 1.12.0: the recovery key first, loaded only when the encryption was chosen (see Deferred). -->
-				<Deferred
-					now
-					load={() => import('#lib/components/setup/EncryptDone.svelte')}
-					props={{ onopen: () => goto(resolve('/(app)')) }}
-				/>
-			{:else}
-				<Button class="mt-3" onclick={() => goto(resolve('/(app)'))}>
-					{m.setup_ready_open()}
-				</Button>
-			{/if}
+			<!-- 1.12.0: with the encryption chosen, the recovery key comes first (loaded only then). -->
+			<ReadyActions
+				encrypt={usesS3(form) && form.encrypt}
+				onopen={() => goto(resolve('/(app)'))}
+			/>
 		</div>
 	{:else if !codeOk}
 		<h1 class="sr-only">{m.setup_title()}</h1>
