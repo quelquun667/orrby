@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/big"
 	"path/filepath"
 	"time"
@@ -212,6 +213,18 @@ type filesKeyReset struct {
 	// key_id goes back to "" (the key is erased with the others).
 	forget bool
 }
+
+// describe is what every form of a filesKeyReset prints: never the key
+// (C6 of the 1.12.0 review; fmt does not call the methods of the
+// unexported fields keep and ring).
+func (j filesKeyReset) describe() string {
+	return fmt.Sprintf("filesKeyReset{keep: %d key(s), ring: %t, forget: %t}", len(j.keep), j.ring != nil, j.forget)
+}
+
+func (j filesKeyReset) String() string             { return j.describe() }
+func (j filesKeyReset) GoString() string           { return j.describe() }
+func (j filesKeyReset) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(j.describe())) }
+func (j filesKeyReset) LogValue() slog.Value       { return slog.StringValue(j.describe()) }
 
 // judgeFilesKeyReset reads the encryption of the files and the recovery
 // key text ("" when none was given). In state off nothing is needed; a key

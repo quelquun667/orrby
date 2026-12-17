@@ -113,7 +113,11 @@ func (s *S3) List(ctx context.Context, fn func(Listed) error) error {
 		if !ok || !ValidKey(key) {
 			continue
 		}
-		if err := fn(Listed{Key: key, Info: Info{Size: s.listedSize(obj.Size), ModTime: obj.LastModified}}); err != nil {
+		size := obj.Size
+		if cryptKey(key) {
+			size = s.listedSize(size)
+		}
+		if err := fn(Listed{Key: key, Info: Info{Size: size, ModTime: obj.LastModified}}); err != nil {
 			return err
 		}
 	}

@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"strings"
+	"syscall"
 
 	"filippo.io/age"
 
@@ -319,8 +321,47 @@ func writeThenRename(path string, r io.Reader) error {
 	if err != nil {
 		return err
 	}
-	// A link, not a rename: a file put at path meanwhile is never replaced.
-	return os.Link(part, path)
+	return publishPart(part, path)
+}
+
+// linkFile and renameNoReplace are os.Link and renameat2(RENAME_NOREPLACE);
+// a test puts a disk without hard links in their place.
+var (
+	linkFile        = os.Link
+	renameNoReplace = renameNoReplaceOS
+)
+
+// publishPart gives the finished part its name, path, never replacing a
+// file there. A link first: a file put at path meanwhile is never
+// replaced. A disk without hard links (vfat or exFAT on a USB key, some
+// SMB or FUSE shares: the rescue case, C4 of the 1.12.0 review) refuses
+// the link, so the decrypted part is renamed instead of thrown away: by
+// renameat2(RENAME_NOREPLACE) where the kernel and the file system have
+// it, else by a rename once path is seen absent.
+func publishPart(part, path string) error {
+	err := linkFile(part, path)
+	if err == nil || !noHardLinks(err) {
+		return err
+	}
+	err = renameNoReplace(part, path)
+	if err == nil || !noHardLinks(err) {
+		return err
+	}
+	switch _, err := os.Lstat(path); {
+	case err == nil:
+		return &os.LinkError{Op: "rename", Old: part, New: path, Err: fs.ErrExist}
+	case !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	return os.Rename(part, path)
+}
+
+// noHardLinks reports an error that says the file system cannot do the
+// operation (EPERM is what vfat and exFAT give for a link), not that path
+// exists or that the disk failed.
+func noHardLinks(err error) bool {
+	return errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.ENOTSUP) || errors.Is(err, syscall.EOPNOTSUPP) ||
+		errors.Is(err, syscall.ENOSYS) || errors.Is(err, syscall.EINVAL) || errors.Is(err, errors.ErrUnsupported)
 }
 
 // readErr wraps the errors of the object's reading in errDecrypt (the

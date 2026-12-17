@@ -66,8 +66,9 @@ const (
 	// sweep token of the database that last swept it. No key Orrby makes
 	// is the nil UUID (they are version 4); the sweep never lists it.
 	// docs/upgrade.md names it: an administrator removes it to let the
-	// sweep run again.
-	sweepMarkerKey = "00000000-0000-0000-0000-000000000000"
+	// sweep run again. S3 keeps it plain in every state of the encryption
+	// (storage.SweepMarkerKey, R1).
+	sweepMarkerKey = storage.SweepMarkerKey
 	// sweepTokenSetting is the database's token; sweepNextTokenSetting the
 	// one being written to the marker (a crash in between keeps both).
 	sweepTokenSetting     = "orphan_sweep_token"

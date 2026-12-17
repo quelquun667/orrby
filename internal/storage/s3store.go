@@ -242,7 +242,7 @@ func (s *S3) MaxObjectSize() int64 {
 // a crash are aborted by AbortStale.
 func (s *S3) Put(ctx context.Context, key string, r io.Reader) (int64, error) {
 	rep, _ := r.(SendReporter)
-	if s.sealing() {
+	if s.sealing() && cryptKey(key) {
 		return s.putSealed(ctx, key, r, rep)
 	}
 	r, size := readerSize(r)
@@ -459,7 +459,7 @@ func (s *S3) Open(ctx context.Context, key string) (Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.cryptState() != filecrypt.StateOff {
+	if s.cryptState() != filecrypt.StateOff && cryptKey(key) {
 		return s.openCrypt(ctx, name)
 	}
 	oi, err := s.stat(ctx, name)
@@ -479,7 +479,11 @@ func (s *S3) Stat(ctx context.Context, key string) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
-	size, err := s.statSize(ctx, s.cryptState(), name, oi)
+	st := s.cryptState()
+	if !cryptKey(key) {
+		st = filecrypt.StateOff
+	}
+	size, err := s.statSize(ctx, st, name, oi)
 	if err != nil {
 		return Info{}, err
 	}

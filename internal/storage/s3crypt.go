@@ -21,6 +21,20 @@ import (
 // only outside state off. In state off, and for an S3 without Crypt, every
 // method does what 1.11.1 did.
 
+// SweepMarkerKey is the one key of the managed storage that is always
+// plain, whatever the state, written and read (R1): the orphan sweep's
+// marker, whose token is compared byte for byte by this installation and
+// by any other Orrby that meets the bucket (a parent prefix, a database put
+// back, the target of a storage move). The pass of the encryption never
+// sees it (its inventory comes from the database), so a marker sealed in
+// one state would be unreadable, or read as a foreign token, in the next.
+// No key Orrby makes is the nil UUID (they are version 4).
+const SweepMarkerKey = "00000000-0000-0000-0000-000000000000"
+
+// cryptKey reports whether key follows the state of the encryption: every
+// key but SweepMarkerKey.
+func cryptKey(key string) bool { return key != SweepMarkerKey }
+
 // cryptState is the state this S3 follows: off without a Crypt.
 func (s *S3) cryptState() filecrypt.State {
 	if s.crypt == nil {
