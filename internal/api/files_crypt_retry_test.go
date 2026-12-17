@@ -132,6 +132,7 @@ func TestCopyRetriesChangedObject(t *testing.T) {
 	if rec.Code >= 300 {
 		t.Fatalf("copy: %d %s", rec.Code, rec.Body)
 	}
+	c.srv.storage = ch.Storage // the download is not retried (V3): read as is
 	if got := c.content(c.alexSpace, "dest", "f.txt"); got != "the content of f" {
 		t.Errorf("copied content %q", got)
 	}
