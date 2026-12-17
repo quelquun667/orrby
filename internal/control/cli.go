@@ -88,6 +88,9 @@ type command struct {
 	out, in, passFile string
 	// noPass is --no-passphrase (orrby backup --out only).
 	noPass bool
+	// keyFile is a recovery key file: orrby secrets reset --recovery-key,
+	// orrby files-key decrypt --key.
+	keyFile string
 }
 
 // usageError is a wrong command line: its message key and arguments.
@@ -154,6 +157,8 @@ func parse(args []string) (command, error) {
 		return parseBackup(args[1:])
 	case "storage":
 		return parseStorage(args[1:])
+	case "files-key":
+		return parseFilesKey(args[1:])
 	case "sync":
 		// orrby sync renew: nothing else.
 		if len(args) != 2 || args[1] != "renew" {
@@ -162,13 +167,23 @@ func parse(args []string) (command, error) {
 		c.op = OpSyncRenew
 		return c, nil
 	case "secrets":
-		// orrby secrets reset [--yes]
-		switch {
-		case len(args) == 2 && args[1] == "reset":
-		case len(args) == 3 && args[1] == "reset" && args[2] == "--yes":
-			c.confirmSet = true
-		default:
+		// orrby secrets reset [--yes] [--recovery-key <file>]
+		if len(args) < 2 || args[1] != "reset" {
 			return c, usageError{key: "secrets_reset_usage"}
+		}
+		for i := 2; i < len(args); i++ {
+			name, value, hasValue := strings.Cut(args[i], "=")
+			switch {
+			case args[i] == "--yes" && !c.confirmSet:
+				c.confirmSet = true
+			case name == "--recovery-key" && c.keyFile == "" && hasValue && value != "":
+				c.keyFile = value
+			case args[i] == "--recovery-key" && c.keyFile == "" && i+1 < len(args) && args[i+1] != "":
+				i++
+				c.keyFile = args[i]
+			default:
+				return c, usageError{key: "secrets_reset_usage"}
+			}
 		}
 		c.op = OpSecretsReset
 		return c, nil
@@ -248,6 +263,9 @@ func Main(args []string, env Env) int {
 		_, _ = fmt.Fprint(env.Stdout, msg(lang, "usage"))
 		return ExitOK
 	}
+	if c.op == opFilesKeyDecrypt {
+		return decryptFilesKey(c, env, lang)
+	}
 	req := Request{V: Version, Op: c.op, ID: c.id, Erase: c.erase, Confirm: c.confirm}
 	if c.configSet {
 		cfg, key, err := readConfig(c.config, env.Stdin)
@@ -270,6 +288,9 @@ func Main(args []string, env Env) int {
 	}
 	if c.op == OpStorageStatus || c.op == OpStorageCancel {
 		return runStorageCommand(c, path, env, lang)
+	}
+	if c.op == OpFilesKeyExport || c.op == OpFilesKeyImport {
+		return runFilesKeyCommand(c, path, env, lang)
 	}
 	if c.op == OpPasswordReset || c.op == OpSecretsReset || c.op == OpSyncRenew || c.op == OpAddressReset {
 		return resetAccess(c, path, env, lang)
@@ -345,6 +366,16 @@ func resetTwoFactor(c command, path string, env Env, lang string) int {
 // "reset" in a terminal, and needs --yes otherwise.
 func resetAccess(c command, path string, env Env, lang string) int {
 	req := Request{V: Version, Op: c.op, User: c.user, Enable: c.enable}
+	if c.keyFile != "" {
+		// Read before anything is asked: a file that cannot be read stops
+		// the reset here.
+		text, err := readRecoveryFile(c.keyFile, env.Stdin)
+		if err != nil {
+			_, _ = fmt.Fprintln(env.Stderr, msg(lang, "recovery_key_unreadable", c.keyFile, err))
+			return ExitFailed
+		}
+		req.RecoveryKey = text
+	}
 	if c.op == OpSecretsReset && !c.confirmSet {
 		if !env.Terminal {
 			_, _ = fmt.Fprintln(env.Stderr, msg(lang, "secrets_reset_needs_yes"))
@@ -366,6 +397,9 @@ func resetAccess(c command, path string, env Env, lang string) int {
 	}
 	if c.op == OpSecretsReset {
 		_, _ = fmt.Fprintln(env.Stdout, msg(resp.Lang, "secrets_reset", resp.Backup))
+		if resp.KeyKept {
+			_, _ = fmt.Fprintln(env.Stdout, msg(resp.Lang, "files_key_kept"))
+		}
 		return ExitOK
 	}
 	if c.op == OpSyncRenew {
@@ -784,6 +818,19 @@ func errorMessage(lang string, req Request, e *Error) string {
 		return msg(lang, "storage_move_bad_state")
 	case CodeStorageMoveRunning:
 		return msg(lang, "storage_move_running")
+	case CodeFilesEncrypted:
+		return msg(lang, "files_encrypted")
+	case CodeRecoveryKeyInvalid:
+		return msg(lang, "recovery_key_invalid")
+	case CodeRecoveryKeyMismatch:
+		return msg(lang, "recovery_key_mismatch")
+	case CodeFilesKeyNone:
+		return msg(lang, "files_key_none")
+	case CodeFilesKeyLocked:
+		if req.Op == OpFilesKeyImport {
+			return msg(lang, "files_key_import_locked")
+		}
+		return msg(lang, "files_key_locked")
 	case CodeChangeFailed:
 		var b strings.Builder
 		b.WriteString(msg(lang, "failed", e.Failed))
