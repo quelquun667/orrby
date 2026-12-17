@@ -368,9 +368,8 @@ func (s *Server) filesCryptStart(w http.ResponseWriter, r *http.Request) {
 		s.writeTxError(w, r, filesCryptError(err))
 		return
 	}
-	s.filesCrypt.setNote(map[string]any{"versioning": string(g.Versioning), "warnings": len(warnings)})
-	defer s.filesCrypt.setNote(nil)
-	if err := s.filesCrypt.engine.Start(ctx, filecrypt.StateEncrypting, req.AcceptPlainCopies); err != nil {
+	facts := filecryptmove.StartFacts{Versioning: g.Versioning, Warnings: len(warnings)}
+	if err := s.filesCrypt.engine.StartWith(ctx, filecrypt.StateEncrypting, req.AcceptPlainCopies, facts); err != nil {
 		s.writeTxError(w, r, filesCryptError(err))
 		return
 	}

@@ -10,7 +10,6 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/quelquun667/orrby/internal/audit"
@@ -21,38 +20,16 @@ import (
 )
 
 // filesCrypt is the server's side of the encryption of the files: the
-// engine, and what the start's route knows that the engine does not (the
-// versioning and the warnings of the journal's line, contract "Le
-// journal").
+// engine. The engine writes the start's journal line itself, with the facts
+// the route gives StartWith.
 type filesCrypt struct {
 	engine *filecryptmove.Engine
-
-	mu sync.Mutex
-	// note is added to the next storage.files_encryption_started line; the
-	// route sets it before Engine.Start and clears it after.
-	note map[string]any
 }
 
 // newFilesCrypt builds the engine on s; its loop starts with the server's
 // core tasks (FilesCryptLoop) and stops with them.
 func newFilesCrypt(s *Server) *filesCrypt {
 	return &filesCrypt{engine: filecryptmove.New(cryptHost{s: s}, filecryptmove.DefaultTuning())}
-}
-
-// setNote sets (or clears, nil) the facts of the next start's line.
-func (fc *filesCrypt) setNote(n map[string]any) {
-	fc.mu.Lock()
-	fc.note = n
-	fc.mu.Unlock()
-}
-
-// takeNote is the note, once.
-func (fc *filesCrypt) takeNote() map[string]any {
-	fc.mu.Lock()
-	defer fc.mu.Unlock()
-	n := fc.note
-	fc.note = nil
-	return n
 }
 
 // cryptHost is the server as the engine sees it (filecryptmove.Host).
@@ -79,23 +56,8 @@ func (h cryptHost) HeavySlot(ctx context.Context) (func(), error) {
 	return moveHost(h).HeavySlot(ctx)
 }
 
-// Audit records ev alone. The start's line gains the versioning and the
-// warnings the route read (never a key: R2).
-func (h cryptHost) Audit(ctx context.Context, ev audit.Event) {
-	if ev.Action == audit.StorageFilesEncryptionStarted && h.s.filesCrypt != nil {
-		if n := h.s.filesCrypt.takeNote(); n != nil {
-			d := make(map[string]any, len(ev.Details)+len(n))
-			for k, v := range ev.Details {
-				d[k] = v
-			}
-			for k, v := range n {
-				d[k] = v
-			}
-			ev.Details = d
-		}
-	}
-	moveHost(h).Audit(ctx, ev)
-}
+// Audit records ev alone, as the storage move does.
+func (h cryptHost) Audit(ctx context.Context, ev audit.Event) { moveHost(h).Audit(ctx, ev) }
 
 // FilesCryptLoop resumes an open pass (Boot, once the server is open),
 // then runs the engine until ctx ends (internal/app, startCoreTasks).

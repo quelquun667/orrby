@@ -308,7 +308,23 @@ func (e *Engine) waitObjects(ctx context.Context) error {
 // restore); acceptPlain is the request's acceptPlainCopies. Under the
 // freeze (StartFreezeWait): the row, then Crypt.SetState, then the gate
 // opens. With nothing to handle, the pass ends in the same transaction.
+// Without facts, the start's line says the versioning is unknown and
+// counts no warning: the route calls StartWith.
 func (e *Engine) Start(ctx context.Context, to filecrypt.State, acceptPlain bool) error {
+	return e.StartWith(ctx, to, acceptPlain, StartFacts{})
+}
+
+// StartFacts are what the route read before a start towards encrypting,
+// for the journal's storage.files_encryption_started line (contract "Le
+// journal"): the bucket's versioning (empty: unknown) and the number of
+// warnings the administrator accepted. The engine writes that line itself.
+type StartFacts struct {
+	Versioning filecrypt.Versioning
+	Warnings   int
+}
+
+// StartWith is Start, with the facts of the start's line.
+func (e *Engine) StartWith(ctx context.Context, to filecrypt.State, acceptPlain bool, facts StartFacts) error {
 	e.actMu.Lock()
 	defer e.actMu.Unlock()
 	kind := filecrypt.EvStart
@@ -391,7 +407,15 @@ func (e *Engine) Start(ctx context.Context, to filecrypt.State, acceptPlain bool
 	if to == filecrypt.StateDecrypting {
 		started = audit.StorageFilesDecryptionStarted
 	}
-	e.audit(ctx, started, map[string]any{"objects": tot.Objects, "bytes": tot.Bytes})
+	line := map[string]any{"objects": tot.Objects, "bytes": tot.Bytes}
+	if to == filecrypt.StateEncrypting {
+		v := facts.Versioning
+		if v == "" {
+			v = filecrypt.VersioningUnknown
+		}
+		line["versioning"], line["warnings"] = string(v), facts.Warnings
+	}
+	e.audit(ctx, started, line)
 	if final != to {
 		e.finished(ctx, to, store.FilesCrypt{KeyID: row.KeyID}, 0)
 		return nil
