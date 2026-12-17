@@ -237,10 +237,35 @@ type s3KeysResponse struct {
 // vaultResetRequest is POST /admin/storage/vault/reset. confirm must be true
 // and fingerprint the vault.fingerprint of the page that listed the secrets
 // (vault.secrets); the reset erases every secret (secrets.Reset), after
-// which S3 needs its keys again (state keys_missing).
+// which S3 needs its keys again (state keys_missing). While files are
+// encrypted (state other than off), recoveryKey must be the recovery key
+// of the files key, which the reset keeps (R8): 409 files_encrypted
+// without it, 422 validation (fields.recoveryKey invalid or other_key)
+// for a wrong one, nothing erased.
 type vaultResetRequest struct {
 	Confirm     bool   `json:"confirm"`
 	Fingerprint string `json:"fingerprint"`
+	RecoveryKey string `json:"recoveryKey,omitempty"` //nolint:gosec // G117: the recovery key, never logged
+}
+
+// errFilesEncrypted refuses a vault reset that would lose the files key.
+var errFilesEncrypted = &apiError{status: http.StatusConflict, code: "files_encrypted",
+	message: "Files are encrypted: give the recovery key, or the reset would make them unreadable."}
+
+// filesKeyResetRefusal words a refusal of judgeFilesKeyReset; nil for
+// another error.
+func filesKeyResetRefusal(err error) *apiError {
+	switch {
+	case errors.Is(err, ErrFilesEncrypted):
+		return errFilesEncrypted
+	case errors.Is(err, ErrRecoveryKeyInvalid):
+		return &apiError{status: http.StatusUnprocessableEntity, code: "validation",
+			message: "This is not a recovery key, or it is mistyped.", fields: map[string]string{"recoveryKey": "invalid"}}
+	case errors.Is(err, ErrRecoveryKeyMismatch):
+		return &apiError{status: http.StatusUnprocessableEntity, code: "validation",
+			message: "This recovery key is not the files key in use.", fields: map[string]string{"recoveryKey": "other_key"}}
+	}
+	return nil
 }
 
 // limitStorageTest answers 429 and returns false past storageTestMaxPerIP
@@ -939,6 +964,17 @@ func (s *Server) adminVaultReset(w http.ResponseWriter, r *http.Request) {
 		s.writeTxError(w, r, err)
 		return
 	}
+	// R8: the files key is judged before anything, the copy included.
+	keyReset, reason, err := s.judgeFilesKeyReset(ctx, req.RecoveryKey)
+	if ae := filesKeyResetRefusal(err); ae != nil {
+		s.auditAloneAll(r, []audit.Event{filesKeyRefusedEvent(s.now(), reason, "admin")})
+		s.writeTxError(w, r, ae)
+		return
+	}
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
 	entries := v.Secrets
 	admin := currentSession(r).user.Username
 	if s.testHookVaultResetJudged != nil {
@@ -961,7 +997,7 @@ func (s *Server) adminVaultReset(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, fmt.Errorf("vault reset: copy the database first: %w; nothing was erased", err))
 		return
 	}
-	resetErr := s.resetVault(ctx)
+	resetErr := s.resetVaultKeeping(ctx, keyReset)
 	// Rebuild the storage whatever happened: a reset can erase the secrets
 	// and still fail to put the new key in place.
 	if backend, err := s.setting(ctx, storage.SettingKind, storage.KindLocal); err == nil && backend == storage.KindS3 {

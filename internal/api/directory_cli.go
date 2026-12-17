@@ -4,17 +4,21 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"math/big"
 	"path/filepath"
+	"time"
 
 	"github.com/quelquun667/orrby/internal/audit"
 	"github.com/quelquun667/orrby/internal/auth"
 	"github.com/quelquun667/orrby/internal/db"
 	"github.com/quelquun667/orrby/internal/db/store"
 	"github.com/quelquun667/orrby/internal/directory"
+	"github.com/quelquun667/orrby/internal/filecrypt"
 	"github.com/quelquun667/orrby/internal/inflight"
+	"github.com/quelquun667/orrby/internal/secrets"
 	"github.com/quelquun667/orrby/internal/storage"
 )
 
@@ -160,4 +164,99 @@ func (s *Server) ResetSecrets(ctx context.Context, actor string) (string, error)
 	}
 	s.logger.WarnContext(ctx, "secrets store reset from the command line, every secret erased", "by", actor, "backup", backup)
 	return backup, nil
+}
+
+// The refusals of a reset of the secrets around the files key (R8; contract,
+// "Les clés"): nothing is erased.
+var (
+	// ErrFilesEncrypted: files are encrypted (state other than off) and no
+	// recovery key was given; the reset would lose them.
+	ErrFilesEncrypted = errors.New("files are encrypted: give the recovery key of the files key")
+	// ErrRecoveryKeyInvalid: the recovery key is not one (format or
+	// checksum).
+	ErrRecoveryKeyInvalid = errors.New("the recovery key is mistyped or not a recovery key")
+	// ErrRecoveryKeyMismatch: the recovery key is not the files key in use.
+	ErrRecoveryKeyMismatch = errors.New("the recovery key is not the files key in use")
+)
+
+// filesKeyReset is what a reset of the vault does with the files key,
+// judged before anything is erased (A-F-a).
+type filesKeyReset struct {
+	// keep is the files key written again in the reset's transaction
+	// (secrets.Store.ResetKeeping); nil keeps nothing.
+	keep map[string]secrets.Value
+	// ring is the keyring the storage reads with after the reset.
+	ring *filecrypt.Keyring
+	// forget: state off with a key made for an activation not begun; its
+	// key_id goes back to "" (the key is erased with the others).
+	forget bool
+}
+
+// judgeFilesKeyReset reads the encryption of the files and the recovery
+// key text ("" when none was given). In state off nothing is needed; a key
+// given is still checked, and kept. Otherwise the recovery key must decode
+// (format and checksum) and be the key of files_crypt.key_id. The refusal
+// is one of ErrFilesEncrypted, ErrRecoveryKeyInvalid and
+// ErrRecoveryKeyMismatch, with its journal reason.
+func (s *Server) judgeFilesKeyReset(ctx context.Context, recovery string) (filesKeyReset, string, error) {
+	row, err := s.q.GetFilesCrypt(ctx)
+	if err != nil {
+		return filesKeyReset{}, "", fmt.Errorf("read the encryption of the files: %w", err)
+	}
+	if recovery == "" {
+		if row.State != string(filecrypt.StateOff) {
+			return filesKeyReset{}, "files_encrypted", ErrFilesEncrypted
+		}
+		ring, err := filecrypt.NewKeyring(nil)
+		if err != nil {
+			return filesKeyReset{}, "", err
+		}
+		return filesKeyReset{ring: ring, forget: row.KeyID != ""}, "", nil
+	}
+	key, err := filecrypt.DecodeRecovery(recovery)
+	if err != nil {
+		return filesKeyReset{}, "recovery_key_invalid", ErrRecoveryKeyInvalid
+	}
+	id := filecrypt.KeyID(key)
+	if id != row.KeyID {
+		return filesKeyReset{}, "recovery_key_mismatch", ErrRecoveryKeyMismatch
+	}
+	ring, err := filecrypt.NewKeyring(map[string][]byte{id: key})
+	if err != nil {
+		return filesKeyReset{}, "", err
+	}
+	return filesKeyReset{ring: ring,
+		keep: map[string]secrets.Value{filesKeySecret(id): secrets.NewValue(base64.StdEncoding.EncodeToString(key))}}, "", nil
+}
+
+// filesKeyRefusedEvent is the journal line of a reset refused for the
+// files key (by: "command" or "admin").
+func filesKeyRefusedEvent(at time.Time, reason, by string) audit.Event {
+	return audit.Event{At: at, Action: audit.StorageFilesKeyRefused, Details: map[string]any{"reason": reason, "by": by},
+		Target: audit.Target{Kind: audit.TargetStorage}}
+}
+
+// resetVaultKeeping erases the secrets, keeping j's files key in the same
+// transaction (ResetKeeping), then gives the storage the keyring it reads
+// with and forgets a key made for an activation not begun. Only the ring
+// changes in the storage's Crypt: its state is the engine's (R3).
+func (s *Server) resetVaultKeeping(ctx context.Context, j filesKeyReset) error {
+	var err error
+	if j.keep == nil {
+		err = s.resetVault(ctx)
+	} else {
+		err = s.secrets.ResetKeeping(ctx, j.keep)
+	}
+	if err != nil {
+		return err
+	}
+	if j.forget {
+		if _, err := s.q.SetFilesCryptKey(ctx, store.SetFilesCryptKeyParams{KeyID: "", Now: s.now().Unix()}); err != nil {
+			return fmt.Errorf("forget the files key made for an activation not begun: %w", err)
+		}
+	}
+	if s.factory != nil && j.ring != nil {
+		s.factory.Crypt().SetRing(j.ring)
+	}
+	return nil
 }
