@@ -12,6 +12,7 @@ import (
 	"net/http"
 
 	"github.com/quelquun667/orrby/internal/db/store"
+	"github.com/quelquun667/orrby/internal/filecrypt"
 	"github.com/quelquun667/orrby/internal/storage"
 	"github.com/quelquun667/orrby/internal/storagemove"
 )
@@ -74,6 +75,12 @@ func (m engineMover) Approve(ctx context.Context, by, seen int64) (store.Storage
 }
 
 func (m engineMover) EraseOld(ctx context.Context, by int64) (store.StorageMove, error) {
+	// Not during a pass of the encryption of the files, paused included
+	// (A-M4): the erase lists the current storage too.
+	st := filecrypt.Status{State: m.s.factory.Crypt().State()}
+	if _, err := filecrypt.Next(st, filecrypt.Event{Kind: filecrypt.EvEraseOld}); err != nil {
+		return store.StorageMove{}, filesCryptError(err)
+	}
 	row, err := m.e.EraseOld(ctx, by)
 	return row, moveEngineError(err)
 }

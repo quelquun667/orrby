@@ -507,6 +507,7 @@ func (s *Server) readMoveFacts(ctx context.Context, mt moveTarget, p moveProbe) 
 		TargetReached: p.reached,
 		TargetEmpty:   p.empty,
 		FreeBytes:     -1,
+		FilesCrypt:    string(s.factory.Crypt().State()),
 	}
 	m, ok, err := s.lastMove(ctx)
 	if err != nil {
