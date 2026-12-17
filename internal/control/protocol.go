@@ -52,6 +52,12 @@ const (
 	// of the database (`orrby secrets reset`): the way out when secret.key
 	// is lost (#303). The answer's Backup names the copy.
 	OpSecretsReset = "secrets_reset"
+	// OpFilesKeyExport gives the recovery key file of the files key in use
+	// (`orrby files-key export`): Response.FilesKey, with KeyID.
+	OpFilesKeyExport = "files_key_export"
+	// OpFilesKeyImport puts the files key of Request.RecoveryKey back into
+	// the vault (`orrby files-key import`), when it is the key in use.
+	OpFilesKeyImport = "files_key_import"
 	// OpSyncRenew draws a new sync generation for the calendar sync
 	// (`orrby sync renew`): every device loads its calendars again, after
 	// a whole volume was put back (#68).
@@ -183,6 +189,10 @@ type Response struct {
 	Backup string `json:"backup,omitempty"`
 	// KeyKept (OpSecretsReset): the files key was kept.
 	KeyKept bool `json:"keyKept,omitempty"`
+	// KeyID answers OpFilesKeyExport and OpFilesKeyImport; FilesKey is
+	// the recovery key file OpFilesKeyExport gives (never logged).
+	KeyID    string `json:"keyId,omitempty"`
+	FilesKey string `json:"filesKey,omitempty"` //nolint:gosec // G117: sent on the local socket only
 	// Old answers OpAddressReset: the address cleared, "" when none was
 	// saved; Env is ORRBY_BASE_URL, "" when unset (it still wins then).
 	Old string `json:"old,omitempty"`

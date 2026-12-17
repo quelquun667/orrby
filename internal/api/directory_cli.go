@@ -281,3 +281,101 @@ func (s *Server) resetVaultKeeping(ctx context.Context, j filesKeyReset) error {
 	}
 	return nil
 }
+
+// The refusals of `orrby files-key export` and `import`.
+var (
+	// ErrFilesKeyNone: no files key was made.
+	ErrFilesKeyNone = errors.New("no files key")
+	// ErrFilesKeyLocked: the secrets store is locked (secret.key lost).
+	ErrFilesKeyLocked = errors.New("the secrets store is locked")
+)
+
+// FilesKeyID is files_crypt.key_id, "" when no files key was made.
+func (s *Server) FilesKeyID(ctx context.Context) (string, error) {
+	row, err := s.q.GetFilesCrypt(ctx)
+	if err != nil {
+		return "", fmt.Errorf("read the encryption of the files: %w", err)
+	}
+	return row.KeyID, nil
+}
+
+// ExportFilesKey answers `orrby files-key export`: the recovery key file of
+// the files key in use (filecrypt.RecoveryFile), its id, and
+// recovery_shown_at noted, as the Storage page's route does.
+func (s *Server) ExportFilesKey(ctx context.Context, actor string) (string, []byte, error) {
+	if s.secrets == nil {
+		return "", nil, ErrNoSecretsStore
+	}
+	id, err := s.FilesKeyID(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	if id == "" {
+		return "", nil, ErrFilesKeyNone
+	}
+	key, err := s.readFilesKey(ctx, id)
+	if errors.Is(err, filecrypt.ErrKeyLocked) {
+		return "", nil, ErrFilesKeyLocked
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	now := s.now()
+	_, body := filecrypt.RecoveryFile(key, now)
+	ev := audit.Event{At: now, Action: audit.StorageFilesKeyExported, Details: map[string]any{"keyId": id, "by": "command"},
+		Target: audit.Target{Kind: audit.TargetStorage}}
+	if err := s.withTx(ctx, func(q *store.Queries) error {
+		if err := q.SetFilesCryptRecoveryShown(ctx, now.Unix()); err != nil {
+			return err
+		}
+		return audit.Record(ctx, q, ev)
+	}); err != nil {
+		return "", nil, err
+	}
+	s.logger.InfoContext(ctx, "files key exported from the command line", "by", actor, "keyId", id)
+	return id, body, nil
+}
+
+// ImportFilesKey answers `orrby files-key import`: key goes back into the
+// vault as files.key.<id> when it is the key of files_crypt.key_id
+// (ErrRecoveryKeyMismatch otherwise) and the vault is open
+// (ErrFilesKeyLocked: the way then is `orrby secrets reset
+// --recovery-key`). The storage then reads with it.
+func (s *Server) ImportFilesKey(ctx context.Context, actor string, key []byte) (string, error) {
+	if s.secrets == nil {
+		return "", ErrNoSecretsStore
+	}
+	s.storageMu.Lock()
+	defer s.storageMu.Unlock()
+	cur, err := s.FilesKeyID(ctx)
+	if err != nil {
+		return "", err
+	}
+	id := filecrypt.KeyID(key)
+	if len(key) != 32 || cur == "" || id != cur {
+		return "", ErrRecoveryKeyMismatch
+	}
+	if s.secrets.Locked() {
+		return "", ErrFilesKeyLocked
+	}
+	ring, err := filecrypt.NewKeyring(map[string][]byte{id: key})
+	if err != nil {
+		return "", err
+	}
+	if err := s.secrets.Put(ctx, filesKeySecret(id), secrets.NewValue(base64.StdEncoding.EncodeToString(key))); err != nil {
+		if errors.Is(err, secrets.ErrLocked) {
+			return "", ErrFilesKeyLocked
+		}
+		return "", err
+	}
+	if s.factory != nil {
+		s.factory.Crypt().SetRing(ring)
+	}
+	ev := audit.Event{At: s.now(), Action: audit.StorageFilesKeyImported, Details: map[string]any{"keyId": id},
+		Target: audit.Target{Kind: audit.TargetStorage}}
+	if err := s.withTx(ctx, func(q *store.Queries) error { return audit.Record(ctx, q, ev) }); err != nil {
+		s.logger.ErrorContext(ctx, "audit: files key imported", "error", err.Error())
+	}
+	s.logger.WarnContext(ctx, "files key imported from the command line", "by", actor, "keyId", id)
+	return id, nil
+}

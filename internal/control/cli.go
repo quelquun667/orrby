@@ -157,6 +157,8 @@ func parse(args []string) (command, error) {
 		return parseBackup(args[1:])
 	case "storage":
 		return parseStorage(args[1:])
+	case "files-key":
+		return parseFilesKey(args[1:])
 	case "sync":
 		// orrby sync renew: nothing else.
 		if len(args) != 2 || args[1] != "renew" {
@@ -283,6 +285,9 @@ func Main(args []string, env Env) int {
 	}
 	if c.op == OpStorageStatus || c.op == OpStorageCancel {
 		return runStorageCommand(c, path, env, lang)
+	}
+	if c.op == OpFilesKeyExport || c.op == OpFilesKeyImport {
+		return runFilesKeyCommand(c, path, env, lang)
 	}
 	if c.op == OpPasswordReset || c.op == OpSecretsReset || c.op == OpSyncRenew || c.op == OpAddressReset {
 		return resetAccess(c, path, env, lang)
@@ -816,6 +821,13 @@ func errorMessage(lang string, req Request, e *Error) string {
 		return msg(lang, "recovery_key_invalid")
 	case CodeRecoveryKeyMismatch:
 		return msg(lang, "recovery_key_mismatch")
+	case CodeFilesKeyNone:
+		return msg(lang, "files_key_none")
+	case CodeFilesKeyLocked:
+		if req.Op == OpFilesKeyImport {
+			return msg(lang, "files_key_import_locked")
+		}
+		return msg(lang, "files_key_locked")
 	case CodeChangeFailed:
 		var b strings.Builder
 		b.WriteString(msg(lang, "failed", e.Failed))

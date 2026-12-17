@@ -254,6 +254,8 @@ func (s *Server) do(actor string, req Request) Response {
 		return s.resetAccess(ctx, actor, req)
 	case OpStorageStatus, OpStorageCancel:
 		return s.storageOp(ctx, actor, req)
+	case OpFilesKeyExport, OpFilesKeyImport:
+		return s.filesKeyOp(ctx, actor, req)
 	case OpInstall:
 		if len(req.Config) > 0 {
 			if e := s.checkConfig(req); e != nil {

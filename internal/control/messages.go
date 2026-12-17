@@ -26,6 +26,10 @@ var messages = map[string]map[string]string{
   orrby secrets reset [--yes] [--recovery-key <file>]
                                               erase every saved secret and make a new key (secret.key lost);
                                               with encrypted files, give their recovery key: the files key is kept
+  orrby files-key export --out <file>|-       write the recovery key of the files key (- for the standard output)
+  orrby files-key import --in <file>          put the files key back from its recovery key
+  orrby files-key decrypt --key <file> --in <object> --out <file>|-
+                                              decrypt an object of the bucket, without Orrby (offline)
   orrby sync renew                            make every device load its calendars again (a volume put back)
   orrby admin reset-address                   clear Orrby's address saved in Administration > Security
                                               (a wrong address that refuses every change)
@@ -93,6 +97,14 @@ With Docker: docker exec orrby orrby list (stopped: docker compose run --rm orrb
 		"user_not_local":           "%s signs in through the directory or single sign-on: its password is changed there. Nothing was changed.",
 		"secrets_reset_usage":      "Write: orrby secrets reset [--yes] [--recovery-key <file>].",
 		"files_key_kept":           "The files key was kept.",
+		"files_key_usage":          "Write: orrby files-key export --out <file>|-, orrby files-key import --in <file>, or orrby files-key decrypt --key <file> --in <object> --out <file>|-.",
+		"files_key_exported":       "Wrote the recovery key (id %s) to %s. Keep it away from this server.",
+		"files_key_imported":       "Imported the files key (id %s).",
+		"files_key_none":           "No files key was made: there is nothing to export.",
+		"files_key_locked":         "The files key is locked: put secret.key back, or import the recovery key.",
+		"files_key_import_locked":  "The secrets store is locked (secret.key lost). Reset the secrets with this key: orrby secrets reset --recovery-key <file>",
+		"file_exists":              "%s exists already: give a new file. Nothing was written.",
+		"write_failed":             "Cannot write %s: %v",
 		"files_encrypted":          "Files are encrypted: erasing the secrets would make them unreadable. Give their recovery key: orrby secrets reset --recovery-key <file>. Nothing was erased.",
 		"recovery_key_invalid":     "This file holds no recovery key, or it is mistyped. Nothing was changed.",
 		"recovery_key_mismatch":    "This recovery key is not the files key in use. Nothing was changed.",
@@ -156,6 +168,10 @@ With Docker: docker exec orrby orrby list (stopped: docker compose run --rm orrb
   orrby secrets reset [--yes] [--recovery-key <fichier>]
                                               efface tous les secrets enregistrés et crée une nouvelle clé (secret.key perdue) ;
                                               avec des fichiers chiffrés, donnez leur clé de secours : la clé des fichiers est gardée
+  orrby files-key export --out <fichier>|-    écrit la clé de secours de la clé des fichiers (- pour la sortie standard)
+  orrby files-key import --in <fichier>       remet la clé des fichiers depuis sa clé de secours
+  orrby files-key decrypt --key <fichier> --in <objet> --out <fichier>|-
+                                              déchiffre un objet du compartiment, sans Orrby (hors ligne)
   orrby sync renew                            fait recharger leurs calendriers à tous les appareils (un volume remis)
   orrby admin reset-address                   efface l'adresse d'Orrby enregistrée dans Administration > Sécurité
                                               (une adresse fausse qui refuse toute modification)
@@ -225,6 +241,14 @@ Avec Docker : docker exec orrby orrby list (arrêté : docker compose run --rm o
 		"user_not_local":           "%s se connecte par l'annuaire ou la connexion unique : son mot de passe se change là-bas. Rien n'a été modifié.",
 		"secrets_reset_usage":      "Écrivez : orrby secrets reset [--yes] [--recovery-key <fichier>].",
 		"files_key_kept":           "La clé des fichiers a été gardée.",
+		"files_key_usage":          "Écrivez : orrby files-key export --out <fichier>|-, orrby files-key import --in <fichier>, ou orrby files-key decrypt --key <fichier> --in <objet> --out <fichier>|-.",
+		"files_key_exported":       "Clé de secours (id %s) écrite dans %s. Gardez-la loin de ce serveur.",
+		"files_key_imported":       "Clé des fichiers importée (id %s).",
+		"files_key_none":           "Aucune clé des fichiers n’a été créée : il n’y a rien à exporter.",
+		"files_key_locked":         "La clé des fichiers est verrouillée : remettez secret.key, ou importez la clé de secours.",
+		"files_key_import_locked":  "Le coffre des secrets est verrouillé (secret.key perdue). Réinitialisez les secrets avec cette clé : orrby secrets reset --recovery-key <fichier>",
+		"file_exists":              "%s existe déjà : donnez un nouveau fichier. Rien n’a été écrit.",
+		"write_failed":             "Impossible d’écrire %s : %v",
 		"files_encrypted":          "Des fichiers sont chiffrés : effacer les secrets les rendrait illisibles. Donnez leur clé de secours : orrby secrets reset --recovery-key <fichier>. Rien n’a été effacé.",
 		"recovery_key_invalid":     "Ce fichier ne contient pas de clé de secours, ou elle est mal recopiée. Rien n’a été changé.",
 		"recovery_key_mismatch":    "Cette clé de secours n’est pas la clé des fichiers en service. Rien n’a été changé.",
