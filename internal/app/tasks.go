@@ -76,6 +76,13 @@ type storageMoveServer interface {
 	StorageMoveLoop(ctx context.Context)
 }
 
+// filesCryptServer is the coreServer that runs the encryption of the files
+// (1.12.0): Boot resumes an open pass once the server is open, then the
+// engine waits for work.
+type filesCryptServer interface {
+	FilesCryptLoop(ctx context.Context)
+}
+
 type taskServer interface {
 	TaskWorker(ctx context.Context)
 	PurgeTasks(ctx context.Context)
@@ -118,11 +125,16 @@ func startCoreTasks(g *scheduler.Group, srv coreServer, logger *slog.Logger) err
 	if ms, ok := srv.(storageMoveServer); ok {
 		moves = g.Go("storage move", ms.StorageMoveLoop)
 	}
+	var crypts error
+	if fs, ok := srv.(filesCryptServer); ok {
+		crypts = g.Go("files encryption", fs.FilesCryptLoop)
+	}
 	return errors.Join(
 		hashes,
 		queue,
 		backups,
 		moves,
+		crypts,
 		g.Every("expired sessions", 0, cleanupEvery, srv.CleanSessionsOnce),
 		g.Every("unfinished uploads", 0, cleanupEvery, func(ctx context.Context) {
 			srv.CleanUploadsOnce(ctx, uploadMaxAge)

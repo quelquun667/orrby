@@ -359,6 +359,8 @@ type Server struct {
 	// mover is the engine of the storage move (storage_move.go); nil: the
 	// move's routes answer 503 and its loop only waits.
 	mover storageMover
+	// filesCrypt is the encryption of the files (1.12.0, files_crypt_host.go).
+	filesCrypt *filesCrypt
 	// moveThroughput measures the rate of an S3 target for the move's
 	// check (storage.ProbeThroughput); nil: no rate.
 	moveThroughput func(ctx context.Context, cfg storage.S3Config, size int64) (float64, error)
@@ -550,6 +552,9 @@ func NewServer(o Options) (*Server, error) {
 	// with the core tasks (StorageMoveLoop); with no move ever opened it only
 	// reads the open move once a minute, so the server works as 1.9.0 did.
 	srv.mover = newEngineMover(srv)
+	// The engine of the encryption of the files (files_crypt_host.go): its
+	// loop runs with the core tasks (FilesCryptLoop), Boot first.
+	srv.filesCrypt = newFilesCrypt(srv)
 	// The rate of an S3 target, for the check's estimate: a 16 MiB put,
 	// deleted at once. Without it, no estimate for an S3 target.
 	srv.moveThroughput = storage.ProbeThroughput
