@@ -720,6 +720,8 @@ func (s *Server) routes(r chi.Router) {
 		r.Post("/storage/vault/reset", s.adminVaultReset)
 		// 1.10.0: the move of the storage (storage_move_routes.go).
 		s.storageMoveRoutes(r)
+		// 1.12.0: the encryption of the files (files_crypt.go).
+		s.filesCryptRoutes(r)
 		s.mountRoutes(r)
 		r.Get("/addons", s.listAddons)
 		r.Get("/addons/{id}/impact", s.addonImpact)

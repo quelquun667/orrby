@@ -89,6 +89,12 @@ var confirmedRoutes = map[string]bool{
 	"POST /admin/storage/move/approve": true,
 	"POST /admin/storage/old/erase":    true,
 	"POST /admin/storage/old/forget":   true,
+	// The encryption of the files (1.12.0, R9): the recovery key given out,
+	// a pass started either way, the problems of a disable approved.
+	"POST /admin/storage/encryption/key":     true,
+	"POST /admin/storage/encryption/start":   true,
+	"POST /admin/storage/encryption/disable": true,
+	"POST /admin/storage/encryption/approve": true,
 }
 
 // confirmedAddonSettings are the addons whose settings decide who signs
