@@ -1,11 +1,14 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '#lib/api/index.ts';
+import { ApiError, retryAfterConfirm } from '#lib/api/client.ts';
+import { confirmation } from '#lib/auth/confirm.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
 import { defaultForm, buildRequest, type SetupForm } from '#lib/setup/model.ts';
 import { check, enc, keyFile } from '../storage/crypt/crypt-fixtures.ts';
 import { button, click, settle } from '../storage/move/move-fixtures.ts';
 import EncryptDone from './EncryptDone.svelte';
+import ReadyActions from './ReadyActions.svelte';
 import StorageStep from './StorageStep.svelte';
 import SummaryStep from './SummaryStep.svelte';
 
@@ -26,6 +29,7 @@ beforeEach(() => {
 	vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 });
 afterEach(() => {
+	confirmation.settle(false);
 	for (const component of mounted) void unmount(component);
 	mounted = [];
 	document.body.innerHTML = '';
@@ -177,5 +181,140 @@ describe('the end of the installation', () => {
 		await settle();
 		expect(document.body.textContent).toContain(m.crypt_refused_writes());
 		expect(onopen).not.toHaveBeenCalled();
+	});
+});
+
+describe('the end of the installation, a long time after the last confirmation (review M3)', () => {
+	const PASSWORD = { method: 'password' as const, needsCode: false };
+	const refused = () =>
+		new ApiError(403, 'confirm_required', 'confirm', { confirm: PASSWORD });
+
+	async function ready() {
+		const onopen = vi.fn();
+		mounted.push(mount(EncryptDone, { target: document.body, props: { onopen } }));
+		await settle();
+		click(document.querySelector('[data-testid="crypt-download"]'));
+		await settle();
+		click(stored());
+		await settle();
+		return onopen;
+	}
+
+	/** The start goes through the real handling of `confirm_required`, as the HTTP client does. */
+	function startRefusedOnce() {
+		let calls = 0;
+		vi.mocked(api.filesCryptStart).mockImplementation(() =>
+			retryAfterConfirm(async () => {
+				if (++calls === 1) throw refused();
+				return { encryption: enc({ state: 'on' }) };
+			})
+		);
+	}
+
+	it('opens the confirmation window, then starts and opens Orrby once confirmed', async () => {
+		startRefusedOnce();
+		const confirm = vi.spyOn(api, 'confirm').mockResolvedValue(undefined);
+		vi.spyOn(api.directory, 'ssoInfo').mockResolvedValue({ enabled: false, label: '' });
+		const onopen = await ready();
+		click(go());
+		await settle();
+		expect(document.querySelector('[data-reauth]')).not.toBeNull();
+		expect(onopen).not.toHaveBeenCalled();
+		const input = document.getElementById('reauth-password') as HTMLInputElement;
+		expect(document.activeElement).toBe(input);
+		input.value = 'Tr0ub4dor&3xyz';
+		input.dispatchEvent(new Event('input', { bubbles: true }));
+		flushSync();
+		document.querySelector<HTMLFormElement>('[data-reauth] form')!.requestSubmit();
+		await settle();
+		expect(confirm).toHaveBeenCalledExactlyOnceWith({ password: 'Tr0ub4dor&3xyz' });
+		expect(api.filesCryptStart).toHaveBeenCalledOnce();
+		expect(onopen).toHaveBeenCalledOnce();
+		expect(document.querySelector('[data-testid="setup-recovery"]')?.textContent).not.toContain(
+			m.err_generic()
+		);
+	});
+
+	it('says the confirmation was given up, not a generic error, and stays', async () => {
+		startRefusedOnce();
+		vi.spyOn(api.directory, 'ssoInfo').mockResolvedValue({ enabled: false, label: '' });
+		const onopen = await ready();
+		click(go());
+		await settle();
+		confirmation.settle(false);
+		await settle();
+		expect(document.body.textContent).toContain(m.confirm_cancelled_note());
+		expect(document.body.textContent).not.toContain(m.err_generic());
+		expect(onopen).not.toHaveBeenCalled();
+	});
+});
+
+describe('a bucket that does not answer, or refuses (review F1)', () => {
+	function done() {
+		const onopen = vi.fn();
+		mounted.push(mount(EncryptDone, { target: document.body, props: { onopen } }));
+		return onopen;
+	}
+
+	it('counts the guards as unknown, as the server does, so the second box shows', async () => {
+		vi.mocked(api.filesCryptCheck).mockRejectedValue(new ApiError(429, 'rate_limited', 'slow'));
+		done();
+		await settle();
+		const warnings = [...document.querySelectorAll('[data-warning]')].map((item) =>
+			item.getAttribute('data-warning')
+		);
+		expect(warnings).toEqual(['versions_unknown', 'object_lock', 'replication']);
+		click(document.querySelector('[data-testid="crypt-download"]'));
+		await settle();
+		click(stored());
+		await settle();
+		expect(go().disabled).toBe(true);
+		click(document.querySelector('[data-testid="crypt-accept-plain"]'));
+		await settle();
+		expect(go().disabled).toBe(false);
+	});
+
+	it('shows the refusal of the check, no key box, and leaves "Encrypt later"', async () => {
+		vi.mocked(api.filesCryptCheck).mockResolvedValue(check({ refusal: 'storage_move_running' }));
+		const onopen = done();
+		await settle();
+		const text = document.querySelector('[data-testid="setup-encrypt-refusal"]')?.textContent;
+		expect(text).toContain(m.crypt_refused_move());
+		expect(text).toContain(m.setup_encrypt_refused_later());
+		expect(document.querySelector('[data-testid="crypt-key-box"]')).toBeNull();
+		expect(go().disabled).toBe(true);
+		click(later());
+		expect(onopen).toHaveBeenCalledOnce();
+		expect(api.filesCryptStart).not.toHaveBeenCalled();
+	});
+});
+
+describe('the ready screen when the code of the key cannot be fetched (review F2)', () => {
+	it('offers "Open Orrby" once the fetch failed, and not before', async () => {
+		const onopen = vi.fn();
+		const load = vi.fn().mockRejectedValue(new Error('offline'));
+		mounted.push(
+			mount(ReadyActions, { target: document.body, props: { encrypt: true, onopen, load } })
+		);
+		flushSync();
+		expect(document.querySelector('[data-testid="setup-open-fallback"]')).toBeNull();
+		await settle();
+		expect(load).toHaveBeenCalled();
+		const open = document.querySelector<HTMLButtonElement>('[data-testid="setup-open-fallback"]');
+		expect(open?.textContent).toContain(m.setup_ready_open());
+		click(open);
+		expect(onopen).toHaveBeenCalledOnce();
+	});
+
+	it('shows only "Open Orrby" when nothing is encrypted', () => {
+		const onopen = vi.fn();
+		const load = vi.fn();
+		mounted.push(
+			mount(ReadyActions, { target: document.body, props: { encrypt: false, onopen, load } })
+		);
+		flushSync();
+		expect(load).not.toHaveBeenCalled();
+		click(button(m.setup_ready_open()));
+		expect(onopen).toHaveBeenCalledOnce();
 	});
 });
