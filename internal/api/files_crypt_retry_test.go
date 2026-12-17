@@ -88,3 +88,31 @@ func TestPreviewRetriesChangedObject(t *testing.T) {
 		t.Errorf("the source was opened %d times, want 2", got)
 	}
 }
+
+// TestArchiveRetriesChangedObject (V3): an archive replaced under its
+// listing is opened again once, and the listing is whole.
+func TestArchiveRetriesChangedObject(t *testing.T) {
+	t.Parallel()
+	f := newFilesTest(t)
+	f.addArchive("z", "a.zip", testZip(t, "a", "b/c.txt"), "application/zip")
+	key := objectKeyOf(t, f, "z")
+	ch := newChanging(f.srv.storage)
+	f.srv.storage = ch
+	l := f.listing(f.alexC, "z")
+	if len(l.Entries) != 2 {
+		t.Fatalf("listing %+v, want 2 entries", l)
+	}
+	if got := ch.count(ch.opens, key) - 1; got != 2 {
+		t.Errorf("the archive was opened %d times, want 2", got)
+	}
+}
+
+// objectKeyOf is the object key of the node id.
+func objectKeyOf(t *testing.T, f *filesTest, id string) string {
+	t.Helper()
+	var key string
+	if err := f.db.QueryRowContext(t.Context(), `SELECT object_key FROM nodes WHERE id = ?`, id).Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
