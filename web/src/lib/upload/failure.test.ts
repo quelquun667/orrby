@@ -61,6 +61,14 @@ describe('classifyFailure', () => {
 		expect(canRetry(classifyFailure(413, 'disk_full'))).toBe(true);
 	});
 
+	it('tells a locked files key, which Retry can wait out', () => {
+		const failure = classifyFailure(503, 'files_key_locked', false, '30');
+		expect(failure).toEqual({ kind: 'key_locked', status: 503, retryAfter: '30' });
+		expect(canRetry(failure)).toBe(true);
+		// The same status without the code stays a plain failure.
+		expect(classifyFailure(503, 'storage_unavailable').kind).toBe('unknown');
+	});
+
 	it('keeps the status', () => {
 		expect(classifyFailure(413, 'quota_exceeded')).toEqual({ kind: 'quota', status: 413 });
 	});
