@@ -10,6 +10,8 @@ import (
 
 // orrby backup check says what becomes of the files' encryption (V5), in
 // both languages; the sentences are written out here.
+//
+//nolint:misspell // French messages
 func TestBackupCheckFilesLine(t *testing.T) {
 	s3 := func(state string) serverbackup.Manifest {
 		m := serverbackup.Manifest{FilesCrypt: state}
