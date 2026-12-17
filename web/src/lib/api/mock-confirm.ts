@@ -75,6 +75,11 @@ export function withConfirmDemo(
 				: api.applyAddons(request),
 		saveS3Keys: guarded(api.saveS3Keys),
 		resetVault: guarded(api.resetVault),
+		// 1.12.0: the recovery key, and turning the encryption of the files on or off.
+		filesCryptKey: guarded(api.filesCryptKey),
+		filesCryptStart: guarded(api.filesCryptStart),
+		filesCryptDisable: guarded(api.filesCryptDisable),
+		filesCryptApprove: guarded(api.filesCryptApprove),
 		teams: {
 			...api.teams,
 			tokens: { ...api.teams.tokens, create: guarded(api.teams.tokens.create) }

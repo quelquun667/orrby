@@ -240,7 +240,9 @@ const REFUSALS: Record<StorageMoveRefusal, () => string> = {
 	target_unreachable: m.move_refusal_target_unreachable,
 	target_not_empty: m.move_refusal_target_not_empty,
 	no_space: m.move_refusal_no_space,
-	object_too_large: m.move_refusal_object_too_large
+	object_too_large: m.move_refusal_object_too_large,
+	files_crypt_running: m.move_refusal_files_crypt_running,
+	files_encrypted: m.move_refusal_files_encrypted
 };
 
 /**
