@@ -127,6 +127,12 @@ func TestReaderIntegrity(t *testing.T) {
 			t.Errorf("%s: Open gave %v, want ErrDamaged", name, err)
 		}
 	}
+	// A first window longer than the one chunk of the object it claims to be.
+	small := append(sealAll(t, testSealer(t, ring), plain[:100]), 0)
+	var calls int
+	if _, err := Open(context.Background(), small, int64(len(small)-1), fetchFrom(small, &calls), ring); !errors.Is(err, ErrDamaged) {
+		t.Errorf("byte after the only chunk: Open gave %v, want ErrDamaged", err)
+	}
 	// A chunk from another object of the same key does not pass either.
 	other := sealAll(t, testSealer(t, ring), plain)
 	mixed := bytes.Clone(enc)
