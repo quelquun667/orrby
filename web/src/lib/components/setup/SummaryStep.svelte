@@ -124,6 +124,12 @@
 							{/if}
 						</dd>
 					{/if}
+					{#if usesS3(form) && form.encrypt}
+						<dt class="text-muted-foreground">{m.crypt_title()}</dt>
+						<dd class="font-semibold" data-testid="summary-encrypt">
+							{m.setup_s3_encrypt()}
+						</dd>
+					{/if}
 					{#if usesMounts(form)}
 						<dt class="col-span-2 text-muted-foreground sm:col-span-1">
 							{m.setup_summary_folders()}

@@ -185,6 +185,15 @@
 					onblur={(key) => touch(`storage.s3.${key}`)}
 					oninput={onS3Input}
 				/>
+				<label class="flex items-start gap-2 font-medium sm:col-span-2">
+					<input
+						type="checkbox"
+						class="mt-1 size-4 accent-primary"
+						bind:checked={form.encrypt}
+						data-testid="setup-encrypt"
+					/>
+					<span>{m.setup_s3_encrypt()}</span>
+				</label>
 				<div class="flex flex-col gap-2 sm:col-span-2 sm:flex-row sm:items-center">
 					<Button
 						variant="secondary"
