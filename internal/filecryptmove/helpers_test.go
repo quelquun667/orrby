@@ -199,17 +199,22 @@ func (f *fakeS3) PutTemp(ctx context.Context, key string, r io.Reader, size int6
 	return t.ver, nil
 }
 
-func (f *fakeS3) OpenTemp(_ context.Context, key string) (io.ReadCloser, int64, error) {
+func (f *fakeS3) OpenTemp(_ context.Context, key string) (io.ReadCloser, int64, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	t, ok := f.temps[key]
 	if !ok {
-		return nil, 0, storage.ErrNotFound
+		return nil, 0, "", storage.ErrNotFound
 	}
-	return io.NopCloser(bytes.NewReader(t.data)), int64(len(t.data)), nil
+	return io.NopCloser(bytes.NewReader(t.data)), int64(len(t.data)), etag(t.data), nil
 }
 
-func (f *fakeS3) PromoteTemp(_ context.Context, key, _ string) (int64, error) {
+// PromoteTemp is pinned on ifMatch as S3's: "" is refused, another ETag
+// than the temporary's now is ErrObjectChanged.
+func (f *fakeS3) PromoteTemp(_ context.Context, key, ifMatch string) (int64, error) {
+	if ifMatch == "" {
+		return 0, errors.New("fake: a promotion without an ETag")
+	}
 	f.mu.Lock()
 	f.promotes[key]++
 	n, perr, hook := f.promotes[key], f.promoteErr, f.promoteHook
@@ -225,7 +230,7 @@ func (f *fakeS3) PromoteTemp(_ context.Context, key, _ string) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	t, ok := f.temps[key]
-	if !ok {
+	if !ok || etag(t.data) != ifMatch {
 		return 0, storage.ErrObjectChanged
 	}
 	f.set(key, t.data)

@@ -458,7 +458,7 @@ func (e *Engine) rewrite(ctx context.Context, raw storage.RawObjects, row store.
 	if e.cut("verify", en.key) {
 		return outSkip, errCut
 	}
-	tempSum, err := e.readTemp(ctx, raw, en.key, st, ring)
+	tempSum, tempTag, err := e.readTemp(ctx, raw, en.key, st, ring)
 	if err != nil {
 		e.dropTemp(ctx, raw, en.key, tempVer)
 		if errors.Is(err, filecrypt.ErrDamaged) || errors.Is(err, filecrypt.ErrNotOurs) {
@@ -493,7 +493,7 @@ func (e *Engine) rewrite(ctx context.Context, raw storage.RawObjects, row store.
 	if e.cut("promote", en.key) {
 		return outSkip, errCut
 	}
-	size, err := raw.PromoteTemp(keep, en.key, "")
+	size, err := raw.PromoteTemp(keep, en.key, tempTag)
 	if err != nil {
 		if errors.Is(err, storage.ErrObjectChanged) {
 			e.dropTemp(keep, raw, en.key, tempVer)
@@ -534,11 +534,12 @@ func (e *Engine) rewrite(ctx context.Context, raw storage.RawObjects, row store.
 }
 
 // readTemp reads the temporary back whole: its plain text's SHA-256
-// (decrypted in encrypting).
-func (e *Engine) readTemp(ctx context.Context, raw storage.RawObjects, key string, st filecrypt.State, ring *filecrypt.Keyring) (string, error) {
-	rc, size, err := raw.OpenTemp(ctx, key)
+// (decrypted in encrypting), and the ETag of what was read, which pins
+// the promotion.
+func (e *Engine) readTemp(ctx context.Context, raw storage.RawObjects, key string, st filecrypt.State, ring *filecrypt.Keyring) (sum, etag string, err error) {
+	rc, size, etag, err := raw.OpenTemp(ctx, key)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer func() { _ = rc.Close() }()
 	h := sha256.New()
@@ -547,17 +548,17 @@ func (e *Engine) readTemp(ctx context.Context, raw storage.RawObjects, key strin
 		first := make([]byte, filecrypt.FirstWindow)
 		n, err := io.ReadFull(r, first)
 		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-			return "", err
+			return "", "", err
 		}
 		first = first[:n]
 		if r, err = filecrypt.Open(ctx, first, size, seqFetch(first, r), ring); err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 	if _, err := io.Copy(h, r); err != nil {
-		return "", err
+		return "", "", err
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return hex.EncodeToString(h.Sum(nil)), etag, nil
 }
 
 // dropTemp removes a temporary, even when ctx ended (an abandon).

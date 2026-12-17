@@ -75,24 +75,31 @@ func (r s3Raw) PutTemp(ctx context.Context, key string, rd io.Reader, size int64
 	return info.VersionID, nil
 }
 
-// OpenTemp reads the temporary of key whole, with its size.
-func (r s3Raw) OpenTemp(ctx context.Context, key string) (io.ReadCloser, int64, error) {
+// OpenTemp reads the temporary of key whole, with its size and the ETag
+// of the version read.
+func (r s3Raw) OpenTemp(ctx context.Context, key string) (io.ReadCloser, int64, string, error) {
 	name, err := r.tempName(key)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, "", err
 	}
 	o, err := r.get(ctx, name, minio.GetObjectOptions{})
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, "", err
 	}
-	return o.Body, o.Size, nil
+	return o.Body, o.Size, o.ETag, nil
 }
+
+// errNoIfMatch refuses a promotion that is not pinned on the ETag of the
+// temporary as it was checked.
+var errNoIfMatch = errors.New("storage: promote a temporary: no ETag given")
 
 // PromoteTemp copies the temporary of key onto key inside the service:
 // CopyObject up to 5 GiB, ComposeObject above, the bytes read and put
 // again when the service answers NotImplemented. The source is pinned by
-// ifMatch, the temporary's ETag ("": the ETag its own HEAD reads); the
-// destination has no condition (V4 point 8). The key is checked after: its
+// ifMatch, the ETag OpenTemp read when the pass checked the temporary
+// ("" is refused, never replaced by the ETag of a HEAD: a temporary
+// rewritten after its check is never promoted); the destination has no
+// condition (V4 point 8). The key is checked after: its
 // size must be the temporary's. A failed promotion never deletes the key:
 // the original stays (R4).
 func (r s3Raw) PromoteTemp(ctx context.Context, key, ifMatch string) (int64, error) {
@@ -105,9 +112,11 @@ func (r s3Raw) PromoteTemp(ctx context.Context, key, ifMatch string) (int64, err
 	if err != nil {
 		return 0, err
 	}
+	ifMatch = strings.Trim(ifMatch, `"`)
 	if ifMatch == "" {
-		ifMatch = src.ETag
-	} else if strings.Trim(ifMatch, `"`) != src.ETag {
+		return 0, errNoIfMatch
+	}
+	if ifMatch != src.ETag {
 		return 0, ErrObjectChanged
 	}
 	r.s.markSending(name, 1)

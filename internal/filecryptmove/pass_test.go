@@ -455,3 +455,36 @@ func TestPassKeyLocked(t *testing.T) {
 		t.Fatalf("row %+v, class %v", r, v.classOf("k-1").Class)
 	}
 }
+
+// TestPassPromotePinned: a temporary rewritten between its check and its
+// promotion is never promoted (the promotion is pinned on the ETag the
+// check read): tried once more, then mismatch; the original stays.
+func TestPassPromotePinned(t *testing.T) {
+	v := newEnv(t)
+	orig := v.file("k-1", 100_000)
+	v.file("k-2", 10)
+	v.s3.promoteHook = func(key string) {
+		if key != "k-1" {
+			return
+		}
+		v.s3.mu.Lock()
+		defer v.s3.mu.Unlock()
+		tmp := v.s3.temps[key]
+		tmp.data = append([]byte("rewritten "), tmp.data...)
+		v.s3.temps[key] = tmp
+	}
+	v.start(filecrypt.StateEncrypting)
+	v.run(handled(v, 2))
+	if p := v.problems(); p["k-1"] != "mismatch" || len(p) != 1 {
+		t.Fatalf("problems %v", p)
+	}
+	if !bytes.Equal(v.s3.raw("k-1"), orig) {
+		t.Fatal("a temporary rewritten after its check was promoted")
+	}
+	if n := v.s3.promotes["k-1"]; n != 2 {
+		t.Fatalf("%d promotions of k-1, want 2", n)
+	}
+	if v.classOf("k-2").Class != filecrypt.Ours {
+		t.Fatal("k-2 not encrypted")
+	}
+}
