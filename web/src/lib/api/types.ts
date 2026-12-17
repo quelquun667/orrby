@@ -1443,6 +1443,8 @@ export type CheckId =
 	| 's3.read'
 	| 's3.delete'
 	| 's3.keys'
+	| 's3.encryption'
+	| 's3.versions'
 	| 'secrets.key'
 	| 'https.certificate'
 	| 'proxy.trusted';
@@ -1471,6 +1473,11 @@ export type CheckId =
  *    Orrby).
  *  - `s3.keys` (S3 keys unreadable): `vault_locked`, `keys_missing`,
  *    `misconfigured` (problems).
+ *  - `s3.encryption` (1.12.0): `ok` (on or running), `off` (ok: nothing
+ *    prepared); `pending` (prepared, not started), `key_not_downloaded`,
+ *    `paused`, `problems` (warnings).
+ *  - `s3.versions` (1.12.0): `ok` (off, or nothing known in the clear), `kept`
+ *    (warning: old versions, object lock or replication keep copies in the clear).
  *  - `secrets.key`: `saved` (ok; with the param `remind: 'backup'` once
  *    secrets are stored: a reminder to back secret.key up, not a warning),
  *    `locked` (problem); params `path`, `reason`, `count`, `remind`.
@@ -1597,7 +1604,9 @@ export type StorageMoveRefusal =
 	| 'target_unreachable'
 	| 'target_not_empty'
 	| 'no_space'
-	| 'object_too_large';
+	| 'object_too_large'
+	| 'files_crypt_running'
+	| 'files_encrypted';
 
 export type StorageMoveReason =
 	| ''
@@ -5746,7 +5755,7 @@ export interface AdminOverview {
  * The public routes that read or write content (download, zip, thumbnail, content, upload) also
  * need the storage (requireStorage, 503 storage_unavailable).
  */
-export interface Api {
+export interface Api extends FilesCryptApi {
 	setupStatus(): Promise<SetupStatus>;
 	verifySetupCode(code: string): Promise<void>;
 	setupMounts(code: string): Promise<MountsResponse>;

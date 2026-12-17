@@ -22,6 +22,7 @@
 		vault,
 		backend,
 		users = [],
+		encrypted = false,
 		onreset
 	}: {
 		open?: boolean;
@@ -29,11 +30,14 @@
 		backend: StorageBackend;
 		/** The accounts, to name the two-step sign-in keys the reset erases. */
 		users?: User[];
-		/** Resets with the fingerprint of the secrets read; resolves when it is done. */
-		onreset: (fingerprint: string) => Promise<void>;
+		/** 1.12.0: files are encrypted (the encryption is not off): the recovery key is required. */
+		encrypted?: boolean;
+		/** Resets with the fingerprint of the secrets read (and the recovery key, when files are encrypted); resolves when it is done. */
+		onreset: (fingerprint: string, recoveryKey?: string) => Promise<void>;
 	} = $props();
 
 	let typed = $state('');
+	let recovery = $state('');
 	let busy = $state(false);
 	let problem = $state<string | null>(null);
 	let input = $state<HTMLInputElement | null>(null);
@@ -42,12 +46,15 @@
 
 	const locale = getLocale();
 	const usernames = $derived(new Map(users.map((user) => [user.id, user.username])));
-	const ready = $derived(confirmMatches(typed) && !busy);
+	const ready = $derived(
+		confirmMatches(typed) && !busy && (!encrypted || recovery.trim() !== '')
+	);
 
 	// A fresh dialog each time it opens.
 	$effect(() => {
 		if (open) {
 			typed = '';
+			recovery = '';
 			problem = null;
 			busy = false;
 			shown = vault.fingerprint;
@@ -64,7 +71,7 @@
 		busy = true;
 		problem = null;
 		try {
-			await onreset(shown);
+			await onreset(shown, encrypted ? recovery.trim() : undefined);
 			open = false;
 		} catch (error) {
 			if (error instanceof ApiError && error.code === 'vault_changed') {
@@ -75,6 +82,11 @@
 			} else if (error instanceof ApiError && error.code === 'vault_not_locked') {
 				// Someone repaired it meanwhile: nothing left to reset.
 				problem = m.admin_vault_reset_not_locked();
+			} else if (
+				error instanceof ApiError &&
+				(error.code === 'files_encrypted' || error.fields?.recoveryKey !== undefined)
+			) {
+				problem = m.vault_reset_recovery_wrong();
 			} else if (error instanceof ApiError && error.code === 'cancelled') {
 				problem = m.confirm_cancelled_note();
 			} else {
@@ -125,6 +137,28 @@
 			{/if}
 			{#if backend === 's3'}
 				<p class="text-sm text-muted-foreground">{m.admin_vault_reset_after()}</p>
+			{/if}
+
+			{#if encrypted}
+				<div class="grid gap-1.5" data-testid="vault-reset-recovery">
+					<label for="vault-reset-recovery" class="font-semibold">
+						{m.vault_reset_recovery_label()}
+					</label>
+					<textarea
+						id="vault-reset-recovery"
+						rows="3"
+						bind:value={recovery}
+						autocomplete="off"
+						autocapitalize="characters"
+						spellcheck={false}
+						aria-describedby="vault-reset-recovery-hint"
+						class="w-full rounded-md border border-border-strong bg-background px-3 py-2 font-mono text-sm"
+					></textarea>
+					<p id="vault-reset-recovery-hint" class="text-sm text-muted-foreground">
+						{m.vault_reset_recovery_text()}
+						{m.vault_reset_recovery_hint()}
+					</p>
+				</div>
 			{/if}
 
 			<Field

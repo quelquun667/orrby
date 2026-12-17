@@ -25,6 +25,7 @@ import { createMockTeams } from './mock-teams/index.ts';
 import { isBucketName } from '#lib/setup/model.ts';
 import { categoryOfMime } from '#lib/home/model.ts';
 import * as tree from './mock-files.ts';
+import * as crypt from './mock-crypt.ts';
 import * as hist from './mock-history.ts';
 import * as mnt from './mock-mounts.ts';
 import { mockPreviewUrl } from './mock-previews.ts';
@@ -43,6 +44,8 @@ import type {
 	RecentFile,
 	StorageAge,
 	AdminStorage,
+	FilesEncryption,
+	FilesEncryptionStart,
 	StorageMove,
 	StorageMoveCheck,
 	StorageMoveStart,
@@ -223,6 +226,8 @@ export interface MockOptions {
 	demoRestore?: RestoreDemo;
 	/** 1.10.0: the state of the storage move the page opens in, `&mockMove=` (mock-storage.ts). */
 	demoMove?: store.MoveDemo;
+	/** 1.12.0: the state of the encryption of the files the page opens in, `&mockCrypt=` (mock-crypt.ts). */
+	demoCrypt?: crypt.CryptDemo;
 	/**
 	 * Node ids hidden from the signed-in person by an access entry, for the
 	 * version history routes only (the mock has no access entries): what hangs
@@ -651,6 +656,7 @@ export function createMockApi(options: MockOptions = {}): Api {
 	 * first time, and a move started from the page follows the clock.
 	 */
 	let moveSeeded = false;
+	let cryptSeeded = false;
 	function readMove(): State {
 		const state = read();
 		adminUser(state);
@@ -660,6 +666,15 @@ export function createMockApi(options: MockOptions = {}): Api {
 			store.seedMove(state.storage, options.demoMove, now());
 			changed = true;
 		}
+		if (!cryptSeeded && options.demoCrypt) {
+			cryptSeeded = true;
+			state.storage.crypt = crypt.seedCrypt(now(), options.demoCrypt);
+			if (crypt.demoKeepsOldS3(options.demoCrypt) && state.storage.backend === 's3') {
+				store.seedOldS3(state.storage, now());
+			}
+			changed = true;
+		}
+		changed = crypt.advanceCrypt(state.storage.crypt, now()) || changed;
 		changed = store.advanceMove(state.storage, now()) || changed;
 		changed = store.advanceErase(state.storage, now()) || changed;
 		if (changed) write(state);
@@ -679,6 +694,25 @@ export function createMockApi(options: MockOptions = {}): Api {
 		} else if (target.backend !== 'local') fields['target.backend'] = 'invalid';
 		if (Object.keys(fields).length > 0) throw validation(fields);
 		return store.moveCheck(state.storage, request, now());
+	}
+
+	/** The encryption of the state, made on first use. */
+	function cryptOf(state: State): crypt.MockCrypt {
+		return (state.storage.crypt ??= crypt.emptyCrypt());
+	}
+
+	/** An action on the encryption: it answers `{ encryption }`, or with the recovery file for `key`. */
+	function cryptAct<T = void>(
+		run: (state: State) => T
+	): T extends void ? { encryption: FilesEncryption } : T {
+		const state = readMove();
+		const result = run(state);
+		write(state);
+		return (
+			result === undefined
+				? { encryption: crypt.encryptionOf(state.storage.backend, state.storage.crypt) }
+				: result
+		) as never;
 	}
 
 	/** An action on the move: refused with 409 `move_bad_state` when the move is not in the right state. */
@@ -1119,6 +1153,7 @@ export function createMockApi(options: MockOptions = {}): Api {
 			if (request.fingerprint !== store.fingerprintOf(state.storage.secrets)) {
 				throw new ApiError(409, 'vault_changed', 'The vault has changed');
 			}
+			crypt.checkRecoveryForReset(state.storage.crypt, request.recoveryKey);
 			store.resetVault(state.storage);
 			write(state);
 			return withMounts(state, store.adminStorage(state.storage));
@@ -1198,6 +1233,57 @@ export function createMockApi(options: MockOptions = {}): Api {
 				problems: page,
 				...(from + 100 < moving.problems.length ? { next: String(from + 100) } : {})
 			};
+		},
+
+		async filesCryptCheck() {
+			await delay();
+			const state = readMove();
+			return crypt.checkCrypt(state.storage.backend, state.storage.crypt);
+		},
+
+		async filesCryptKey() {
+			await delay();
+			return cryptAct((state) => crypt.giveKey(state.storage.backend, cryptOf(state), now()));
+		},
+
+		async filesCryptStart(request: FilesEncryptionStart) {
+			await delay();
+			return cryptAct((state) =>
+				crypt.startCrypt(state.storage.backend, cryptOf(state), request, now())
+			);
+		},
+
+		async filesCryptDisable() {
+			await delay();
+			return cryptAct((state) =>
+				crypt.disableCrypt(state.storage.backend, cryptOf(state), now())
+			);
+		},
+
+		async filesCryptPause() {
+			await delay();
+			return cryptAct((state) => crypt.pauseCrypt(cryptOf(state), now()));
+		},
+
+		async filesCryptResume() {
+			await delay();
+			return cryptAct((state) => crypt.resumeCrypt(cryptOf(state), now()));
+		},
+
+		async filesCryptRetry() {
+			await delay();
+			return cryptAct((state) => crypt.retryCrypt(cryptOf(state), now()));
+		},
+
+		async filesCryptApprove(problems: number) {
+			await delay();
+			return cryptAct((state) => crypt.approveCrypt(cryptOf(state), problems, now()));
+		},
+
+		async filesCryptProblems(cursor?: string) {
+			await delay();
+			const state = readMove();
+			return crypt.cryptProblems(cryptOf(state), cursor);
 		},
 
 		async eraseOldStorage() {
@@ -1313,6 +1399,9 @@ export function createMockApi(options: MockOptions = {}): Api {
 				request.storage.s3,
 				new Date(time).toISOString()
 			);
+			if (request.storage.encrypt && state.storage.backend === 's3') {
+				state.storage.crypt = crypt.preparedCrypt();
+			}
 			const admin = newUser(state, {
 				username: request.admin.username,
 				password: request.admin.password,

@@ -23,6 +23,8 @@ export interface SetupForm {
 	s3: S3Config;
 	/** The ticked existing folders. */
 	mounts: MountChoice[];
+	/** 1.12.0, S3 only: encrypt the files in the bucket (ticked by default; the key is made at the end). */
+	encrypt: boolean;
 }
 
 export function defaultForm(): SetupForm {
@@ -42,7 +44,8 @@ export function defaultForm(): SetupForm {
 			// Self-hosted S3 (MinIO, Garage) almost always needs path-style.
 			pathStyle: true
 		},
-		mounts: []
+		mounts: [],
+		encrypt: true
 	};
 }
 
@@ -161,7 +164,7 @@ export function buildRequest(form: SetupForm): SetupRequest {
 		storage: {
 			mode: form.mode,
 			backend: usesManaged(form) ? form.backend : 'local',
-			...(s3 ? { s3 } : {}),
+			...(s3 ? { s3, encrypt: form.encrypt } : {}),
 			mounts: usesMounts(form)
 				? form.mounts.map(({ path, readOnly }) => ({ path, readOnly }))
 				: []

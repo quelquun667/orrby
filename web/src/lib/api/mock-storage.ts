@@ -4,6 +4,7 @@
  * the mock keeps it in sessionStorage with the rest and tests can read it.
  * It follows the contract of PR #90 (types.ts); the real server replaces it.
  */
+import { encryptionOf, type MockCrypt } from './mock-crypt.ts';
 import type {
 	AdminStorage,
 	CheckFinding,
@@ -44,6 +45,8 @@ export interface MockStorage {
 	down?: boolean;
 	/** 1.10.0: the last move of the storage and the old storage it keeps (see "A storage move" below). */
 	moving?: MockMove;
+	/** 1.12.0: the encryption of the files (mock-crypt.ts); read as off when absent. */
+	crypt?: MockCrypt;
 }
 
 export const emptyStorage = (): MockStorage => ({
@@ -155,6 +158,7 @@ export function adminStorage(storage: MockStorage): AdminStorage {
 		availableMounts: [],
 		move: storage.moving?.move ?? null,
 		old: storage.moving?.old ?? null,
+		encryption: encryptionOf(storage.backend, storage.crypt),
 		vault: {
 			locked: storage.locked !== '',
 			reason: storage.locked,
@@ -416,6 +420,15 @@ function adopt(storage: MockStorage, target: StorageSide): void {
 	}
 }
 
+/** An old S3 storage kept after a move (the `&mockCrypt=old_*` demos); the move itself is gone. */
+export function seedOldS3(storage: MockStorage, nowMs: number): void {
+	const side: StorageSide = {
+		backend: 's3',
+		s3: { ...S3_SIDE.s3!, bucket: 'orrby-old' }
+	};
+	storage.moving = { move: null, old: oldOf(side, nowMs, 3), problems: [] };
+}
+
 /** Puts the move of a demo (`none`: no move at all). From S3 the target is the local disk. */
 export function seedMove(storage: MockStorage, demo: MoveDemo, nowMs: number): void {
 	const fromS3 = storage.backend === 's3';
@@ -478,6 +491,10 @@ function refusalOf(
 ): StorageMoveRefusal | '' {
 	if (storageUnavailable(storage)) return 'storage_unavailable';
 	if (storage.moving?.old) return 'old_storage_kept';
+	// 1.12.0: no move during a pass, and no way back to the disk while the files are encrypted.
+	const crypt = storage.crypt?.encryption.state;
+	if (crypt === 'encrypting' || crypt === 'decrypting') return 'files_crypt_running';
+	if (crypt === 'on' && target.backend === 'local') return 'files_encrypted';
 	if (target.backend === storage.backend && target.backend === 'local') return 'same_storage';
 	const s3 = target.s3;
 	if (target.backend === 's3' && s3 && storage.s3) {

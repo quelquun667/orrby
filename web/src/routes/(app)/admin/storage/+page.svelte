@@ -23,6 +23,7 @@
 	import Field from '#lib/components/auth/Field.svelte';
 	import CheckupPanel from '#lib/components/storage/CheckupPanel.svelte';
 	import CheckupList from '#lib/components/storage/CheckupList.svelte';
+	import Deferred from '#lib/components/app/Deferred.svelte';
 	import MoveSection from '#lib/components/storage/move/MoveSection.svelte';
 	import MountsSection from '#lib/components/storage/MountsSection.svelte';
 	import VaultResetDialog from '#lib/components/storage/VaultResetDialog.svelte';
@@ -310,9 +311,13 @@
 		}
 	}
 
-	async function resetVault(fingerprint: string) {
+	async function resetVault(fingerprint: string, recoveryKey?: string) {
 		try {
-			storage = await api.resetVault({ confirm: true, fingerprint });
+			storage = await api.resetVault({
+				confirm: true,
+				fingerprint,
+				...(recoveryKey ? { recoveryKey } : {})
+			});
 		} catch (error) {
 			if (error instanceof ApiError && error.status === 401) {
 				await expired();
@@ -556,6 +561,20 @@
 			</section>
 		{/if}
 
+		<!-- 1.12.0: the encryption of the files; its code and texts come once the page is drawn (see Deferred). -->
+		{#if storage.encryption}
+			<Deferred
+				load={() => import('#lib/components/storage/crypt/CryptSection.svelte')}
+				props={{
+					storage,
+					onchanged: () => {
+						void refresh();
+						void runCheckup();
+					}
+				}}
+			/>
+		{/if}
+
 		<MoveSection
 			{storage}
 			onchanged={() => {
@@ -631,6 +650,7 @@
 			vault={storage.vault}
 			backend={storage.backend}
 			{users}
+			encrypted={storage.encryption != null && storage.encryption.state !== 'off'}
 			onreset={resetVault}
 		/>
 	{/if}
