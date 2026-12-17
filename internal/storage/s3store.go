@@ -20,6 +20,7 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 
+	"github.com/quelquun667/orrby/internal/filecrypt"
 	"github.com/quelquun667/orrby/internal/netguard"
 	"github.com/quelquun667/orrby/internal/secrets"
 )
@@ -225,8 +226,14 @@ func (s *S3) name(key string) (string, error) {
 }
 
 // MaxObjectSize is the largest object S3 stores (S3MaxObjectSize): a caller
-// can refuse a bigger file before it has it all.
-func (s *S3) MaxObjectSize() int64 { return S3MaxObjectSize }
+// can refuse a bigger file before it has it all. Outside state off it is
+// the largest plain size whose encrypted form fits (B-B13).
+func (s *S3) MaxObjectSize() int64 {
+	if s.cryptState() == filecrypt.StateOff {
+		return S3MaxObjectSize
+	}
+	return maxPlainObjectSize
+}
 
 // Put sends r under key. The size is known for a file (a finished upload,
 // from Holder.Adopt): minio-go then sends it in parts read in place. A Put
@@ -235,6 +242,9 @@ func (s *S3) MaxObjectSize() int64 { return S3MaxObjectSize }
 // a crash are aborted by AbortStale.
 func (s *S3) Put(ctx context.Context, key string, r io.Reader) (int64, error) {
 	rep, _ := r.(SendReporter)
+	if s.sealing() {
+		return s.putSealed(ctx, key, r, rep)
+	}
 	r, size := readerSize(r)
 	return s.putObject(ctx, key, r, size, false, rep)
 }
@@ -251,6 +261,21 @@ func (s *S3) putObject(ctx context.Context, key string, r io.Reader, size int64,
 	if size > S3MaxObjectSize {
 		return 0, fmt.Errorf("storage: s3 put %s: %d bytes: %w", key, size, ErrTooLarge)
 	}
+	info, err := s.send(ctx, name, r, size, md5, rep)
+	if err != nil {
+		return 0, err
+	}
+	if size >= 0 && info.Size != size {
+		// Cannot happen with a correct service; never keep a short object.
+		_ = s.Delete(context.WithoutCancel(ctx), key)
+		return 0, fmt.Errorf("storage: s3 put %s: stored %d bytes, sent %d", key, info.Size, size)
+	}
+	return info.Size, nil
+}
+
+// send puts r under the object name, size bytes (-1: unknown), marked as
+// sending meanwhile; a send that fails is aborted.
+func (s *S3) send(ctx context.Context, name string, r io.Reader, size int64, md5 bool, rep SendReporter) (minio.UploadInfo, error) {
 	s.markSending(name, 1)
 	defer s.markSending(name, -1)
 	opts := minio.PutObjectOptions{
@@ -265,14 +290,9 @@ func (s *S3) putObject(ctx context.Context, key string, r io.Reader, size int64,
 	info, err := s.put(ctx, s.cfg.Bucket, name, r, size, opts)
 	if err != nil {
 		s.abortPut(ctx, name)
-		return 0, s.wrap(ctx, "put", err)
+		return info, s.wrap(ctx, "put", err)
 	}
-	if size >= 0 && info.Size != size {
-		// Cannot happen with a correct service; never keep a short object.
-		_ = s.Delete(context.WithoutCancel(ctx), key)
-		return 0, fmt.Errorf("storage: s3 put %s: stored %d bytes, sent %d", key, info.Size, size)
-	}
-	return info.Size, nil
+	return info, nil
 }
 
 // Copy copies the object srcKey to dstKey, a key that must not exist,
@@ -302,6 +322,18 @@ func (s *S3) Copy(ctx context.Context, srcKey, dstKey string) (int64, error) {
 	if err := s.absent(ctx, dstName); err != nil {
 		return 0, err
 	}
+	size := src.Size
+	if st := s.cryptState(); st != filecrypt.StateOff {
+		asIs, plain, err := s.copyForm(ctx, st, srcName, src)
+		if err != nil {
+			return 0, err
+		}
+		if !asIs {
+			return streamCopy(ctx, s, srcKey, dstKey)
+		}
+		size = plain
+	}
+	// The plan is made on the stored size: S3's limits are on it.
 	method := CopyPlan(src.Size, !s.noServerCopy.Load())
 	if method == CopyStream {
 		return streamCopy(ctx, s, srcKey, dstKey)
@@ -316,7 +348,7 @@ func (s *S3) Copy(ctx context.Context, srcKey, dstKey string) (int64, error) {
 		_, err = s.client.ComposeObject(ctx, dopts, sopts)
 	}
 	if err == nil {
-		return src.Size, nil
+		return size, nil
 	}
 	s.abortPut(ctx, dstName)
 	if isS3NotImplemented(err) {
@@ -331,8 +363,8 @@ func (s *S3) Copy(ctx context.Context, srcKey, dstKey string) (int64, error) {
 	defer cancel()
 	_ = s.client.RemoveObject(dctx, s.cfg.Bucket, dstName, minio.RemoveObjectOptions{})
 	if minio.ToErrorResponse(err).Code == "PreconditionFailed" {
-		// The object at srcKey is no longer the one planned: it is gone.
-		return 0, ErrNotFound
+		// The object at srcKey is no longer the one planned: replaced, or gone.
+		return 0, s.copyChanged(ctx, srcName)
 	}
 	return 0, s.wrap(ctx, "copy", err)
 }
@@ -427,6 +459,9 @@ func (s *S3) Open(ctx context.Context, key string) (Object, error) {
 	if err != nil {
 		return nil, err
 	}
+	if s.cryptState() != filecrypt.StateOff {
+		return s.openCrypt(ctx, name)
+	}
 	oi, err := s.stat(ctx, name)
 	if err != nil {
 		return nil, err
@@ -444,7 +479,11 @@ func (s *S3) Stat(ctx context.Context, key string) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
-	return Info{Size: oi.Size, ModTime: oi.LastModified}, nil
+	size, err := s.statSize(ctx, s.cryptState(), name, oi)
+	if err != nil {
+		return Info{}, err
+	}
+	return Info{Size: size, ModTime: oi.LastModified}, nil
 }
 
 // stat is a HEAD on the object. A HEAD answer has no body, so a missing
@@ -543,6 +582,9 @@ type s3Object struct {
 	info Info
 	off  int64
 	body io.ReadCloser
+	// head is the object's first bytes, read by Open outside state off:
+	// served from memory, the GETs start after them.
+	head []byte
 }
 
 func (o *s3Object) Info() Info { return o.info }
@@ -550,6 +592,11 @@ func (o *s3Object) Info() Info { return o.info }
 func (o *s3Object) Read(p []byte) (int, error) {
 	if o.off >= o.info.Size {
 		return 0, io.EOF
+	}
+	if o.off < int64(len(o.head)) {
+		n := copy(p, o.head[o.off:])
+		o.off += int64(n)
+		return n, nil
 	}
 	if o.body == nil {
 		opts := minio.GetObjectOptions{}
@@ -561,7 +608,7 @@ func (o *s3Object) Read(p []byte) (int, error) {
 		}
 		body, _, _, err := minio.Core{Client: o.s.client}.GetObject(o.ctx, o.s.cfg.Bucket, o.name, opts)
 		if err != nil {
-			return 0, o.s.wrap(o.ctx, "get", err)
+			return 0, o.s.getErr(o.ctx, err)
 		}
 		o.body = body
 	}
