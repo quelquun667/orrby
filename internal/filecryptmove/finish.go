@@ -72,6 +72,7 @@ func (e *Engine) cleanInflight(ctx context.Context, raw storage.RawObjects) erro
 		return err
 	}
 	pr := e.progressOf(row)
+	guards := raw.BucketGuards(ctx)
 	for _, l := range lines {
 		old := l.OldVersion
 		obj, err := raw.GetRaw(ctx, l.ObjectKey)
@@ -93,7 +94,7 @@ func (e *Engine) cleanInflight(ctx context.Context, raw storage.RawObjects) erro
 				old = "" // not promoted: the version noted is the object itself
 			}
 		}
-		if err := e.finishLine(ctx, raw, pr, l.PassID, l.ObjectKey, old, l.TempVersion); err != nil {
+		if err := e.finishLine(ctx, raw, guards, pr, l.PassID, l.ObjectKey, old, l.TempVersion); err != nil {
 			return err
 		}
 	}

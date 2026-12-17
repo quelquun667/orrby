@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 
@@ -65,5 +66,14 @@ func TestBucketGuards(t *testing.T) {
 		for obj := range admin.ListObjects(t.Context(), b, minio.ListObjectsOptions{Recursive: true, WithVersions: true}) {
 			t.Errorf("left in %s: %s@%s", b, obj.Key, obj.VersionID)
 		}
+	}
+}
+
+// TestGuardsTimeout: the probe of the bucket's guards (a few requests, a
+// probe object written twice) is bounded by 30 seconds, checked against
+// the figure, not against the constant itself.
+func TestGuardsTimeout(t *testing.T) {
+	if guardsTimeout != 30*time.Second {
+		t.Fatalf("guardsTimeout = %v, want 30s", guardsTimeout)
 	}
 }

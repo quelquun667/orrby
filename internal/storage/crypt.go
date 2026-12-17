@@ -127,9 +127,13 @@ type RawObjects interface {
 	GetRaw(ctx context.Context, key string) (RawObject, error)
 	// PutTemp writes under <prefix>.orrby-crypt-<key>.
 	PutTemp(ctx context.Context, key string, r io.Reader, size int64) (versionID string, err error)
-	OpenTemp(ctx context.Context, key string) (io.ReadCloser, int64, error)
+	// OpenTemp: the temporary whole, its size and the ETag of what is
+	// read (the one PromoteTemp is then pinned on).
+	OpenTemp(ctx context.Context, key string) (rc io.ReadCloser, size int64, etag string, err error)
 	// PromoteTemp: server copy of the temporary onto key, the source
-	// pinned by ifMatch (the temporary's ETag).
+	// pinned by ifMatch: the ETag OpenTemp gave when the temporary was
+	// checked. "" is refused: a temporary rewritten after its check is
+	// never promoted.
 	PromoteTemp(ctx context.Context, key, ifMatch string) (size int64, err error)
 	DeleteTemp(ctx context.Context, key, versionID string) error
 	DeleteVersion(ctx context.Context, key, versionID string) error
@@ -140,6 +144,9 @@ type RawObjects interface {
 	AbortTemps(ctx context.Context) error
 	// Probe: the bucket answers (BucketExists; B-B4).
 	Probe(ctx context.Context) error
+	// BucketGuards: what the bucket keeps of the objects it replaces (V1),
+	// read by the pass at the start of each round.
+	BucketGuards(ctx context.Context) BucketGuards
 }
 
 // RawObject is an object as stored.

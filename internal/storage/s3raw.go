@@ -55,7 +55,9 @@ func (r s3Raw) GetRaw(ctx context.Context, key string) (RawObject, error) {
 }
 
 // PutTemp writes the temporary of key, as is (never sealed again), and
-// returns its VersionID ("" without versioning).
+// returns its VersionID ("" without versioning). A failure of rd comes
+// back wrapped by %w, not as a failure of the service: a damaged block of
+// the original read on the way is ErrDamaged, never ErrUnavailable.
 func (r s3Raw) PutTemp(ctx context.Context, key string, rd io.Reader, size int64) (string, error) {
 	name, err := r.tempName(key)
 	if err != nil {
@@ -64,8 +66,12 @@ func (r s3Raw) PutTemp(ctx context.Context, key string, rd io.Reader, size int64
 	if size > S3MaxObjectSize {
 		return "", fmt.Errorf("storage: s3 put temporary of %s: %d bytes: %w", key, size, ErrTooLarge)
 	}
-	info, err := r.s.send(ctx, name, rd, size, false, nil)
+	src := &firstErrReader{r: rd}
+	info, err := r.s.send(ctx, name, src, size, false, nil)
 	if err != nil {
+		if src.err != nil {
+			return "", fmt.Errorf("storage: s3 put temporary of %s: %w", key, src.err)
+		}
 		return "", err
 	}
 	if size >= 0 && info.Size != size {
@@ -75,24 +81,47 @@ func (r s3Raw) PutTemp(ctx context.Context, key string, rd io.Reader, size int64
 	return info.VersionID, nil
 }
 
-// OpenTemp reads the temporary of key whole, with its size.
-func (r s3Raw) OpenTemp(ctx context.Context, key string) (io.ReadCloser, int64, error) {
+// firstErrReader keeps the first error of the reader it wraps, io.EOF
+// aside. minio-go reads it from one goroutine, and send returns after the
+// last read.
+type firstErrReader struct {
+	r   io.Reader
+	err error
+}
+
+func (f *firstErrReader) Read(p []byte) (int, error) {
+	n, err := f.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) && f.err == nil {
+		f.err = err
+	}
+	return n, err
+}
+
+// OpenTemp reads the temporary of key whole, with its size and the ETag
+// of the version read.
+func (r s3Raw) OpenTemp(ctx context.Context, key string) (io.ReadCloser, int64, string, error) {
 	name, err := r.tempName(key)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, "", err
 	}
 	o, err := r.get(ctx, name, minio.GetObjectOptions{})
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, "", err
 	}
-	return o.Body, o.Size, nil
+	return o.Body, o.Size, o.ETag, nil
 }
+
+// errNoIfMatch refuses a promotion that is not pinned on the ETag of the
+// temporary as it was checked.
+var errNoIfMatch = errors.New("storage: promote a temporary: no ETag given")
 
 // PromoteTemp copies the temporary of key onto key inside the service:
 // CopyObject up to 5 GiB, ComposeObject above, the bytes read and put
 // again when the service answers NotImplemented. The source is pinned by
-// ifMatch, the temporary's ETag ("": the ETag its own HEAD reads); the
-// destination has no condition (V4 point 8). The key is checked after: its
+// ifMatch, the ETag OpenTemp read when the pass checked the temporary
+// ("" is refused, never replaced by the ETag of a HEAD: a temporary
+// rewritten after its check is never promoted); the destination has no
+// condition (V4 point 8). The key is checked after: its
 // size must be the temporary's. A failed promotion never deletes the key:
 // the original stays (R4).
 func (r s3Raw) PromoteTemp(ctx context.Context, key, ifMatch string) (int64, error) {
@@ -105,9 +134,11 @@ func (r s3Raw) PromoteTemp(ctx context.Context, key, ifMatch string) (int64, err
 	if err != nil {
 		return 0, err
 	}
+	ifMatch = strings.Trim(ifMatch, `"`)
 	if ifMatch == "" {
-		ifMatch = src.ETag
-	} else if strings.Trim(ifMatch, `"`) != src.ETag {
+		return 0, errNoIfMatch
+	}
+	if ifMatch != src.ETag {
 		return 0, ErrObjectChanged
 	}
 	r.s.markSending(name, 1)
@@ -250,6 +281,10 @@ func (r s3Raw) AbortTemps(ctx context.Context) error {
 	}
 	return firstErr
 }
+
+// BucketGuards is S3.BucketGuards: the pass reads it at the start of each
+// round and gives it to filecrypt.VersionAction for each object.
+func (r s3Raw) BucketGuards(ctx context.Context) BucketGuards { return r.s.BucketGuards(ctx) }
 
 // Probe says whether the bucket answers (B-B4).
 func (r s3Raw) Probe(ctx context.Context) error {

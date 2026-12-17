@@ -45,8 +45,12 @@ func TestS3RawTempPromote(t *testing.T) {
 	if _, err := raw.PutTemp(t.Context(), key, strings.NewReader("the new form"), 12); err != nil {
 		t.Fatal(err)
 	}
+	_, _, tag, err := raw.OpenTemp(t.Context(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
 	e.fake.copyShort = true
-	if _, err := raw.PromoteTemp(t.Context(), key, ""); err == nil {
+	if _, err := raw.PromoteTemp(t.Context(), key, tag); err == nil {
 		t.Fatal("a promotion that stored another size succeeded")
 	}
 
@@ -75,14 +79,14 @@ func TestS3RawTempPromote(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	body, size, err := raw.OpenTemp(t.Context(), key)
-	if err != nil || size != 20 || string(readClose(t, body)) != "the new form, longer" {
+	body, size, tag, err := raw.OpenTemp(t.Context(), key)
+	if err != nil || size != 20 || tag == "" || string(readClose(t, body)) != "the new form, longer" {
 		t.Fatalf("OpenTemp = %d, %v", size, err)
 	}
 	if _, err := raw.PromoteTemp(t.Context(), key, "not-the-etag"); !errors.Is(err, ErrObjectChanged) {
 		t.Fatalf("PromoteTemp on another ETag = %v, want ErrObjectChanged", err)
 	}
-	if n, err := raw.PromoteTemp(t.Context(), key, ""); err != nil || n != 20 {
+	if n, err := raw.PromoteTemp(t.Context(), key, tag); err != nil || n != 20 {
 		t.Fatalf("PromoteTemp = %d, %v", n, err)
 	}
 	o, err = raw.GetRaw(t.Context(), key)
@@ -168,7 +172,11 @@ func TestS3DeleteVersion(t *testing.T) {
 	if err != nil || tv == "" {
 		t.Fatalf("PutTemp = %q, %v", tv, err)
 	}
-	if _, err := raw.PromoteTemp(t.Context(), key, ""); err != nil {
+	_, _, tag, err := raw.OpenTemp(t.Context(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.PromoteTemp(t.Context(), key, tag); err != nil {
 		t.Fatal(err)
 	}
 	cur, err := raw.GetRaw(t.Context(), key)
@@ -194,5 +202,71 @@ func TestS3DeleteVersion(t *testing.T) {
 	}
 	if len(versions) != 1 || versions[0] != cfg.Prefix+key+"@"+cur.VersionID {
 		t.Fatalf("versions left: %v, want the current one only", versions)
+	}
+}
+
+// TestS3RawPromotePinned (MinIO): the promotion is pinned on the ETag the
+// check read. A temporary rewritten between its read and its promotion is
+// refused, and so is a promotion with no ETag; the original stays.
+func TestS3RawPromotePinned(t *testing.T) {
+	cfg := minioConfig(t)
+	s, err := NewFactory(testCrypt(t, filecrypt.StateEncrypting)).S3(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := s.RawObjects()
+	plain, _ := NewS3(cfg)
+	key := uuid.NewString()
+	if _, err := plain.Put(t.Context(), key, strings.NewReader("the original")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.PutTemp(t.Context(), key, strings.NewReader("the form checked"), 16); err != nil {
+		t.Fatal(err)
+	}
+	body, _, tag, err := raw.OpenTemp(t.Context(), key)
+	if err != nil || tag == "" || string(readClose(t, body)) != "the form checked" {
+		t.Fatalf("OpenTemp: ETag %q, %v", tag, err)
+	}
+	// Rewritten after the check, same size: only the ETag tells.
+	if _, err := raw.PutTemp(t.Context(), key, strings.NewReader("THE FORM CHANGED"), 16); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.PromoteTemp(t.Context(), key, tag); !errors.Is(err, ErrObjectChanged) {
+		t.Fatalf("PromoteTemp of a rewritten temporary = %v, want ErrObjectChanged", err)
+	}
+	if _, err := raw.PromoteTemp(t.Context(), key, ""); !errors.Is(err, errNoIfMatch) {
+		t.Fatalf("PromoteTemp with no ETag = %v, want errNoIfMatch", err)
+	}
+	o, err := raw.GetRaw(t.Context(), key)
+	if err != nil || string(readClose(t, o.Body)) != "the original" {
+		t.Fatalf("the original after the refused promotions: %v", err)
+	}
+	if err := raw.DeleteTemp(t.Context(), key, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// damagedReader gives n bytes, then filecrypt.ErrDamaged: a block of the
+// original found damaged while the temporary is sent.
+type damagedReader struct{ n int }
+
+func (d *damagedReader) Read(p []byte) (int, error) {
+	if d.n == 0 {
+		return 0, filecrypt.ErrDamaged
+	}
+	k := min(len(p), d.n)
+	clear(p[:k])
+	d.n -= k
+	return k, nil
+}
+
+// TestS3RawPutTempReaderErr: PutTemp's reader fails half way with
+// ErrDamaged; the error says ErrDamaged, not a failure of the service.
+func TestS3RawPutTempReaderErr(t *testing.T) {
+	e := newCryptEnv(t, filecrypt.StateEncrypting)
+	raw := e.s.RawObjects()
+	_, err := raw.PutTemp(t.Context(), uuid.NewString(), &damagedReader{n: 100_000}, 200_000)
+	if !errors.Is(err, filecrypt.ErrDamaged) || errors.Is(err, ErrUnavailable) {
+		t.Fatalf("PutTemp with a damaged reader = %v, want ErrDamaged and not ErrUnavailable", err)
 	}
 }
