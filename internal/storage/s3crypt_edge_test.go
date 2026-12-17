@@ -59,7 +59,7 @@ func TestS3CryptSeekEnd(t *testing.T) {
 		if _, err := obj.Seek(pos, io.SeekStart); err != nil {
 			t.Fatal(err)
 		}
-		if n, err := obj.Read(make([]byte, 10)); n != 0 || err != io.EOF {
+		if n, err := obj.Read(make([]byte, 10)); n != 0 || !errors.Is(err, io.EOF) {
 			t.Fatalf("Read at %d = %d, %v; want io.EOF", pos, n, err)
 		}
 	}

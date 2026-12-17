@@ -38,6 +38,8 @@ type cryptFake struct {
 	parts               int
 	// onPut runs when a PUT's body is received; beforeCopy before a copy.
 	onPut, beforeCopy func()
+	// copyShort makes each server copy one byte short (a broken service).
+	copyShort bool
 }
 
 func newCryptFake() *cryptFake {
@@ -216,6 +218,9 @@ func (f *cryptFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if m := strings.Trim(r.Header.Get("X-Amz-Copy-Source-If-Match"), `"`); m != "" && m != f.etags[src] {
 			f.fail(w, 412, "PreconditionFailed")
 			return
+		}
+		if f.copyShort && len(b) > 0 {
+			b = b[:len(b)-1]
 		}
 		f.seq++
 		f.objs[name], f.etags[name] = bytes.Clone(b), fmt.Sprintf("etag-%d", f.seq)
