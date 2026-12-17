@@ -49,8 +49,11 @@ type fakeS3 struct {
 	promoteHook func(key string)
 	probeErr    error
 	denyVersion bool
-	guards      *storage.BucketGuards // nil: enabled and deletable when versioned, else off
-	guardsReads atomic.Int64
+	// tempVersionDenied counts the DeleteTemp with a version denyVersion
+	// refused (under mu).
+	tempVersionDenied int
+	guards            *storage.BucketGuards // nil: enabled and deletable when versioned, else off
+	guardsReads       atomic.Int64
 
 	gets, promotes map[string]int
 	probes         atomic.Int64
@@ -239,11 +242,26 @@ func (f *fakeS3) PromoteTemp(_ context.Context, key, ifMatch string) (int64, err
 	return int64(len(t.data)), nil
 }
 
-func (f *fakeS3) DeleteTemp(_ context.Context, key, _ string) error {
+// DeleteTemp refuses a version as AWS does without s3:DeleteObjectVersion
+// (denyVersion).
+func (f *fakeS3) DeleteTemp(_ context.Context, key, ver string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.denyVersion && ver != "" {
+		f.tempVersionDenied++
+		return errors.New("fake: AccessDenied (s3:DeleteObjectVersion)")
+	}
 	delete(f.temps, key)
 	return nil
+}
+
+// ListCurrentTemps: the temporaries, with no version.
+func (f *fakeS3) ListCurrentTemps(ctx context.Context) ([]storage.TempObject, error) {
+	out, err := f.ListTemps(ctx)
+	for i := range out {
+		out[i].VersionID = ""
+	}
+	return out, err
 }
 
 func (f *fakeS3) BucketGuards(context.Context) storage.BucketGuards {

@@ -454,7 +454,7 @@ func (e *Engine) rewrite(ctx context.Context, raw storage.RawObjects, guards sto
 	}
 	tempVer, err := raw.PutTemp(ctx, en.key, up, upSize)
 	if err != nil {
-		e.dropTemp(ctx, raw, en.key, tempVer)
+		e.dropTemp(ctx, raw, guards, en.key, tempVer)
 		return outSkip, err
 	}
 	srcSum := hex.EncodeToString(srcHash.Sum(nil))
@@ -463,14 +463,14 @@ func (e *Engine) rewrite(ctx context.Context, raw storage.RawObjects, guards sto
 	}
 	tempSum, tempTag, err := e.readTemp(ctx, raw, en.key, st, ring)
 	if err != nil {
-		e.dropTemp(ctx, raw, en.key, tempVer)
+		e.dropTemp(ctx, raw, guards, en.key, tempVer)
 		if errors.Is(err, filecrypt.ErrDamaged) || errors.Is(err, filecrypt.ErrNotOurs) {
 			return e.problem(ctx, row, en.key, filecrypt.ProblemMismatch), nil
 		}
 		return outSkip, err
 	}
 	if tempSum != srcSum || (en.sum != "" && srcSum != en.sum) {
-		e.dropTemp(ctx, raw, en.key, tempVer)
+		e.dropTemp(ctx, raw, guards, en.key, tempVer)
 		e.log().Warn("files encryption: the rewritten object does not match; the original stays", "key", en.key)
 		return e.problem(ctx, row, en.key, filecrypt.ProblemMismatch), nil
 	}
@@ -479,18 +479,18 @@ func (e *Engine) rewrite(ctx context.Context, raw storage.RawObjects, guards sto
 		return outSkip, errCut
 	}
 	if e.gone(ctx, en.key) {
-		e.dropTemp(ctx, raw, en.key, tempVer)
+		e.dropTemp(ctx, raw, guards, en.key, tempVer)
 		return outSkip, nil
 	}
 	if e.h.BackupRunning() {
-		e.dropTemp(ctx, raw, en.key, tempVer)
+		e.dropTemp(ctx, raw, guards, en.key, tempVer)
 		return outLater, nil
 	}
 	keep := context.WithoutCancel(ctx) // past this point an object is finished, not abandoned
 	if err := e.h.Queries().InsertFilesCryptInflight(keep, store.InsertFilesCryptInflightParams{
 		PassID: row.PassID, ObjectKey: en.key, OldVersion: oldVer, TempVersion: tempVer,
 	}); err != nil {
-		e.dropTemp(ctx, raw, en.key, tempVer)
+		e.dropTemp(ctx, raw, guards, en.key, tempVer)
 		return outSkip, err
 	}
 	if e.cut("promote", en.key) {
@@ -499,7 +499,7 @@ func (e *Engine) rewrite(ctx context.Context, raw storage.RawObjects, guards sto
 	size, err := raw.PromoteTemp(keep, en.key, tempTag)
 	if err != nil {
 		if errors.Is(err, storage.ErrObjectChanged) {
-			e.dropTemp(keep, raw, en.key, tempVer)
+			e.dropTemp(keep, raw, guards, en.key, tempVer)
 			_ = e.h.Queries().DeleteFilesCryptInflight(keep, store.DeleteFilesCryptInflightParams{PassID: row.PassID, ObjectKey: en.key})
 			return outSkip, errPromoteChanged
 		}
@@ -565,10 +565,41 @@ func (e *Engine) readTemp(ctx context.Context, raw storage.RawObjects, key strin
 }
 
 // dropTemp removes a temporary, even when ctx ended (an abandon).
-func (e *Engine) dropTemp(ctx context.Context, raw storage.RawObjects, key, ver string) {
-	if err := raw.DeleteTemp(context.WithoutCancel(ctx), key, ver); err != nil && !errors.Is(err, storage.ErrNotFound) {
+func (e *Engine) dropTemp(ctx context.Context, raw storage.RawObjects, guards storage.BucketGuards, key, ver string) {
+	if err := e.removeTemp(context.WithoutCancel(ctx), raw, guards, key, ver); err != nil {
 		e.log().Warn("files encryption: remove a temporary", "key", key, "err", err)
 	}
+}
+
+// versionsGo: the guards let a version be deleted for good.
+func versionsGo(g storage.BucketGuards) bool {
+	return g.CanDeleteVersions &&
+		(g.Versioning == filecrypt.VersioningEnabled || g.Versioning == filecrypt.VersioningSuspended)
+}
+
+// removeTemp removes the temporary of key: its version ver when the guards
+// let a version go. Else (no right to delete a version, a versioning
+// unknown) the delete names no version and leaves a delete marker: a
+// DELETE with a versionId asks s3:DeleteObjectVersion, the very right whose
+// absence the guards saw, and would fail every time. A version refused
+// anyway (the rights changed) falls back to the same. ErrNotFound is
+// success.
+func (e *Engine) removeTemp(ctx context.Context, raw storage.RawObjects, guards storage.BucketGuards, key, ver string) error {
+	if !versionsGo(guards) {
+		ver = ""
+	}
+	err := raw.DeleteTemp(ctx, key, ver)
+	if err == nil || errors.Is(err, storage.ErrNotFound) {
+		return nil
+	}
+	if ver == "" {
+		return err
+	}
+	e.log().Warn("files encryption: a version of a temporary is kept", "key", key, "err", err)
+	if err := raw.DeleteTemp(ctx, key, ""); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		return err
+	}
+	return nil
 }
 
 // finishLine is step 6: the temporary removed, the version the promotion
@@ -577,7 +608,7 @@ func (e *Engine) dropTemp(ctx context.Context, raw storage.RawObjects, key, ver 
 // replaced version the guards keep (no right to delete it, a versioning
 // unknown) counts kept too; oldVer "" or "null" counts nothing.
 func (e *Engine) finishLine(ctx context.Context, raw storage.RawObjects, guards storage.BucketGuards, pr *progress, pass int64, key, oldVer, tempVer string) error {
-	if err := raw.DeleteTemp(ctx, key, tempVer); err != nil && !errors.Is(err, storage.ErrNotFound) {
+	if err := e.removeTemp(ctx, raw, guards, key, tempVer); err != nil {
 		return err
 	}
 	switch {

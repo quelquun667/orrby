@@ -75,7 +75,10 @@ func (r s3Raw) PutTemp(ctx context.Context, key string, rd io.Reader, size int64
 		return "", err
 	}
 	if size >= 0 && info.Size != size {
-		_ = r.DeleteTemp(context.WithoutCancel(ctx), key, info.VersionID)
+		// Its version, else (no right to delete a version) the object.
+		if r.DeleteTemp(context.WithoutCancel(ctx), key, info.VersionID) != nil && info.VersionID != "" {
+			_ = r.DeleteTemp(context.WithoutCancel(ctx), key, "")
+		}
 		return "", fmt.Errorf("storage: s3 put temporary of %s: stored %d bytes, sent %d", key, info.Size, size)
 	}
 	return info.VersionID, nil
@@ -244,9 +247,24 @@ func (r s3Raw) DeleteVersion(ctx context.Context, key, versionID string) error {
 // ListTemps lists the temporaries under the prefix: every version of them
 // in a bucket with versioning (delete markers aside), so that none stays.
 func (r s3Raw) ListTemps(ctx context.Context) ([]TempObject, error) {
-	prefix := r.s.cfg.Prefix + tempMark
 	v, err := r.s.client.GetBucketVersioning(ctx, r.s.cfg.Bucket)
-	versioned := err == nil && (v.Enabled() || v.Suspended())
+	return r.listTemps(ctx, err == nil && (v.Enabled() || v.Suspended()))
+}
+
+// ListCurrentTemps lists the temporaries a key reads now, with no version:
+// in a bucket where a version cannot be deleted, the cleanup removes those
+// (a delete marker each) and leaves the versions it could not delete,
+// instead of trying them again at every cleanup.
+func (r s3Raw) ListCurrentTemps(ctx context.Context) ([]TempObject, error) {
+	out, err := r.listTemps(ctx, false)
+	for i := range out {
+		out[i].VersionID = ""
+	}
+	return out, err
+}
+
+func (r s3Raw) listTemps(ctx context.Context, versioned bool) ([]TempObject, error) {
+	prefix := r.s.cfg.Prefix + tempMark
 	lctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var out []TempObject

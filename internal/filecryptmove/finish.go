@@ -22,13 +22,39 @@ func (e *Engine) cleanup(ctx context.Context, raw storage.RawObjects, row store.
 	if err := e.cleanInflight(ctx, raw); err != nil {
 		return err
 	}
-	temps, err := raw.ListTemps(ctx)
+	guards := raw.BucketGuards(ctx)
+	temps, err := listTemps(ctx, raw, guards)
 	if err != nil {
 		return err
 	}
+	// A version refused is logged and counted kept, never fatal (R3): the
+	// temporary itself (no version) must go, or the cleanup fails.
+	var kept int64
+	refused := map[string]bool{}
 	for _, t := range temps {
-		if err := raw.DeleteTemp(ctx, t.Key, t.VersionID); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		err := raw.DeleteTemp(ctx, t.Key, t.VersionID)
+		switch {
+		case err == nil, errors.Is(err, storage.ErrNotFound):
+		case t.VersionID == "":
 			return err
+		default:
+			e.log().Warn("files encryption: a version of a temporary is kept", "key", t.Key, "version", t.VersionID, "err", err)
+			kept++
+			refused[t.Key] = true
+		}
+	}
+	for k := range refused {
+		if err := raw.DeleteTemp(ctx, k, ""); err != nil && !errors.Is(err, storage.ErrNotFound) {
+			return err
+		}
+	}
+	if kept > 0 {
+		// Read again: cleanInflight above wrote the progress.
+		cur, err := e.h.Queries().GetFilesCrypt(ctx)
+		if err == nil && inPass(filecrypt.State(cur.State)) {
+			pr := e.progressOf(cur)
+			pr.add(ctx, 0, 0, 0, kept)
+			pr.flush(ctx, true)
 		}
 	}
 	if err := raw.AbortTemps(ctx); err != nil {
@@ -48,6 +74,36 @@ func (e *Engine) cleanup(ctx context.Context, raw storage.RawObjects, row store.
 			return nil
 		}
 	}
+}
+
+// currentTemps lists the temporaries a key reads now, with no version
+// (storage.s3Raw).
+type currentTemps interface {
+	ListCurrentTemps(ctx context.Context) ([]storage.TempObject, error)
+}
+
+// listTemps: every version of the temporaries when the guards let a version
+// go; else only the current ones, with no version (each delete leaves a
+// marker, and the versions kept are not tried again at every cleanup).
+func listTemps(ctx context.Context, raw storage.RawObjects, guards storage.BucketGuards) ([]storage.TempObject, error) {
+	if versionsGo(guards) {
+		return raw.ListTemps(ctx)
+	}
+	if c, ok := raw.(currentTemps); ok {
+		return c.ListCurrentTemps(ctx)
+	}
+	all, err := raw.ListTemps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	seen, out := map[string]bool{}, all[:0]
+	for _, t := range all {
+		if !seen[t.Key] {
+			seen[t.Key] = true
+			out = append(out, storage.TempObject{Key: t.Key})
+		}
+	}
+	return out, nil
 }
 
 // cleanInflight finishes the lines of files_crypt_inflight (B-B12): the
@@ -114,6 +170,9 @@ func (e *Engine) finish(ctx context.Context, raw storage.RawObjects, row store.F
 		return 0
 	}
 	if err := e.cleanInflight(ctx, raw); err != nil {
+		if ctx.Err() == nil {
+			e.log().Warn("files encryption: finish the promotions before the end", "err", err)
+		}
 		return e.t.FinishFreezeRetry
 	}
 	e.finishFreezes.Add(1)

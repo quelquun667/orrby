@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/quelquun667/orrby/internal/filecrypt"
+	"github.com/quelquun667/orrby/internal/storage"
 )
 
 // The screen sends the row's problems count (every kind, a missing key
@@ -76,5 +77,53 @@ func TestLastTourDropsGoneMissing(t *testing.T) {
 				t.Fatalf("problems_count %d: %v", r.ProblemsCount, v.problems())
 			}
 		})
+	}
+}
+
+// A versioned bucket without the right to delete a version (V1
+// versions_kept): the temporaries go with no version, as AWS asks, and the
+// pass ends (R3).
+func TestVersionedNoDeleteRightEnds(t *testing.T) {
+	v := newEnv(t)
+	v.s3.versioned, v.s3.denyVersion = true, true
+	v.s3.guards = &storage.BucketGuards{Versioning: filecrypt.VersioningEnabled, ObjectLock: filecrypt.SettingOff,
+		Replication: filecrypt.SettingOff}
+	v.file("k-1", 10)
+	v.file("k-2", 10)
+	v.s3.mu.Lock()
+	v.s3.temps["k-1"] = fobj{data: []byte("stale"), ver: "v99"} // a temporary a stop left
+	v.s3.mu.Unlock()
+	v.start(filecrypt.StateEncrypting)
+	r := v.run(in("on"))
+	if r.VersionsKept != 2 || r.ObjectsDone != 2 {
+		t.Fatalf("done %d, versions kept %d, want 2, 2", r.ObjectsDone, r.VersionsKept)
+	}
+	v.checkAll(filecrypt.Ours)
+	v.s3.mu.Lock()
+	defer v.s3.mu.Unlock()
+	if len(v.s3.temps) != 0 || v.s3.tempVersionDenied != 0 {
+		t.Fatalf("temporaries left %d, versions tried %d", len(v.s3.temps), v.s3.tempVersionDenied)
+	}
+}
+
+// The guards say a version can be deleted, the service refuses it: the
+// cleanup and the end log and count it, and the pass still ends (R3).
+func TestTempVersionRefusedNotFatal(t *testing.T) {
+	v := newEnv(t)
+	v.s3.versioned, v.s3.denyVersion = true, true // guards nil: deletable
+	v.file("k-1", 10)
+	v.s3.mu.Lock()
+	v.s3.temps["k-1"] = fobj{data: []byte("stale"), ver: "v99"}
+	v.s3.mu.Unlock()
+	v.start(filecrypt.StateEncrypting)
+	r := v.run(in("on"))
+	// The stale temporary's version (cleanup) and the replaced version.
+	if r.VersionsKept != 2 || r.ObjectsDone != 1 {
+		t.Fatalf("done %d, versions kept %d, want 1, 2", r.ObjectsDone, r.VersionsKept)
+	}
+	v.s3.mu.Lock()
+	defer v.s3.mu.Unlock()
+	if len(v.s3.temps) != 0 || v.s3.tempVersionDenied < 2 {
+		t.Fatalf("temporaries left %d, versions refused %d", len(v.s3.temps), v.s3.tempVersionDenied)
 	}
 }
