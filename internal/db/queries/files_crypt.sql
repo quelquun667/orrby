@@ -47,6 +47,14 @@ UPDATE files_crypt SET state = sqlc.arg(to), updated_at = sqlc.arg(now), finishe
     key_id = CASE WHEN sqlc.arg(to) = 'off' THEN '' ELSE key_id END
 WHERE id = 1 AND state = sqlc.arg(from) AND pass_id = sqlc.arg(pass_id);
 
+-- name: FinishFilesCryptPassUnpaused :execrows
+-- The engine's end of a pass: as FinishFilesCryptPass, but a pause written
+-- since the engine read the row is kept (the row stays in its pass).
+UPDATE files_crypt SET state = sqlc.arg(to), updated_at = sqlc.arg(now), finished_at = sqlc.arg(now),
+    paused = 0, pause_reason = '',
+    key_id = CASE WHEN sqlc.arg(to) = 'off' THEN '' ELSE key_id END
+WHERE id = 1 AND state = sqlc.arg(from) AND pass_id = sqlc.arg(pass_id) AND paused = 0;
+
 -- name: InsertFilesCryptKey :exec
 INSERT INTO files_crypt_keys (pass_id, object_key, size) VALUES (?, ?, ?)
 ON CONFLICT (pass_id, object_key) DO UPDATE SET size = excluded.size;

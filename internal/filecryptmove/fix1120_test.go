@@ -2,8 +2,10 @@ package filecryptmove
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
+	"github.com/quelquun667/orrby/internal/db/store"
 	"github.com/quelquun667/orrby/internal/filecrypt"
 	"github.com/quelquun667/orrby/internal/storage"
 )
@@ -125,5 +127,63 @@ func TestTempVersionRefusedNotFatal(t *testing.T) {
 	defer v.s3.mu.Unlock()
 	if len(v.s3.temps) != 0 || v.s3.tempVersionDenied < 2 {
 		t.Fatalf("temporaries left %d, versions refused %d", len(v.s3.temps), v.s3.tempVersionDenied)
+	}
+}
+
+// stop left true without a paused row (an auto-pause whose write failed):
+// the loop goes on, and the pass ends (S1).
+func TestStopWithoutPausedRowHeals(t *testing.T) {
+	v := newEnv(t)
+	v.file("k-1", 10)
+	v.start(filecrypt.StateEncrypting)
+	v.e.pauseFailed.Store(true) // as autoPause leaves it when its write fails
+	v.e.stop.Store(true)
+	r := v.run(in("on"))
+	if r.ObjectsDone != 1 {
+		t.Fatalf("done %d, want 1", r.ObjectsDone)
+	}
+}
+
+// The engine's end of a pass leaves a pass paused meanwhile alone (S2): a
+// Pause between the read of the row and the end is kept.
+func TestFinishUnpausedKeepsAPause(t *testing.T) {
+	v := newEnv(t)
+	v.file("k-1", 10)
+	v.start(filecrypt.StateEncrypting)
+	r := v.row()
+	v.exec(`UPDATE files_crypt SET paused = 1, pause_reason = 'admin'`)
+	n, err := v.h.q.FinishFilesCryptPassUnpaused(v.ctx, store.FinishFilesCryptPassUnpausedParams{
+		To: "on", Now: 9, From: r.State, PassID: r.PassID})
+	if err != nil || n != 0 {
+		t.Fatalf("FinishFilesCryptPassUnpaused(paused) = %d, %v, want 0", n, err)
+	}
+	if r := v.row(); r.State != "encrypting" || r.Paused != 1 {
+		t.Fatalf("row %s paused %d, want encrypting paused", r.State, r.Paused)
+	}
+	v.exec(`UPDATE files_crypt SET paused = 0, pause_reason = ''`)
+	n, err = v.h.q.FinishFilesCryptPassUnpaused(v.ctx, store.FinishFilesCryptPassUnpausedParams{
+		To: "on", Now: 9, From: r.State, PassID: r.PassID})
+	if err != nil || n != 1 {
+		t.Fatalf("FinishFilesCryptPassUnpaused(running) = %d, %v, want 1", n, err)
+	}
+}
+
+// The guards (whose probe writes objects) are read once per pass, not at
+// each round (S3); a new pass reads them again.
+func TestGuardsReadOncePerPass(t *testing.T) {
+	v := newEnv(t)
+	v.s3.versioned = true
+	for i := range 3 {
+		v.file(fmt.Sprintf("g-%d", i), 1000+i)
+	}
+	v.start(filecrypt.StateEncrypting)
+	v.run(in("on"))
+	if reads := v.s3.guardsReads.Load(); reads != 1 {
+		t.Fatalf("the guards were read %d times in one pass, want 1", reads)
+	}
+	v.start(filecrypt.StateDecrypting)
+	v.run(in("off"))
+	if reads := v.s3.guardsReads.Load(); reads != 2 {
+		t.Fatalf("the guards were read %d times in two passes, want 2", reads)
 	}
 }

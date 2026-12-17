@@ -22,7 +22,7 @@ func (e *Engine) cleanup(ctx context.Context, raw storage.RawObjects, row store.
 	if err := e.cleanInflight(ctx, raw); err != nil {
 		return err
 	}
-	guards := raw.BucketGuards(ctx)
+	guards := e.guardsOf(ctx, raw, row.PassID)
 	temps, err := listTemps(ctx, raw, guards)
 	if err != nil {
 		return err
@@ -128,7 +128,7 @@ func (e *Engine) cleanInflight(ctx context.Context, raw storage.RawObjects) erro
 		return err
 	}
 	pr := e.progressOf(row)
-	guards := raw.BucketGuards(ctx)
+	guards := e.guardsOf(ctx, raw, row.PassID)
 	for _, l := range lines {
 		old := l.OldVersion
 		obj, err := raw.GetRaw(ctx, l.ObjectKey)
@@ -224,9 +224,12 @@ func (e *Engine) finish(ctx context.Context, raw storage.RawObjects, row store.F
 		e.autoPause(ctx, filecrypt.PauseProblems)
 		return 0
 	}
-	n, err := q.FinishFilesCryptPass(ctx, store.FinishFilesCryptPassParams{To: string(next.State), Now: e.now(), From: cur.State, PassID: cur.PassID})
-	if err != nil || n != 1 {
+	n, err := q.FinishFilesCryptPassUnpaused(ctx, store.FinishFilesCryptPassUnpausedParams{To: string(next.State), Now: e.now(), From: cur.State, PassID: cur.PassID})
+	if err != nil {
 		return e.t.FinishFreezeRetry
+	}
+	if n != 1 {
+		return 0 // a pause (or another action) came first: it is kept
 	}
 	e.h.Crypt().SetState(next.State)
 	if next.State == filecrypt.StateOn {

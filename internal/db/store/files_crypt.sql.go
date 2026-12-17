@@ -460,6 +460,35 @@ func (q *Queries) FinishFilesCryptPass(ctx context.Context, arg FinishFilesCrypt
 	return result.RowsAffected()
 }
 
+const finishFilesCryptPassUnpaused = `-- name: FinishFilesCryptPassUnpaused :execrows
+UPDATE files_crypt SET state = ?1, updated_at = ?2, finished_at = ?2,
+    paused = 0, pause_reason = '',
+    key_id = CASE WHEN ?1 = 'off' THEN '' ELSE key_id END
+WHERE id = 1 AND state = ?3 AND pass_id = ?4 AND paused = 0
+`
+
+type FinishFilesCryptPassUnpausedParams struct {
+	To     string
+	Now    int64
+	From   string
+	PassID int64
+}
+
+// The engine's end of a pass: as FinishFilesCryptPass, but a pause written
+// since the engine read the row is kept (the row stays in its pass).
+func (q *Queries) FinishFilesCryptPassUnpaused(ctx context.Context, arg FinishFilesCryptPassUnpausedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, finishFilesCryptPassUnpaused,
+		arg.To,
+		arg.Now,
+		arg.From,
+		arg.PassID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getFilesCrypt = `-- name: GetFilesCrypt :one
 
 SELECT id, state, paused, pause_reason, key_id, recovery_shown_at, pass_id, started_at, finished_at, updated_at, objects_total, bytes_total, objects_done, bytes_done, problems_count, versions_removed, versions_kept FROM files_crypt WHERE id = 1

@@ -171,9 +171,9 @@ func (e *Engine) round(ctx context.Context, raw storage.RawObjects) (int, error)
 	if err != nil {
 		return 0, err
 	}
-	// The bucket's guards, once a round (again after a resume or a boot):
+	// The bucket's guards, once a pass (again after a resume or a boot):
 	// whether a replaced version is removed (VersionAction).
-	guards := raw.BucketGuards(ctx)
+	guards := e.guardsOf(ctx, raw, row.PassID)
 	rctx, cancel := context.WithCancel(ctx)
 	e.mu.Lock()
 	e.cancel = cancel
@@ -569,6 +569,34 @@ func (e *Engine) dropTemp(ctx context.Context, raw storage.RawObjects, guards st
 	if err := e.removeTemp(context.WithoutCancel(ctx), raw, guards, key, ver); err != nil {
 		e.log().Warn("files encryption: remove a temporary", "key", key, "err", err)
 	}
+}
+
+// guardsOf reads the bucket's guards once a pass (their probe writes and
+// deletes an object): again for a new pass, and after a resume or a boot
+// (forgetGuards), when the bucket may have changed.
+func (e *Engine) guardsOf(ctx context.Context, raw storage.RawObjects, pass int64) storage.BucketGuards {
+	e.mu.Lock()
+	if e.guardsSet && e.guardsPass == pass {
+		g := e.guards
+		e.mu.Unlock()
+		return g
+	}
+	e.mu.Unlock()
+	g := raw.BucketGuards(ctx)
+	if ctx.Err() != nil {
+		return g // cut short: not kept
+	}
+	e.mu.Lock()
+	e.guards, e.guardsPass, e.guardsSet = g, pass, true
+	e.mu.Unlock()
+	return g
+}
+
+// forgetGuards makes the next guardsOf read the bucket again.
+func (e *Engine) forgetGuards() {
+	e.mu.Lock()
+	e.guardsSet = false
+	e.mu.Unlock()
 }
 
 // versionsGo: the guards let a version be deleted for good.
