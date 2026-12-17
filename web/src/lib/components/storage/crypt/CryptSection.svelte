@@ -1,6 +1,6 @@
 <script lang="ts">
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
-	import { tick, untrack, type Component } from 'svelte';
+	import { tick, type Component } from 'svelte';
 	import { api, ApiError } from '#lib/api/index.ts';
 	import type { AdminStorage, FilesEncryption } from '#lib/api/types.ts';
 	import CryptProgress from '#lib/components/storage/crypt/CryptProgress.svelte';
@@ -35,10 +35,7 @@
 	} = $props();
 
 	const locale = getLocale();
-	let encryption = $state<FilesEncryption | null>(untrack(() => storage.encryption ?? null));
-	$effect(() => {
-		encryption = storage.encryption ?? null;
-	});
+	let encryption = $derived<FilesEncryption | null>(storage.encryption ?? null);
 
 	let busy = $state(false);
 	let error = $state<string | null>(null);

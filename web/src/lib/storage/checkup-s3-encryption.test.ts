@@ -29,7 +29,7 @@ describe('s3.encryption', () => {
 		'has a sentence for %s',
 		(reason) => {
 			const words = checkupText(line('s3.encryption', 'warning', reason));
-			expect(words.text).not.toBe(m.checkup_unknown());
+			expect(words.text).not.toContain('Unknown finding');
 			expect(words.text.length).toBeGreaterThan(0);
 		}
 	);
