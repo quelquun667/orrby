@@ -155,8 +155,13 @@ Who may use the command: the `orrby` command reaches the running Orrby through a
 
 - [Files: copy, cut and paste](docs/files.md)
 - [Back up and restore](docs/backup-restore.md), and what to do if `secret.key` is lost
+- [Encryption of the files](docs/files.md#encryption) in an S3 bucket, with a recovery key
 - [Upgrade and roll back](docs/upgrade.md): Orrby copies its database before a migration, and refuses to start on a database from a newer version
 - [Compatibility](docs/compatibility.md): from 1.0, every 1.x version updates the database of any older version since 0.1.0 (migrations only add, a copy is taken first), and `/api/v1`, the settings of the components, the `ORRBY_*` variables, the `orrby` commands and the Compose files only add, and a share or drop link keeps its address. Going back means putting back the copy of the database. The log format and the HTML of the web app are not kept.
+
+### If secret.key is lost
+
+`secret.key` is the key of the vault: the S3 keys, the secrets of single sign-on and the directory, and the keys of two-step sign-in. It is saved in every server backup, and `/data` holds it next to the database. Without a copy, those secrets are entered again ([the steps](docs/backup-restore.md#if-secretkey-is-lost)). **If the files of an S3 bucket are encrypted**, the key of the files is in the vault too, and the files are lost with it unless you kept the **recovery key** that Orrby asks you to download before it encrypts anything. With it, `orrby secrets reset --recovery-key <file>` brings the files back (read it from the standard input with `--recovery-key -` and `--yes`, in Docker). Until then the encrypted files answer `503 files_key_locked`; nothing is erased, and a reset without the recovery key is refused. Last checked: 2026-12-17, against the code of `orrby secrets reset` and `orrby files-key`, not run on a real bucket.
 
 ## Where you log in from
 
