@@ -5193,7 +5193,17 @@ export type AuditAction =
 	| 'storage.move_failed'
 	| 'storage.move_switched'
 	| 'storage.old_erased'
-	| 'storage.old_forgotten';
+	| 'storage.old_forgotten'
+	| 'storage.files_encryption_started'
+	| 'storage.files_decryption_started'
+	| 'storage.files_crypt_paused'
+	| 'storage.files_crypt_resumed'
+	| 'storage.files_encryption_finished'
+	| 'storage.files_decryption_finished'
+	| 'storage.files_crypt_problems_approved'
+	| 'storage.files_key_exported'
+	| 'storage.files_key_imported'
+	| 'storage.files_key_refused';
 
 /** The "Kind of action" filter: the part of the action before the dot. */
 /** GET /admin/users/{id}/shares (1.9.0, administrators): what the account shares before it is deleted, the calendars and lists, and the distinct enabled accounts they reach, the account left out. */
@@ -5335,7 +5345,13 @@ export type AuditDetailKey =
 	| 'key'
 	| 'seconds'
 	| 'problems'
-	| 'issuer';
+	| 'issuer'
+	| 'versioning'
+	| 'direction'
+	| 'versionsRemoved'
+	| 'versionsKept'
+	| 'approved'
+	| 'keyId';
 
 export interface AuditResponse {
 	events: AuditEvent[];
