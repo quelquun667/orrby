@@ -53,9 +53,9 @@ type Engine struct {
 	t    Tuning
 	wake chan struct{}
 
-	actMu sync.Mutex     // one admin action at a time
-	stop  atomic.Bool    // a pause asked: no new object starts
-	objs  sync.WaitGroup // the objects in progress, abandoned ones included
+	actMu sync.Mutex  // one admin action at a time
+	stop  atomic.Bool // a pause asked: no new object starts
+	objs  objects     // the objects in progress, abandoned ones included
 
 	mu       sync.Mutex
 	cancel   context.CancelFunc // the running round's
@@ -260,15 +260,42 @@ func (e *Engine) cancelRound() {
 	}
 }
 
+// objects counts the objects in progress; wait returns when there are none.
+type objects struct {
+	mu   sync.Mutex
+	n    int
+	idle chan struct{}
+}
+
+func (o *objects) add() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.n == 0 {
+		o.idle = make(chan struct{})
+	}
+	o.n++
+}
+
+func (o *objects) done() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.n--
+	if o.n == 0 {
+		close(o.idle)
+	}
+}
+
 // waitObjects returns when no object is in progress, or when ctx ends.
 func (e *Engine) waitObjects(ctx context.Context) error {
-	done := make(chan struct{})
-	go func() {
-		e.objs.Wait()
-		close(done)
-	}()
+	e.objs.mu.Lock()
+	if e.objs.n == 0 {
+		e.objs.mu.Unlock()
+		return nil
+	}
+	idle := e.objs.idle
+	e.objs.mu.Unlock()
 	select {
-	case <-done:
+	case <-idle:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
