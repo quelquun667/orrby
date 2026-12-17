@@ -32,10 +32,12 @@ func Classify(prefix []byte, size int64, ring *Keyring) Kind {
 		return Kind{Class: Plain}
 	}
 	// 2. An age file, but not ours (X25519, scrypt, orrby-open...). A
-	// prefix cut inside our stanza's start is a damaged object of ours.
+	// read cut inside our stanza's start is a damaged object of ours; a
+	// whole object that ends there is a person's file (A-M5, C1 of the
+	// 1.12.0 review): line 2 does not hold our stanza's start.
 	rest := prefix[line2Start:]
 	if !bytes.HasPrefix(rest, []byte(stanzaStart)) {
-		if len(rest) < len(stanzaStart) && bytes.HasPrefix([]byte(stanzaStart), rest) {
+		if len(rest) < len(stanzaStart) && bytes.HasPrefix([]byte(stanzaStart), rest) && int64(len(prefix)) < size {
 			return Kind{Class: Damaged}
 		}
 		return Kind{Class: Plain}

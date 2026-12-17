@@ -89,7 +89,13 @@ func TestClassify(t *testing.T) {
 		{"body line too long", edit(line4Start-1, "A"), size, ring, Kind{Class: Damaged}},
 		{"no footer", edit(line4Start, "-->"), size, ring, Kind{Class: Damaged}},
 		{"shorter than the payload start", first[:PayloadStart-1], PayloadStart - 1, ring, Kind{Class: Damaged}},
-		{"stanza start cut", []byte("age-encryption.org/v1\n-> orrby-fi"), 33, ring, Kind{Class: Damaged}},
+		{"stanza start cut", []byte("age-encryption.org/v1\n-> orrby-fi"), 300, ring, Kind{Class: Damaged}},
+		// 2 again: a whole object that ends inside our stanza's start is a
+		// person's file (C1 of the 1.12.0 review, A-M5).
+		{"whole: age intro only", []byte("age-encryption.org/v1\n"), 22, ring, Kind{Class: Plain}},
+		{"whole: arrow", []byte("age-encryption.org/v1\n->"), 24, ring, Kind{Class: Plain}},
+		{"whole: orrby", []byte("age-encryption.org/v1\n-> orrby"), 30, ring, Kind{Class: Plain}},
+		{"whole: stanza start but one", []byte("age-encryption.org/v1\n-> orrby-files"), 36, ring, Kind{Class: Plain}},
 		// 4. An impossible size.
 		{"impossible size", first, 65745, ring, Kind{Class: Damaged}},
 		{"202 bytes", short, 202, ring, Kind{Class: Damaged}},
