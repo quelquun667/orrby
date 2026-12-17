@@ -565,7 +565,8 @@ func (e *Engine) unapproved(ctx context.Context, q *store.Queries, passID int64)
 
 // Approve accepts the problems of a decrypting pass paused on problems
 // (damaged, unknown_key, foreign_header): problems is the count the
-// administrator saw (ErrProblemsChanged when it changed). The approval is
+// administrator saw, every kind included as GET .../encryption shows it
+// (ErrProblemsChanged when it changed). The approval is
 // kept in memory: after a restart the end asks for it again.
 func (e *Engine) Approve(ctx context.Context, problems int64) error {
 	e.actMu.Lock()
@@ -582,7 +583,9 @@ func (e *Engine) Approve(ctx context.Context, problems int64) error {
 	if err != nil {
 		return err
 	}
-	if all != problems {
+	// The screen shows the row's count, every kind included (a missing key
+	// too): the administrator approves what it saw, all only is kept.
+	if row.ProblemsCount != problems {
 		return ErrProblemsChanged
 	}
 	if err := e.waitObjects(ctx); err != nil {
