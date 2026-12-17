@@ -143,7 +143,13 @@ func TestPassNewWriteAfterList(t *testing.T) {
 	var once atomic.Bool
 	v.s3.getHook = func(string) {
 		if once.CompareAndSwap(false, true) {
-			v.write("a-new", []byte("written after the list")) // sorts before the cursor
+			// Written and named after the page of nodes was read: it
+			// sorts before the cursor, only the catch-up round sees it.
+			b := []byte("written after the list")
+			if _, err := v.h.holder.Put(v.ctx, "a-new", bytes.NewReader(b)); err != nil {
+				t.Error(err)
+			}
+			v.node("a-new", b, nil, true)
 		}
 	}
 	v.run(in("on"))

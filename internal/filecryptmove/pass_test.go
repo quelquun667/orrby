@@ -413,7 +413,11 @@ func TestPauseResumeQuick(t *testing.T) {
 	}
 	resumed := make(chan error, 1)
 	go func() { resumed <- v.e.Resume(v.ctx) }()
-	time.Sleep(30 * time.Millisecond)
+	select {
+	case <-resumed:
+		t.Fatal("Resume returned while two objects were still in their PutTemp")
+	case <-time.After(200 * time.Millisecond):
+	}
 	v.s3.mu.Lock()
 	once = true
 	v.s3.mu.Unlock()
