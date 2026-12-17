@@ -171,6 +171,9 @@ func (e *Engine) round(ctx context.Context, raw storage.RawObjects) (int, error)
 	if err != nil {
 		return 0, err
 	}
+	// The bucket's guards, once a round (again after a resume or a boot):
+	// whether a replaced version is removed (VersionAction).
+	guards := raw.BucketGuards(ctx)
 	rctx, cancel := context.WithCancel(ctx)
 	e.mu.Lock()
 	e.cancel = cancel
@@ -210,7 +213,7 @@ lists:
 				go func(en entry) {
 					defer e.objs.done()
 					defer func() { <-sem }()
-					switch e.object(rctx, raw, row, pr, en) {
+					switch e.object(rctx, raw, guards, row, pr, en) {
 					case outNoted, outLater:
 						handled.Add(1)
 					case outPaused:
@@ -238,10 +241,10 @@ lists:
 
 // object handles one key: a changed object once more, a service error
 // after Backoff, then the probe decides (B-B4).
-func (e *Engine) object(ctx context.Context, raw storage.RawObjects, row store.FilesCrypt, pr *progress, en entry) outcome {
+func (e *Engine) object(ctx context.Context, raw storage.RawObjects, guards storage.BucketGuards, row store.FilesCrypt, pr *progress, en entry) outcome {
 	changed, fails := 0, 0
 	for {
-		out, err := e.handle(ctx, raw, row, pr, en)
+		out, err := e.handle(ctx, raw, guards, row, pr, en)
 		switch {
 		case err == nil:
 			return out
@@ -337,7 +340,7 @@ func (e *Engine) sums(ctx context.Context, first []byte, rest io.Reader, size in
 }
 
 // handle is steps 1 to 7 for one key.
-func (e *Engine) handle(ctx context.Context, raw storage.RawObjects, row store.FilesCrypt, pr *progress, en entry) (outcome, error) {
+func (e *Engine) handle(ctx context.Context, raw storage.RawObjects, guards storage.BucketGuards, row store.FilesCrypt, pr *progress, en entry) (outcome, error) {
 	st := filecrypt.State(row.State)
 	ring := e.h.Crypt().Ring()
 	cur := ""
@@ -418,11 +421,11 @@ func (e *Engine) handle(ctx context.Context, raw storage.RawObjects, row store.F
 		e.noteDone(ctx, row, pr, en.key, plainSize)
 		return outNoted, nil
 	}
-	return e.rewrite(ctx, raw, row, pr, en, obj.VersionID, first, rest, asPlain, plainSize, ring)
+	return e.rewrite(ctx, raw, guards, row, pr, en, obj.VersionID, first, rest, asPlain, plainSize, ring)
 }
 
 // rewrite is steps 3 to 7: the temporary, its reading back, the promotion.
-func (e *Engine) rewrite(ctx context.Context, raw storage.RawObjects, row store.FilesCrypt, pr *progress, en entry,
+func (e *Engine) rewrite(ctx context.Context, raw storage.RawObjects, guards storage.BucketGuards, row store.FilesCrypt, pr *progress, en entry,
 	oldVer string, first []byte, rest io.Reader, asPlain bool, plainSize int64, ring *filecrypt.Keyring) (outcome, error) {
 	st := filecrypt.State(row.State)
 	// 3. The plain text, its sum on the way, in the target form.
@@ -516,7 +519,7 @@ func (e *Engine) rewrite(ctx context.Context, raw storage.RawObjects, row store.
 	if e.cut("versions", en.key) {
 		return outSkip, errCut
 	}
-	if err := e.finishLine(keep, raw, pr, row.PassID, en.key, oldVer, tempVer); err != nil {
+	if err := e.finishLine(keep, raw, guards, pr, row.PassID, en.key, oldVer, tempVer); err != nil {
 		return outSkip, err
 	}
 	if size != upSize {
@@ -569,20 +572,24 @@ func (e *Engine) dropTemp(ctx context.Context, raw storage.RawObjects, key, ver 
 }
 
 // finishLine is step 6: the temporary removed, the version the promotion
-// replaced removed when the bucket keeps versions (a refusal counts it
-// kept), then the line of files_crypt_inflight. oldVer "" removes no
-// version.
-func (e *Engine) finishLine(ctx context.Context, raw storage.RawObjects, pr *progress, pass int64, key, oldVer, tempVer string) error {
+// replaced removed when the bucket's guards let it (VersionAction; a
+// refusal counts it kept), then the line of files_crypt_inflight. A
+// replaced version the guards keep (no right to delete it, a versioning
+// unknown) counts kept too; oldVer "" or "null" counts nothing.
+func (e *Engine) finishLine(ctx context.Context, raw storage.RawObjects, guards storage.BucketGuards, pr *progress, pass int64, key, oldVer, tempVer string) error {
 	if err := raw.DeleteTemp(ctx, key, tempVer); err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return err
 	}
-	if filecrypt.VersionAction(filecrypt.VersioningEnabled, oldVer, true) {
+	switch {
+	case filecrypt.VersionAction(guards.Versioning, oldVer, guards.CanDeleteVersions):
 		if err := raw.DeleteVersion(ctx, key, oldVer); err != nil {
 			e.log().Warn("files encryption: a replaced version is kept", "key", key, "err", err)
 			pr.add(ctx, 0, 0, 0, 1)
 		} else {
 			pr.add(ctx, 0, 0, 1, 0)
 		}
+	case oldVer != "" && oldVer != "null":
+		pr.add(ctx, 0, 0, 0, 1)
 	}
 	return e.h.Queries().DeleteFilesCryptInflight(ctx, store.DeleteFilesCryptInflightParams{PassID: pass, ObjectKey: key})
 }

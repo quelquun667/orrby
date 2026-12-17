@@ -49,6 +49,8 @@ type fakeS3 struct {
 	promoteHook func(key string)
 	probeErr    error
 	denyVersion bool
+	guards      *storage.BucketGuards // nil: enabled and deletable when versioned, else off
+	guardsReads atomic.Int64
 
 	gets, promotes map[string]int
 	probes         atomic.Int64
@@ -242,6 +244,20 @@ func (f *fakeS3) DeleteTemp(_ context.Context, key, _ string) error {
 	defer f.mu.Unlock()
 	delete(f.temps, key)
 	return nil
+}
+
+func (f *fakeS3) BucketGuards(context.Context) storage.BucketGuards {
+	f.guardsReads.Add(1)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case f.guards != nil:
+		return *f.guards
+	case f.versioned:
+		return storage.BucketGuards{Versioning: filecrypt.VersioningEnabled, ObjectLock: filecrypt.SettingOff,
+			Replication: filecrypt.SettingOff, CanDeleteVersions: true}
+	}
+	return storage.BucketGuards{Versioning: filecrypt.VersioningOff, ObjectLock: filecrypt.SettingOff, Replication: filecrypt.SettingOff}
 }
 
 func (f *fakeS3) DeleteVersion(_ context.Context, key, ver string) error {

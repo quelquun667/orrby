@@ -282,6 +282,10 @@ func (r s3Raw) AbortTemps(ctx context.Context) error {
 	return firstErr
 }
 
+// BucketGuards is S3.BucketGuards: the pass reads it at the start of each
+// round and gives it to filecrypt.VersionAction for each object.
+func (r s3Raw) BucketGuards(ctx context.Context) BucketGuards { return r.s.BucketGuards(ctx) }
+
 // Probe says whether the bucket answers (B-B4).
 func (r s3Raw) Probe(ctx context.Context) error {
 	ok, err := r.s.client.BucketExists(ctx, r.s.cfg.Bucket)

@@ -144,6 +144,9 @@ type RawObjects interface {
 	AbortTemps(ctx context.Context) error
 	// Probe: the bucket answers (BucketExists; B-B4).
 	Probe(ctx context.Context) error
+	// BucketGuards: what the bucket keeps of the objects it replaces (V1),
+	// read by the pass at the start of each round.
+	BucketGuards(ctx context.Context) BucketGuards
 }
 
 // RawObject is an object as stored.

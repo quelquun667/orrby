@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -486,5 +487,52 @@ func TestPassPromotePinned(t *testing.T) {
 	}
 	if v.classOf("k-2").Class != filecrypt.Ours {
 		t.Fatal("k-2 not encrypted")
+	}
+}
+
+// TestPassVersionGuards: the pass deletes a replaced version as the
+// bucket's guards say (VersionAction), read once a round, not once an
+// object; a version kept by the guards counts in versions_kept.
+func TestPassVersionGuards(t *testing.T) {
+	const n = 4
+	for _, c := range []struct {
+		name             string
+		versioned        bool
+		guards           *storage.BucketGuards
+		removed, kept    int64
+		oldLeftPerObject int
+	}{
+		{"not versioned", false, &storage.BucketGuards{Versioning: filecrypt.VersioningOff}, 0, 0, 0},
+		{"versioned, may delete", true, &storage.BucketGuards{Versioning: filecrypt.VersioningEnabled, CanDeleteVersions: true}, n, 0, 0},
+		{"versioned, may not delete", true, &storage.BucketGuards{Versioning: filecrypt.VersioningEnabled}, 0, n, 1},
+		{"suspended, may delete", true, &storage.BucketGuards{Versioning: filecrypt.VersioningSuspended, CanDeleteVersions: true}, n, 0, 0},
+		{"unknown", true, &storage.BucketGuards{Versioning: filecrypt.VersioningUnknown, CanDeleteVersions: true}, 0, n, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := newEnv(t)
+			v.s3.versioned, v.s3.guards = c.versioned, c.guards
+			keys := make([]string, n)
+			for i := range keys {
+				keys[i] = fmt.Sprintf("g-%d", i)
+				v.file(keys[i], 1000+i)
+			}
+			v.start(filecrypt.StateEncrypting)
+			v.run(handled(v, n))
+			r := v.row()
+			if r.VersionsRemoved != c.removed || r.VersionsKept != c.kept {
+				t.Fatalf("versions removed %d, kept %d, want %d, %d", r.VersionsRemoved, r.VersionsKept, c.removed, c.kept)
+			}
+			v.checkAll(filecrypt.Ours)
+			v.s3.mu.Lock()
+			for _, k := range keys {
+				if got := len(v.s3.old[k]); got != c.oldLeftPerObject {
+					t.Errorf("%s: %d old versions left, want %d", k, got, c.oldLeftPerObject)
+				}
+			}
+			v.s3.mu.Unlock()
+			if reads := v.s3.guardsReads.Load(); reads < 1 || reads >= n {
+				t.Errorf("the guards were read %d times for %d objects: once a round", reads, n)
+			}
+		})
 	}
 }
