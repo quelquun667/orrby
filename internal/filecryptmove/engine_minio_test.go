@@ -3,7 +3,6 @@ package filecryptmove
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"net/url"
 	"os"
 	"sync/atomic"
@@ -71,16 +70,19 @@ func minioEnv(t *testing.T) (*env, *minio.Client, string) {
 	return v, admin, b
 }
 
-// minioFiles writes n files in the clear (state off) and names them.
-func minioFiles(v *env, n int) {
+// minioFiles writes n files in the clear (state off) and names them. An
+// S3 key is a UUID (storage.ValidKey): it returns them.
+func minioFiles(v *env, n int) []string {
+	keys := make([]string, n)
 	for i := range n {
-		key := fmt.Sprintf("k-%d", i)
+		keys[i] = uuid.NewString()
 		b := randBytes(70_000 + i)
-		if _, err := v.h.holder.Put(v.ctx, key, bytes.NewReader(b)); err != nil {
+		if _, err := v.h.holder.Put(v.ctx, keys[i], bytes.NewReader(b)); err != nil {
 			v.t.Fatal(err)
 		}
-		v.node(key, b, nil, true)
+		v.node(keys[i], b, nil, true)
 	}
+	return keys
 }
 
 // versionsLeft: per key, the versions the bucket keeps, and whether one
@@ -126,9 +128,9 @@ func TestPassVersions(t *testing.T) {
 // clear, versions_removed = objects.
 func TestPassResumeVersions(t *testing.T) {
 	v, admin, b := minioEnv(t)
-	minioFiles(v, 3)
+	keys := minioFiles(v, 3)
 	var hit atomic.Bool
-	v.e.at = func(s, key string) bool { return s == "versions" && key == "k-1" && hit.CompareAndSwap(false, true) }
+	v.e.at = func(s, key string) bool { return s == "versions" && key == keys[1] && hit.CompareAndSwap(false, true) }
 	v.start(filecrypt.StateEncrypting)
 	ctx, cancel := context.WithCancel(v.ctx)
 	done := make(chan struct{})
