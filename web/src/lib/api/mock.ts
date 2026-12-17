@@ -1153,6 +1153,7 @@ export function createMockApi(options: MockOptions = {}): Api {
 			if (request.fingerprint !== store.fingerprintOf(state.storage.secrets)) {
 				throw new ApiError(409, 'vault_changed', 'The vault has changed');
 			}
+			crypt.checkRecoveryForReset(state.storage.crypt, request.recoveryKey);
 			store.resetVault(state.storage);
 			write(state);
 			return withMounts(state, store.adminStorage(state.storage));
@@ -1398,6 +1399,9 @@ export function createMockApi(options: MockOptions = {}): Api {
 				request.storage.s3,
 				new Date(time).toISOString()
 			);
+			if (request.storage.encrypt && state.storage.backend === 's3') {
+				state.storage.crypt = crypt.preparedCrypt();
+			}
 			const admin = newUser(state, {
 				username: request.admin.username,
 				password: request.admin.password,

@@ -81,16 +81,8 @@ export const KNOWN_REASONS: Record<CheckId, readonly string[]> = {
 	's3.read': ['ok', 'denied', 'mismatch', 'other'],
 	's3.delete': ['ok', 'denied', 'other'],
 	's3.keys': ['ok', 'vault_locked', 'keys_missing', 'misconfigured'],
-	's3.encryption': [
-		'ok',
-		'running',
-		'off',
-		'pending',
-		'key_not_downloaded',
-		'paused',
-		'problems'
-	],
-	's3.versions': ['ok', 'none', 'kept'],
+	's3.encryption': ['ok', 'off', 'pending', 'key_not_downloaded', 'paused', 'problems'],
+	's3.versions': ['ok', 'kept'],
 	'secrets.key': ['saved', 'locked'],
 	'https.certificate': [
 		'ok',

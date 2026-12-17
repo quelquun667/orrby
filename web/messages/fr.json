@@ -5511,8 +5511,7 @@
 	"vault_reset_recovery_wrong": "Cette clé de secours n’est pas celle des fichiers.",
 	"vault_reset_recovery_required": "La clé de secours est obligatoire.",
 	"checkup_s3_encryption_title": "Chiffrement des fichiers",
-	"checkup_s3_encryption_ok": "Les fichiers sont chiffrés dans le compartiment.",
-	"checkup_s3_encryption_running": "Les fichiers sont en cours de chiffrement ou de déchiffrement.",
+	"checkup_s3_encryption_ok": "Les fichiers sont chiffrés dans le compartiment (ou en cours de chiffrement).",
 	"checkup_s3_encryption_off": "Les fichiers sont rangés en clair dans le compartiment.",
 	"checkup_s3_encryption_key_not_downloaded": "La clé de secours n’a jamais été téléchargée.",
 	"checkup_s3_encryption_key_not_downloaded_todo": "Téléchargez-la dans Administration > Stockage, et rangez-la ailleurs que sur ce serveur.",
@@ -5522,8 +5521,8 @@
 	"checkup_s3_encryption_problems": "Des fichiers n’ont pas pu être traités par le chiffrement.",
 	"checkup_s3_encryption_problems_todo": "Voyez la liste dans Administration > Stockage.",
 	"checkup_s3_versions_title": "Anciennes versions dans le compartiment",
-	"checkup_s3_versions_ok": "Rien à signaler : les fichiers ne sont pas chiffrés.",
-	"checkup_s3_versions_none": "Aucune ancienne version en clair n’est connue.",
+	"checkup_s3_versions_ok": "Aucune ancienne version en clair n’est connue.",
 	"checkup_s3_versions_kept": "Le compartiment garde les anciennes versions, verrouille ses objets ou les recopie ailleurs : des copies en clair peuvent rester chez l’hébergeur.",
-	"checkup_s3_versions_kept_todo": "Effacez les anciennes versions chez l’hébergeur, ou ajoutez une règle de cycle de vie qui le fait."
+	"checkup_s3_versions_kept_todo": "Effacez les anciennes versions chez l’hébergeur, ou ajoutez une règle de cycle de vie qui le fait.",
+	"checkup_s3_encryption_off_todo": "Pour chiffrer les fichiers, activez le chiffrement dans Administration > Stockage."
 }

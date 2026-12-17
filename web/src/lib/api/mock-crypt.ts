@@ -72,6 +72,25 @@ function blank(): FilesEncryption {
 	};
 }
 
+/** The setup with `encrypt: true`: the key is made and the state stays off until the start. */
+export function preparedCrypt(): MockCrypt {
+	const crypt = emptyCrypt();
+	crypt.encryption.keyId = DEMO_KEY_ID;
+	return crypt;
+}
+
+/** The vault reset while files are encrypted: the recovery key is required, and must be this server's. */
+export function checkRecoveryForReset(crypt: MockCrypt | undefined, recoveryKey?: string): void {
+	const enc = crypt?.encryption;
+	if (!enc || enc.state === 'off') return;
+	need(recoveryKey !== undefined && recoveryKey !== '', 409, 'files_encrypted');
+	if (!recoveryKey!.includes(enc.keyId ?? '')) {
+		throw new ApiError(422, 'validation', 'Some fields are invalid', {
+			fields: { recoveryKey: 'invalid' }
+		});
+	}
+}
+
 export function emptyCrypt(): MockCrypt {
 	return { encryption: blank(), warnings: [], fraction: 0, problemList: [] };
 }

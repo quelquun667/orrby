@@ -137,6 +137,7 @@
 		{/if}
 		<OldStorageCard
 			{old}
+			encryption={storage.encryption?.state}
 			{move}
 			{busy}
 			onerase={() => act(() => api.eraseOldStorage())}

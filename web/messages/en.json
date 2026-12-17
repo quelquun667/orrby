@@ -5433,8 +5433,7 @@
 	"vault_reset_recovery_wrong": "This recovery key is not the one of the files.",
 	"vault_reset_recovery_required": "The recovery key is required.",
 	"checkup_s3_encryption_title": "Encryption of the files",
-	"checkup_s3_encryption_ok": "The files are encrypted in the bucket.",
-	"checkup_s3_encryption_running": "The files are being encrypted or decrypted.",
+	"checkup_s3_encryption_ok": "The files are encrypted in the bucket (or being encrypted).",
 	"checkup_s3_encryption_off": "The files are stored in the clear in the bucket.",
 	"checkup_s3_encryption_key_not_downloaded": "The recovery key was never downloaded.",
 	"checkup_s3_encryption_key_not_downloaded_todo": "Download it in Administration > Storage, and keep it somewhere other than this server.",
@@ -5444,8 +5443,8 @@
 	"checkup_s3_encryption_problems": "Some files could not be handled by the encryption.",
 	"checkup_s3_encryption_problems_todo": "See the list in Administration > Storage.",
 	"checkup_s3_versions_title": "Old versions in the bucket",
-	"checkup_s3_versions_ok": "Nothing to say: the files are not encrypted.",
-	"checkup_s3_versions_none": "No old version in the clear is known.",
+	"checkup_s3_versions_ok": "No old version in the clear is known.",
 	"checkup_s3_versions_kept": "The bucket keeps old versions, locks its objects or copies them elsewhere: copies in the clear may stay at the provider.",
-	"checkup_s3_versions_kept_todo": "Remove the old versions at the provider, or add a lifecycle rule that does."
+	"checkup_s3_versions_kept_todo": "Remove the old versions at the provider, or add a lifecycle rule that does.",
+	"checkup_s3_encryption_off_todo": "To encrypt the files, turn it on in Administration > Storage."
 }

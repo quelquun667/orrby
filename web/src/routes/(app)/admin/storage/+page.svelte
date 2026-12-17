@@ -311,9 +311,13 @@
 		}
 	}
 
-	async function resetVault(fingerprint: string) {
+	async function resetVault(fingerprint: string, recoveryKey?: string) {
 		try {
-			storage = await api.resetVault({ confirm: true, fingerprint });
+			storage = await api.resetVault({
+				confirm: true,
+				fingerprint,
+				...(recoveryKey ? { recoveryKey } : {})
+			});
 		} catch (error) {
 			if (error instanceof ApiError && error.status === 401) {
 				await expired();
@@ -646,6 +650,7 @@
 			vault={storage.vault}
 			backend={storage.backend}
 			{users}
+			encrypted={storage.encryption != null && storage.encryption.state !== 'off'}
 			onreset={resetVault}
 		/>
 	{/if}
