@@ -607,17 +607,24 @@ func (e *Engine) gone(ctx context.Context, key string) bool {
 // absent: the object is not in the bucket. Gone, or only announced (an
 // upload or a copy to come, B-B1): nothing is noted. Else missing.
 func (e *Engine) absent(ctx context.Context, row store.FilesCrypt, key string) (outcome, error) {
+	still, err := e.stillMissing(ctx, key)
+	if err != nil || !still {
+		return outSkip, err
+	}
+	return e.problem(ctx, row, key, filecrypt.ProblemMissing), nil
+}
+
+// stillMissing: an absent key is missing unless it is gone, or only
+// announced (an upload intent or a pending delete, V4 point 4).
+func (e *Engine) stillMissing(ctx context.Context, key string) (bool, error) {
 	if e.gone(ctx, key) {
-		return outSkip, nil
+		return false, nil
 	}
 	announced, err := e.h.Queries().FilesCryptKeyAnnounced(ctx, key)
 	if err != nil {
-		return outSkip, err
+		return false, err
 	}
-	if announced {
-		return outSkip, nil
-	}
-	return e.problem(ctx, row, key, filecrypt.ProblemMissing), nil
+	return !announced, nil
 }
 
 // noteDone is step 7.

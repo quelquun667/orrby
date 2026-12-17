@@ -32,3 +32,49 @@ func TestApproveCountsMissing(t *testing.T) {
 	}
 	v.run(in("off"))
 }
+
+// A key in the delete queue without its object is only announced (V4
+// point 4): it is not missing.
+func TestQueuedKeyNotMissing(t *testing.T) {
+	v := newEnv(t)
+	v.file("k-1", 10)
+	v.exec(`INSERT INTO pending_blob_deletes (object_key, since) VALUES ('thumbs/q-1', 1)`)
+	v.start(filecrypt.StateEncrypting)
+	r := v.run(in("on"))
+	if r.ProblemsCount != 0 {
+		t.Fatalf("problems_count %d: %v", r.ProblemsCount, v.problems())
+	}
+}
+
+// A key noted missing in a round, gone (or queued) by the last tour,
+// leaves the problems: the pass ends without it.
+func TestLastTourDropsGoneMissing(t *testing.T) {
+	for _, c := range []struct {
+		name, then string
+	}{
+		{"gone", `DELETE FROM nodes WHERE object_key = 'm-1'`},
+		{"queued", `INSERT INTO pending_blob_deletes (object_key, since) VALUES ('m-1', 1)`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := newEnv(t)
+			v.file("k-1", 10)
+			v.node("m-1", randBytes(100), nil, true)
+			var once bool
+			v.e.at = func(step, _ string) bool {
+				if step == "finish" && !once {
+					once = true
+					if n := len(v.problems()); n != 1 {
+						t.Errorf("before the last tour: %d problems, want the missing one", n)
+					}
+					v.exec(c.then)
+				}
+				return false
+			}
+			v.start(filecrypt.StateEncrypting)
+			r := v.run(in("on"))
+			if r.ProblemsCount != 0 || len(v.problems()) != 0 {
+				t.Fatalf("problems_count %d: %v", r.ProblemsCount, v.problems())
+			}
+		})
+	}
+}

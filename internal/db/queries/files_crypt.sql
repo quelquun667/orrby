@@ -111,8 +111,11 @@ SELECT pass_id, object_key, old_version, temp_version FROM files_crypt_inflight 
 DELETE FROM files_crypt_inflight WHERE pass_id = ? AND object_key = ?;
 
 -- name: FilesCryptKeyAnnounced :one
--- An announced key whose object is not there yet is not missing.
-SELECT EXISTS (SELECT 1 FROM upload_intents WHERE object_key = ?) AS announced;
+-- An announced key whose object is not there yet is not missing: an upload
+-- intent, or a pending delete (a preview queued before its Put, or an
+-- object deleted whose row is not gone yet; V4 point 4).
+SELECT EXISTS (SELECT 1 FROM upload_intents i WHERE i.object_key = sqlc.arg(key)
+    UNION ALL SELECT 1 FROM pending_blob_deletes d WHERE d.object_key = sqlc.arg(key)) AS announced;
 
 -- name: ListFilesCryptMissingProblems :many
 -- The last round under the freeze takes them again.

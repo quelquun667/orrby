@@ -133,12 +133,15 @@ func (q *Queries) DeleteFilesCryptProblemsOfKinds(ctx context.Context, passID in
 }
 
 const filesCryptKeyAnnounced = `-- name: FilesCryptKeyAnnounced :one
-SELECT EXISTS (SELECT 1 FROM upload_intents WHERE object_key = ?) AS announced
+SELECT EXISTS (SELECT 1 FROM upload_intents i WHERE i.object_key = ?1
+    UNION ALL SELECT 1 FROM pending_blob_deletes d WHERE d.object_key = ?1) AS announced
 `
 
-// An announced key whose object is not there yet is not missing.
-func (q *Queries) FilesCryptKeyAnnounced(ctx context.Context, objectKey string) (bool, error) {
-	row := q.db.QueryRowContext(ctx, filesCryptKeyAnnounced, objectKey)
+// An announced key whose object is not there yet is not missing: an upload
+// intent, or a pending delete (a preview queued before its Put, or an
+// object deleted whose row is not gone yet; V4 point 4).
+func (q *Queries) FilesCryptKeyAnnounced(ctx context.Context, key string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, filesCryptKeyAnnounced, key)
 	var announced bool
 	err := row.Scan(&announced)
 	return announced, err

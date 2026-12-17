@@ -181,7 +181,8 @@ func (e *Engine) finish(ctx context.Context, raw storage.RawObjects, row store.F
 // lastTour is the last tour of the inventory, under the freeze: a key not
 // handled yet with an object reopens; a key without its object is noted
 // missing unless gone or only announced; a missing key whose object is
-// there now leaves the problems and reopens.
+// there now leaves the problems and reopens; a missing key still absent but
+// gone or only announced now leaves the problems.
 func (e *Engine) lastTour(ctx context.Context, raw storage.RawObjects, row store.FilesCrypt) (bool, error) {
 	q := e.h.Queries()
 	for _, list := range e.lists() {
@@ -222,17 +223,24 @@ func (e *Engine) lastTour(ctx context.Context, raw storage.RawObjects, row store
 		}
 		for _, k := range keys {
 			after = k
-			if e.gone(ctx, k) {
-				continue
-			}
 			obj, err := raw.GetRaw(ctx, k)
-			if errors.Is(err, storage.ErrNotFound) {
-				continue
-			}
-			if err != nil {
+			switch {
+			case err == nil:
+				_ = obj.Body.Close()
+				reopen = true // the object is back: the round handles it
+			case !errors.Is(err, storage.ErrNotFound):
 				return false, err
+			default:
+				// Still absent: the problem stays unless the key is gone
+				// or only announced now (B-B1, as absent decides).
+				still, err := e.stillMissing(ctx, k)
+				if err != nil {
+					return false, err
+				}
+				if still {
+					continue
+				}
 			}
-			_ = obj.Body.Close()
 			err = e.h.InTx(ctx, func(q *store.Queries) error {
 				n, err := q.DeleteFilesCryptProblem(ctx, store.DeleteFilesCryptProblemParams{PassID: row.PassID, ObjectKey: k})
 				if err != nil || n != 1 {
@@ -243,7 +251,6 @@ func (e *Engine) lastTour(ctx context.Context, raw storage.RawObjects, row store
 			if err != nil {
 				return false, err
 			}
-			reopen = true
 		}
 		if int64(len(keys)) < e.t.PassLot {
 			return reopen, nil
