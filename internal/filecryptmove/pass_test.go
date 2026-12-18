@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -541,6 +542,49 @@ func TestPassVersionGuards(t *testing.T) {
 // paused are handled once it resumes. At every reading of the state done
 // stays within the total, and at the end the two are equal (objects and
 // bytes).
+// TestPassTotalsHoldFilesWrittenDuringARound: files written while a round
+// runs, with keys the same round still reaches, are handled in it; the
+// progress written after each object keeps the total at least what is done.
+func TestPassTotalsHoldFilesWrittenDuringARound(t *testing.T) {
+	v := newEnv(t)
+	v.e.t.PassLot = 4
+	v.e.t.PassWorkers = 1
+	v.e.t.ProgressEvery = 0
+	for i := range 10 {
+		v.file(fmt.Sprintf("a-%02d", i), 1000+i)
+	}
+	var added, checked atomic.Bool
+	var seenDone, seenTotal atomic.Int64
+	v.e.at = func(step, key string) bool {
+		if step != "get" {
+			return false
+		}
+		if key == "a-00" && added.CompareAndSwap(false, true) {
+			for i := range 10 {
+				v.file(fmt.Sprintf("z-%02d", i), 3000+i)
+			}
+		}
+		if key == "z-09" && checked.CompareAndSwap(false, true) {
+			if row, err := v.h.q.GetFilesCrypt(context.Background()); err == nil {
+				seenDone.Store(row.ObjectsDone)
+				seenTotal.Store(row.ObjectsTotal)
+			}
+		}
+		return false
+	}
+	v.start(filecrypt.StateEncrypting)
+	r := v.run(func(r store.FilesCrypt) bool { return r.State == string(filecrypt.StateOn) })
+	if !checked.Load() {
+		t.Fatal("the round never reached z-09")
+	}
+	if d, tot := seenDone.Load(), seenTotal.Load(); d != 19 || tot < d {
+		t.Errorf("at the last object of the round: objects %d/%d, want 19 done and the total at least that", d, tot)
+	}
+	if r.ObjectsDone != 20 || r.ObjectsTotal != 20 {
+		t.Errorf("objects %d/%d, want 20/20", r.ObjectsDone, r.ObjectsTotal)
+	}
+}
+
 func TestPassTotalsFollowNewFiles(t *testing.T) {
 	v := newEnv(t)
 	for i := range 20 {
@@ -552,6 +596,19 @@ func TestPassTotalsFollowNewFiles(t *testing.T) {
 	}
 	for i := range 20 {
 		v.file(fmt.Sprintf("during-%02d", i), 2000+i)
+	}
+	// The total is counted again when the round starts, before the first
+	// object: read at the first object, it already holds the 20 new files
+	// (a cap on done alone would show 20 there, then grow one by one).
+	var firstTotal atomic.Int64
+	firstTotal.Store(-1)
+	v.e.at = func(step, _ string) bool {
+		if step == "get" && firstTotal.Load() < 0 {
+			if row, err := v.h.q.GetFilesCrypt(context.Background()); err == nil {
+				firstTotal.CompareAndSwap(-1, row.ObjectsTotal)
+			}
+		}
+		return false
 	}
 	resumed := false
 	r := v.run(func(r store.FilesCrypt) bool {
@@ -569,6 +626,9 @@ func TestPassTotalsFollowNewFiles(t *testing.T) {
 	})
 	if r.ObjectsDone != 40 || r.ObjectsTotal != 40 {
 		t.Errorf("objects %d/%d, want 40/40", r.ObjectsDone, r.ObjectsTotal)
+	}
+	if got := firstTotal.Load(); got != 40 {
+		t.Errorf("total at the first object after the resume = %d, want 40", got)
 	}
 	if r.BytesDone != r.BytesTotal || r.BytesTotal == 0 {
 		t.Errorf("bytes %d/%d, want equal and not zero", r.BytesDone, r.BytesTotal)
