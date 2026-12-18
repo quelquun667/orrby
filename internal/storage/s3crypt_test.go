@@ -407,8 +407,14 @@ func TestS3CryptDamagedFirstChunk(t *testing.T) {
 	raw[filecrypt.PayloadStart+10] ^= 1
 	e.fake.set(e.cfg.Prefix+key, raw)
 	e.fake.requests()
-	if _, err := e.s.Open(t.Context(), key); !errors.Is(err, filecrypt.ErrDamaged) {
+	_, err := e.s.Open(t.Context(), key)
+	if !errors.Is(err, filecrypt.ErrDamaged) {
 		t.Fatalf("Open of a damaged first chunk = %v", err)
+	}
+	// The journal line of the refusal names the object of the bucket.
+	var oe *ObjectError
+	if !errors.As(err, &oe) || oe.Name != e.cfg.Prefix+key {
+		t.Fatalf("Open of a damaged first chunk does not name its object: %#v", err)
 	}
 	if got := e.fake.requests(); len(got) != 1 {
 		t.Fatalf("requests = %q, want the first window only", got)
