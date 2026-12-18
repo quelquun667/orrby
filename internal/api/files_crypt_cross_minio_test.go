@@ -5,7 +5,10 @@ import (
 	"crypto/rand"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/quelquun667/orrby/internal/filecrypt"
@@ -74,7 +77,15 @@ func TestDownloadEncryptedRanges(t *testing.T) {
 		t.Errorf("whole download: %d, %d bytes", rec.Code, rec.Body.Len())
 	}
 	// The object of 1.11.1: refused in state on (R5), read in a pass.
+	var logs bytes.Buffer
+	e.srv.logger = slog.New(slog.NewTextHandler(&logs, nil))
 	wantError(t, e.do(http.MethodGet, "/api/v1/nodes/"+oldID+"/download", nil, c), http.StatusInternalServerError, "file_damaged")
+	// F2: the line names the object of the bucket (a UUID under the prefix),
+	// not only the node.
+	if got := logs.String(); !strings.Contains(got, "encrypted object refused") ||
+		!regexp.MustCompile(`object=orrby/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`).MatchString(got) {
+		t.Errorf("the line of the damaged object: %s", got)
+	}
 	crypt.SetState(filecrypt.StateEncrypting)
 	if rec := e.do(http.MethodGet, "/api/v1/nodes/"+oldID+"/download", nil, c); rec.Code != http.StatusOK || rec.Body.String() != string(old) {
 		t.Errorf("the old object in a pass: %d %q", rec.Code, rec.Body.String())

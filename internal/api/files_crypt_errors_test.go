@@ -47,3 +47,27 @@ func TestFileErrorsCodes(t *testing.T) {
 		}
 	}
 }
+
+// TestFileCryptLineNamesTheObject (F2): the Warn line of an object that
+// cannot be read carries the object's name at the provider as `object`,
+// whatever the wrapping says, and never the name of the file.
+func TestFileCryptLineNamesTheObject(t *testing.T) {
+	e := newEnv(t)
+	var logs bytes.Buffer
+	e.srv.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/nodes/node-1/content", nil)
+	damaged := &storage.ObjectError{Name: "pre/6c1a7d52-0b1e-4f3a-9c55-aa0d1c2e3f40", Err: filecrypt.ErrDamaged}
+	e.srv.internalError(rec, req, fmt.Errorf("open blob of node-1: %w", damaged))
+	wantError(t, rec, http.StatusInternalServerError, "file_damaged")
+	got := logs.String()
+	if !strings.Contains(got, "object=pre/6c1a7d52-0b1e-4f3a-9c55-aa0d1c2e3f40") || strings.Contains(got, "holiday-photo.jpg") {
+		t.Errorf("the line: %s", got)
+	}
+	// An error that names no object adds no attribute.
+	logs.Reset()
+	e.srv.internalError(httptest.NewRecorder(), req, fmt.Errorf("open blob of node-1: %w", filecrypt.ErrDamaged))
+	if strings.Contains(logs.String(), "object=") {
+		t.Errorf("an object attribute without an object: %s", logs.String())
+	}
+}

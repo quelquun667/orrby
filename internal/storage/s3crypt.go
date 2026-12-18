@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -281,7 +282,7 @@ func (s *S3) openCrypt(ctx context.Context, name string) (Object, error) {
 	}
 	policy, err := filecrypt.ReadPolicy(st, class)
 	if err != nil {
-		return nil, err
+		return nil, &ObjectError{Name: name, Err: err}
 	}
 	info := Info{Size: w.size, ModTime: w.modTime}
 	if policy == filecrypt.ReadAsIs {
@@ -293,19 +294,42 @@ func (s *S3) openCrypt(ctx context.Context, name string) (Object, error) {
 	}
 	r, err := filecrypt.Open(ctx, w.head, w.size, fetch, ring)
 	if err != nil {
-		return nil, err
+		return nil, &ObjectError{Name: name, Err: err}
 	}
 	info.Size = r.Size()
-	return &s3SealedObject{Reader: r, info: info}, nil
+	return &s3SealedObject{Reader: r, info: info, name: name}, nil
 }
+
+// ObjectError names the object of the bucket an error of an encrypted
+// object is about, so that a log line can say which one is damaged: the
+// object's name is an identifier, never the name of a file. Its text is
+// the wrapped error's.
+type ObjectError struct {
+	Name string
+	Err  error
+}
+
+func (e *ObjectError) Error() string { return e.Err.Error() }
+func (e *ObjectError) Unwrap() error { return e.Err }
 
 // s3SealedObject is an encrypted object read in the clear.
 type s3SealedObject struct {
 	*filecrypt.Reader
 	info Info
+	name string
 }
 
 func (o *s3SealedObject) Info() Info { return o.info }
+
+// Read names the object in the errors of its chunks (a damaged one found
+// while it is served).
+func (o *s3SealedObject) Read(p []byte) (int, error) {
+	n, err := o.Reader.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		err = &ObjectError{Name: o.name, Err: err}
+	}
+	return n, err
+}
 
 // classify reads the header of the object described by oi (one GET of
 // PayloadStart bytes at most, pinned by its ETag).

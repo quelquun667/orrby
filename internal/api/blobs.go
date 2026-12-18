@@ -266,11 +266,18 @@ func (s *Server) writeFileCryptError(w http.ResponseWriter, r *http.Request, err
 	if ae == nil {
 		return false
 	}
-	s.logger.WarnContext(r.Context(), "encrypted object refused",
+	attrs := []any{
 		slog.String("request_id", middleware.GetReqID(r.Context())),
 		slog.String("path", redactPath(r.URL.Path)),
 		slog.String("code", ae.code),
-		slog.String("error", err.Error()))
+		slog.String("error", err.Error()),
+	}
+	// The object's name at the provider, to find it in the bucket.
+	var oe *storage.ObjectError
+	if errors.As(err, &oe) {
+		attrs = append(attrs, slog.String("object", oe.Name))
+	}
+	s.logger.WarnContext(r.Context(), "encrypted object refused", attrs...)
 	if ae.retryAfter != "" {
 		w.Header().Set("Retry-After", ae.retryAfter)
 	}
