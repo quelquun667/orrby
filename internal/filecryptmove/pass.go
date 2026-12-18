@@ -171,6 +171,7 @@ func (e *Engine) round(ctx context.Context, raw storage.RawObjects) (int, error)
 	if err != nil {
 		return 0, err
 	}
+	e.refreshTotals(ctx, q, row)
 	// The bucket's guards, once a pass (again after a resume or a boot):
 	// whether a replaced version is removed (VersionAction).
 	guards := e.guardsOf(ctx, raw, row.PassID)
@@ -237,6 +238,21 @@ lists:
 		return 0, errStopped
 	}
 	return int(handled.Load()), nil
+}
+
+// refreshTotals counts the inventory again at the start of a round: files
+// written since the pass began (while it was paused, or between two rounds)
+// are in it, and the pass handles them, so the total follows. It never goes
+// under what is done, whatever was deleted since.
+func (e *Engine) refreshTotals(ctx context.Context, q *store.Queries, row store.FilesCrypt) {
+	tot, err := q.StorageMoveTotals(ctx)
+	if err == nil {
+		err = q.SetFilesCryptTotals(ctx, store.SetFilesCryptTotalsParams{
+			ObjectsTotal: max(tot.Objects, row.ObjectsDone), BytesTotal: max(tot.Bytes, row.BytesDone)})
+	}
+	if err != nil && ctx.Err() == nil {
+		e.log().Warn("files encryption: count the objects again", "err", err)
+	}
 }
 
 // object handles one key: a changed object once more, a service error

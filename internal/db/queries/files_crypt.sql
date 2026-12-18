@@ -28,7 +28,11 @@ WHERE id = 1 AND state = sqlc.arg(from);
 UPDATE files_crypt SET objects_total = sqlc.arg(objects_total), bytes_total = sqlc.arg(bytes_total) WHERE id = 1;
 
 -- name: SetFilesCryptProgress :exec
+-- A file written while the pass runs is encrypted as it arrives, but the pass
+-- still counts it when it reaches it: the totals follow, so that done never
+-- passes total.
 UPDATE files_crypt SET objects_done = sqlc.arg(objects_done), bytes_done = sqlc.arg(bytes_done),
+    objects_total = max(objects_total, sqlc.arg(objects_done)), bytes_total = max(bytes_total, sqlc.arg(bytes_done)),
     versions_removed = sqlc.arg(versions_removed), versions_kept = sqlc.arg(versions_kept), updated_at = sqlc.arg(now)
 WHERE id = 1;
 

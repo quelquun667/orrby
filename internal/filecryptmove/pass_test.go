@@ -536,3 +536,41 @@ func TestPassVersionGuards(t *testing.T) {
 		})
 	}
 }
+
+// TestPassTotalsFollowNewFiles: twenty files written while the pass is
+// paused are handled once it resumes. At every reading of the state done
+// stays within the total, and at the end the two are equal (objects and
+// bytes).
+func TestPassTotalsFollowNewFiles(t *testing.T) {
+	v := newEnv(t)
+	for i := range 20 {
+		v.file(fmt.Sprintf("before-%02d", i), 1000+i)
+	}
+	v.start(filecrypt.StateEncrypting)
+	if err := v.e.Pause(v.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 20 {
+		v.file(fmt.Sprintf("during-%02d", i), 2000+i)
+	}
+	resumed := false
+	r := v.run(func(r store.FilesCrypt) bool {
+		if r.ObjectsDone > r.ObjectsTotal || r.BytesDone > r.BytesTotal {
+			t.Fatalf("done passes total: objects %d/%d, bytes %d/%d", r.ObjectsDone, r.ObjectsTotal, r.BytesDone, r.BytesTotal)
+		}
+		if !resumed {
+			resumed = true
+			if err := v.e.Resume(v.ctx); err != nil {
+				t.Fatal(err)
+			}
+			return false
+		}
+		return r.State == string(filecrypt.StateOn)
+	})
+	if r.ObjectsDone != 40 || r.ObjectsTotal != 40 {
+		t.Errorf("objects %d/%d, want 40/40", r.ObjectsDone, r.ObjectsTotal)
+	}
+	if r.BytesDone != r.BytesTotal || r.BytesTotal == 0 {
+		t.Errorf("bytes %d/%d, want equal and not zero", r.BytesDone, r.BytesTotal)
+	}
+}

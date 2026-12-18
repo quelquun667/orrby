@@ -759,6 +759,7 @@ func (q *Queries) SetFilesCryptKey(ctx context.Context, arg SetFilesCryptKeyPara
 
 const setFilesCryptProgress = `-- name: SetFilesCryptProgress :exec
 UPDATE files_crypt SET objects_done = ?1, bytes_done = ?2,
+    objects_total = max(objects_total, ?1), bytes_total = max(bytes_total, ?2),
     versions_removed = ?3, versions_kept = ?4, updated_at = ?5
 WHERE id = 1
 `
@@ -771,6 +772,9 @@ type SetFilesCryptProgressParams struct {
 	Now             int64
 }
 
+// A file written while the pass runs is encrypted as it arrives, but the pass
+// still counts it when it reaches it: the totals follow, so that done never
+// passes total.
 func (q *Queries) SetFilesCryptProgress(ctx context.Context, arg SetFilesCryptProgressParams) error {
 	_, err := q.db.ExecContext(ctx, setFilesCryptProgress,
 		arg.ObjectsDone,
