@@ -109,7 +109,7 @@ Without a move: `Storage move: no storage move`. Once the switch is done: `Stora
 
 Last checked: 2026-12-18, by reading the code of this version (`internal/filecrypt`, `internal/control/fileskey_cli.go`, `internal/storage`, the messages of the screens), and the lost `secret.key` case on a MinIO bucket in a trial of the built binary and the AWS documentation for the two `aws s3api` commands; the commands below were not run on a real provider. The encryption itself was tried by the tests and on MinIO in Docker (see "Not tried" at the end of this section).
 
-Since 1.12.0, when the files are in an S3 bucket, an administrator can have Orrby encrypt each one before it is sent. **Administration** > **Storage** > **Encryption of the files** turns it on and off; the setup wizard offers it on the S3 step ("Encrypt the files in the bucket"). It is for an S3 bucket only: on the local disk the page says "Encryption is only for an S3 bucket", and a restore to the local disk turns it off ([Back up and restore](backup-restore.md#restore-to-the-local-disk-instead)).
+Since 1.12.0, when the files are in an S3 bucket, an administrator can have Orrby encrypt each one before it is sent. **Administration** > **Storage** > **Encryption of the files** turns it on and off; the setup wizard offers it on the S3 step ("Encrypt the files in the bucket"). It is for an S3 bucket only: on the local disk **Administration** > **Storage** has no encryption section (checked on 2026-12-18 on the images), and a restore to the local disk turns it off ([Back up and restore](backup-restore.md#restore-to-the-local-disk-instead)).
 
 ### What it protects, and what it does not
 
