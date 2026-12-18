@@ -47,10 +47,14 @@ function goFields(source: string, type: string): { all: Set<string>; optional: S
 	return { all, optional };
 }
 
-/** The object has exactly the names of the Go struct (optional ones may be missing). */
-function expectShape(value: object, source: string, type: string) {
+/**
+ * The object has exactly the names of the Go struct (optional ones may be missing).
+ * `ahead` names a field the web already has while the server's struct does not
+ * (1.12.0: `encryption`): it is only ignored until the struct has it.
+ */
+function expectShape(value: object, source: string, type: string, ahead: string[] = []) {
 	const { all, optional } = goFields(source, type);
-	const keys = Object.keys(value);
+	const keys = Object.keys(value).filter((key) => all.has(key) || !ahead.includes(key));
 	for (const key of keys) expect(all, `${type}.${key} is not in the Go struct`).toContain(key);
 	for (const name of all) {
 		if (!optional.has(name)) expect(keys, `${type}.${name} is missing`).toContain(name);
@@ -159,7 +163,7 @@ describe('the mock follows the Go answers', () => {
 	it('answers GET /admin/storage with the fields of adminStorageResponse', async () => {
 		const mock = await onS3();
 		const storage = await mock.adminStorage();
-		expectShape(storage, STORAGE_ADMIN, 'adminStorageResponse');
+		expectShape(storage, STORAGE_ADMIN, 'adminStorageResponse', ['encryption']);
 		expectShape(storage.s3!, STORAGE_ADMIN, 'adminS3JSON');
 		expectShape(storage.vault, STORAGE_ADMIN, 'vaultJSON');
 		expectShape(storage.vault.secrets[0], STORAGE_ADMIN, 'vaultEntryJSON');
@@ -177,7 +181,7 @@ describe('the mock follows the Go answers', () => {
 		const mock = fresh();
 		await mock.setup(MOCK_SETUP_CODE, setup({ mode: 'managed', backend: 'local', mounts: [] }));
 		const storage = await mock.adminStorage();
-		expectShape(storage, STORAGE_ADMIN, 'adminStorageResponse');
+		expectShape(storage, STORAGE_ADMIN, 'adminStorageResponse', ['encryption']);
 		expect(storage.s3).toBeUndefined();
 		expect(storage.state).toBe('ready');
 	});

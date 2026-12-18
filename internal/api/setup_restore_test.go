@@ -135,10 +135,16 @@ func (re *restoreEnv) status() restoreStatusJSON {
 	return decodeInto[restoreStatusJSON](re.t, rec)
 }
 
-// waitJob waits for the job to leave "running".
+// waitJob waits for the job to leave "running". Under -race on a loaded
+// machine a whole restore took more than 10 s; 60 s still ends the test on
+// a restore that never ends.
 func (re *restoreEnv) waitJob() *restoreJobView {
 	re.t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	wait := 10 * time.Second
+	if raceEnabled {
+		wait = 60 * time.Second
+	}
+	deadline := time.Now().Add(wait)
 	for time.Now().Before(deadline) {
 		if j := re.status().Job; j != nil && j.State != restoreRunning {
 			return j

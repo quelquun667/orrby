@@ -262,6 +262,13 @@ func LoadS3Config(ctx context.Context, settings SettingsReader, vault SecretsRea
 // The error is only for what stops Orrby: the database, an unknown
 // storage_backend, or a local root that cannot be created.
 func Select(ctx context.Context, settings SettingsReader, vault SecretsReader, localRoot string) (Storage, Status, error) {
+	return selectWith(ctx, settings, vault, localRoot, NewLocal, NewS3)
+}
+
+// selectWith is Select building with newLocal and newS3 (Factory.Select
+// passes its own).
+func selectWith(ctx context.Context, settings SettingsReader, vault SecretsReader, localRoot string,
+	newLocal func(string) (*Local, error), newS3 func(S3Config) (*S3, error)) (Storage, Status, error) {
 	kind, err := settings.GetSetting(ctx, SettingKind)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -271,7 +278,7 @@ func Select(ctx context.Context, settings SettingsReader, vault SecretsReader, l
 	}
 	switch kind {
 	case KindLocal:
-		l, err := NewLocal(localRoot)
+		l, err := newLocal(localRoot)
 		if err != nil {
 			return nil, Status{}, err
 		}
@@ -283,7 +290,7 @@ func Select(ctx context.Context, settings SettingsReader, vault SecretsReader, l
 			return nil, Status{}, err
 		}
 		if state == StateReady {
-			s, err := NewS3(cfg)
+			s, err := newS3(cfg)
 			if err == nil {
 				return s, Status{Kind: KindS3, State: StateReady}, nil
 			}

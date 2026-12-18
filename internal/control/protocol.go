@@ -52,6 +52,12 @@ const (
 	// of the database (`orrby secrets reset`): the way out when secret.key
 	// is lost (#303). The answer's Backup names the copy.
 	OpSecretsReset = "secrets_reset"
+	// OpFilesKeyExport gives the recovery key file of the files key in use
+	// (`orrby files-key export`): Response.FilesKey, with KeyID.
+	OpFilesKeyExport = "files_key_export"
+	// OpFilesKeyImport puts the files key of Request.RecoveryKey back into
+	// the vault (`orrby files-key import`), when it is the key in use.
+	OpFilesKeyImport = "files_key_import"
 	// OpSyncRenew draws a new sync generation for the calendar sync
 	// (`orrby sync renew`): every device loads its calendars again, after
 	// a whole volume was put back (#68).
@@ -110,6 +116,14 @@ const (
 	// CodeUserDisabled: OpPasswordReset of an account an administrator
 	// disabled, without Request.Enable.
 	CodeUserDisabled = "user_disabled"
+	// The refusals around the files key (OpSecretsReset with or without
+	// Request.RecoveryKey, and the files-key commands): nothing changed.
+	// CodeFilesEncrypted: files are encrypted and no recovery key was
+	// given; CodeRecoveryKeyInvalid: not a recovery key, or mistyped;
+	// CodeRecoveryKeyMismatch: not the files key in use.
+	CodeFilesEncrypted      = "files_encrypted"
+	CodeRecoveryKeyInvalid  = "recovery_key_invalid"
+	CodeRecoveryKeyMismatch = "recovery_key_mismatch"
 )
 
 // Request is what the command sends.
@@ -144,6 +158,9 @@ type Request struct {
 	// NoPassphrase asks OpBackup for a backup without a passphrase
 	// (`orrby backup --no-passphrase`); never with Passphrase.
 	NoPassphrase bool `json:"no_passphrase,omitempty"`
+	// RecoveryKey is the text of a recovery key file: OpSecretsReset keeps
+	// the files key with it (`--recovery-key`). Never logged.
+	RecoveryKey string `json:"recoveryKey,omitempty"` //nolint:gosec // G117: sent on the local socket only
 }
 
 // Response is what the running Orrby answers.
@@ -170,6 +187,12 @@ type Response struct {
 	Enabled bool `json:"enabled,omitempty"`
 	// Backup answers OpSecretsReset: the copy of the database taken first.
 	Backup string `json:"backup,omitempty"`
+	// KeyKept (OpSecretsReset): the files key was kept.
+	KeyKept bool `json:"keyKept,omitempty"`
+	// KeyID answers OpFilesKeyExport and OpFilesKeyImport; FilesKey is
+	// the recovery key file OpFilesKeyExport gives (never logged).
+	KeyID    string `json:"keyId,omitempty"`
+	FilesKey string `json:"filesKey,omitempty"` //nolint:gosec // G117: sent on the local socket only
 	// Old answers OpAddressReset: the address cleared, "" when none was
 	// saved; Env is ORRBY_BASE_URL, "" when unset (it still wins then).
 	Old string `json:"old,omitempty"`

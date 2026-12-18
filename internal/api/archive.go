@@ -155,7 +155,7 @@ func (s *Server) listArchive(ctx context.Context, r *http.Request) (archive.List
 			return archive.Listing{}, diskError("open", err)
 		}
 	} else {
-		if obj, err = s.storage.Open(ctx, n.ObjectKey.String); err != nil {
+		if obj, err = s.openReopening(ctx, n.ObjectKey.String); err != nil {
 			if errors.Is(err, storage.ErrNotFound) {
 				s.logger.ErrorContext(ctx, "blob missing", slog.String("node", n.ID), slog.String("key", n.ObjectKey.String))
 				return archive.Listing{}, errNodeNotFound

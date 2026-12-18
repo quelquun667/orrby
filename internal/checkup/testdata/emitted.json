@@ -564,6 +564,41 @@
 		"reason": "skipped"
 	},
 	{
+		"id": "s3.encryption",
+		"status": "ok",
+		"reason": ""
+	},
+	{
+		"id": "s3.encryption",
+		"status": "ok",
+		"reason": "decrypting"
+	},
+	{
+		"id": "s3.encryption",
+		"status": "ok",
+		"reason": "off"
+	},
+	{
+		"id": "s3.encryption",
+		"status": "warning",
+		"reason": "key_not_downloaded"
+	},
+	{
+		"id": "s3.encryption",
+		"status": "warning",
+		"reason": "paused"
+	},
+	{
+		"id": "s3.encryption",
+		"status": "warning",
+		"reason": "pending"
+	},
+	{
+		"id": "s3.encryption",
+		"status": "warning",
+		"reason": "problems"
+	},
+	{
 		"id": "s3.keys",
 		"status": "problem",
 		"reason": "keys_missing"
@@ -727,6 +762,16 @@
 		"id": "s3.read",
 		"status": "unchecked",
 		"reason": "skipped"
+	},
+	{
+		"id": "s3.versions",
+		"status": "ok",
+		"reason": ""
+	},
+	{
+		"id": "s3.versions",
+		"status": "warning",
+		"reason": "kept"
 	},
 	{
 		"id": "s3.write",

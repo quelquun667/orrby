@@ -11,11 +11,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/quelquun667/orrby/internal/audit"
 	"github.com/quelquun667/orrby/internal/db/store"
+	"github.com/quelquun667/orrby/internal/filecrypt"
 	"github.com/quelquun667/orrby/internal/secrets"
 	"github.com/quelquun667/orrby/internal/storage"
 	"github.com/quelquun667/orrby/internal/storagemove"
@@ -31,6 +33,7 @@ func (h moveHost) Vault() *secrets.Store               { return h.s.secrets }
 func (h moveHost) Logger() *slog.Logger                { return h.s.logger }
 func (h moveHost) Now() time.Time                      { return h.s.now() }
 func (h moveHost) DataDir() string                     { return h.s.dataDir }
+func (h moveHost) Factory() *storage.Factory           { return h.s.factory }
 func (h moveHost) BackupRunning() bool                 { return h.s.backups.running() != nil }
 func (h moveHost) ReservedBytes() int64                { return h.s.uploads.reservedBytes() }
 func (h moveHost) DiskFree(dir string) (uint64, error) { return diskFree(dir) }
@@ -243,4 +246,35 @@ func (s *Server) StorageCancel(ctx context.Context, actor string) (StorageMoveSt
 	}
 	s.logger.WarnContext(ctx, "storage move cancelled from the command line", "by", actor)
 	return s.StorageStatus(ctx)
+}
+
+// settingOldEncryptedMove is the id of the move whose source was an S3
+// bucket encrypted when it started (1.12.0): its old storage stays
+// encrypted until it is erased, whatever the state of the encryption
+// becomes. A move does not start during a pass, nor to the local disk in
+// state on, so the state read at the start is the one of every object of
+// the source.
+const settingOldEncryptedMove = "storage.old.encrypted_move"
+
+// noteOldEncrypted records, at a move's start, whether its source is an
+// encrypted S3 bucket. An error is logged: the old storage then shows as
+// in the clear, which only drops the reminder to keep the recovery key.
+func (s *Server) noteOldEncrypted(ctx context.Context, m store.StorageMove) {
+	v := ""
+	if m.SourceKind == storage.KindS3 && s.factory.Crypt().State() == filecrypt.StateOn {
+		v = strconv.FormatInt(m.ID, 10)
+	}
+	if err := s.q.SetSetting(ctx, store.SetSettingParams{Key: settingOldEncryptedMove, Value: v}); err != nil {
+		s.logger.ErrorContext(ctx, "storage move: note whether the source is encrypted", "error", err.Error())
+	}
+}
+
+// oldEncrypted reports whether the old storage of m is an encrypted S3
+// bucket (noteOldEncrypted).
+func (s *Server) oldEncrypted(ctx context.Context, m store.StorageMove) bool {
+	if m.SourceKind != storage.KindS3 {
+		return false
+	}
+	v, err := s.setting(ctx, settingOldEncryptedMove, "")
+	return err == nil && v == strconv.FormatInt(m.ID, 10)
 }

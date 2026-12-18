@@ -40,6 +40,7 @@ type fakeHost struct {
 	logger  *slog.Logger // nil: nothing logged
 	mu      sync.Mutex
 	events  []audit.Event
+	factory *storage.Factory // nil: a factory in state off
 }
 
 func (h *fakeHost) DB() *sql.DB             { return h.db }
@@ -52,10 +53,16 @@ func (h *fakeHost) Logger() *slog.Logger {
 	}
 	return slog.New(slog.DiscardHandler)
 }
-func (h *fakeHost) Now() time.Time                  { return time.Now() }
-func (h *fakeHost) BackupRunning() bool             { return false }
-func (h *fakeHost) ReservedBytes() int64            { return 0 }
-func (h *fakeHost) DataDir() string                 { return h.dataDir }
+func (h *fakeHost) Now() time.Time       { return time.Now() }
+func (h *fakeHost) BackupRunning() bool  { return false }
+func (h *fakeHost) ReservedBytes() int64 { return 0 }
+func (h *fakeHost) DataDir() string      { return h.dataDir }
+func (h *fakeHost) Factory() *storage.Factory {
+	if h.factory == nil {
+		return storage.NewFactory(storage.NewCrypt())
+	}
+	return h.factory
+}
 func (h *fakeHost) DiskFree(string) (uint64, error) { return uint64(h.free.Load()), nil } //nolint:gosec // positive
 func (h *fakeHost) LockStorage() (unlock func())    { return func() {} }
 func (h *fakeHost) Audit(_ context.Context, ev audit.Event) {

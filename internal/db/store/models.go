@@ -130,6 +130,46 @@ type FileTypeRule struct {
 	CreatedAt int64
 }
 
+type FilesCrypt struct {
+	ID              int64
+	State           string
+	Paused          int64
+	PauseReason     string
+	KeyID           string
+	RecoveryShownAt sql.NullInt64
+	PassID          int64
+	StartedAt       sql.NullInt64
+	FinishedAt      sql.NullInt64
+	UpdatedAt       int64
+	ObjectsTotal    int64
+	BytesTotal      int64
+	ObjectsDone     int64
+	BytesDone       int64
+	ProblemsCount   int64
+	VersionsRemoved int64
+	VersionsKept    int64
+}
+
+type FilesCryptInflight struct {
+	PassID      int64
+	ObjectKey   string
+	OldVersion  string
+	TempVersion string
+}
+
+type FilesCryptKey struct {
+	PassID    int64
+	ObjectKey string
+	Size      int64
+}
+
+type FilesCryptProblem struct {
+	PassID    int64
+	ObjectKey string
+	Kind      string
+	FoundAt   int64
+}
+
 type FinishedUpload struct {
 	UploadID   string
 	UserID     int64

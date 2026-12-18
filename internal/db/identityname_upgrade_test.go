@@ -29,7 +29,7 @@ func TestIdentityNameUpgradeFrom34(t *testing.T) {
 	before, cols := tableDump(t, d, nil)
 	objects := schemaObjects(t, d)
 
-	if v, err := migrate(ctx, d, embedded(), t.TempDir(), time.Now, nil); err != nil || v != 43 {
+	if v, err := migrate(ctx, d, embedded(), t.TempDir(), time.Now, nil); err != nil || v != 44 {
 		t.Fatalf("migration from 34: schema %d, %v", v, err)
 	}
 	after, _ := tableDump(t, d, cols)
@@ -43,8 +43,8 @@ func TestIdentityNameUpgradeFrom34(t *testing.T) {
 			name != "trigger nodes_preview_insert_3d" && name != "trigger nodes_preview_change_3d" &&
 			!strings.Contains(name, "addon_access") && !strings.Contains(name, "addon_shares") && !strings.Contains(name, "storage_move") &&
 			name != "table users" && name != "table groups" && name != "table directory_conflicts" &&
-			!strings.Contains(name, "directory_kind_fixed") && !strings.Contains(name, "entra_is_directory") &&
-			objects[name] != sqlText { // mounts: 00036 adds trash_mark; sessions: 00037 confirmed_at; tasks: 00038 adds result; 00039 adds the 3D triggers; 00040 adds the addon_access tables, index and triggers; 00041 the addon_shares table, indexes and triggers; 00042 the storage_move tables and triggers; 00043 the directory_kind columns and their triggers
+			!strings.Contains(name, "directory_kind_fixed") && !strings.Contains(name, "entra_is_directory") && !strings.Contains(name, "files_crypt") &&
+			objects[name] != sqlText { // mounts: 00036 adds trash_mark; sessions: 00037 confirmed_at; tasks: 00038 adds result; 00039 adds the 3D triggers; 00040 adds the addon_access tables, index and triggers; 00041 the addon_shares table, indexes and triggers; 00042 the storage_move tables and triggers; 00043 the directory_kind columns and their triggers; 00044 the files_crypt tables and triggers
 			t.Errorf("%s changed through the upgrade:\nbefore %s\nafter  %s", name, objects[name], sqlText)
 		}
 	}

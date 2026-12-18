@@ -457,6 +457,21 @@ func (s *Store) deletePrefix(ctx context.Context, q *store.Queries, prefix strin
 // keeps the old one still in place) and records it, and the store opens.
 // Until then the store stays locked.
 func (s *Store) Reset(ctx context.Context) error {
+	return s.ResetKeeping(ctx, nil)
+}
+
+// ResetKeeping is Reset, but the secrets in keep are written again, under
+// the new key when there is one, in the same transaction that erases the
+// others: a failure keeps everything as before, and a success never leaves
+// the store without them. Turning the files encryption key's recovery key
+// back into the vault goes through here (the files stay readable after the
+// reset). The names are checked before anything changes.
+func (s *Store) ResetKeeping(ctx context.Context, keep map[string]Value) error {
+	for name := range keep {
+		if err := validateName(name); err != nil { // the key check included
+			return err
+		}
+	}
 	s.resetMu.Lock()
 	defer s.resetMu.Unlock()
 
@@ -478,7 +493,7 @@ func (s *Store) Reset(ctx context.Context) error {
 		raw = key
 	}
 
-	if err := s.eraseAll(ctx, aead); err != nil {
+	if err := s.eraseAll(ctx, aead, keep); err != nil {
 		return err
 	}
 	if tmp != "" {
@@ -495,9 +510,9 @@ func (s *Store) Reset(ctx context.Context) error {
 	return nil
 }
 
-// eraseAll erases every secret and records aead's key check, in one
-// transaction.
-func (s *Store) eraseAll(ctx context.Context, aead cipher.AEAD) error {
+// eraseAll erases every secret, records aead's key check and writes keep
+// again under aead, in one transaction.
+func (s *Store) eraseAll(ctx context.Context, aead cipher.AEAD, keep map[string]Value) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("secrets: reset: %w", err)
@@ -516,6 +531,11 @@ func (s *Store) eraseAll(ctx context.Context, aead cipher.AEAD) error {
 	}
 	if err := s.put(ctx, q, aead, checkName, checkPlain); err != nil {
 		return err
+	}
+	for name, value := range keep {
+		if err := s.put(ctx, q, aead, name, value.Reveal()); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("secrets: reset: %w", err)

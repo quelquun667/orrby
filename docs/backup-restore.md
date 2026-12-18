@@ -62,6 +62,23 @@ It does **not** hold:
 
 The archive holds `secret.key` and the database. With a passphrase, whoever holds it cannot read it without the passphrase, but store it as carefully as the server. Without one, it is as open as the server: whoever holds it reads everything.
 
+### Encrypted files and backups
+
+Last checked: 2026-12-17, by reading the code of this version (`internal/serverbackup`, `internal/api`) and its tests; not run with a real server and a real bucket for this page.
+
+When the [files are encrypted](files.md#encryption) in the bucket (1.12.0), the archive still holds them **in the clear**, with the database (which says the encryption is on) and `secret.key`. This is on purpose: the archive is encrypted by its own passphrase, and a restore on a new server needs nothing but the archive and the passphrase.
+
+- **A backup made without a passphrase** therefore holds all your files in the clear, and `secret.key`. Orrby does not send such an archive off site while the encryption is on or being turned on: the [off-site copy](#off-site-copy) skips it and says so in its warnings (`unprotected_refused`), and the checkup of the encryption warns while the copy would be refused. Give the backups a passphrase.
+- **Archives without a passphrase already sent off site before the encryption was turned on stay in the bucket**, with the files in the clear and `secret.key`, until you remove them. Orrby does not remove them: it counts them (the journal of each copy says how many were sent without a passphrase, and the window of the encryption warns) and you delete them at the provider.
+- **A backup made during the pass** that encrypts the existing files is complete: it holds each file once, in the clear, and the restored server goes on with the pass.
+
+**Restore.** The restore reads the state of the encryption from the archive's database:
+
+- **an archive made before the encryption** (or by Orrby 1.11.1 or older) is restored in the clear, even on a bucket that holds files encrypted since: the files of the archive are written again, and the encrypted objects that the database no longer names are cleaned up with the other unused objects. The screen of the restore says "Files will be stored in the clear: this backup was made before the files were encrypted."
+- **an archive made while the encryption was on** is restored on a bucket with the files encrypted again with the same key (`orrby backup check` and the screen say "Files will be encrypted in the bucket after the restore.")
+- **to the local disk** (a server that has no bucket any more, [see below](#restore-to-the-local-disk-instead)): the files are stored in the clear on the disk, the encryption is turned off and its key is removed from the vault: "Files will be stored in the clear on this server's disk."
+- **an object already in the bucket is kept only if it is encrypted with the key of the archive**, and has the size the archive says. Any other (in the clear, with another key, damaged) is written again from the archive, and the restore does not stop for it. This is what happens when you restore a backup of a key that was turned off, then on again with another key.
+
 ### With the `orrby backup` command
 
 The command asks the running Orrby to write the file, so it works from a script and for a server too big to download through a browser. The file is written by Orrby: give an **absolute path of a file that does not exist yet**, in a folder that exists and that Orrby's own account can write to. The file is made as `<file>.tmp` (readable by its owner only) and put in place when it is complete.
@@ -126,6 +143,14 @@ Without a passphrase: anyone who has this file reads everything in it.
 3 objects, 45088795 bytes
 The backup is complete and readable.
 ```
+
+Since 1.12.0, for a backup made while the [files were encrypted](files.md#encryption), `orrby backup check` adds one line saying what a restore to a bucket will do (it does not know the server it will be restored to, so it says nothing for a backup made before the encryption):
+
+```
+Files will be encrypted in the bucket after the restore.
+```
+
+The screen of the restore knows the server and the disk, and says one of three sentences: that one, "Files will be stored in the clear: this backup was made before the files were encrypted." (on a server that encrypts its files), or "Files will be stored in the clear on this server's disk." (a restore to the local disk of an encrypted backup).
 
 A wrong passphrase gives `The passphrase does not open this backup`; a file cut short (a download that stopped), or with one byte changed, gives `The backup is incomplete: it ends before its closing record (serverbackup: the archive ends before its closing record: the file is cut or damaged: failed to decrypt and authenticate payload chunk, file may be corrupted or tampered with).`; anything else gives `This is not an Orrby server backup, or one this version cannot read`. All exit with code 1. With Docker, run it where the file is: `docker exec` needs the file inside the container.
 
@@ -296,7 +321,7 @@ Not tried: written from the settings AWS S3 documents. Create the bucket and an 
 ### Good habits
 
 - **One folder per server.** Two servers that send to the same bucket under the same folder remove each other's archives, because each one keeps only its own **Archives kept in the bucket**. Give each server its own folder (`orrby-main/`, `orrby-test/`).
-- **Turn on versioning or a lifecycle rule at the provider.** The rotation of Orrby keeps the newest archives; it is not a history. A server that is broken into could remove every copy with the key it holds. With **versioning** on the bucket, a removal only adds a mark and the archive can be brought back; add a lifecycle rule that removes old versions after a delay you choose (30 days here) and that **aborts incomplete multipart uploads** (7 days): Orrby clears the ones it knows, but a crash in the middle of the upload of a name that is never sent again leaves its parts, which take room. On AWS, for the folder `orrby-main/` (not run):
+- **Turn on versioning or a lifecycle rule at the provider**, on the bucket of the off-site copy. This is not advice for the bucket that holds the files of an encrypted server: there, old versions keep the files in the clear ([Old versions at the provider](files.md#old-versions-at-the-provider)). The rotation of Orrby keeps the newest archives; it is not a history. A server that is broken into could remove every copy with the key it holds. With **versioning** on the bucket, a removal only adds a mark and the archive can be brought back; add a lifecycle rule that removes old versions after a delay you choose (30 days here) and that **aborts incomplete multipart uploads** (7 days): Orrby clears the ones it knows, but a crash in the middle of the upload of a name that is never sent again leaves its parts, which take room. On AWS, for the folder `orrby-main/` (not run):
 
   ```sh
   aws s3api put-bucket-versioning --bucket my-bucket --versioning-configuration Status=Enabled
@@ -564,9 +589,9 @@ While the secret store is locked (`secret.key` missing or of another installatio
 
 ## If secret.key is lost
 
-Last checked: 2026-11-15, with a database that held one stored secret.
+Last checked: 2026-12-18 for the paragraph on encrypted files (a MinIO bucket, `secret.key` removed: `503 storage_unavailable` on every read and upload); 2026-11-15 for the rest, with a database that held one stored secret.
 
-Without the key file, Orrby still starts and the files stay reachable, but the stored secrets are locked. The log says so:
+Without the key file, Orrby still starts and the files on the local disk stay reachable (the files in an S3 bucket do not: their keys are stored secrets), but the stored secrets are locked. The log says so:
 
 ```
 "level":"ERROR","msg":"secret.key is missing but orrby.db holds 1 secret: restore it from your backup, then restart Orrby"
@@ -583,6 +608,14 @@ docker compose up -d
 ```
 
 The log then says `secret key matches 1 stored secret`. A key of another installation gives `secret.key does not match the stored secrets`: the same fix applies.
+
+**With the encryption of the files turned on** (added in 1.12.0 and read from the code, not run on a real bucket) ([Encryption](files.md#encryption)), the files key lives in the vault, so a lost `secret.key` without any copy also locks the files. The S3 keys are in the same vault, so Orrby cannot open the bucket at all: every read and every upload answers `503 storage_unavailable` (not `files_key_locked`, which only appears when the bucket opens and the files key does not), **Administration** > **Storage** says "Blocked: vault locked", and a running pass is held. The recovery key you downloaded brings everything back. Reset the vault with it, giving the file as it was downloaded. With Docker, read it on the standard input (`--recovery-key -`), which needs `--yes` since the standard input is then taken by the key:
+
+```sh
+docker exec -i orrby orrby secrets reset --yes --recovery-key - < orrby-files-key-2026-12-17.txt
+```
+
+Without Docker, `orrby secrets reset --recovery-key <file>` reads the file and asks to confirm. The reset takes a copy of the database first, as it always does, then stores the files key again from the recovery key: the encrypted files can be read again once the S3 keys, which the reset erased with the other secrets (two-step codes too), are entered again in **Administration** > **Storage**: until then the answer stays `503 storage_unavailable`. A reset **without** the recovery key is refused (`files_encrypted`, "files are encrypted: give their recovery key, nothing was erased") and a recovery key that is not the one in use is refused too (`recovery_key_mismatch`), each time with nothing changed. Without `secret.key` and without the recovery key, the encrypted files cannot be read by anyone.
 
 When a `secret.key.old-<date>` file sits next to the key, the log names it (`A previous key was set aside as secret.key.old-...`): Orrby sets the key it replaces aside under that name and never deletes it. If it is the right one, copy it back as `secret.key` and restart. Without any copy of the key, the secrets cannot be recovered and have to be entered again. This includes the keys behind the codes of two-step sign-in: an app's code cannot be typed in again, so each person turns two-step sign-in on again and scans a new QR code (they sign in with a recovery code meanwhile). While the vault is locked, turning it on answers that the vault is locked: reset the vault first (**Administration** > **Storage**), which lists what it erases, then turn it on again. See [Accounts](accounts.md#the-key-and-secretkey). When no secret is stored yet (no S3 storage, for example), a missing `secret.key` costs nothing: Orrby creates a new one at the next start, and logs these two lines, which need nothing from you:
 

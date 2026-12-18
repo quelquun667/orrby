@@ -405,6 +405,23 @@ export function createHttpApi(
 					? `/admin/storage/move/problems?cursor=${encodeURIComponent(cursor)}`
 					: '/admin/storage/move/problems'
 			),
+		filesCryptCheck: () => request('POST', '/admin/storage/encryption/check', {}),
+		filesCryptKey: () => request('POST', '/admin/storage/encryption/key', {}),
+		filesCryptStart: (body) => request('POST', '/admin/storage/encryption/start', body),
+		filesCryptDisable: () =>
+			request('POST', '/admin/storage/encryption/disable', { confirm: true }),
+		filesCryptPause: () => request('POST', '/admin/storage/encryption/pause', {}),
+		filesCryptResume: () => request('POST', '/admin/storage/encryption/resume', {}),
+		filesCryptRetry: () => request('POST', '/admin/storage/encryption/retry', {}),
+		filesCryptApprove: (problems) =>
+			request('POST', '/admin/storage/encryption/approve', { problems }),
+		filesCryptProblems: (cursor) =>
+			request(
+				'GET',
+				cursor
+					? `/admin/storage/encryption/problems?after=${encodeURIComponent(cursor)}`
+					: '/admin/storage/encryption/problems'
+			),
 		eraseOldStorage: () => request('POST', '/admin/storage/old/erase', { confirm: true }),
 		forgetOldStorage: () => request('POST', '/admin/storage/old/forget', { confirm: true }),
 		remindOldStorageLater: () => request('POST', '/admin/storage/old/remind-later', {}),

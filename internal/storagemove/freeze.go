@@ -325,7 +325,7 @@ func (e *Engine) switchTx(ctx context.Context, r *run, m store.StorageMove, thaw
 		return switchFailed
 	}
 	// 6. The same code as at start; the writes that waited get it.
-	st, status, err := storage.Select(ctx, e.h.Queries(), vault, filepath.Join(e.h.DataDir(), "files"))
+	st, status, err := e.h.Factory().Select(ctx, e.h.Queries(), vault, filepath.Join(e.h.DataDir(), "files"))
 	if err != nil || status.State != storage.StateReady {
 		e.log().Error("storage move: the new storage is not ready after the switch", "err", err, "state", status.State)
 		if st == nil {

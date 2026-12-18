@@ -1,5 +1,6 @@
 import { createHttpApi } from './client.ts';
 import { createMockApi } from './mock.ts';
+import { CRYPT_DEMOS, type CryptDemo } from './mock-crypt.ts';
 import { ENTRA_DEMOS, type EntraDemo } from './mock-entra.ts';
 import type { MoveDemo } from './mock-storage.ts';
 import type { Api } from './types.ts';
@@ -27,6 +28,7 @@ export const api: Api = MOCK_API
 			demoBackup: demoBackupFromUrl(),
 			demoRestore: demoRestoreFromUrl(),
 			demoMove: demoMoveFromUrl(),
+			demoCrypt: demoCryptFromUrl(),
 			demoEntra: demoEntraFromUrl(),
 			demoAccess: new URLSearchParams(globalThis.location?.search).get('mock') === 'access'
 		})
@@ -115,6 +117,12 @@ function demoMoveFromUrl(): MoveDemo | undefined {
 		value === 'old_deleting'
 		? value
 		: undefined;
+}
+
+/** `&mockCrypt=off`, `warnings`, `prepared`, `encrypting`, `paused_outage`, `paused_problems`, `on`, `decrypting`, `decrypt_problems`, `old_storage` or `old_encrypted` (with `&storage=s3`): the encryption of the files in each state (dev:mock only). */
+function demoCryptFromUrl(): CryptDemo | undefined {
+	const value = new URLSearchParams(globalThis.location?.search).get('mockCrypt');
+	return CRYPT_DEMOS.find((demo) => demo === value);
 }
 
 /** `&mockEntra=empty`, `ready`, `first`, `running`, `throttled`, `soon`, `expired` or `onedirectory`: the Entra ID screens in each state (dev:mock only). */

@@ -198,7 +198,7 @@ func (s *Server) pruneRestoreLedger(ctx context.Context, st storage.Storage,
 // localRestoreStorage is the local storage under <DataDir>/files, the one a
 // restore to the local storage fills.
 func (s *Server) localRestoreStorage() (storage.Storage, error) {
-	return storage.NewLocal(filepath.Join(s.dataDir, "files"))
+	return s.factory.Local(filepath.Join(s.dataDir, "files"))
 }
 
 // settleRestoreLedger removes the objects of the ledger that keep (nil:

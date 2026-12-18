@@ -1044,7 +1044,13 @@ func (s *Server) openRestoredStorage(ctx context.Context, dbPath string, key []b
 	if err != nil {
 		return nil, err
 	}
-	st, status, err := storage.Select(ctx, store.New(conn), vault, filepath.Join(s.dataDir, "files"))
+	// The files' encryption of the restored database, not this server's
+	// (V5, files_crypt_restore.go).
+	crypt, err := loadRestoredCrypt(ctx, store.New(conn), vault)
+	if err != nil {
+		return nil, err
+	}
+	st, status, err := storage.NewFactory(crypt).Select(ctx, store.New(conn), vault, filepath.Join(s.dataDir, "files"))
 	if err != nil {
 		return nil, err
 	}
@@ -1053,6 +1059,9 @@ func (s *Server) openRestoredStorage(ctx context.Context, dbPath string, key []b
 	}
 	q := store.New(conn)
 	if status.Kind != storage.KindS3 {
+		if err := restoredToLocal(ctx, conn, time.Now()); err != nil {
+			return nil, err
+		}
 		// The objects an earlier try left that this archive does not name go
 		// (restore_ledger.go); the others are kept for the resume.
 		mine := s.startRestoreLedger(ctx, st, q, false)
@@ -1081,7 +1090,7 @@ func (s *Server) openRestoredStorage(ctx context.Context, dbPath string, key []b
 	s.restore.mu.Lock()
 	s.restore.toBucket = &id
 	s.restore.mu.Unlock()
-	return s.startRestoreLedgerS3(ctx, unreachableOnError{st}, id, q), nil
+	return keepOurs(s.startRestoreLedgerS3(ctx, unreachableOnError{st}, id, q), st, crypt), nil
 }
 
 // adoptOwnSweepMarker lets the restored server sweep the local storage that

@@ -94,8 +94,8 @@ func TestV02bMigrationFrom019(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("migration of %d nodes from %d to %d: %v (copy before migrating included)", n, v02bBaseVersion, v, time.Since(start))
-	if v != 43 {
-		t.Errorf("schema version = %d, want 43", v)
+	if v != 44 {
+		t.Errorf("schema version = %d, want 44", v)
 	}
 	if got := data(0); got != wantData {
 		t.Errorf("rows after Up = %s, want %s", got, wantData)
@@ -124,8 +124,8 @@ func TestV02bMigrationFrom019(t *testing.T) {
 	if got := data(-2); got != wantData {
 		t.Errorf("rows after Down = %s, want %s", got, wantData)
 	}
-	if v, err := Migrate(ctx, e.db, t.TempDir(), nil); err != nil || v != 43 {
-		t.Fatalf("Migrate() again = %d, %v; want 43, nil", v, err)
+	if v, err := Migrate(ctx, e.db, t.TempDir(), nil); err != nil || v != 44 {
+		t.Fatalf("Migrate() again = %d, %v; want 44, nil", v, err)
 	}
 }
 

@@ -234,6 +234,30 @@ const (
 	StorageMoveSwitched         Action = "storage.move_switched"
 	StorageOldErased            Action = "storage.old_erased"
 	StorageOldForgotten         Action = "storage.old_forgotten"
+
+	// The encryption of the files in the S3 bucket (1.12.0; target
+	// TargetStorage). Never a key, a salt nor the text of the recovery key
+	// (R2): the key's id (a fingerprint) at most (filesCryptDetails).
+	// StorageFilesEncryptionStarted: objects, bytes, versioning, warnings
+	// (a count). StorageFilesDecryptionStarted: objects, bytes.
+	// StorageFilesCryptPaused: direction (encrypt, decrypt), reason.
+	// StorageFilesCryptResumed: direction, by (admin, boot).
+	// StorageFilesEncryptionFinished: objects, bytes, problems, seconds,
+	// versionsRemoved, versionsKept. StorageFilesDecryptionFinished:
+	// objects, bytes, problems, seconds, approved, reason ("" or
+	// restored_to_local). StorageFilesCryptProblemsApproved: problems.
+	// StorageFilesKeyExported: keyId, by (admin, command, setup).
+	// StorageFilesKeyImported: keyId. StorageFilesKeyRefused: reason, by.
+	StorageFilesEncryptionStarted     Action = "storage.files_encryption_started"
+	StorageFilesDecryptionStarted     Action = "storage.files_decryption_started"
+	StorageFilesCryptPaused           Action = "storage.files_crypt_paused"
+	StorageFilesCryptResumed          Action = "storage.files_crypt_resumed"
+	StorageFilesEncryptionFinished    Action = "storage.files_encryption_finished"
+	StorageFilesDecryptionFinished    Action = "storage.files_decryption_finished"
+	StorageFilesCryptProblemsApproved Action = "storage.files_crypt_problems_approved"
+	StorageFilesKeyExported           Action = "storage.files_key_exported"
+	StorageFilesKeyImported           Action = "storage.files_key_imported"
+	StorageFilesKeyRefused            Action = "storage.files_key_refused"
 )
 
 // Actions is every known action, in the order above. The web contract's
@@ -264,6 +288,9 @@ var Actions = []Action{
 	BackupOffsiteSettings, BackupOffsiteCopy,
 	StorageMoveStarted, StorageMovePaused, StorageMoveResumed, StorageMoveProblemsApproved,
 	StorageMoveCancelled, StorageMoveFailed, StorageMoveSwitched, StorageOldErased, StorageOldForgotten,
+	StorageFilesEncryptionStarted, StorageFilesDecryptionStarted, StorageFilesCryptPaused, StorageFilesCryptResumed,
+	StorageFilesEncryptionFinished, StorageFilesDecryptionFinished, StorageFilesCryptProblemsApproved,
+	StorageFilesKeyExported, StorageFilesKeyImported, StorageFilesKeyRefused,
 }
 
 // Area is the part of the action before the dot: the Journal's "Kind of
@@ -416,6 +443,10 @@ var DetailKeys = []string{
 	// The automatic link of an Entra ID account (1.11.0): the provider's
 	// issuer (directory.sso_linked_auto, directory.sso_relinked_auto).
 	"issuer",
+	// The encryption of the files (1.12.0, storage.files_*): the bucket's
+	// versioning, the pass's direction, the versions it removed or kept,
+	// the problems approved, the key's id (never the key).
+	"versioning", "direction", "versionsRemoved", "versionsKept", "approved", "keyId",
 }
 
 // storageMoveDetails are the only detail keys each action of the move of
@@ -438,6 +469,68 @@ var storageMoveDetails = map[Action][]string{
 // through it (#125).
 var StorageReasons = []string{"admin", "outage", "disk_full", "no_space", "freeze_timeout", "vault_locked",
 	"target_refused", "target_mismatch", "source_refused", "erase_failed", "current_incomplete", "old_in_use"}
+
+// filesCryptDetails are the only detail keys each action of the
+// encryption of the files may use: never a key, a salt nor a recovery key
+// (R2); "key" and "recoveryKey" are refused there.
+var filesCryptDetails = map[Action][]string{
+	StorageFilesEncryptionStarted:     {"objects", "bytes", "versioning", "warnings"},
+	StorageFilesDecryptionStarted:     {"objects", "bytes"},
+	StorageFilesCryptPaused:           {"direction", "reason"},
+	StorageFilesCryptResumed:          {"direction", "by"},
+	StorageFilesEncryptionFinished:    {"objects", "bytes", "problems", "seconds", "versionsRemoved", "versionsKept"},
+	StorageFilesDecryptionFinished:    {"objects", "bytes", "problems", "seconds", "approved", "reason"},
+	StorageFilesCryptProblemsApproved: {"problems"},
+	StorageFilesKeyExported:           {"keyId", "by"},
+	StorageFilesKeyImported:           {"keyId"},
+	StorageFilesKeyRefused:            {"reason", "by"},
+}
+
+// filesCryptWords are the values of the word details of the encryption of
+// the files, by action and key: never a free text.
+var filesCryptWords = map[Action]map[string][]string{
+	StorageFilesEncryptionStarted:  {"versioning": {"enabled", "suspended", "off", "unknown"}},
+	StorageFilesCryptPaused:        {"direction": {"encrypt", "decrypt"}, "reason": {"admin", "service_down", "key_locked", "problems"}},
+	StorageFilesCryptResumed:       {"direction": {"encrypt", "decrypt"}, "by": {"admin", "boot"}},
+	StorageFilesDecryptionFinished: {"reason": {"", "restored_to_local"}},
+	StorageFilesKeyExported:        {"by": {"admin", "command", "setup"}},
+	StorageFilesKeyRefused: {"reason": {"files_encrypted", "recovery_key_invalid", "recovery_key_mismatch"},
+		"by": {"admin", "command"}},
+}
+
+// keyIDPattern is a files key's id (filecrypt.KeyID): a fingerprint.
+var keyIDPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// checkFilesCrypt tells whether the details of an action of the
+// encryption of the files keep to its keys and their values.
+func checkFilesCrypt(a Action, details map[string]any) error {
+	allowed, ok := filesCryptDetails[a]
+	if !ok {
+		return nil
+	}
+	for k, v := range details {
+		if !slices.Contains(allowed, k) {
+			return fmt.Errorf("%w: %q is not a detail of %s", ErrDetailKey, k, a)
+		}
+		s, isString := v.(string)
+		var good bool
+		switch words, isWord := filesCryptWords[a][k]; {
+		case isWord:
+			good = isString && slices.Contains(words, s)
+		case k == "keyId":
+			good = isString && keyIDPattern.MatchString(s)
+		default: // counts
+			switch v.(type) {
+			case int, int64, float64:
+				good = true
+			}
+		}
+		if !good {
+			return fmt.Errorf("%w: %q of %s", ErrDetailValue, k, a)
+		}
+	}
+	return nil
+}
 
 // objectKeyPattern is a key of the managed storage (storage.ValidKey): a
 // UUID, or thumbs/ and a UUID. A failure names its object by it, never by
@@ -567,6 +660,9 @@ func Check(ev Event) error {
 		}
 	}
 	if err := checkStorageMove(ev.Action, ev.Details); err != nil {
+		return err
+	}
+	if err := checkFilesCrypt(ev.Action, ev.Details); err != nil {
 		return err
 	}
 	_, hasOld := ev.Details["old"]

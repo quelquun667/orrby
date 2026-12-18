@@ -43,9 +43,10 @@ func (e *Engine) oldStorage(ctx context.Context) (storage.Storage, error) {
 	}
 	switch loc.Kind {
 	case storage.KindLocal:
-		return storage.NewLocal(e.localRoot())
+		return e.h.Factory().Local(e.localRoot())
 	case storage.KindS3:
-		return e.buildS3(ctx, loc, storage.SecretS3OldAccessKey, storage.SecretS3OldSecretKey)
+		// Never encrypted: the old storage keeps the 1.11.1 behaviour (A-M4).
+		return e.buildS3(ctx, loc, storage.SecretS3OldAccessKey, storage.SecretS3OldSecretKey, e.h.Factory().S3Plain)
 	}
 	return nil, errors.New("storagemove: no old storage")
 }

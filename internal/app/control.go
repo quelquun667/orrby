@@ -22,6 +22,8 @@ var (
 	_ control.TwoFactorResetter = controlAdmin{}
 	_ control.PasswordResetter  = controlAdmin{}
 	_ control.SecretsResetter   = controlAdmin{}
+	_ control.SecretsKeeper     = controlAdmin{}
+	_ control.FilesKeyAdmin     = controlAdmin{}
 	_ control.SyncRenewer       = controlAdmin{}
 	_ control.AddressResetter   = controlAdmin{}
 	_ control.Backuper          = controlAdmin{}
@@ -84,6 +86,22 @@ func (c controlAdmin) ResetAddress(ctx context.Context) (old, env string, err er
 // ResetSecrets answers `orrby secrets reset --yes` (control.SecretsResetter).
 func (c controlAdmin) ResetSecrets(ctx context.Context, actor string) (string, error) {
 	return c.srv.ResetSecrets(ctx, actor)
+}
+
+func (c controlAdmin) ResetSecretsKeeping(ctx context.Context, actor, recovery string) (string, error) {
+	return c.srv.ResetSecretsKeeping(ctx, actor, recovery)
+}
+
+func (c controlAdmin) FilesKeyID(ctx context.Context) (string, error) {
+	return c.srv.FilesKeyID(ctx)
+}
+
+func (c controlAdmin) ExportFilesKey(ctx context.Context, actor string) (string, []byte, error) {
+	return c.srv.ExportFilesKey(ctx, actor)
+}
+
+func (c controlAdmin) ImportFilesKey(ctx context.Context, actor string, key []byte) (string, error) {
+	return c.srv.ImportFilesKey(ctx, actor, key)
 }
 
 func (c controlAdmin) BackupToFile(ctx context.Context, path, passphrase string, progress func(serverbackup.Progress)) (serverbackup.Manifest, serverbackup.End, error) {

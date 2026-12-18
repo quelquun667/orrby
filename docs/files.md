@@ -105,6 +105,119 @@ Time left: about 18 min
 
 Without a move: `Storage move: no storage move`. Once the switch is done: `Storage move: done on 2026-12-14; old storage kept (112 GB)`. It never prints a key, an endpoint or a folder. `orrby storage cancel` asks `[y/N]` in a terminal; without one, it needs `--yes`: `orrby storage cancel --yes`. Exit codes: **0** it worked, **1** refused or failed (a cancel after the switch, no move to cancel, an answer other than yes), **2** wrong arguments (or `cancel` without `--yes` and without a terminal), **3** Orrby is not running.
 
+## Encryption
+
+Last checked: 2026-12-18, by reading the code of this version (`internal/filecrypt`, `internal/control/fileskey_cli.go`, `internal/storage`, the messages of the screens), and the lost `secret.key` case on a MinIO bucket in a trial of the built binary and the AWS documentation for the two `aws s3api` commands; the commands below were not run on a real provider. The encryption itself was tried by the tests and on MinIO in Docker (see "Not tried" at the end of this section).
+
+Since 1.12.0, when the files are in an S3 bucket, an administrator can have Orrby encrypt each one before it is sent. **Administration** > **Storage** > **Encryption of the files** turns it on and off; the setup wizard offers it on the S3 step ("Encrypt the files in the bucket"). It is for an S3 bucket only: on the local disk the page says "Encryption is only for an S3 bucket", and a restore to the local disk turns it off ([Back up and restore](backup-restore.md#restore-to-the-local-disk-instead)).
+
+### What it protects, and what it does not
+
+It protects against:
+
+- **the provider of the bucket**, and anyone who reads it: each object is encrypted (the age format, ChaCha20-Poly1305, one block per 64 KiB), and the key is not at the provider;
+- **a copy of the bucket** (a snapshot, a replica, a download of the whole thing) taken without `secret.key`;
+- **a changed, cut or damaged object**: every block is authenticated, so Orrby refuses it (`500 file_damaged`, and the journal names the key) instead of serving it.
+
+It does **not** protect against:
+
+- **the administrator of the server**, and anything that runs with Orrby's rights: Orrby holds the key and decrypts to serve;
+- **whoever has the whole `/data` volume**: `secret.key` is in it, so a stolen disk that holds the whole volume reads as before;
+- **the database**: file names, the tree, sizes, SHA-256, notes, the calendar, reminders and the journal stay in `orrby.db`;
+- **what the provider still sees**: how many objects there are, the exact size of each (plus a fixed overhead, see below), when they are written and read, and which files have a thumbnail;
+- **a provider that swaps two objects**: it reads nothing, but one file could be served under the name of another (the header does not name the file, so that a copy made by the provider itself keeps working);
+- the files of [mounted spaces](spaces.md) (read in place on their disk), uploads in progress in `/data/uploads`, backups made without a passphrase, and exports once downloaded.
+
+SSE-S3, SSE-KMS and SSE-C of the provider are another thing: the provider encrypts at rest and still holds the key, or gets it with every request. They do not replace this, and Orrby does not set them.
+
+### Turning it on
+
+1. Open **Administration** > **Storage**, **Turn on**. The window asks you to **download the recovery key** first and to keep it somewhere other than this server, then to tick that you stored it. **Start the encryption** stays grey until both are done.
+2. The window may show warnings about the bucket (below). When it does, a second box must be ticked: "I understand that copies in the clear stay at the provider".
+3. The files already in the bucket are encrypted in the background, and Orrby stays usable meanwhile. Files sent, copied or changed during that time are written encrypted from the start.
+
+In the setup wizard the box is ticked by default on the S3 step, and **nothing is encrypted until the last screen**: the key is made at the setup, then the screen of the summary asks for the recovery key and the box, and **Encrypt and go to Orrby** starts the encryption. **Encrypt later** leaves the files in the clear: **Administration** > **Storage** then says "The encryption was prepared but not started yet" with **Finish turning on**, and the checkup of the server shows the same. With no file in the bucket yet, the encryption is on at once, with nothing to rewrite.
+
+### The recovery key
+
+The recovery key is the files key itself, in text: `ORRBY-FILES-KEY-1-` and base32 with a check sum, in a file named `orrby-files-key-<date>.txt` that begins with a few comment lines (the key id, the date). The key is also in the vault of Orrby, protected by `secret.key`, which is why a restart never waits for anyone.
+
+**Keep it away from the server**, as you keep the passphrase of a backup: without both the recovery key and `secret.key`, the encrypted files are lost, and the provider cannot help. The page shows the date it was last downloaded, and **Download the recovery key again** is always there. It gives the same key.
+
+From a terminal (they talk to the running Orrby, so with Docker add `docker exec orrby`):
+
+```sh
+docker exec orrby orrby files-key export --out - > orrby-files-key.txt
+```
+
+`--out -` writes the key on the standard output, so the file lands on the host and not in the container; the message "Wrote the recovery key (id …) to -. Keep it away from this server." goes to the errors. `--out <file>` writes a new file with mode 0600 and refuses one that exists. `orrby files-key import --in <file>` (or `--in -`) gives the key back to a server whose vault was reset: it is refused when the key is not the one in use (`recovery_key_mismatch`) or is mistyped (`recovery_key_invalid`).
+
+To read one object without Orrby, offline (no server, no database), take it from the bucket as it is, then:
+
+```sh
+orrby files-key decrypt --key orrby-files-key.txt --in object-from-the-bucket --out report.pdf
+```
+
+`--in` and `--out` take `-` for the standard input and output. The output is written to `report.pdf.part` and renamed only once the whole object has been read and authenticated: on a damaged object, or another key, nothing is left under the name `report.pdf` ("This object was not encrypted with this key, or it is damaged. Nothing was written.") and the command exits 1. With `--out -` a failure at the end leaves what was already written, and the message says so. An existing `--out` file is refused. The objects are named by an identifier at the provider, not by the name of the file: the database says which is which.
+
+If `secret.key` is lost, the recovery key brings everything back: see [If secret.key is lost](backup-restore.md#if-secretkey-is-lost). The keys of the bucket are in the same vault as the files key, so with `secret.key` missing Orrby cannot even open the bucket: every read and every upload answers `503 storage_unavailable`, and **Administration** > **Storage** says "Blocked: vault locked". `503 files_key_locked` only appears when the bucket opens but the files key cannot be read from the vault (the requests of the encryption page that read the key, and `orrby files-key export`, do not need the bucket: they answer it as soon as `secret.key` is missing). Either way the fix is the same: put `secret.key` back and restart, or reset the vault with the recovery key, then enter the S3 keys again in **Administration** > **Storage**.
+
+### The pass over the existing files
+
+The files, their old versions, the trash, the thumbnails and the files of the components are all rewritten, one at a time: Orrby reads the object, sends the encrypted copy to a temporary key, reads it back to compare, then copies it onto the original key on the provider's side. So each file costs **one read, one send, one read again and one copy** at the provider, and so the same number of requests: count them if your provider bills them. The estimate for 100 GB at 20 MB/s is 3 to 4.5 hours. The page shows the progress and the time left.
+
+- **Pause and Resume** stop it after the object in hand. Orrby also pauses by itself, and says why: the bucket does not answer, or the files key is locked (it resumes by itself once the key is back), or files could not be handled.
+- **A restart, or a crash**, resumes where it stopped, without losing or doubling a file. When the access key may remove a version (see [Old versions at the provider](#old-versions-at-the-provider)), the pass leaves no temporary object at the provider when it ends. In a bucket with versioning, when the key may not, each temporary copy (`.orrby-crypt-…`) stays at the provider behind a delete marker: it is encrypted, so nothing leaks, but together they take as much room as the files. Remove the old versions at the provider, or give the bucket a lifecycle rule (below).
+- **A backup comes first.** A backup that starts during the pass makes the pass wait ("Waiting for the backup to end"), and the pass resumes alone afterwards. A pass in pause for days never blocks the backup of the night.
+- **Files that could not be handled** (missing from the bucket, damaged, encrypted with another key, a check after the rewrite that failed, unreadable) are listed with their reason. The original stays as it was. **Try again** runs them again. **Turn off** or **Encrypt again** are the other ways out.
+- **A change of storage, a restore and the end of a pass** exclude each other: a change of storage is refused while the pass is open, and the encryption is refused during a change of storage (`storage_move_running`), a restore, or while files are being sent (`writes_running`: try again in a moment).
+
+### What it costs
+
+- **Size**: +203 bytes per file, then +16 bytes per 64 KiB. A 1 GiB file grows by 262,331 bytes (0.024 %). The space used and the quotas count the size in the clear, as before.
+- **Speed**: ChaCha20-Poly1305 measured at about 1.5 GB/s on one core of an amd64 machine; the disk or the network is slower. On a small arm64 board without AES instructions it is estimated at 150 to 300 MB/s: not tried.
+- **Memory**: about 128 KiB per file being read, and about 70 MiB at most during the pass (estimated).
+- **Video and large files** still jump to any point: Orrby asks the bucket for the part it needs, aligned on the block.
+
+### Old versions at the provider
+
+If **versioning** is on at the bucket, rewriting a file keeps the old version, in the clear. Orrby handles it so:
+
+- **It removes what it replaces**, version by version, when the keys it holds are allowed to: the permission `s3:DeleteObjectVersion` (AWS name; other providers have their own) must be given to the access key. At the turn on, Orrby tries this on a test object and says in the window if it cannot.
+- **Without that permission**, or when the removal is refused (Object Lock), the pass goes on and counts the versions it kept (the page says how many old versions in the clear it removed and how many it kept at the provider, and the checkup of the server warns about the ones that stay). The files are encrypted, but the old copies in the clear stay at the provider until you remove them, and so does an encrypted copy of each file made during the pass. Both take room: remove the old versions at the provider, or use a lifecycle rule (below).
+- **What Orrby never touches**: the versions written **before** the encryption, the ones of deleted files included. They stay in the clear until you remove them at the provider. The window says so.
+- **Object Lock and replication**: locked versions stay until their retention ends, and a replica keeps the copies it already made. Orrby warns when the bucket has one, or when it cannot find out.
+
+To see the old versions of a folder (with the AWS command line; replace the bucket and the folder):
+
+```sh
+aws s3api list-object-versions --bucket my-bucket --prefix orrby/
+```
+
+To have the provider remove the old versions on its own after a delay, a lifecycle rule (30 days here; applied to the folder of Orrby only):
+
+```sh
+aws s3api put-bucket-lifecycle-configuration --bucket my-bucket --lifecycle-configuration '{"Rules":[{"ID":"orrby-files","Status":"Enabled","Filter":{"Prefix":"orrby/"},"NoncurrentVersionExpiration":{"NoncurrentDays":30},"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":7}}]}'
+```
+
+This rule removes the previous version of every object under that folder after the delay, so use it only when you do not need the history of the bucket. The versioning advised in [Back up and restore](backup-restore.md#good-habits) is for the bucket of the off-site copy, not for the one of the files.
+
+### The old storage
+
+After a [change of storage](#change-storage) the old S3 bucket is kept until you erase or forget it, and the pass does not touch it: it keeps **copies in the clear** of every file from before the change. The window warns about it. Erase it in **Old storage** so that none are left. Conversely, when the old storage is an encrypted S3 bucket you keep, **keep the recovery key** until it is erased: the window of **Turn off** says so. A change from an encrypted S3 to the local disk is refused: turn the encryption off first (`move_refusal_files_encrypted`). From one S3 to another, the new bucket is encrypted with the same key; from the local disk to S3 it starts in the clear, and the end of the change offers to encrypt.
+
+### Turning it off
+
+**Turn off** decrypts every file back, the same way. The recovery key is then of no use. Files that cannot be decrypted (damaged, another key) stop it: they are listed, and **Turn off anyway** serves them as they are stored, unreadable.
+
+### Back up, restore, go back
+
+A server backup holds the files **in the clear** and `secret.key`; see [Back up and restore](backup-restore.md#encrypted-files-and-backups). Going back to 1.11.1 is [described here](upgrade.md#from-1111-to-1120).
+
+### Not tried
+
+A real provider (AWS, OVH, Scaleway, Backblaze): the encryption was tried on MinIO in Docker only, and the AWS commands above are written from the documentation of AWS, not run. Also not tried: Object Lock, replication, arm64, a bucket of 100,000 objects, Safari and iOS, and a power cut in the middle of a copy at the provider.
+
 ## Quota and full disk
 
 A copy is refused beyond the quota of the space: "This copy would go over the space’s quota. Free some room, then try again." (`413 quota_exceeded`). When the disk of the server itself is full, the answer is `413 disk_full`: "There is not enough room left on the server’s disk.", for an upload as for a copy. The visitor of a drop link still reads `quota_exceeded`.

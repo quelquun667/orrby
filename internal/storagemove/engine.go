@@ -37,6 +37,9 @@ type Host interface {
 	QueueDeletes(ctx context.Context, keys []string) error // queueBlobDeletes + deleteQueuedBlobsWithin
 	Audit(ctx context.Context, ev audit.Event)
 	DataDir() string
+	// Factory builds the storages: the target and the current one by S3
+	// (encrypted like the managed storage), the old one by S3Plain (A-M4).
+	Factory() *storage.Factory
 }
 
 // StorageLocker is implemented by a Host that serializes the changes of the

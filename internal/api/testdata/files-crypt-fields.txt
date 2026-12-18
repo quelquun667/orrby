@@ -1,0 +1,16 @@
+# The JSON of the encryption of the files (1.12.0), as written in
+# web/src/lib/api/types.ts. A line "Type field field? ..." is an interface
+# and its fields ("?": optional, omitempty in Go); a line "= Type value ..."
+# is a union of strings. TestFilesCryptJSONMatchesWeb compares both sides.
+FilesEncryption state paused reason? waitingForBackup keyId? recoveryShownAt? objectsTotal objectsDone bytesTotal bytesDone rate? etaSeconds? problems blockingProblems versionsRemoved versionsKept startedAt? finishedAt?
+FilesEncryptionCheck versioning objectLock replication canDeleteVersions? warnings refusal? objects bytes oldBucket?
+RecoveryKeyFile keyId fileName text
+FilesEncryptionStart keyId keyStored acceptPlainCopies
+FilesCryptProblem key kind nodeName? thumbOf? versionOf? addonId?
+= FilesCryptState off encrypting on decrypting
+= FilesCryptPauseReason admin service_down key_locked problems
+= BucketVersioning enabled suspended off unknown
+= BucketSetting on off unknown
+= FilesCryptWarning versions_kept versions_history versions_unknown object_lock replication old_storage_plain offsite_unprotected
+= FilesCryptRefusal local_storage storage_move_running restore_running files_crypt_running vault_locked
+= FilesCryptProblemKind missing damaged unknown_key mismatch read_failed foreign_header

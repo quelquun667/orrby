@@ -475,6 +475,25 @@ GET /api/v1/admin/storage response .availableMounts[].problem string optional
 GET /api/v1/admin/storage response .availableMounts[].readOnlyFs boolean
 GET /api/v1/admin/storage response .backend string
 GET /api/v1/admin/storage response .dataDir string
+GET /api/v1/admin/storage response .encryption object nullable
+GET /api/v1/admin/storage response .encryption.blockingProblems number
+GET /api/v1/admin/storage response .encryption.bytesDone number
+GET /api/v1/admin/storage response .encryption.bytesTotal number
+GET /api/v1/admin/storage response .encryption.etaSeconds number nullable optional
+GET /api/v1/admin/storage response .encryption.finishedAt number nullable optional
+GET /api/v1/admin/storage response .encryption.keyId string optional
+GET /api/v1/admin/storage response .encryption.objectsDone number
+GET /api/v1/admin/storage response .encryption.objectsTotal number
+GET /api/v1/admin/storage response .encryption.paused boolean
+GET /api/v1/admin/storage response .encryption.problems number
+GET /api/v1/admin/storage response .encryption.rate number nullable optional
+GET /api/v1/admin/storage response .encryption.reason string optional
+GET /api/v1/admin/storage response .encryption.recoveryShownAt number nullable optional
+GET /api/v1/admin/storage response .encryption.startedAt number nullable optional
+GET /api/v1/admin/storage response .encryption.state string
+GET /api/v1/admin/storage response .encryption.versionsKept number
+GET /api/v1/admin/storage response .encryption.versionsRemoved number
+GET /api/v1/admin/storage response .encryption.waitingForBackup boolean
 GET /api/v1/admin/storage response .mode string
 GET /api/v1/admin/storage response .mounts array
 GET /api/v1/admin/storage response .mounts[] object
@@ -535,6 +554,7 @@ GET /api/v1/admin/storage response .move.totalBytes number
 GET /api/v1/admin/storage response .move.totalObjects number
 GET /api/v1/admin/storage response .old object nullable
 GET /api/v1/admin/storage response .old.bytes number
+GET /api/v1/admin/storage response .old.encrypted boolean
 GET /api/v1/admin/storage response .old.erasedObjects number
 GET /api/v1/admin/storage response .old.keptSince string
 GET /api/v1/admin/storage response .old.objects number
@@ -571,6 +591,16 @@ GET /api/v1/admin/storage response .vault.secrets array
 GET /api/v1/admin/storage response .vault.secrets[] object
 GET /api/v1/admin/storage response .vault.secrets[].name string
 GET /api/v1/admin/storage response .vault.secrets[].updatedAt string(time)
+GET /api/v1/admin/storage/encryption/problems response . object
+GET /api/v1/admin/storage/encryption/problems response .next string
+GET /api/v1/admin/storage/encryption/problems response .problems array
+GET /api/v1/admin/storage/encryption/problems response .problems[] object
+GET /api/v1/admin/storage/encryption/problems response .problems[].addonId string optional
+GET /api/v1/admin/storage/encryption/problems response .problems[].key string
+GET /api/v1/admin/storage/encryption/problems response .problems[].kind string
+GET /api/v1/admin/storage/encryption/problems response .problems[].nodeName string optional
+GET /api/v1/admin/storage/encryption/problems response .problems[].thumbOf string optional
+GET /api/v1/admin/storage/encryption/problems response .problems[].versionOf string optional
 GET /api/v1/admin/storage/move response . object
 GET /api/v1/admin/storage/move response .move object nullable
 GET /api/v1/admin/storage/move response .move.bytesPerSec number nullable optional
@@ -606,6 +636,7 @@ GET /api/v1/admin/storage/move response .move.totalBytes number
 GET /api/v1/admin/storage/move response .move.totalObjects number
 GET /api/v1/admin/storage/move response .old object nullable
 GET /api/v1/admin/storage/move response .old.bytes number
+GET /api/v1/admin/storage/move response .old.encrypted boolean
 GET /api/v1/admin/storage/move response .old.erasedObjects number
 GET /api/v1/admin/storage/move response .old.keptSince string
 GET /api/v1/admin/storage/move response .old.objects number
@@ -2265,6 +2296,149 @@ POST /api/v1/admin/spaces/{id}/restore response .quota.bytes number nullable
 POST /api/v1/admin/spaces/{id}/restore response .quota.fullMode string nullable
 POST /api/v1/admin/spaces/{id}/restore response .quota.unlimited boolean
 POST /api/v1/admin/spaces/{id}/restore response .usedBytes number
+POST /api/v1/admin/storage/encryption/approve request . object
+POST /api/v1/admin/storage/encryption/approve request .problems number nullable
+POST /api/v1/admin/storage/encryption/approve response . object
+POST /api/v1/admin/storage/encryption/approve response .encryption object nullable
+POST /api/v1/admin/storage/encryption/approve response .encryption.blockingProblems number
+POST /api/v1/admin/storage/encryption/approve response .encryption.bytesDone number
+POST /api/v1/admin/storage/encryption/approve response .encryption.bytesTotal number
+POST /api/v1/admin/storage/encryption/approve response .encryption.etaSeconds number nullable optional
+POST /api/v1/admin/storage/encryption/approve response .encryption.finishedAt number nullable optional
+POST /api/v1/admin/storage/encryption/approve response .encryption.keyId string optional
+POST /api/v1/admin/storage/encryption/approve response .encryption.objectsDone number
+POST /api/v1/admin/storage/encryption/approve response .encryption.objectsTotal number
+POST /api/v1/admin/storage/encryption/approve response .encryption.paused boolean
+POST /api/v1/admin/storage/encryption/approve response .encryption.problems number
+POST /api/v1/admin/storage/encryption/approve response .encryption.rate number nullable optional
+POST /api/v1/admin/storage/encryption/approve response .encryption.reason string optional
+POST /api/v1/admin/storage/encryption/approve response .encryption.recoveryShownAt number nullable optional
+POST /api/v1/admin/storage/encryption/approve response .encryption.startedAt number nullable optional
+POST /api/v1/admin/storage/encryption/approve response .encryption.state string
+POST /api/v1/admin/storage/encryption/approve response .encryption.versionsKept number
+POST /api/v1/admin/storage/encryption/approve response .encryption.versionsRemoved number
+POST /api/v1/admin/storage/encryption/approve response .encryption.waitingForBackup boolean
+POST /api/v1/admin/storage/encryption/check response . object
+POST /api/v1/admin/storage/encryption/check response .bytes number
+POST /api/v1/admin/storage/encryption/check response .canDeleteVersions boolean nullable optional
+POST /api/v1/admin/storage/encryption/check response .objectLock string
+POST /api/v1/admin/storage/encryption/check response .objects number
+POST /api/v1/admin/storage/encryption/check response .oldBucket string optional
+POST /api/v1/admin/storage/encryption/check response .refusal string optional
+POST /api/v1/admin/storage/encryption/check response .replication string
+POST /api/v1/admin/storage/encryption/check response .versioning string
+POST /api/v1/admin/storage/encryption/check response .warnings array
+POST /api/v1/admin/storage/encryption/check response .warnings[] string
+POST /api/v1/admin/storage/encryption/disable request . object
+POST /api/v1/admin/storage/encryption/disable request .confirm boolean
+POST /api/v1/admin/storage/encryption/disable response . object
+POST /api/v1/admin/storage/encryption/disable response .encryption object nullable
+POST /api/v1/admin/storage/encryption/disable response .encryption.blockingProblems number
+POST /api/v1/admin/storage/encryption/disable response .encryption.bytesDone number
+POST /api/v1/admin/storage/encryption/disable response .encryption.bytesTotal number
+POST /api/v1/admin/storage/encryption/disable response .encryption.etaSeconds number nullable optional
+POST /api/v1/admin/storage/encryption/disable response .encryption.finishedAt number nullable optional
+POST /api/v1/admin/storage/encryption/disable response .encryption.keyId string optional
+POST /api/v1/admin/storage/encryption/disable response .encryption.objectsDone number
+POST /api/v1/admin/storage/encryption/disable response .encryption.objectsTotal number
+POST /api/v1/admin/storage/encryption/disable response .encryption.paused boolean
+POST /api/v1/admin/storage/encryption/disable response .encryption.problems number
+POST /api/v1/admin/storage/encryption/disable response .encryption.rate number nullable optional
+POST /api/v1/admin/storage/encryption/disable response .encryption.reason string optional
+POST /api/v1/admin/storage/encryption/disable response .encryption.recoveryShownAt number nullable optional
+POST /api/v1/admin/storage/encryption/disable response .encryption.startedAt number nullable optional
+POST /api/v1/admin/storage/encryption/disable response .encryption.state string
+POST /api/v1/admin/storage/encryption/disable response .encryption.versionsKept number
+POST /api/v1/admin/storage/encryption/disable response .encryption.versionsRemoved number
+POST /api/v1/admin/storage/encryption/disable response .encryption.waitingForBackup boolean
+POST /api/v1/admin/storage/encryption/key response . object
+POST /api/v1/admin/storage/encryption/key response .fileName string
+POST /api/v1/admin/storage/encryption/key response .keyId string
+POST /api/v1/admin/storage/encryption/key response .text string
+POST /api/v1/admin/storage/encryption/pause response . object
+POST /api/v1/admin/storage/encryption/pause response .encryption object nullable
+POST /api/v1/admin/storage/encryption/pause response .encryption.blockingProblems number
+POST /api/v1/admin/storage/encryption/pause response .encryption.bytesDone number
+POST /api/v1/admin/storage/encryption/pause response .encryption.bytesTotal number
+POST /api/v1/admin/storage/encryption/pause response .encryption.etaSeconds number nullable optional
+POST /api/v1/admin/storage/encryption/pause response .encryption.finishedAt number nullable optional
+POST /api/v1/admin/storage/encryption/pause response .encryption.keyId string optional
+POST /api/v1/admin/storage/encryption/pause response .encryption.objectsDone number
+POST /api/v1/admin/storage/encryption/pause response .encryption.objectsTotal number
+POST /api/v1/admin/storage/encryption/pause response .encryption.paused boolean
+POST /api/v1/admin/storage/encryption/pause response .encryption.problems number
+POST /api/v1/admin/storage/encryption/pause response .encryption.rate number nullable optional
+POST /api/v1/admin/storage/encryption/pause response .encryption.reason string optional
+POST /api/v1/admin/storage/encryption/pause response .encryption.recoveryShownAt number nullable optional
+POST /api/v1/admin/storage/encryption/pause response .encryption.startedAt number nullable optional
+POST /api/v1/admin/storage/encryption/pause response .encryption.state string
+POST /api/v1/admin/storage/encryption/pause response .encryption.versionsKept number
+POST /api/v1/admin/storage/encryption/pause response .encryption.versionsRemoved number
+POST /api/v1/admin/storage/encryption/pause response .encryption.waitingForBackup boolean
+POST /api/v1/admin/storage/encryption/resume response . object
+POST /api/v1/admin/storage/encryption/resume response .encryption object nullable
+POST /api/v1/admin/storage/encryption/resume response .encryption.blockingProblems number
+POST /api/v1/admin/storage/encryption/resume response .encryption.bytesDone number
+POST /api/v1/admin/storage/encryption/resume response .encryption.bytesTotal number
+POST /api/v1/admin/storage/encryption/resume response .encryption.etaSeconds number nullable optional
+POST /api/v1/admin/storage/encryption/resume response .encryption.finishedAt number nullable optional
+POST /api/v1/admin/storage/encryption/resume response .encryption.keyId string optional
+POST /api/v1/admin/storage/encryption/resume response .encryption.objectsDone number
+POST /api/v1/admin/storage/encryption/resume response .encryption.objectsTotal number
+POST /api/v1/admin/storage/encryption/resume response .encryption.paused boolean
+POST /api/v1/admin/storage/encryption/resume response .encryption.problems number
+POST /api/v1/admin/storage/encryption/resume response .encryption.rate number nullable optional
+POST /api/v1/admin/storage/encryption/resume response .encryption.reason string optional
+POST /api/v1/admin/storage/encryption/resume response .encryption.recoveryShownAt number nullable optional
+POST /api/v1/admin/storage/encryption/resume response .encryption.startedAt number nullable optional
+POST /api/v1/admin/storage/encryption/resume response .encryption.state string
+POST /api/v1/admin/storage/encryption/resume response .encryption.versionsKept number
+POST /api/v1/admin/storage/encryption/resume response .encryption.versionsRemoved number
+POST /api/v1/admin/storage/encryption/resume response .encryption.waitingForBackup boolean
+POST /api/v1/admin/storage/encryption/retry response . object
+POST /api/v1/admin/storage/encryption/retry response .encryption object nullable
+POST /api/v1/admin/storage/encryption/retry response .encryption.blockingProblems number
+POST /api/v1/admin/storage/encryption/retry response .encryption.bytesDone number
+POST /api/v1/admin/storage/encryption/retry response .encryption.bytesTotal number
+POST /api/v1/admin/storage/encryption/retry response .encryption.etaSeconds number nullable optional
+POST /api/v1/admin/storage/encryption/retry response .encryption.finishedAt number nullable optional
+POST /api/v1/admin/storage/encryption/retry response .encryption.keyId string optional
+POST /api/v1/admin/storage/encryption/retry response .encryption.objectsDone number
+POST /api/v1/admin/storage/encryption/retry response .encryption.objectsTotal number
+POST /api/v1/admin/storage/encryption/retry response .encryption.paused boolean
+POST /api/v1/admin/storage/encryption/retry response .encryption.problems number
+POST /api/v1/admin/storage/encryption/retry response .encryption.rate number nullable optional
+POST /api/v1/admin/storage/encryption/retry response .encryption.reason string optional
+POST /api/v1/admin/storage/encryption/retry response .encryption.recoveryShownAt number nullable optional
+POST /api/v1/admin/storage/encryption/retry response .encryption.startedAt number nullable optional
+POST /api/v1/admin/storage/encryption/retry response .encryption.state string
+POST /api/v1/admin/storage/encryption/retry response .encryption.versionsKept number
+POST /api/v1/admin/storage/encryption/retry response .encryption.versionsRemoved number
+POST /api/v1/admin/storage/encryption/retry response .encryption.waitingForBackup boolean
+POST /api/v1/admin/storage/encryption/start request . object
+POST /api/v1/admin/storage/encryption/start request .acceptPlainCopies boolean
+POST /api/v1/admin/storage/encryption/start request .keyId string
+POST /api/v1/admin/storage/encryption/start request .keyStored boolean
+POST /api/v1/admin/storage/encryption/start response . object
+POST /api/v1/admin/storage/encryption/start response .encryption object nullable
+POST /api/v1/admin/storage/encryption/start response .encryption.blockingProblems number
+POST /api/v1/admin/storage/encryption/start response .encryption.bytesDone number
+POST /api/v1/admin/storage/encryption/start response .encryption.bytesTotal number
+POST /api/v1/admin/storage/encryption/start response .encryption.etaSeconds number nullable optional
+POST /api/v1/admin/storage/encryption/start response .encryption.finishedAt number nullable optional
+POST /api/v1/admin/storage/encryption/start response .encryption.keyId string optional
+POST /api/v1/admin/storage/encryption/start response .encryption.objectsDone number
+POST /api/v1/admin/storage/encryption/start response .encryption.objectsTotal number
+POST /api/v1/admin/storage/encryption/start response .encryption.paused boolean
+POST /api/v1/admin/storage/encryption/start response .encryption.problems number
+POST /api/v1/admin/storage/encryption/start response .encryption.rate number nullable optional
+POST /api/v1/admin/storage/encryption/start response .encryption.reason string optional
+POST /api/v1/admin/storage/encryption/start response .encryption.recoveryShownAt number nullable optional
+POST /api/v1/admin/storage/encryption/start response .encryption.startedAt number nullable optional
+POST /api/v1/admin/storage/encryption/start response .encryption.state string
+POST /api/v1/admin/storage/encryption/start response .encryption.versionsKept number
+POST /api/v1/admin/storage/encryption/start response .encryption.versionsRemoved number
+POST /api/v1/admin/storage/encryption/start response .encryption.waitingForBackup boolean
 POST /api/v1/admin/storage/mounts request . object
 POST /api/v1/admin/storage/mounts request .access array
 POST /api/v1/admin/storage/mounts request .access[] object
@@ -2649,6 +2823,7 @@ POST /api/v1/admin/storage/old/forget response .move.totalBytes number
 POST /api/v1/admin/storage/old/forget response .move.totalObjects number
 POST /api/v1/admin/storage/old/forget response .old object nullable
 POST /api/v1/admin/storage/old/forget response .old.bytes number
+POST /api/v1/admin/storage/old/forget response .old.encrypted boolean
 POST /api/v1/admin/storage/old/forget response .old.erasedObjects number
 POST /api/v1/admin/storage/old/forget response .old.keptSince string
 POST /api/v1/admin/storage/old/forget response .old.objects number
@@ -2664,6 +2839,7 @@ POST /api/v1/admin/storage/old/forget response .old.side.s3.region string
 POST /api/v1/admin/storage/old/remind-later response . object
 POST /api/v1/admin/storage/old/remind-later response .old object nullable
 POST /api/v1/admin/storage/old/remind-later response .old.bytes number
+POST /api/v1/admin/storage/old/remind-later response .old.encrypted boolean
 POST /api/v1/admin/storage/old/remind-later response .old.erasedObjects number
 POST /api/v1/admin/storage/old/remind-later response .old.keptSince string
 POST /api/v1/admin/storage/old/remind-later response .old.objects number
@@ -2689,6 +2865,25 @@ POST /api/v1/admin/storage/vault/reset response .availableMounts[].problem strin
 POST /api/v1/admin/storage/vault/reset response .availableMounts[].readOnlyFs boolean
 POST /api/v1/admin/storage/vault/reset response .backend string
 POST /api/v1/admin/storage/vault/reset response .dataDir string
+POST /api/v1/admin/storage/vault/reset response .encryption object nullable
+POST /api/v1/admin/storage/vault/reset response .encryption.blockingProblems number
+POST /api/v1/admin/storage/vault/reset response .encryption.bytesDone number
+POST /api/v1/admin/storage/vault/reset response .encryption.bytesTotal number
+POST /api/v1/admin/storage/vault/reset response .encryption.etaSeconds number nullable optional
+POST /api/v1/admin/storage/vault/reset response .encryption.finishedAt number nullable optional
+POST /api/v1/admin/storage/vault/reset response .encryption.keyId string optional
+POST /api/v1/admin/storage/vault/reset response .encryption.objectsDone number
+POST /api/v1/admin/storage/vault/reset response .encryption.objectsTotal number
+POST /api/v1/admin/storage/vault/reset response .encryption.paused boolean
+POST /api/v1/admin/storage/vault/reset response .encryption.problems number
+POST /api/v1/admin/storage/vault/reset response .encryption.rate number nullable optional
+POST /api/v1/admin/storage/vault/reset response .encryption.reason string optional
+POST /api/v1/admin/storage/vault/reset response .encryption.recoveryShownAt number nullable optional
+POST /api/v1/admin/storage/vault/reset response .encryption.startedAt number nullable optional
+POST /api/v1/admin/storage/vault/reset response .encryption.state string
+POST /api/v1/admin/storage/vault/reset response .encryption.versionsKept number
+POST /api/v1/admin/storage/vault/reset response .encryption.versionsRemoved number
+POST /api/v1/admin/storage/vault/reset response .encryption.waitingForBackup boolean
 POST /api/v1/admin/storage/vault/reset response .mode string
 POST /api/v1/admin/storage/vault/reset response .mounts array
 POST /api/v1/admin/storage/vault/reset response .mounts[] object
@@ -2749,6 +2944,7 @@ POST /api/v1/admin/storage/vault/reset response .move.totalBytes number
 POST /api/v1/admin/storage/vault/reset response .move.totalObjects number
 POST /api/v1/admin/storage/vault/reset response .old object nullable
 POST /api/v1/admin/storage/vault/reset response .old.bytes number
+POST /api/v1/admin/storage/vault/reset response .old.encrypted boolean
 POST /api/v1/admin/storage/vault/reset response .old.erasedObjects number
 POST /api/v1/admin/storage/vault/reset response .old.keptSince string
 POST /api/v1/admin/storage/vault/reset response .old.objects number
@@ -3516,6 +3712,25 @@ PUT /api/v1/admin/storage/s3/keys response .storage.availableMounts[].problem st
 PUT /api/v1/admin/storage/s3/keys response .storage.availableMounts[].readOnlyFs boolean
 PUT /api/v1/admin/storage/s3/keys response .storage.backend string
 PUT /api/v1/admin/storage/s3/keys response .storage.dataDir string
+PUT /api/v1/admin/storage/s3/keys response .storage.encryption object nullable
+PUT /api/v1/admin/storage/s3/keys response .storage.encryption.blockingProblems number
+PUT /api/v1/admin/storage/s3/keys response .storage.encryption.bytesDone number
+PUT /api/v1/admin/storage/s3/keys response .storage.encryption.bytesTotal number
+PUT /api/v1/admin/storage/s3/keys response .storage.encryption.etaSeconds number nullable optional
+PUT /api/v1/admin/storage/s3/keys response .storage.encryption.finishedAt number nullable optional
+PUT /api/v1/admin/storage/s3/keys response .storage.encryption.keyId string optional
+PUT /api/v1/admin/storage/s3/keys response .storage.encryption.objectsDone number
+PUT /api/v1/admin/storage/s3/keys response .storage.encryption.objectsTotal number
+PUT /api/v1/admin/storage/s3/keys response .storage.encryption.paused boolean
+PUT /api/v1/admin/storage/s3/keys response .storage.encryption.problems number
+PUT /api/v1/admin/storage/s3/keys response .storage.encryption.rate number nullable optional
+PUT /api/v1/admin/storage/s3/keys response .storage.encryption.reason string optional
+PUT /api/v1/admin/storage/s3/keys response .storage.encryption.recoveryShownAt number nullable optional
+PUT /api/v1/admin/storage/s3/keys response .storage.encryption.startedAt number nullable optional
+PUT /api/v1/admin/storage/s3/keys response .storage.encryption.state string
+PUT /api/v1/admin/storage/s3/keys response .storage.encryption.versionsKept number
+PUT /api/v1/admin/storage/s3/keys response .storage.encryption.versionsRemoved number
+PUT /api/v1/admin/storage/s3/keys response .storage.encryption.waitingForBackup boolean
 PUT /api/v1/admin/storage/s3/keys response .storage.mode string
 PUT /api/v1/admin/storage/s3/keys response .storage.mounts array
 PUT /api/v1/admin/storage/s3/keys response .storage.mounts[] object
@@ -3576,6 +3791,7 @@ PUT /api/v1/admin/storage/s3/keys response .storage.move.totalBytes number
 PUT /api/v1/admin/storage/s3/keys response .storage.move.totalObjects number
 PUT /api/v1/admin/storage/s3/keys response .storage.old object nullable
 PUT /api/v1/admin/storage/s3/keys response .storage.old.bytes number
+PUT /api/v1/admin/storage/s3/keys response .storage.old.encrypted boolean
 PUT /api/v1/admin/storage/s3/keys response .storage.old.erasedObjects number
 PUT /api/v1/admin/storage/s3/keys response .storage.old.keptSince string
 PUT /api/v1/admin/storage/s3/keys response .storage.old.objects number
@@ -3730,6 +3946,8 @@ error export_running
 error failed
 error file_changed
 error file_type_blocked
+error files_key_changed
+error files_key_locked
 error forbidden
 error group_from_directory
 error import_interrupted
@@ -3780,6 +3998,7 @@ error passphrase_too_short
 error passphrase_wrong
 error password_change_required
 error password_changed
+error problems_changed
 error quota_exceeded
 error rate_limited
 error rescue_admin
@@ -3818,6 +4037,7 @@ error validation_failed
 error vault_changed
 error vault_locked
 error vault_not_locked
+error writes_running
 error wrong_password
 error zip_too_large
 map (*Server).adminUserAccess items
@@ -3828,6 +4048,8 @@ map (*Server).createLink link
 map (*Server).createLink url
 map (*Server).createOwnToken secret
 map (*Server).createOwnToken token
+map (*Server).filesCryptProblems next
+map (*Server).filesCryptProblems problems
 map (*Server).getAdminFileTypes refused30d
 map (*Server).getAdminFileTypes rules
 map (*Server).getHeldSync held
@@ -3893,6 +4115,7 @@ map (*Server).twoFactorStatus enabled
 map (*Server).twoFactorStatus enabledAt
 map (*Server).twoFactorStatus recoveryCodesLeft
 map (*Server).writeDownloadStarted upload
+map (*Server).writeEncryption encryption
 map (*Server).writeImportError error
 map (*Server).writeLinks cursor
 map (*Server).writeLinks links
@@ -3940,6 +4163,7 @@ route GET /api/v1/admin/quotas
 route GET /api/v1/admin/settings
 route GET /api/v1/admin/spaces
 route GET /api/v1/admin/storage
+route GET /api/v1/admin/storage/encryption/problems
 route GET /api/v1/admin/storage/move
 route GET /api/v1/admin/storage/move/problems
 route GET /api/v1/admin/tokens
@@ -4026,6 +4250,14 @@ route POST /api/v1/admin/groups
 route POST /api/v1/admin/links/{id}/disable
 route POST /api/v1/admin/spaces
 route POST /api/v1/admin/spaces/{id}/restore
+route POST /api/v1/admin/storage/encryption/approve
+route POST /api/v1/admin/storage/encryption/check
+route POST /api/v1/admin/storage/encryption/disable
+route POST /api/v1/admin/storage/encryption/key
+route POST /api/v1/admin/storage/encryption/pause
+route POST /api/v1/admin/storage/encryption/resume
+route POST /api/v1/admin/storage/encryption/retry
+route POST /api/v1/admin/storage/encryption/start
 route POST /api/v1/admin/storage/mounts
 route POST /api/v1/admin/storage/mounts/{id}/rescan
 route POST /api/v1/admin/storage/move

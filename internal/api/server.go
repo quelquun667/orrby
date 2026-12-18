@@ -114,6 +114,9 @@ type Options struct {
 	// HeavySlots limits the heavy jobs running at once, shared with the
 	// addons (internal/scheduler, ORRBY_HEAVY_JOBS). nil: no limit (tests).
 	HeavySlots HeavySlots
+	// StorageFactory builds every storage of the server (nil: one that
+	// never encrypts, for the tests).
+	StorageFactory *storage.Factory
 	// Addons is the addon registry: the routes under /api/v1/addons/{id}/
 	// and the added addons of GET /auth/me (nil: none is added).
 	Addons AddonRoutes
@@ -338,6 +341,8 @@ type Server struct {
 	checker checkup.Checker
 	// newS3 builds the S3 storage (storage.NewS3); tests serve a local one.
 	newS3 func(storage.S3Config) (storage.Storage, error)
+	// factory builds every storage (Options.StorageFactory).
+	factory *storage.Factory
 	// lookupIP resolves an S3 endpoint's host (endpointAllowed).
 	lookupIP func(ctx context.Context, host string) ([]netip.Addr, error)
 	// hostCookiesSince is the first start of the version that names the
@@ -354,6 +359,8 @@ type Server struct {
 	// mover is the engine of the storage move (storage_move.go); nil: the
 	// move's routes answer 503 and its loop only waits.
 	mover storageMover
+	// filesCrypt is the encryption of the files (1.12.0, files_crypt_host.go).
+	filesCrypt *filesCrypt
 	// moveThroughput measures the rate of an S3 target for the move's
 	// check (storage.ProbeThroughput); nil: no rate.
 	moveThroughput func(ctx context.Context, cfg storage.S3Config, size int64) (float64, error)
@@ -522,10 +529,14 @@ func NewServer(o Options) (*Server, error) {
 		printSetupCode:    o.PrintSetupCode,
 		now:               time.Now,
 		checker:           checkup.Checker{TestS3: storage.TestS3},
-		newS3:             func(c storage.S3Config) (storage.Storage, error) { return storage.NewS3(c) },
+		factory:           o.StorageFactory,
 		lookupIP:          lookupIP,
 		hostCookiesSince:  since,
 	}
+	if srv.factory == nil {
+		srv.factory = storage.NewFactory(storage.NewCrypt())
+	}
+	srv.newS3 = func(c storage.S3Config) (storage.Storage, error) { return srv.factory.S3(c) }
 	if srv.tasks == nil {
 		srv.tasks = tasks.New(tasks.Options{DB: o.DB, Logger: srv.logger, Limit: 1, Slots: o.HeavySlots})
 	}
@@ -541,6 +552,9 @@ func NewServer(o Options) (*Server, error) {
 	// with the core tasks (StorageMoveLoop); with no move ever opened it only
 	// reads the open move once a minute, so the server works as 1.9.0 did.
 	srv.mover = newEngineMover(srv)
+	// The engine of the encryption of the files (files_crypt_host.go): its
+	// loop runs with the core tasks (FilesCryptLoop), Boot first.
+	srv.filesCrypt = newFilesCrypt(srv)
 	// The rate of an S3 target, for the check's estimate: a 16 MiB put,
 	// deleted at once. Without it, no estimate for an S3 target.
 	srv.moveThroughput = storage.ProbeThroughput
@@ -706,6 +720,8 @@ func (s *Server) routes(r chi.Router) {
 		r.Post("/storage/vault/reset", s.adminVaultReset)
 		// 1.10.0: the move of the storage (storage_move_routes.go).
 		s.storageMoveRoutes(r)
+		// 1.12.0: the encryption of the files (files_crypt.go).
+		s.filesCryptRoutes(r)
 		s.mountRoutes(r)
 		r.Get("/addons", s.listAddons)
 		r.Get("/addons/{id}/impact", s.addonImpact)
@@ -822,6 +838,10 @@ func (s *Server) internalError(w http.ResponseWriter, r *http.Request, err error
 	if cause := inflight.Cause(r.Context()); cause != nil {
 		ae := endedError(cause)
 		writeError(w, ae.status, ae.code, ae.message)
+		return
+	}
+	// An encrypted object that cannot be read (1.12.0, blobs.go).
+	if s.writeFileCryptError(w, r, err) {
 		return
 	}
 	if errors.Is(err, storage.ErrUnavailable) {

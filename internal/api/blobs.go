@@ -15,10 +15,14 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"net/http"
 	"slices"
 	"time"
 
+	"github.com/go-chi/chi/v5/middleware"
+
 	"github.com/quelquun667/orrby/internal/db/store"
+	"github.com/quelquun667/orrby/internal/filecrypt"
 	"github.com/quelquun667/orrby/internal/storage"
 )
 
@@ -232,4 +236,51 @@ func (s *Server) drainBlobDeletes(ctx context.Context) {
 			return
 		}
 	}
+}
+
+// fileCryptError is the answer to an error of an encrypted object (1.12.0,
+// contract "Codes d'erreur des fichiers"), nil for any other error: an
+// object that does not authenticate is never served (R5).
+func fileCryptError(err error) *apiError {
+	switch {
+	case errors.Is(err, filecrypt.ErrKeyLocked):
+		return errCryptKeyLocked
+	case errors.Is(err, filecrypt.ErrUnknownKey):
+		return &apiError{status: http.StatusInternalServerError, code: "files_key_unknown",
+			message: "This file was encrypted with a key this server does not have."}
+	case errors.Is(err, filecrypt.ErrDamaged), errors.Is(err, filecrypt.ErrNotOurs):
+		return &apiError{status: http.StatusInternalServerError, code: "file_damaged",
+			message: "This file is damaged in the storage: it cannot be read."}
+	case errors.Is(err, storage.ErrObjectChanged):
+		return &apiError{status: http.StatusServiceUnavailable, code: "storage_unavailable",
+			message: "The file changed while it was read. Try again.", retryAfter: "1"}
+	}
+	return nil
+}
+
+// writeFileCryptError answers err when fileCryptError knows it, with a Warn
+// line that names the request, never a file's name (R2): the error names
+// the object's key only.
+func (s *Server) writeFileCryptError(w http.ResponseWriter, r *http.Request, err error) bool {
+	ae := fileCryptError(err)
+	if ae == nil {
+		return false
+	}
+	attrs := []any{
+		slog.String("request_id", middleware.GetReqID(r.Context())),
+		slog.String("path", redactPath(r.URL.Path)),
+		slog.String("code", ae.code),
+		slog.String("error", err.Error()),
+	}
+	// The object's name at the provider, to find it in the bucket.
+	var oe *storage.ObjectError
+	if errors.As(err, &oe) {
+		attrs = append(attrs, slog.String("object", oe.Name))
+	}
+	s.logger.WarnContext(r.Context(), "encrypted object refused", attrs...)
+	if ae.retryAfter != "" {
+		w.Header().Set("Retry-After", ae.retryAfter)
+	}
+	writeError(w, ae.status, ae.code, ae.message)
+	return true
 }

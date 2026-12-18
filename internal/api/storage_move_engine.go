@@ -12,17 +12,21 @@ import (
 	"net/http"
 
 	"github.com/quelquun667/orrby/internal/db/store"
+	"github.com/quelquun667/orrby/internal/filecrypt"
 	"github.com/quelquun667/orrby/internal/storage"
 	"github.com/quelquun667/orrby/internal/storagemove"
 )
 
 // engineMover is storageMover over the real engine.
-type engineMover struct{ e *storagemove.Engine }
+type engineMover struct {
+	e *storagemove.Engine
+	s *Server
+}
 
 // newEngineMover builds the engine on s; its loop starts with the server's
 // core tasks (StorageMoveLoop) and stops with them.
 func newEngineMover(s *Server) engineMover {
-	return engineMover{e: storagemove.New(moveHost{s: s})}
+	return engineMover{e: storagemove.New(moveHost{s: s}), s: s}
 }
 
 // The engine finds storageMu through its own interface: without it, the
@@ -39,6 +43,9 @@ func (m engineMover) Start(ctx context.Context, by int64, t storagemove.Target, 
 		keys = &storagemove.S3Keys{AccessKey: cfg.AccessKey, SecretKey: cfg.SecretKey, Region: cfg.Region, PathStyle: cfg.PathStyle}
 	}
 	row, err := m.e.Start(ctx, by, t, keys)
+	if err == nil {
+		m.s.noteOldEncrypted(ctx, row)
+	}
 	return row, moveEngineError(err)
 }
 
@@ -68,6 +75,12 @@ func (m engineMover) Approve(ctx context.Context, by, seen int64) (store.Storage
 }
 
 func (m engineMover) EraseOld(ctx context.Context, by int64) (store.StorageMove, error) {
+	// Not during a pass of the encryption of the files, paused included
+	// (A-M4): the erase lists the current storage too.
+	st := filecrypt.Status{State: m.s.factory.Crypt().State()}
+	if _, err := filecrypt.Next(st, filecrypt.Event{Kind: filecrypt.EvEraseOld}); err != nil {
+		return store.StorageMove{}, filesCryptError(err)
+	}
 	row, err := m.e.EraseOld(ctx, by)
 	return row, moveEngineError(err)
 }

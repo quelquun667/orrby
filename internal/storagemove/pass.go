@@ -231,12 +231,15 @@ func (e *Engine) target(ctx context.Context, m store.StorageMove) (storage.Stora
 		return nil, err
 	}
 	if loc.Kind != storage.KindS3 {
-		return storage.NewLocal(e.localRoot())
+		return e.h.Factory().Local(e.localRoot())
 	}
-	return e.buildS3(ctx, loc, storage.SecretS3TargetAccessKey, storage.SecretS3TargetSecretKey)
+	return e.buildS3(ctx, loc, storage.SecretS3TargetAccessKey, storage.SecretS3TargetSecretKey, e.h.Factory().S3)
 }
 
-func (e *Engine) buildS3(ctx context.Context, loc Location, accessName, secretName string) (*storage.S3, error) {
+// buildS3 builds the S3 of loc with the keys accessName and secretName, by
+// build: Factory().S3 for the target, Factory().S3Plain for the old storage.
+func (e *Engine) buildS3(ctx context.Context, loc Location, accessName, secretName string,
+	build func(storage.S3Config) (*storage.S3, error)) (*storage.S3, error) {
 	access, err := e.h.Vault().Get(ctx, accessName)
 	if err != nil {
 		return nil, errors.Join(errVault, err)
@@ -245,7 +248,7 @@ func (e *Engine) buildS3(ctx context.Context, loc Location, accessName, secretNa
 	if err != nil {
 		return nil, errors.Join(errVault, err)
 	}
-	return storage.NewS3(loc.s3Config(access, secret))
+	return build(loc.s3Config(access, secret))
 }
 
 // active runs the copy and the catch-up of an open move until it waits.

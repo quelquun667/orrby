@@ -1,7 +1,7 @@
 <script lang="ts">
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import InfoIcon from '@lucide/svelte/icons/info';
-	import type { OldStorage, StorageMove } from '#lib/api/types.ts';
+	import type { FilesCryptState, OldStorage, StorageMove } from '#lib/api/types.ts';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { formatBytes, formatExactDate } from '#lib/i18n/format.ts';
@@ -27,6 +27,7 @@
 	 */
 	let {
 		old,
+		encryption,
 		move = null,
 		busy = false,
 		onerase,
@@ -37,6 +38,8 @@
 		/** The last move: its state tells an erase is running, its reason why one stopped. */
 		move?: StorageMove | null;
 		busy?: boolean;
+		/** 1.12.0: the state of the encryption of the files; the old S3 bucket keeps them in the clear unless it is off. */
+		encryption?: FilesCryptState;
 		onerase: () => void | Promise<void>;
 		onforget: () => void | Promise<void>;
 		onremind: () => void | Promise<void>;
@@ -63,6 +66,11 @@
 			<InfoIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
 			{m.move_old_warning()}
 		</p>
+		{#if old.side.backend === 's3' && encryption !== undefined && encryption !== 'off'}
+			<p class="text-sm" data-testid="old-storage-plain">
+				{m.crypt_warn_old_storage({ bucket: old.side.s3?.bucket ?? '' })}
+			</p>
+		{/if}
 		{#if erasing}
 			<p role="status" data-testid="old-erase-progress">
 				{eraseProgressText(old.erasedObjects, old.objects, locale)}

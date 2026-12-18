@@ -175,6 +175,11 @@ const (
 	RefuseTargetUnreachable Refusal = "target_unreachable"
 	RefuseNoSpace           Refusal = "no_space"
 	RefuseTooLarge          Refusal = "object_too_large"
+	// 1.12.0: a pass of the encryption of the files is open (paused
+	// included), and the local disk as a target while the files are
+	// encrypted (contract, "Les exclusions").
+	RefuseFilesCryptRunning Refusal = "files_crypt_running"
+	RefuseFilesEncrypted    Refusal = "files_encrypted"
 
 	// The erase of the old storage (EraseOldVerdict, and the engine's checks
 	// before the first Delete: the listing of the old storage, its test Stat). RefuseUnavailable and
@@ -276,6 +281,9 @@ type Facts struct {
 	NeedBytes       int64 // NeedSpace's answer (local target)
 	LargestObject   int64 // the largest size the inventory knows
 	TargetMaxObject int64 // storage.S3MaxObjectSize for S3, 0 (none) for local
+	// FilesCrypt is the state of the encryption of the files (off,
+	// encrypting, on, decrypting; "" counts as off).
+	FilesCrypt string
 }
 
 // CanStart says whether a move may start: the first refusal of the table
@@ -293,6 +301,10 @@ func CanStart(f Facts) Refusal {
 		return RefuseOldKept
 	case f.BackupRunning:
 		return RefuseBackupRunning
+	case f.FilesCrypt == "encrypting" || f.FilesCrypt == "decrypting":
+		return RefuseFilesCryptRunning
+	case f.FilesCrypt == "on" && f.Target.Kind == "local":
+		return RefuseFilesEncrypted
 	case !f.SourceReady:
 		return RefuseUnavailable
 	case !f.VaultOpen:

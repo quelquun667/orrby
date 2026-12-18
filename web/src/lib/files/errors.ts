@@ -29,6 +29,9 @@ export function fileErrorMessage(error: unknown): string {
 	if (error.code === 'mount_trash_taken') return m.err_mount_trash_taken();
 	if (error.code === 'file_changed') return m.err_file_changed();
 	if (error.code === 'zip_too_large') return m.err_zip_too_large();
+	if (error.code === 'file_damaged') return m.err_file_damaged();
+	if (error.code === 'files_key_unknown') return m.err_files_key_unknown();
+	if (error.code === 'files_key_locked') return m.err_files_key_locked();
 	if (error.status === 501 || error.code === 'not_implemented') return m.err_unsupported();
 	if (error.status === 422) {
 		if (error.fields?.name) return nameMessage(error.fields.name);
@@ -55,7 +58,7 @@ export function restoreErrorMessage(error: unknown, isDir: boolean): string {
 
 /** What a folder or the trash that failed to load shows: a missing one gets its own words. */
 export type LoadFailure =
-	'not_found' | 'forbidden' | 'storage_unavailable' | 'space_offline' | 'other';
+	'not_found' | 'forbidden' | 'storage_unavailable' | 'space_offline' | 'key_locked' | 'other';
 
 export function loadFailure(error: unknown): LoadFailure {
 	if (error instanceof ApiError) {
@@ -63,6 +66,7 @@ export function loadFailure(error: unknown): LoadFailure {
 		if (error.status === 403) return 'forbidden';
 		if (error.code === 'storage_unavailable') return 'storage_unavailable';
 		if (error.code === 'space_offline') return 'space_offline';
+		if (error.code === 'files_key_locked') return 'key_locked';
 	}
 	return 'other';
 }

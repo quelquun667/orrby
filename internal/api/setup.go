@@ -15,6 +15,7 @@ import (
 	"github.com/quelquun667/orrby/internal/audit"
 	"github.com/quelquun667/orrby/internal/auth"
 	"github.com/quelquun667/orrby/internal/db/store"
+	"github.com/quelquun667/orrby/internal/filecrypt"
 	"github.com/quelquun667/orrby/internal/secrets"
 	"github.com/quelquun667/orrby/internal/setup"
 	"github.com/quelquun667/orrby/internal/storage"
@@ -41,6 +42,9 @@ type setupRequest struct {
 		Mode    string   `json:"mode"`
 		Backend string   `json:"backend"`
 		S3      *s3Input `json:"s3"`
+		// Encrypt (1.12.0, S3 only): make the files key now; nothing is
+		// encrypted before the recovery key is downloaded (R7, A-M3).
+		Encrypt bool `json:"encrypt,omitempty"`
 		Mounts  []struct {
 			Path     string `json:"path"`
 			ReadOnly bool   `json:"readOnly"`
@@ -73,6 +77,9 @@ func validateSetup(req setupRequest, mountsDir, dataDir string) (map[string]stri
 	}
 	switch req.Storage.Backend {
 	case storage.KindLocal:
+		if req.Storage.Encrypt {
+			fields["storage.encrypt"] = auth.FieldInvalid
+		}
 	case storage.KindS3:
 		// The endpoint's addresses are checked by the handler (s3Config),
 		// which can resolve it.
@@ -393,6 +400,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	var admin store.User
 	var device deviceToken
 	var mounted []int64
+	var filesKey *filecrypt.Keyring
 	err = s.withSQLTx(r.Context(), func(tx *sql.Tx, q *store.Queries) error {
 		done, err := isSetupDone(r.Context(), q)
 		if err != nil {
@@ -463,6 +471,13 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 			if err := s.putSecretTx(r.Context(), tx, storage.SecretS3SecretKey, s3cfg.SecretKey); err != nil {
 				return setupSecretError(err)
 			}
+			// The files key, in the same transaction; the state stays off
+			// until the summary's button starts the pass (A-M3).
+			if req.Storage.Encrypt {
+				if filesKey, err = s.makeSetupFilesKey(r.Context(), tx, q); err != nil {
+					return setupSecretError(err)
+				}
+			}
 		}
 		return nil
 	})
@@ -471,6 +486,9 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.clearSetupCode()
+	if filesKey != nil {
+		s.factory.Crypt().SetRing(filesKey)
+	}
 	// The objects a restore that failed or was left wrote to the local
 	// storage are of no use to this new server (restore_ledger.go).
 	s.settleRestoreLedger(r.Context(), nil)
