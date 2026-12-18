@@ -174,6 +174,17 @@ describe('refusals and errors', () => {
 		);
 		expect(errorText(new Error('boom'))).toMatch(/Something went wrong/);
 	});
+
+	it('says in words that the encryption of the files is running (409 files_crypt_running)', () => {
+		const error = new ApiError(
+			409,
+			'files_crypt_running',
+			'The encryption of the files cannot do this now: files_crypt_running.'
+		);
+		const text = errorText(error);
+		expect(text).toMatch(/being encrypted or decrypted/);
+		expect(text).not.toMatch(/files_crypt_running/);
+	});
 });
 
 describe('banner text', () => {

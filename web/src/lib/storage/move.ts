@@ -362,6 +362,9 @@ export function errorText(error: unknown, current?: Pick<AdminStorage, 'state'> 
 			return m.move_err_problems_changed();
 		case 'vault_locked':
 			return m.move_err_vault();
+		case 'files_crypt_running':
+			// Erasing the old storage during a pass of the encryption of the files (409).
+			return m.move_refusal_files_crypt_running();
 		case 'storage_unavailable':
 			return m.move_old_refusal_storage_unavailable();
 		case 'old_unreachable':
