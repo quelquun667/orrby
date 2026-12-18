@@ -5404,7 +5404,11 @@
 	"crypt_versions_removed": "{count} old versions in the clear removed",
 	"crypt_versions_kept": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural", "local countText = count: number"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
 			"selectors": ["countPlural"],
 			"match": {
 				"countPlural=one": "{countText} old version in the clear kept at the provider",

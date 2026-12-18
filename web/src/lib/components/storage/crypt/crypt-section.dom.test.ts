@@ -123,10 +123,7 @@ describe('what the section shows', () => {
 describe('the old versions in the clear kept at the provider', () => {
 	const kept = () => testid('crypt-versions-kept')?.textContent;
 
-	it.each([
-		['on', 'the section'],
-		['encrypting', 'the progress']
-	] as const)('shows nothing for 0 on %s', async (state) => {
+	it.each(['on', 'encrypting'] as const)('shows nothing for 0 on %s', async (state) => {
 		await show(state === 'on' ? enc({ state, keyId: 'k' }) : pass({ versionsKept: 0 }));
 		expect(kept()).toBeUndefined();
 		expect(text()).not.toContain(m.crypt_versions_kept({ count: 1 }));
