@@ -205,6 +205,8 @@ func (e *Engine) step(ctx context.Context) time.Duration {
 			return 0
 		}
 		e.audit(ctx, audit.StorageFilesCryptResumed, map[string]any{"direction": direction(st), "by": "boot"})
+		e.log().Info("files encryption: the pass resumed", "direction", direction(st), "by", "boot",
+			"objects", row.ObjectsDone, "objectsTotal", row.ObjectsTotal, "keyId", row.KeyID)
 		e.stop.Store(false)
 		e.clean.Store(true)
 		return e.step(ctx)
@@ -443,6 +445,8 @@ func (e *Engine) StartWith(ctx context.Context, to filecrypt.State, acceptPlain 
 		line["versioning"], line["warnings"] = string(v), facts.Warnings
 	}
 	e.audit(ctx, started, line)
+	e.log().Info("files encryption: the pass started", "direction", direction(to), "objects", tot.Objects,
+		"bytes", tot.Bytes, "keyId", row.KeyID)
 	if final != to {
 		e.finished(ctx, to, store.FilesCrypt{KeyID: row.KeyID}, 0)
 		return nil
@@ -481,6 +485,8 @@ func (e *Engine) Pause(ctx context.Context) error {
 	e.stop.Store(true)
 	e.cancelRound()
 	e.audit(ctx, audit.StorageFilesCryptPaused, map[string]any{"direction": direction(filecrypt.State(row.State)), "reason": string(filecrypt.PauseAdmin)})
+	e.log().Info("files encryption: the pass paused", "direction", direction(filecrypt.State(row.State)), "reason", string(filecrypt.PauseAdmin),
+		"objects", row.ObjectsDone, "objectsTotal", row.ObjectsTotal)
 	_ = e.waitObjects(ctx)
 	return nil
 }
@@ -510,6 +516,8 @@ func (e *Engine) Resume(ctx context.Context) error {
 		return errors.Join(err, ErrStateChanged)
 	}
 	e.audit(ctx, audit.StorageFilesCryptResumed, map[string]any{"direction": direction(filecrypt.State(row.State)), "by": "admin"})
+	e.log().Info("files encryption: the pass resumed", "direction", direction(filecrypt.State(row.State)), "by", "admin",
+		"objects", row.ObjectsDone, "objectsTotal", row.ObjectsTotal)
 	e.restartPass()
 	return nil
 }
@@ -554,6 +562,8 @@ func (e *Engine) Retry(ctx context.Context) error {
 		return err
 	}
 	e.audit(ctx, audit.StorageFilesCryptResumed, map[string]any{"direction": direction(filecrypt.State(row.State)), "by": "admin"})
+	e.log().Info("files encryption: the pass resumed", "direction", direction(filecrypt.State(row.State)), "by", "admin",
+		"objects", row.ObjectsDone, "objectsTotal", row.ObjectsTotal)
 	e.restartPass()
 	return nil
 }
@@ -657,6 +667,13 @@ func (e *Engine) Boot(ctx context.Context) {
 	st := filecrypt.State(row.State)
 	if st == filecrypt.StateOff {
 		e.dropLeftKeys(ctx, row)
+	}
+	if inPass(st) {
+		// A pass was open when the server stopped: it goes on from the
+		// objects it noted, after the cleanup.
+		e.log().Info("files encryption: a pass is open at the start", "direction", direction(st), "paused", row.Paused != 0,
+			"reason", row.PauseReason, "objects", row.ObjectsDone, "objectsTotal", row.ObjectsTotal,
+			"promotionsOpen", len(lines), "keyId", row.KeyID)
 	}
 	if inPass(st) || len(lines) > 0 {
 		e.clean.Store(true)

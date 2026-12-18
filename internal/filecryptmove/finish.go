@@ -71,6 +71,7 @@ func (e *Engine) cleanup(ctx context.Context, raw storage.RawObjects, row store.
 			return err
 		}
 		if n < clearLot && m < clearLot {
+			e.log().Info("files encryption: the temporaries of the pass were removed", "temporaries", len(temps), "versionsKept", kept)
 			return nil
 		}
 	}
@@ -329,6 +330,8 @@ func (e *Engine) lastTour(ctx context.Context, raw storage.RawObjects, row store
 // and, towards off, the files key removed from the vault.
 func (e *Engine) finished(ctx context.Context, from filecrypt.State, row store.FilesCrypt, problems int64) {
 	details := map[string]any{"objects": row.ObjectsDone, "bytes": row.BytesDone, "problems": problems, "seconds": seconds(row, e.now())}
+	e.log().Info("files encryption: the pass ended", "direction", direction(from), "objects", row.ObjectsDone, "bytes", row.BytesDone,
+		"problems", problems, "seconds", details["seconds"], "keyId", row.KeyID)
 	if from == filecrypt.StateDecrypting {
 		if row.KeyID != "" {
 			if err := e.h.Vault().Delete(ctx, "files.key."+row.KeyID); err != nil {
