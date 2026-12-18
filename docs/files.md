@@ -107,7 +107,7 @@ Without a move: `Storage move: no storage move`. Once the switch is done: `Stora
 
 ## Encryption
 
-Last checked: 2026-12-17, by reading the code of this version (`internal/filecrypt`, `internal/control/fileskey_cli.go`, `internal/storage`, the messages of the screens) and the AWS documentation for the two `aws s3api` commands; the commands below were not run on a real provider. The encryption itself was tried by the tests and on MinIO in Docker (see "Not tried" at the end of this section).
+Last checked: 2026-12-18, by reading the code of this version (`internal/filecrypt`, `internal/control/fileskey_cli.go`, `internal/storage`, the messages of the screens), and the lost `secret.key` case on a MinIO bucket in a trial of the built binary and the AWS documentation for the two `aws s3api` commands; the commands below were not run on a real provider. The encryption itself was tried by the tests and on MinIO in Docker (see "Not tried" at the end of this section).
 
 Since 1.12.0, when the files are in an S3 bucket, an administrator can have Orrby encrypt each one before it is sent. **Administration** > **Storage** > **Encryption of the files** turns it on and off; the setup wizard offers it on the S3 step ("Encrypt the files in the bucket"). It is for an S3 bucket only: on the local disk the page says "Encryption is only for an S3 bucket", and a restore to the local disk turns it off ([Back up and restore](backup-restore.md#restore-to-the-local-disk-instead)).
 
@@ -160,7 +160,7 @@ orrby files-key decrypt --key orrby-files-key.txt --in object-from-the-bucket --
 
 `--in` and `--out` take `-` for the standard input and output. The output is written to `report.pdf.part` and renamed only once the whole object has been read and authenticated: on a damaged object, or another key, nothing is left under the name `report.pdf` ("This object was not encrypted with this key, or it is damaged. Nothing was written.") and the command exits 1. With `--out -` a failure at the end leaves what was already written, and the message says so. An existing `--out` file is refused. The objects are named by an identifier at the provider, not by the name of the file: the database says which is which.
 
-If `secret.key` is lost, the recovery key brings everything back: see [If secret.key is lost](backup-restore.md#if-secretkey-is-lost). Until then the encrypted files answer `503 files_key_locked`.
+If `secret.key` is lost, the recovery key brings everything back: see [If secret.key is lost](backup-restore.md#if-secretkey-is-lost). The keys of the bucket are in the same vault as the files key, so with `secret.key` missing Orrby cannot even open the bucket: every read and every upload answers `503 storage_unavailable`, and **Administration** > **Storage** says "Blocked: vault locked". `503 files_key_locked` only appears when the bucket opens but the files key cannot be read from the vault (the requests of the encryption page that read the key, and `orrby files-key export`, do not need the bucket: they answer it as soon as `secret.key` is missing). Either way the fix is the same: put `secret.key` back and restart, or reset the vault with the recovery key, then enter the S3 keys again in **Administration** > **Storage**.
 
 ### The pass over the existing files
 

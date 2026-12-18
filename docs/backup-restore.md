@@ -589,9 +589,9 @@ While the secret store is locked (`secret.key` missing or of another installatio
 
 ## If secret.key is lost
 
-Last checked: 2026-11-15, with a database that held one stored secret.
+Last checked: 2026-12-18 for the paragraph on encrypted files (a MinIO bucket, `secret.key` removed: `503 storage_unavailable` on every read and upload); 2026-11-15 for the rest, with a database that held one stored secret.
 
-Without the key file, Orrby still starts and the files stay reachable, but the stored secrets are locked. The log says so:
+Without the key file, Orrby still starts and the files on the local disk stay reachable (the files in an S3 bucket do not: their keys are stored secrets), but the stored secrets are locked. The log says so:
 
 ```
 "level":"ERROR","msg":"secret.key is missing but orrby.db holds 1 secret: restore it from your backup, then restart Orrby"
@@ -609,13 +609,13 @@ docker compose up -d
 
 The log then says `secret key matches 1 stored secret`. A key of another installation gives `secret.key does not match the stored secrets`: the same fix applies.
 
-**With the encryption of the files turned on** (added in 1.12.0 and read from the code, not run on a real bucket) ([Encryption](files.md#encryption)), the files key lives in the vault, so a lost `secret.key` without any copy also locks the files: they answer `503 files_key_locked` and Orrby pauses the pass if one is running. The recovery key you downloaded brings everything back. Reset the vault with it, giving the file as it was downloaded. With Docker, read it on the standard input (`--recovery-key -`), which needs `--yes` since the standard input is then taken by the key:
+**With the encryption of the files turned on** (added in 1.12.0 and read from the code, not run on a real bucket) ([Encryption](files.md#encryption)), the files key lives in the vault, so a lost `secret.key` without any copy also locks the files. The S3 keys are in the same vault, so Orrby cannot open the bucket at all: every read and every upload answers `503 storage_unavailable` (not `files_key_locked`, which only appears when the bucket opens and the files key does not), **Administration** > **Storage** says "Blocked: vault locked", and a running pass is held. The recovery key you downloaded brings everything back. Reset the vault with it, giving the file as it was downloaded. With Docker, read it on the standard input (`--recovery-key -`), which needs `--yes` since the standard input is then taken by the key:
 
 ```sh
 docker exec -i orrby orrby secrets reset --yes --recovery-key - < orrby-files-key-2026-12-17.txt
 ```
 
-Without Docker, `orrby secrets reset --recovery-key <file>` reads the file and asks to confirm. The reset takes a copy of the database first, as it always does, then stores the files key again from the recovery key: the encrypted files read again, and the other secrets (S3 keys, two-step codes) have to be entered again. A reset **without** the recovery key is refused (`files_encrypted`, "files are encrypted: give their recovery key, nothing was erased") and a recovery key that is not the one in use is refused too (`recovery_key_mismatch`), each time with nothing changed. Without `secret.key` and without the recovery key, the encrypted files cannot be read by anyone.
+Without Docker, `orrby secrets reset --recovery-key <file>` reads the file and asks to confirm. The reset takes a copy of the database first, as it always does, then stores the files key again from the recovery key: the encrypted files can be read again once the S3 keys, which the reset erased with the other secrets (two-step codes too), are entered again in **Administration** > **Storage**: until then the answer stays `503 storage_unavailable`. A reset **without** the recovery key is refused (`files_encrypted`, "files are encrypted: give their recovery key, nothing was erased") and a recovery key that is not the one in use is refused too (`recovery_key_mismatch`), each time with nothing changed. Without `secret.key` and without the recovery key, the encrypted files cannot be read by anyone.
 
 When a `secret.key.old-<date>` file sits next to the key, the log names it (`A previous key was set aside as secret.key.old-...`): Orrby sets the key it replaces aside under that name and never deletes it. If it is the right one, copy it back as `secret.key` and restart. Without any copy of the key, the secrets cannot be recovered and have to be entered again. This includes the keys behind the codes of two-step sign-in: an app's code cannot be typed in again, so each person turns two-step sign-in on again and scans a new QR code (they sign in with a recovery code meanwhile). While the vault is locked, turning it on answers that the vault is locked: reset the vault first (**Administration** > **Storage**), which lists what it erases, then turn it on again. See [Accounts](accounts.md#the-key-and-secretkey). When no secret is stored yet (no S3 storage, for example), a missing `secret.key` costs nothing: Orrby creates a new one at the next start, and logs these two lines, which need nothing from you:
 
