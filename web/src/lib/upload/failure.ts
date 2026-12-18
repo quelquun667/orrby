@@ -5,6 +5,8 @@ export type FailureKind =
 	| 'quota'
 	/** The server's disk (or a mounted space's) has no room left for it. */
 	| 'disk_full'
+	/** The files key is locked (the vault): an administrator reopens it, then Retry works. */
+	| 'key_locked'
 	/** A file type rule refuses this file here: trying again changes nothing. */
 	| 'file_type'
 	| 'name'
@@ -65,6 +67,7 @@ function kindOf(status: number, code: string | undefined, resumed: boolean): Fai
 	if (code === 'too_large') return 'too_large';
 	if (code === 'quota_exceeded') return 'quota';
 	if (code === 'disk_full') return 'disk_full';
+	if (code === 'files_key_locked') return 'key_locked';
 	if (code === 'file_type_blocked') return 'file_type';
 	if (code === 'not_implemented') return 'unsupported';
 	switch (status) {

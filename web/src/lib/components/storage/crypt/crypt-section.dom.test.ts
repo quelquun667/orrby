@@ -120,6 +120,33 @@ describe('what the section shows', () => {
 	});
 });
 
+describe('the old versions in the clear kept at the provider', () => {
+	const kept = () => testid('crypt-versions-kept')?.textContent;
+
+	it.each(['on', 'encrypting'] as const)('shows nothing for 0 on %s', async (state) => {
+		await show(state === 'on' ? enc({ state, keyId: 'k' }) : pass({ versionsKept: 0 }));
+		expect(kept()).toBeUndefined();
+		expect(text()).not.toContain(m.crypt_versions_kept({ count: 1 }));
+	});
+
+	it.each([1, 2])('says %i of them on a page that is on', async (count) => {
+		await show(enc({ state: 'on', keyId: 'k', versionsKept: count }));
+		expect(kept()).toBe(m.crypt_versions_kept({ count }));
+		expect(kept()).toContain(String(count));
+	});
+
+	it.each([1, 2])('says %i of them while a pass runs', async (count) => {
+		await show(pass({ versionsKept: count }));
+		expect(kept()).toBe(m.crypt_versions_kept({ count }));
+	});
+
+	it('says one and several in different words', () => {
+		expect(m.crypt_versions_kept({ count: 1 })).not.toBe(m.crypt_versions_kept({ count: 2 }));
+		expect(m.crypt_versions_kept({ count: 2 }, { locale: 'fr' })).toContain('versions');
+		expect(m.crypt_versions_kept({ count: 1 }, { locale: 'fr' })).toContain('version en clair');
+	});
+});
+
 describe('a pass, and a page opened on a pause', () => {
 	it('shows the progress of a pass that moves', async () => {
 		await show(pass());

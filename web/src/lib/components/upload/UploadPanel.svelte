@@ -81,6 +81,7 @@
 		upload_error_file_type,
 		upload_error_folder_gone,
 		upload_error_forbidden,
+		upload_error_key_locked,
 		upload_error_name,
 		upload_error_network,
 		upload_error_quota,
@@ -176,6 +177,7 @@
 	const errorText: Record<FailureKind, (input: { name: string }) => string> = {
 		quota: upload_error_quota,
 		disk_full: upload_error_disk_full,
+		key_locked: upload_error_key_locked,
 		file_type: upload_error_file_type,
 		name: upload_error_name,
 		folder_gone: upload_error_folder_gone,

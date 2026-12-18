@@ -2499,6 +2499,7 @@
 	"upload_error_network": "{name} n’a pas été envoyé : la connexion a été perdue. Utilisez Réessayer pour recommencer.",
 	"upload_error_quota": "{name} n’a pas été envoyé : l’espace est plein.",
 	"upload_error_disk_full": "{name} n’a pas été envoyé : il n’y a plus assez de place sur le disque du serveur.",
+	"upload_error_key_locked": "{name} n’a pas été envoyé : la clé des fichiers est verrouillée. Un administrateur doit rouvrir le coffre (Administration > Stockage), puis utilisez Réessayer.",
 	"upload_error_session": "{name} n’a pas été envoyé : votre session est terminée. Reconnectez-vous, puis utilisez Réessayer.",
 	"upload_error_too_large": "{name} n’a pas été envoyé : le fichier dépasse 5 To, la limite du stockage S3.",
 	"upload_error_unknown": "{name} n’a pas été envoyé : une erreur est survenue. Utilisez Réessayer pour recommencer.",
@@ -5444,7 +5445,7 @@
 	"crypt_enable_title": "Chiffrer les fichiers ?",
 	"crypt_enable_step1": "Téléchargez d’abord la clé de secours, et rangez-la ailleurs que sur ce serveur.",
 	"crypt_enable_files": "{count} fichiers ({size}) déjà dans le compartiment seront chiffrés en arrière-plan. Orrby reste utilisable pendant ce temps.",
-	"crypt_warn_versions_kept": "Le compartiment garde les anciennes versions, et la clé ne peut pas les effacer : les versions en clair restent chez l’hébergeur.",
+	"crypt_warn_versions_kept": "Le compartiment garde les anciennes versions, et la clé ne peut pas les effacer : les versions en clair restent chez l’hébergeur, avec une copie chiffrée de chaque fichier, faite pendant le chiffrement.",
 	"crypt_warn_versions_history": "Le compartiment garde les anciennes versions : celles écrites avant le chiffrement, fichiers effacés compris, restent en clair tant que vous ne les effacez pas chez l’hébergeur.",
 	"crypt_warn_versions_unknown": "Orrby n’a pas pu savoir si le compartiment garde les anciennes versions.",
 	"crypt_warn_object_lock": "Le compartiment verrouille ses objets (ou Orrby n’a pas pu le savoir) : les versions en clair verrouillées restent jusqu’à la fin de leur rétention.",
@@ -5479,6 +5480,20 @@
 	"crypt_problem_read_failed": "illisible",
 	"crypt_problem_foreign_header": "semble déjà chiffré, mais son contenu diffère",
 	"crypt_versions_removed": "{count} anciennes versions en clair effacées",
+	"crypt_versions_kept": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural",
+				"local countText = count: number"
+			],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{countText} ancienne version en clair gardée chez l’hébergeur",
+				"countPlural=other": "{countText} anciennes versions en clair gardées chez l’hébergeur"
+			}
+		}
+	],
 	"crypt_pending": "Le chiffrement a été préparé mais pas encore commencé.",
 	"crypt_finish_enable": "Finir l’activation",
 	"crypt_enable_again": "Chiffrer à nouveau",

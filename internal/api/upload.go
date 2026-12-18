@@ -42,6 +42,7 @@ import (
 
 	"github.com/quelquun667/orrby/internal/access"
 	"github.com/quelquun667/orrby/internal/db/store"
+	"github.com/quelquun667/orrby/internal/filecrypt"
 	"github.com/quelquun667/orrby/internal/files"
 	"github.com/quelquun667/orrby/internal/inflight"
 	"github.com/quelquun667/orrby/internal/quota"
@@ -898,6 +899,11 @@ func tusError(e *apiError) tusd.Error {
 var errStorageUnavailable = &apiError{status: http.StatusServiceUnavailable, code: "storage_unavailable",
 	message: "The storage is unavailable. Try again later."}
 
+// errUploadKeyLocked answers an upload while the files key is locked. Like
+// errStorageUnavailable it is only sent, never returned by a finish.
+var errUploadKeyLocked = &apiError{status: errCryptKeyLocked.status, code: errCryptKeyLocked.code,
+	message: errCryptKeyLocked.message}
+
 var errUploadInternal = &apiError{status: http.StatusInternalServerError, code: "internal", message: "Something went wrong on the server."}
 
 // hookError turns an error from a hook into what tusd answers: an apiError
@@ -917,6 +923,16 @@ func (s *Server) hookError(ctx context.Context, err error) error {
 		// Like the HEAD: the client waits as told, with no limit on the
 		// count of tries, instead of giving up after its few retries.
 		e := tusError(errStorageUnavailable)
+		e.HTTPResponse.Header["Retry-After"] = storageRetryAfter
+		return e
+	}
+	// The files key cannot be loaded (the vault is locked): as passing as a
+	// storage that does not answer. The upload is kept (a finish that fails
+	// this way is not final), and the client's next request finishes it once
+	// the key is back.
+	if errors.Is(err, filecrypt.ErrKeyLocked) {
+		s.logger.WarnContext(ctx, "upload: the files key is locked", "error", err.Error())
+		e := tusError(errUploadKeyLocked)
 		e.HTTPResponse.Header["Retry-After"] = storageRetryAfter
 		return e
 	}
@@ -1761,6 +1777,12 @@ func (s *Server) finishLeftover(w http.ResponseWriter, r *http.Request, sess *se
 		s.logger.WarnContext(ctx, "upload: storage unavailable, the upload is kept", "upload", id, "error", err.Error())
 		w.Header().Set("Retry-After", storageRetryAfter)
 		writeError(w, errStorageUnavailable.status, errStorageUnavailable.code, errStorageUnavailable.message)
+		return
+	}
+	if errors.Is(err, filecrypt.ErrKeyLocked) {
+		s.logger.WarnContext(ctx, "upload: the files key is locked, the upload is kept", "upload", id, "error", err.Error())
+		w.Header().Set("Retry-After", storageRetryAfter)
+		writeError(w, errUploadKeyLocked.status, errUploadKeyLocked.code, errUploadKeyLocked.message)
 		return
 	}
 	if err != nil {
