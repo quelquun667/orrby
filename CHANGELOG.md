@@ -10,11 +10,13 @@ published.
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-18
+
 Encryption of the files in an S3 bucket. The schema goes from 43 to 44 (a migration that only adds, and Orrby copies the database first).
 
 ### Added
 
-- Encryption of the files in an S3 bucket, with a recovery key: each file is encrypted before it is sent, so the provider can no longer read them. The provider still sees how many files there are, the size of each, and when they are written and read. The files already in the bucket are encrypted in the background, and Orrby stays usable meanwhile. It is off after the update: an administrator turns it on in **Administration** > **Storage**, or at the setup. [Encryption](docs/files.md#encryption).
+- Encryption of the files in an S3 bucket, with a recovery key: each file is encrypted before it is sent, so the provider can no longer read them; it still sees how many files there are, the size of each, and when they are written and read. The files already in the bucket are encrypted in the background, and Orrby stays usable meanwhile. Off after the update: an administrator turns it on in **Administration** > **Storage**, or at the setup. [Encryption](docs/files.md#encryption).
 - `orrby files-key export`, `import` and `decrypt`: write the recovery key, give it back to a server, and read one encrypted object without Orrby. `orrby secrets reset --recovery-key <file>` resets the vault of a server whose files are encrypted.
 
 ### Changed
@@ -1093,7 +1095,8 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.11.1...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.12.0...HEAD
+[1.12.0]: https://github.com/quelquun667/orrby/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/quelquun667/orrby/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/quelquun667/orrby/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/quelquun667/orrby/compare/v1.9.0...v1.10.0
