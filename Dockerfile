@@ -38,7 +38,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 #   alpine-release
 # lib/apk/db is kept: it lists these packages with their licenses, so a
 # scanner (trivy, syft) still reads the image's packages.
-FROM --platform=$BUILDPLATFORM alpine:3.24 AS rootfs
+FROM --platform=$BUILDPLATFORM alpine:3.25 AS rootfs
 ARG TARGETARCH
 ARG ALPINE_MIRROR=https://dl-cdn.alpinelinux.org/alpine/v3.24
 RUN set -eu; \
