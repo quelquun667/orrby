@@ -81,6 +81,55 @@ func (r *Registry) historyReader(hc historyCore) (*history.Reader, error) {
 	return rd, nil
 }
 
+var _ api.AddonVaultReset = (*Registry)(nil)
+
+// VaultReset is api.AddonVaultReset, called once the secrets store was reset
+// (`orrby secrets reset`, Administration > Storage). It takes r.applying,
+// then r.mu, in the order Apply takes them; the history addon's Start and
+// Apply never wait on the core's storage lock the reset holds. A reset of an
+// open store keeps its key, so a Reader already built stays right; a locked
+// store had none built (historyReader builds it on the next call, with the
+// new key: the version ids derive from secret.key, so a link to a version
+// made before the reset no longer opens, while the version stays). The
+// history addon, put in error at boot because the store was locked (Enable
+// answers the Reader's error),
+// starts again with the stored settings, as adding it again would: no
+// restart of Orrby is needed (#142). Another addon in error, or one whose
+// migration failed, stays as it is.
+func (r *Registry) VaultReset(ctx context.Context) {
+	r.applying.Lock()
+	defer r.applying.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e := r.byID[historyAddonID]
+	if r.core == nil || r.closed || e == nil {
+		return
+	}
+	cur := e.cur.Load()
+	if cur == nil || cur.state != api.AddonInError || cur.migrationFailed || !r.settled(e) {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	state, _, err := storedRow(ctx, r.db, e.id)
+	if err != nil || state != "added" {
+		if err != nil {
+			r.logger.Warn("vault reset: the version history stays in error", "addon", e.id, "error", err.Error())
+		}
+		return
+	}
+	var settings string
+	if err := r.db.QueryRowContext(ctx, `SELECT settings FROM addons WHERE id = ?`, e.id).Scan(&settings); err != nil {
+		r.logger.Warn("vault reset: the version history stays in error", "addon", e.id, "error", err.Error())
+		return
+	}
+	r.logger.Info("vault reset: the version history starts again", "addon", e.id)
+	r.startLocked(ctx, e, settings, priorCopy{})
+}
+
+// historyAddonID is internal/addons/history.ID, which this package does not
+// import (the addons register through Options.Addons).
+const historyAddonID = "history"
+
 // coreHistory is addon.History over internal/history: the Keeper starts,
 // stops and erases, the Reader reads. The rights are judged there, from the
 // viewer each call names. Without a Reader (the secret store locked), the

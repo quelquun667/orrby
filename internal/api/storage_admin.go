@@ -1039,6 +1039,7 @@ func (s *Server) adminVaultReset(w http.ResponseWriter, r *http.Request) {
 			resetErr = errors.Join(resetErr, err)
 		}
 	}
+	s.addonsAfterVaultReset(ctx)
 	if resetErr != nil {
 		// The secrets may be gone all the same: the attempt is logged (#277).
 		failed := storageEvent("vault_reset")
