@@ -226,6 +226,9 @@ describe('encrypted files', () => {
 
 	it('says the files_encrypted refusal in words', async () => {
 		open({ backend: 's3', s3, encryption: encryption('encrypting') });
+		// While a pass runs the local disk stays offered: the server answers with the refusal.
+		expect(radios()[0].disabled).toBe(false);
+		expect(locked()).toBeNull();
 		vi.mocked(api.checkStorageMove).mockResolvedValue(check({ refusal: 'files_encrypted' }));
 		click(button(m.move_check()));
 		await settle();

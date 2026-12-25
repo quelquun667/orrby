@@ -494,7 +494,7 @@
 	"move_target_label": "Nouveau stockage",
 	"move_target_local": "Stockage local",
 	"move_target_s3": "S3",
-	"move_target_local_locked": "Désactivez d’abord le chiffrement des fichiers (section « Chiffrement des fichiers » de cette page) : sur le disque du serveur, ils seraient rangés en clair.",
+	"move_target_local_locked": "Désactivez d’abord le chiffrement des fichiers (section « Chiffrement des fichiers » de cette page) : sur le disque du serveur, ils seraient rangés en clair.",
 	"move_target_other_s3": "Un autre S3",
 	"move_check": "Tester la connexion",
 	"move_check_result": "Résultat du test",
