@@ -6,11 +6,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -184,4 +186,113 @@ func TestVaultResetBringsHistoryBackWithoutRestart(t *testing.T) {
 		}
 	}
 	_ = srv
+}
+
+// errVaultLocked is what the history's Enable answers while the secrets
+// store is locked (historyReader's error).
+var errVaultLocked = fmt.Errorf("addon host: version history: derive the key of the version ids: %w", secrets.ErrKeyUnavailable)
+
+// bootHistoryFake boots a registry whose history addon is a fake with
+// start, and returns its entry.
+func bootHistoryFake(t *testing.T, start func(context.Context, addon.Host) error) (*Registry, *fake, *entry) {
+	t.Helper()
+	database := testDB(t)
+	markAdded(t, database, historyAddonID)
+	f := &fake{id: historyAddonID, start: start}
+	reg, _ := newRegistry(t, database, f)
+	if err := reg.Boot(t.Context(), fakeCore{}); err != nil {
+		t.Fatal(err)
+	}
+	return reg, f, reg.byID[historyAddonID]
+}
+
+// A reset of the secrets store starts again the history put in error
+// because the store was locked, and that history only (#142).
+func TestVaultResetStartsOnlyAHistoryInErrorForTheLockedStore(t *testing.T) {
+	var locked atomic.Bool
+	locked.Store(true)
+	reg, f, e := bootHistoryFake(t, func(context.Context, addon.Host) error {
+		if locked.Load() {
+			return errVaultLocked
+		}
+		return nil
+	})
+	if run := e.cur.Load(); run == nil || run.state != api.AddonInError || !run.vaultLocked || f.started.Load() != 1 {
+		t.Fatalf("at boot with the store locked: %+v, started %d; want in error for the locked store", run, f.started.Load())
+	}
+	locked.Store(false)
+	reg.VaultReset(t.Context())
+	if st := stateOf(e); st != api.AddonRunning || f.started.Load() != 2 {
+		t.Fatalf("after the reset: %v, started %d; want running, started again once", st, f.started.Load())
+	}
+	// Running now: a second reset starts nothing.
+	reg.VaultReset(t.Context())
+	if st := stateOf(e); st != api.AddonRunning || f.started.Load() != 2 {
+		t.Fatalf("after a second reset: %v, started %d; want running, not started again", st, f.started.Load())
+	}
+}
+
+// A reset of the secrets store leaves alone a history that is not in error
+// for the locked store: a running one, one in error for another reason
+// (its Start failed otherwise, its tasks panicked), one whose migration
+// failed (it would migrate again without a copy of the database before),
+// and one whose start that overran its time has not returned yet (#142).
+func TestVaultResetLeavesOtherHistoriesAlone(t *testing.T) {
+	t.Run("running", func(t *testing.T) {
+		reg, f, e := bootHistoryFake(t, nil)
+		reg.VaultReset(t.Context())
+		if st := stateOf(e); st != api.AddonRunning || f.started.Load() != 1 || f.stopped.Load() != 0 {
+			t.Fatalf("%v, started %d, stopped %d; want running, started once", st, f.started.Load(), f.stopped.Load())
+		}
+	})
+	t.Run("start failed otherwise", func(t *testing.T) {
+		reg, f, e := bootHistoryFake(t, func(context.Context, addon.Host) error {
+			return errors.New("open the index: no space left on device")
+		})
+		reg.VaultReset(t.Context())
+		if st := stateOf(e); st != api.AddonInError || f.started.Load() != 1 {
+			t.Fatalf("%v, started %d; want in error, not started again", st, f.started.Load())
+		}
+	})
+	t.Run("too many panics", func(t *testing.T) {
+		reg, f, e := bootHistoryFake(t, nil)
+		reg.TooManyPanics(ownerPrefix + historyAddonID)
+		if st := stateOf(e); st != api.AddonInError {
+			t.Fatalf("after too many panics: %v, want in error", st)
+		}
+		reg.VaultReset(t.Context())
+		if st := stateOf(e); st != api.AddonInError || f.started.Load() != 1 {
+			t.Fatalf("%v, started %d; want in error, not started again", st, f.started.Load())
+		}
+	})
+	t.Run("migration failed", func(t *testing.T) {
+		reg, f, e := bootHistoryFake(t, func(context.Context, addon.Host) error { return errors.New("not started") })
+		// A migration that failed while the store was locked: the error
+		// matches secrets.ErrLocked, the migration failed all the same.
+		run := failedRun("migrations", fmt.Errorf("migrate: %w", errVaultLocked))
+		if !run.migrationFailed || !run.vaultLocked {
+			t.Fatalf("failedRun: %+v, want a failed migration that names the locked store", run)
+		}
+		e.cur.Store(run)
+		reg.VaultReset(t.Context())
+		if cur := e.cur.Load(); cur != run || f.started.Load() != 1 {
+			t.Fatalf("%+v, started %d; want the failed migration kept, nothing migrated or started again", cur, f.started.Load())
+		}
+	})
+	t.Run("start not returned yet", func(t *testing.T) {
+		reg, f, e := bootHistoryFake(t, func(context.Context, addon.Host) error { return errVaultLocked })
+		settling := make(chan struct{})
+		reg.mu.Lock()
+		e.settling = settling
+		reg.mu.Unlock()
+		reg.VaultReset(t.Context())
+		if st := stateOf(e); st != api.AddonInError || f.started.Load() != 1 {
+			t.Fatalf("%v, started %d; want in error, not started again before the last start returned", st, f.started.Load())
+		}
+		close(settling)
+		reg.VaultReset(t.Context())
+		if f.started.Load() != 2 {
+			t.Fatalf("started %d once the last start returned, want 2", f.started.Load())
+		}
+	})
 }

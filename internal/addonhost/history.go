@@ -91,11 +91,14 @@ var _ api.AddonVaultReset = (*Registry)(nil)
 // store had none built (historyReader builds it on the next call, with the
 // new key: the version ids derive from secret.key, so a link to a version
 // made before the reset no longer opens, while the version stays). The
-// history addon, put in error at boot because the store was locked (Enable
-// answers the Reader's error),
-// starts again with the stored settings, as adding it again would: no
-// restart of Orrby is needed (#142). Another addon in error, or one whose
-// migration failed, stays as it is.
+// history addon, put in error because the store was locked (Enable answers
+// the Reader's error, which matches secrets.ErrLocked: running.vaultLocked,
+// set by failedRun), starts again with the stored settings, as adding it
+// again would: no restart of Orrby is needed (#142). Nothing else starts
+// again: not a running history, not one whose migration failed (it would
+// migrate again without a copy of the database before), not one in error
+// for another reason (its tasks panicked, its Start failed otherwise), not
+// one whose start that overran its time has not returned yet.
 func (r *Registry) VaultReset(ctx context.Context) {
 	r.applying.Lock()
 	defer r.applying.Unlock()
@@ -106,7 +109,7 @@ func (r *Registry) VaultReset(ctx context.Context) {
 		return
 	}
 	cur := e.cur.Load()
-	if cur == nil || cur.state != api.AddonInError || cur.migrationFailed || !r.settled(e) {
+	if cur == nil || cur.state != api.AddonInError || cur.migrationFailed || !cur.vaultLocked || !r.settled(e) {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
