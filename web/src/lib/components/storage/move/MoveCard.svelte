@@ -36,7 +36,9 @@
 
 	const targets = $derived(targetsFor(storage.backend));
 	let picked = $state<'local' | 's3' | null>(null);
-	const kind = $derived(picked ?? targets[0].id);
+	/** Encrypted files cannot go to the local disk: the server refuses it (files_encrypted). */
+	const localLocked = $derived(storage.backend === 's3' && storage.encryption?.state === 'on');
+	const kind = $derived<'local' | 's3'>(localLocked ? 's3' : (picked ?? targets[0].id));
 	let values = $state(emptyS3());
 
 	let checking = $state(false);
@@ -132,17 +134,25 @@
 			<fieldset class="flex flex-col gap-2">
 				<legend class="mb-1 font-semibold">{m.move_target_label()}</legend>
 				{#each targets as target (target.id)}
-					<label class="flex items-center gap-2">
+					{@const locked = localLocked && target.id === 'local'}
+					<label class="flex items-center gap-2" class:text-muted-foreground={locked}>
 						<input
 							type="radio"
 							name="move-target"
 							class="size-4 accent-primary"
 							value={target.id}
 							checked={kind === target.id}
+							disabled={locked}
+							aria-describedby={locked ? 'move-local-locked' : undefined}
 							onchange={() => pick(target.id)}
 						/>
 						{target.label}
 					</label>
+					{#if locked}
+						<p id="move-local-locked" class="-mt-1 ml-6 text-sm text-muted-foreground">
+							{m.move_target_local_locked()}
+						</p>
+					{/if}
 				{/each}
 			</fieldset>
 		{/if}
