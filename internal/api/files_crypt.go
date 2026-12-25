@@ -123,7 +123,12 @@ func (s *Server) bucketGuards(ctx context.Context) (filecrypt.Guards, bool) {
 	if !ok {
 		return filecrypt.Guards{}, false
 	}
-	return g.BucketGuards(ctx), true
+	guards := g.BucketGuards(ctx)
+	if (guards.Versioning == filecrypt.VersioningEnabled || guards.Versioning == filecrypt.VersioningSuspended) && !guards.CanDeleteVersions {
+		s.logger.WarnContext(ctx, "storage: the bucket keeps versions and these keys may not delete one, "+
+			"so a 5-byte probe object .orrby-probe-<hex> may stay as old versions with a delete marker; it can be deleted by hand")
+	}
+	return guards, true
 }
 
 // cryptWarnings are the warnings of the activation for g.
