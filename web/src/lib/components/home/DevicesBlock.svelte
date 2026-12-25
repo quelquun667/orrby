@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { capturePointer } from '#lib/pointer-capture.ts';
 	import MoveHorizontalIcon from '@lucide/svelte/icons/move-horizontal';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
@@ -136,7 +137,7 @@
 		if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 4) {
 			drag.moved = true;
 			dragging = true;
-			(event.currentTarget as Element).setPointerCapture?.(event.pointerId);
+			capturePointer(event.currentTarget as Element, event.pointerId);
 		}
 		if (drag.moved) rotation = dragRotation(drag.from, dx, dy, reduced.current);
 	}
