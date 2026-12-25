@@ -57,43 +57,45 @@ func (s *S3) BucketGuards(ctx context.Context) BucketGuards {
 }
 
 // probeVersionDelete writes <prefix>.orrby-probe-<hex> twice, deletes its
-// first version by its id, then every version of it: true when the first
-// deletion succeeds.
+// first version by its id: true when that deletion succeeds. The probe is
+// then deleted by the ids its two writes answered (removeWritten: that key
+// only, no listing), so that nothing of it stays; when the keys may not
+// delete a version, it stays hidden behind a delete marker (5 bytes, two
+// versions), which the caller reports.
 func (s *S3) probeVersionDelete(ctx context.Context) bool {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	name := s.cfg.Prefix + ".orrby-probe-" + hex.EncodeToString(b)
-	defer s.removeAllVersions(context.WithoutCancel(ctx), name)
-	var first string
-	for i := range 2 {
+	var written []string
+	defer func() {
+		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), guardsTimeout)
+		defer cancel()
+		if len(written) > 0 {
+			_, _ = removeWritten(dctx, s.client, s.cfg.Bucket, name, written)
+		}
+	}()
+	for range 2 {
 		info, err := s.client.PutObject(ctx, s.cfg.Bucket, name, bytes.NewReader([]byte("orrby")), 5,
 			minio.PutObjectOptions{ContentType: "application/octet-stream"})
 		if err != nil {
 			return false
 		}
-		if i == 0 {
-			first = info.VersionID
-		}
+		// An empty id (versioning suspended: the "null" version) still
+		// marks the object as written: removeWritten then deletes it plainly.
+		written = append(written, info.VersionID)
 	}
+	first := written[0]
 	if first == "" {
 		// Versioning suspended: what is written now is the "null" version.
 		first = "null"
 	}
-	return s.client.RemoveObject(ctx, s.cfg.Bucket, name, minio.RemoveObjectOptions{VersionID: first}) == nil
-}
-
-// removeAllVersions deletes every version and delete marker of the object
-// name, as far as the service allows.
-func (s *S3) removeAllVersions(ctx context.Context, name string) {
-	ctx, cancel := context.WithTimeout(ctx, guardsTimeout)
-	defer cancel()
-	for obj := range s.client.ListObjects(ctx, s.cfg.Bucket, minio.ListObjectsOptions{Prefix: name, WithVersions: true}) {
-		if obj.Err != nil {
-			return
-		}
-		if obj.Key == name {
-			_ = s.client.RemoveObject(ctx, s.cfg.Bucket, name, minio.RemoveObjectOptions{VersionID: obj.VersionID})
-		}
+	if s.client.RemoveObject(ctx, s.cfg.Bucket, name, minio.RemoveObjectOptions{VersionID: first}) != nil {
+		return false
 	}
-	_ = s.client.RemoveObject(ctx, s.cfg.Bucket, name, minio.RemoveObjectOptions{})
+	written = written[1:]
+	if first == "null" {
+		// Both writes made the one "null" version, deleted now.
+		written = nil
+	}
+	return true
 }

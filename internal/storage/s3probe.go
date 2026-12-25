@@ -14,7 +14,7 @@ import (
 
 // ProbeThroughput sends size bytes to cfg's bucket, under
 // <prefix>.orrby-probe-<random> (List never sees it: not a key), deletes
-// the object at once and returns the rate in bytes per second: the estimate
+// the object at once (by its version id in a versioned bucket) and returns the rate in bytes per second: the estimate
 // of a move of the storage to this S3.
 func ProbeThroughput(ctx context.Context, cfg S3Config, size int64) (float64, error) {
 	if size <= 0 {
@@ -32,14 +32,16 @@ func ProbeThroughput(ctx context.Context, cfg S3Config, size int64) (float64, er
 	// Bytes that do not compress, so the rate is the network's.
 	body := io.LimitReader(mrand.NewChaCha8(seed), size)
 	start := time.Now()
-	_, err = s.client.PutObject(ctx, cfg.Bucket, name, body, size, minio.PutObjectOptions{
+	info, err := s.client.PutObject(ctx, cfg.Bucket, name, body, size, minio.PutObjectOptions{
 		ContentType: "application/octet-stream", PartSize: s3PartSizeFor(size), NumThreads: s3PutThreads,
 	})
 	took := time.Since(start)
 	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s3CleanupTimeout)
 	defer cancel()
 	_ = s.client.RemoveIncompleteUpload(dctx, cfg.Bucket, name)
-	_ = s.client.RemoveObject(dctx, cfg.Bucket, name, minio.RemoveObjectOptions{})
+	// By the version id the write answered: nothing stays in a versioned
+	// bucket whose keys may delete versions (removeWritten).
+	_, _ = removeWritten(dctx, s.client, cfg.Bucket, name, []string{info.VersionID})
 	if err != nil {
 		return 0, s.wrap(ctx, "put", err)
 	}

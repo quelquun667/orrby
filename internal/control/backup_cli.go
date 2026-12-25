@@ -290,13 +290,8 @@ func checkBackup(path, pass string, env Env, lang string) int {
 		return ExitFailed
 	}
 	defer func() { _ = f.Close() }()
-	var last time.Time
-	m, end, err := serverbackup.Check(context.Background(), bufio.NewReaderSize(f, 1<<20), pass, func(p serverbackup.Progress) {
-		if now := time.Now(); now.Sub(last) >= 2*time.Second {
-			last = now
-			_, _ = fmt.Fprintln(env.Stdout, progressLine(lang, p))
-		}
-	})
+	progress, totals := checkProgress(env.Stdout, lang, writesToTerminal(env.Stdout))
+	m, end, err := serverbackup.Check(context.Background(), bufio.NewReaderSize(f, 1<<20), pass, progress)
 	if err != nil {
 		_, _ = fmt.Fprintln(env.Stderr, bmsg(lang, checkErrorKey(err), err))
 		return ExitFailed
@@ -305,8 +300,52 @@ func checkBackup(path, pass string, env Env, lang string) int {
 	if line := filesLineText(lang, m); line != "" {
 		_, _ = fmt.Fprintln(env.Stdout, line)
 	}
+	totals()
 	_, _ = fmt.Fprintln(env.Stdout, bmsg(lang, "check_ok"))
 	return ExitOK
+}
+
+// checkProgress is the progress of orrby backup check on w. At a terminal,
+// a line at most every 2 seconds, as the check goes. Elsewhere (a log, a
+// pipe) none as it goes: a line such as "4 of 5" read later, before the
+// verdict, looks like a file missing (#142); totals then writes one line
+// of the totals: what the check read, of what the manifest counts. The two
+// differ only when an object went missing while the backup was written,
+// which the summary's line of the missing objects explains above it. At a
+// terminal totals writes nothing.
+func checkProgress(w io.Writer, lang string, terminal bool) (progress func(serverbackup.Progress), totals func()) {
+	var last time.Time
+	var final serverbackup.Progress
+	seen := false
+	progress = func(p serverbackup.Progress) {
+		if p.Step == serverbackup.StepObjects {
+			final, seen = p, true
+		}
+		if !terminal {
+			return
+		}
+		if now := time.Now(); now.Sub(last) >= 2*time.Second {
+			last = now
+			_, _ = fmt.Fprintln(w, progressLine(lang, p))
+		}
+	}
+	totals = func() {
+		if terminal || !seen {
+			return
+		}
+		_, _ = fmt.Fprintln(w, bmsg(lang, "progress_objects", final.ObjectsDone, final.ObjectsTotal, final.BytesDone, final.BytesTotal))
+	}
+	return progress, totals
+}
+
+// writesToTerminal reports whether w is a character device (a terminal).
+func writesToTerminal(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }
 
 // filesLineKeys are the texts of serverbackup.FilesLine.

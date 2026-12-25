@@ -162,3 +162,77 @@ describe('the test of the connection', () => {
 		);
 	});
 });
+
+describe('encrypted files', () => {
+	const s3 = {
+		endpoint: 'https://s3.example.org',
+		region: 'eu-west-3',
+		bucket: 'orrby-files',
+		prefix: 'orrby/',
+		pathStyle: false,
+		accessKeySet: true,
+		secretKeySet: true
+	};
+	const encryption = (state: 'off' | 'on' | 'encrypting') =>
+		({
+			state,
+			paused: false,
+			waitingForBackup: false,
+			objectsTotal: 0,
+			objectsDone: 0,
+			bytesTotal: 0,
+			bytesDone: 0,
+			problems: 0,
+			blockingProblems: 0,
+			versionsRemoved: 0,
+			versionsKept: 0
+		}) as const;
+	const locked = () => document.getElementById('move-local-locked');
+
+	it('on: the local disk is off and not ticked, another S3 is ticked, and the reason is written', () => {
+		open({ backend: 's3', s3, encryption: encryption('on') });
+		const [local, other] = radios();
+		expect(local.disabled).toBe(true);
+		expect(local.checked).toBe(false);
+		expect(other.checked).toBe(true);
+		expect(document.getElementById('move-s3-endpoint')).not.toBeNull();
+		expect(locked()?.textContent).toBe(m.move_target_local_locked());
+		expect(local.getAttribute('aria-describedby')).toBe('move-local-locked');
+		expect(document.activeElement).not.toBe(local);
+	});
+
+	it('on: a click on the disabled local disk changes nothing', async () => {
+		open({ backend: 's3', s3, encryption: encryption('on') });
+		click(radios()[0]);
+		await settle();
+		expect(radios()[1].checked).toBe(true);
+		expect(document.getElementById('move-s3-endpoint')).not.toBeNull();
+	});
+
+	it("off: today's behaviour, the local disk is offered and ticked first", () => {
+		open({ backend: 's3', s3, encryption: encryption('off') });
+		const [local, other] = radios();
+		expect(local.disabled).toBe(false);
+		expect(local.checked).toBe(true);
+		expect(other.checked).toBe(false);
+		expect(locked()).toBeNull();
+	});
+
+	it('on the local disk: unchanged, no reason shown', () => {
+		open({ encryption: null });
+		expect(radios()).toHaveLength(0);
+		expect(locked()).toBeNull();
+	});
+
+	it('says the files_encrypted refusal in words', async () => {
+		open({ backend: 's3', s3, encryption: encryption('encrypting') });
+		// While a pass runs the local disk stays offered: the server answers with the refusal.
+		expect(radios()[0].disabled).toBe(false);
+		expect(locked()).toBeNull();
+		vi.mocked(api.checkStorageMove).mockResolvedValue(check({ refusal: 'files_encrypted' }));
+		click(button(m.move_check()));
+		await settle();
+		expect(document.body.textContent).toContain(m.move_refusal_files_encrypted());
+		expect(document.body.textContent).not.toContain('files_encrypted');
+	});
+});

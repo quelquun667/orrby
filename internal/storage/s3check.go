@@ -202,8 +202,9 @@ func (t *s3Test) writeReadDelete(ctx context.Context, client *minio.Client, cfg 
 	name := cfg.Prefix + S3TestPrefix + uuid.NewString()
 	data := make([]byte, s3TestObjectSize)
 	_, _ = rand.Read(data)
-	if _, err := client.PutObject(ctx, cfg.Bucket, name, bytes.NewReader(data), int64(len(data)),
-		minio.PutObjectOptions{ContentType: "application/octet-stream"}); err != nil {
+	info, err := client.PutObject(ctx, cfg.Bucket, name, bytes.NewReader(data), int64(len(data)),
+		minio.PutObjectOptions{ContentType: "application/octet-stream"})
+	if err != nil {
 		t.fail(S3StepWrite, err)
 		t.skipRest(S3StepRead, nil)
 		return
@@ -219,10 +220,13 @@ func (t *s3Test) writeReadDelete(ctx context.Context, client *minio.Client, cfg 
 		t.add(S3StepRead, S3OK, "", "")
 	}
 
-	// Deleted even when the test ran out of time.
+	// Deleted even when the test ran out of time; in a versioned bucket, by
+	// the version id the write answered, so that nothing of it stays.
 	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	if err := client.RemoveObject(dctx, cfg.Bucket, name, minio.RemoveObjectOptions{}); err != nil {
+	kept, err := removeWritten(dctx, client, cfg.Bucket, name, []string{info.VersionID})
+	t.rep.TestObjectKept = kept
+	if err != nil {
 		t.fail(S3StepDelete, err)
 		return
 	}

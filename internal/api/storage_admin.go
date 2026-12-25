@@ -511,7 +511,13 @@ func (s *Server) runS3Test(ctx context.Context, cfg storage.S3Config) storage.S3
 	if test == nil {
 		test = storage.TestS3
 	}
-	return test(ctx, cfg)
+	rep := test(ctx, cfg)
+	if rep.TestObjectKept {
+		s.logger.WarnContext(ctx, "storage test: the bucket keeps versions and these keys may not delete one, "+
+			"so the 64 KiB test object stays under .orrby-test/ as an old version with a delete marker; it can be deleted by hand",
+			"bucket", cfg.Bucket)
+	}
+	return rep
 }
 
 // setupTestStorage tests S3 settings that are not saved yet.
@@ -1039,6 +1045,7 @@ func (s *Server) adminVaultReset(w http.ResponseWriter, r *http.Request) {
 			resetErr = errors.Join(resetErr, err)
 		}
 	}
+	s.addonsAfterVaultReset(ctx)
 	if resetErr != nil {
 		// The secrets may be gone all the same: the attempt is logged (#277).
 		failed := storageEvent("vault_reset")

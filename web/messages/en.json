@@ -486,6 +486,7 @@
 	"move_target_label": "New storage",
 	"move_target_local": "Local storage",
 	"move_target_s3": "S3",
+	"move_target_local_locked": "Turn off the encryption of the files first (section “Encryption of the files” of this page): on this server's disk they would be stored in the clear.",
 	"move_target_other_s3": "Another S3",
 	"move_check": "Test the connection",
 	"move_check_result": "Test result",

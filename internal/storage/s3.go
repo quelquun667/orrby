@@ -244,6 +244,11 @@ type S3TestReport struct {
 	// does not need to list, so it is no failure here: callers that list
 	// (the off-site copy) make it one.
 	ListDenied bool
+	// TestObjectKept is true when the bucket is versioned and the keys may
+	// not delete a version: the test object (65,536 bytes under
+	// S3TestPrefix) stays as a noncurrent version with a delete marker.
+	// It is no failure of the test.
+	TestObjectKept bool
 }
 
 // S3TestTimeout bounds a whole TestS3.
