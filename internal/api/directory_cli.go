@@ -168,6 +168,7 @@ func (s *Server) ResetSecretsKeeping(ctx context.Context, actor, recovery string
 			resetErr = errors.Join(resetErr, err)
 		}
 	}
+	s.addonsAfterVaultReset(ctx)
 	ev := storageEvent("vault_reset")
 	if resetErr != nil {
 		ev.Details["reason"] = "failed"
@@ -293,6 +294,24 @@ func (s *Server) resetVaultKeeping(ctx context.Context, j filesKeyReset) error {
 		s.factory.Crypt().SetRing(j.ring)
 	}
 	return nil
+}
+
+// AddonVaultReset is what the addon registry (*addonhost.Registry) does
+// after a reset of the secrets store, when it implements it: the addons
+// that read with the store's key (the version history) take the new one,
+// without a restart of Orrby (#142).
+type AddonVaultReset interface {
+	VaultReset(ctx context.Context)
+}
+
+// addonsAfterVaultReset tells the registry that the secrets store was
+// reset, whatever the reset's outcome (as the storage, rebuilt whatever
+// happened): the version history's ids derive from secret.key, and a
+// component put in error because the store was locked starts again.
+func (s *Server) addonsAfterVaultReset(ctx context.Context) {
+	if r, ok := s.addons.(AddonVaultReset); ok {
+		r.VaultReset(ctx)
+	}
 }
 
 // The refusals of `orrby files-key export` and `import`.

@@ -12,6 +12,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -188,6 +189,11 @@ type running struct {
 	// migrationFailed: in error at its migrations (Boot then keeps the
 	// older copies taken before the addons migrated).
 	migrationFailed bool
+	// vaultLocked: in error because the secrets store was locked (the
+	// error matches secrets.ErrLocked, as the history's Enable answers
+	// while it cannot derive its key). Registry.VaultReset starts again
+	// only such an addon.
+	vaultLocked bool
 	// requires is its manifest's Requires (set once started), and
 	// requiresAny its RequiresAny.
 	requires    []string
@@ -335,6 +341,12 @@ func (r *Registry) Boot(ctx context.Context, core Core) error {
 	return nil
 }
 
+// failedRun is an addon put in error by startLocked at step, with err.
+func failedRun(step string, err error) *running {
+	return &running{state: api.AddonInError, reason: cutError(step + ": " + err.Error()),
+		migrationFailed: step == "migrations", vaultLocked: errors.Is(err, secrets.ErrLocked)}
+}
+
 // startLocked migrates and starts one addon; r.mu is held. prior is the copy
 // of the database taken before (Boot's, or Apply's): an addon already
 // installed with a migration pending is not migrated without one.
@@ -343,7 +355,7 @@ func (r *Registry) startLocked(ctx context.Context, e *entry, settings string, p
 	fail := func(step string, err error) {
 		msg := step + ": " + err.Error()
 		log.Error("addon in error: Orrby goes on without it", "step", step, "error", err.Error())
-		e.cur.Store(&running{state: api.AddonInError, reason: cutError(msg), migrationFailed: step == "migrations"})
+		e.cur.Store(failedRun(step, err))
 		r.recordError(e.id, msg)
 	}
 	var m addon.Manifest
