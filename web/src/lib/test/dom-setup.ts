@@ -28,7 +28,11 @@ class ResizeObserverStub {
 globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver;
 
 Element.prototype.scrollIntoView ??= () => {};
-window.matchMedia ??= ((query: string) => ({
+// Always the stub, never jsdom's own: jsdom 31.3 (not 31.0.1) has a native `window.matchMedia` and
+// evaluates `min-width: 1024px` against the default 1024px window (true), so every screen
+// switched to its wide layout, which these tests were never written against. The stub says
+// "no match": the narrow layout, as before.
+window.matchMedia = ((query: string) => ({
 	matches: false,
 	media: query,
 	addEventListener() {},
