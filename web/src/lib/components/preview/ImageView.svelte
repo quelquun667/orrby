@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { capturePointer } from '#lib/pointer-capture.ts';
 	import MaximizeIcon from '@lucide/svelte/icons/maximize';
 	import MinusIcon from '@lucide/svelte/icons/minus';
 	import PlusIcon from '@lucide/svelte/icons/plus';
@@ -114,7 +115,7 @@
 
 	function onpointerdown(event: PointerEvent) {
 		if (event.button !== 0) return;
-		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+		capturePointer(event.currentTarget as Element, event.pointerId);
 		pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		moved = false;
 		swipe =

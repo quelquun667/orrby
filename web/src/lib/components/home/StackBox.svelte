@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { capturePointer } from '#lib/pointer-capture.ts';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import MoveHorizontalIcon from '@lucide/svelte/icons/move-horizontal';
@@ -101,7 +102,7 @@
 			moved: false,
 			id: target?.getAttribute('data-layer') ?? null
 		};
-		(event.currentTarget as Element).setPointerCapture?.(event.pointerId);
+		capturePointer(event.currentTarget as Element, event.pointerId);
 		dragging = true;
 	}
 

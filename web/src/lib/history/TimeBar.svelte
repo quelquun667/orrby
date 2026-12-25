@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { capturePointer, releasePointer } from '#lib/pointer-capture.ts';
 	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import HistoryIcon from '@lucide/svelte/icons/history';
@@ -98,7 +99,7 @@
 	function ondown(event: PointerEvent) {
 		if (event.button !== 0 || !track) return;
 		dragging = true;
-		track.setPointerCapture?.(event.pointerId);
+		capturePointer(track, event.pointerId);
 		(event.currentTarget as HTMLElement).focus();
 		void view.go(positionAt(event.clientX));
 	}
@@ -107,7 +108,7 @@
 	}
 	function onup(event: PointerEvent) {
 		dragging = false;
-		track?.releasePointerCapture?.(event.pointerId);
+		releasePointer(track, event.pointerId);
 	}
 
 	function onkey(event: KeyboardEvent) {
