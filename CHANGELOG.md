@@ -10,6 +10,16 @@ published.
 
 ## [Unreleased]
 
+Small fixes found by the real run of 1.12.0. No migration: the schema stays at 44.
+
+### Fixed
+
+- After `orrby secrets reset`, or a reset of the vault from **Administration** > **Storage**, the version history comes back on its own with every version, instead of answering `503 addon_in_error` until Orrby restarts. The version ids still change with the vault: a link to a version copied before the reset no longer opens.
+- The connection test of an S3 storage, the speed probe and the check of the encryption delete what they wrote by its version id: a versioned bucket keeps nothing of them. When the key may not delete versions, the test object stays and the server log says so. With versioning suspended, the connection test and the speed probe each leave an empty delete marker.
+- `orrby backup check` writes no progress line when its output is not a terminal (a log file, a pipe): one line with what it read out of the total, then the verdict.
+- **Change storage** no longer offers **Local storage** while the files are encrypted: it says to turn the encryption off first, since that change is refused.
+- A drag on the time bar of the version history, the ring of the home page or the image preview goes on when the browser has already let go of the pointer, instead of stopping.
+
 ## [1.12.0] - 2026-12-18
 
 Encryption of the files in an S3 bucket. The schema goes from 43 to 44 (a migration that only adds, and Orrby copies the database first).
