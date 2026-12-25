@@ -309,7 +309,9 @@ func checkBackup(path, pass string, env Env, lang string) int {
 // a line at most every 2 seconds, as the check goes. Elsewhere (a log, a
 // pipe) none as it goes: a line such as "4 of 5" read later, before the
 // verdict, looks like a file missing (#142); totals then writes one line
-// of the totals, done = total, which the check's success proves read. At a
+// of the totals: what the check read, of what the manifest counts. The two
+// differ only when an object went missing while the backup was written,
+// which the summary's line of the missing objects explains above it. At a
 // terminal totals writes nothing.
 func checkProgress(w io.Writer, lang string, terminal bool) (progress func(serverbackup.Progress), totals func()) {
 	var last time.Time
@@ -331,7 +333,7 @@ func checkProgress(w io.Writer, lang string, terminal bool) (progress func(serve
 		if terminal || !seen {
 			return
 		}
-		_, _ = fmt.Fprintln(w, bmsg(lang, "progress_objects", final.ObjectsTotal, final.ObjectsTotal, final.BytesTotal, final.BytesTotal))
+		_, _ = fmt.Fprintln(w, bmsg(lang, "progress_objects", final.ObjectsDone, final.ObjectsTotal, final.BytesDone, final.BytesTotal))
 	}
 	return progress, totals
 }
