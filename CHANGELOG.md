@@ -10,6 +10,8 @@ published.
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-12-26
+
 Small fixes found by the real run of 1.12.0. No migration: the schema stays at 44.
 
 ### Fixed
@@ -1105,7 +1107,8 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.12.0...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.12.1...HEAD
+[1.12.1]: https://github.com/quelquun667/orrby/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/quelquun667/orrby/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/quelquun667/orrby/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/quelquun667/orrby/compare/v1.10.0...v1.11.0

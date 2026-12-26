@@ -4,7 +4,7 @@ Lightweight self-hosted cloud: what most people use in Nextcloud, for a fraction
 
 https://github.com/user-attachments/assets/65468474-8a11-4220-a125-022d77e51f47
 
-**v1.12.0**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); 1.12.0 can encrypt the files of an S3 bucket, with a recovery key, so that the provider can no longer read them; it stays off until an administrator turns it on. [What changed](CHANGELOG.md) · [Upgrade from 1.11.1](docs/upgrade.md#from-1111-to-1120)
+**v1.12.1**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); 1.12.1 fixes the version history after a reset of the vault, the test objects an S3 check left in a versioned bucket, `orrby backup check` in a log file, and the **Change storage** card with encrypted files. [What changed](CHANGELOG.md) · [Upgrade from 1.12.0](docs/upgrade.md#from-1120-to-1121)
 
 ## What it does
 
