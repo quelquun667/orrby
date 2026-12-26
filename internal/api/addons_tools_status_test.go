@@ -148,3 +148,46 @@ func TestToolsCheckingOnlyWhenAComponentWaitsForTools(t *testing.T) {
 		}
 	}
 }
+
+// toolsAnswered is false until the first check of the Tools service ends,
+// then true, also while a later check runs (#160): the page shows the last
+// answer during that check instead of "Checking...".
+func TestAdminAddonsSaysWhenTheToolsAnswerIsKnown(t *testing.T) {
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(service.Close)
+	client, err := tools.NewClient(tools.ClientConfig{ServiceURL: service.URL, BlobBase: "http://127.0.0.1:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	infos := []AddonInfo{{ID: "videopreviews", NameKey: "n", DescriptionKey: "d", Version: "1", NeedsTools: true,
+		Stored: "added", Live: AddonRunning, AddedAt: time.Unix(1_700_000_000, 0)}}
+	checkRuns := func() (bool, bool) { return false, true }
+	s := &Server{tools: client}
+
+	before := s.adminAddonsWith(infos, checkRuns)
+	if before.ToolsAnswered || !before.ToolsChecking {
+		t.Fatalf("before the first check: answered %v checking %v, want false true", before.ToolsAnswered, before.ToolsChecking)
+	}
+	client.Available(t.Context())
+	after := s.adminAddonsWith(infos, checkRuns)
+	if !after.ToolsAnswered || !after.ToolsChecking || after.ToolsAvailable {
+		t.Fatalf("during a later check: answered %v checking %v available %v, want true true false",
+			after.ToolsAnswered, after.ToolsChecking, after.ToolsAvailable)
+	}
+	raw, err := json.Marshal(after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys map[string]any
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		t.Fatal(err)
+	}
+	if keys["toolsAnswered"] != true {
+		t.Fatalf("the JSON answer has toolsAnswered = %v, want true", keys["toolsAnswered"])
+	}
+	if got := (&Server{}).adminAddonsWith(infos, checkRuns); got.ToolsAnswered {
+		t.Error("without a Tools client, toolsAnswered is true")
+	}
+}

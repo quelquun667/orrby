@@ -419,6 +419,26 @@ func (c *Client) Status() (available, checking bool) {
 	return plan.Answer, plan.Checking
 }
 
+// AnswerKnown decides whether an answer of the Tools service has been learnt,
+// from the time of the last check that ended (zero: none yet). A check that
+// ended with a failure is an answer too ("not there"); a check its caller
+// left before the end teaches nothing and leaves checked as it was. Once
+// true it stays true: a new check runs with the last answer kept.
+func AnswerKnown(checked time.Time) bool { return !checked.IsZero() }
+
+// Answered reports whether a check of the service has ended since Orrby
+// started (#160): the answer Status gives is then a real one, kept while
+// the next check runs, and not the "unavailable" of a server that never
+// asked yet. False for a nil client.
+func (c *Client) Answered() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return AnswerKnown(c.checked)
+}
+
 // Cached is Status without the "checking" half.
 func (c *Client) Cached() bool {
 	ok, _ := c.Status()

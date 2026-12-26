@@ -74,6 +74,7 @@ GET /api/v1/admin/addons response .addons[].requiredBy array
 GET /api/v1/admin/addons response .addons[].requiredBy[] string
 GET /api/v1/admin/addons response .addons[].state string nullable
 GET /api/v1/admin/addons response .addons[].version string
+GET /api/v1/admin/addons response .toolsAnswered boolean
 GET /api/v1/admin/addons response .toolsAvailable boolean
 GET /api/v1/admin/addons response .toolsChecking boolean
 GET /api/v1/admin/addons response .toolsUnneeded boolean
@@ -1986,6 +1987,7 @@ POST /api/v1/admin/addons/apply response .addons[].requiredBy array
 POST /api/v1/admin/addons/apply response .addons[].requiredBy[] string
 POST /api/v1/admin/addons/apply response .addons[].state string nullable
 POST /api/v1/admin/addons/apply response .addons[].version string
+POST /api/v1/admin/addons/apply response .toolsAnswered boolean
 POST /api/v1/admin/addons/apply response .toolsAvailable boolean
 POST /api/v1/admin/addons/apply response .toolsChecking boolean
 POST /api/v1/admin/addons/apply response .toolsUnneeded boolean
@@ -2859,6 +2861,7 @@ POST /api/v1/admin/storage/old/remind-later response .old.side.s3.region string
 POST /api/v1/admin/storage/vault/reset request . object
 POST /api/v1/admin/storage/vault/reset request .confirm boolean
 POST /api/v1/admin/storage/vault/reset request .fingerprint string
+POST /api/v1/admin/storage/vault/reset request .recoveryKey string optional
 POST /api/v1/admin/storage/vault/reset response . object
 POST /api/v1/admin/storage/vault/reset response .availableMounts array
 POST /api/v1/admin/storage/vault/reset response .availableMounts[] object
@@ -3247,6 +3250,7 @@ POST /api/v1/setup request .admin.username string
 POST /api/v1/setup request .audience string
 POST /api/v1/setup request .storage object
 POST /api/v1/setup request .storage.backend string
+POST /api/v1/setup request .storage.encrypt boolean optional
 POST /api/v1/setup request .storage.mode string
 POST /api/v1/setup request .storage.mounts array
 POST /api/v1/setup request .storage.mounts[] object
@@ -3333,6 +3337,7 @@ POST /api/v1/setup/restore/manifest response .manifest.components array
 POST /api/v1/setup/restore/manifest response .manifest.components[] string
 POST /api/v1/setup/restore/manifest response .manifest.created_at string(time)
 POST /api/v1/setup/restore/manifest response .manifest.database_bytes number
+POST /api/v1/setup/restore/manifest response .manifest.files_crypt string optional
 POST /api/v1/setup/restore/manifest response .manifest.format number
 POST /api/v1/setup/restore/manifest response .manifest.mounts array
 POST /api/v1/setup/restore/manifest response .manifest.mounts[] object
@@ -3949,9 +3954,12 @@ error export_disabled
 error export_running
 error failed
 error file_changed
+error file_damaged
 error file_type_blocked
+error files_encrypted
 error files_key_changed
 error files_key_locked
+error files_key_unknown
 error forbidden
 error group_from_directory
 error import_interrupted

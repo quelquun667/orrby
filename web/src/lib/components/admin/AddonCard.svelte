@@ -40,6 +40,7 @@
 		onundo,
 		busy = false,
 		toolsChecking = false,
+		toolsAnswered = false,
 		toolsStalled = false,
 		query = '',
 		hit = null,
@@ -55,6 +56,8 @@
 		busy?: boolean;
 		/** The server is still checking the Tools service: a card waiting for it says so instead of its command (#344). */
 		toolsChecking?: boolean;
+		/** An answer of the Tools service is known: during a later check the card shows it, not "Checking..." (#160). */
+		toolsAnswered?: boolean;
 		/** The page stopped reading the list again and the check never answered: the card says to reload. */
 		toolsStalled?: boolean;
 		/** What the person searched for: the words found are marked. */
@@ -115,7 +118,7 @@
 			tone: 'bg-destructive-soft text-destructive'
 		}
 	};
-	const checking = $derived(status === 'waiting_tools' && toolsChecking);
+	const checking = $derived(status === 'waiting_tools' && toolsChecking && !toolsAnswered);
 	const badge = $derived(
 		checking
 			? { label: m.addons_state_checking_tools, tone: 'bg-secondary text-muted-foreground' }
