@@ -127,5 +127,13 @@ describe('the page of Entra ID with its form', () => {
 
 	it('leaves out a field with no label', () => {
 		expect(detailOf([{ body: {}, changed: [{ label: '', before: null }] } as never])).toBe('');
+		const change = {
+			body: {},
+			changed: [
+				{ label: '', before: null },
+				{ label: 'Cloud', before: 'Mondial' }
+			]
+		};
+		expect(detailOf([change as never])).toBe('Cloud');
 	});
 });
