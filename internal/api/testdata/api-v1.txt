@@ -70,6 +70,8 @@ GET /api/v1/admin/addons response .addons[].idleCost.tasks number
 GET /api/v1/admin/addons response .addons[].lastError string nullable
 GET /api/v1/admin/addons response .addons[].nameKey string
 GET /api/v1/admin/addons response .addons[].needsTools boolean
+GET /api/v1/admin/addons response .addons[].requiredBy array
+GET /api/v1/admin/addons response .addons[].requiredBy[] string
 GET /api/v1/admin/addons response .addons[].state string nullable
 GET /api/v1/admin/addons response .addons[].version string
 GET /api/v1/admin/addons response .toolsAvailable boolean
@@ -1980,6 +1982,8 @@ POST /api/v1/admin/addons/apply response .addons[].idleCost.tasks number
 POST /api/v1/admin/addons/apply response .addons[].lastError string nullable
 POST /api/v1/admin/addons/apply response .addons[].nameKey string
 POST /api/v1/admin/addons/apply response .addons[].needsTools boolean
+POST /api/v1/admin/addons/apply response .addons[].requiredBy array
+POST /api/v1/admin/addons/apply response .addons[].requiredBy[] string
 POST /api/v1/admin/addons/apply response .addons[].state string nullable
 POST /api/v1/admin/addons/apply response .addons[].version string
 POST /api/v1/admin/addons/apply response .toolsAvailable boolean

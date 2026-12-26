@@ -118,3 +118,10 @@ export function adminTabShown(id: AdminTabId): boolean {
 export function adminTabGuard(id: AdminTabId): void {
 	if (!adminTabShown(id)) error(404, 'Not found');
 }
+
+/** The tab of `href` is the current one: its page, or a page under it (/admin/components/entra). */
+export function tabCurrent(pathname: string, href: string): boolean {
+	return pathname === href || pathname.startsWith(href + '/');
+}
+
+export { componentPageId } from './component-path.ts';

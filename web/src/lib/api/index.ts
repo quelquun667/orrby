@@ -137,7 +137,7 @@ function demoStorageFromUrl(): 'local' | 's3' | 's3-locked' | 's3-down' | undefi
 	return value === 's3' || value === 's3-locked' || value === 's3-down' ? value : undefined;
 }
 
-/** `&addons=error`, `busy` or `fail` makes a component fail, `devices` adds the Devices component (dev:mock only). */
+/** `&addons=error`, `busy` or `fail` makes a component fail, `devices` adds the Devices component, `all` lists the 13 components (dev:mock only). */
 function demoAddonsFromUrl():
 	| 'error'
 	| 'busy'
@@ -147,6 +147,7 @@ function demoAddonsFromUrl():
 	| 'ntfsimport'
 	| 'checking'
 	| 'unneeded'
+	| 'all'
 	| undefined {
 	const value = new URLSearchParams(globalThis.location?.search).get('addons');
 	return value === 'error' ||
@@ -156,7 +157,8 @@ function demoAddonsFromUrl():
 		value === 'directory' ||
 		value === 'ntfsimport' ||
 		value === 'checking' ||
-		value === 'unneeded'
+		value === 'unneeded' ||
+		value === 'all'
 		? value
 		: undefined;
 }

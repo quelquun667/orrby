@@ -1,80 +1,95 @@
 <script lang="ts">
+	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import HourglassIcon from '@lucide/svelte/icons/hourglass';
-	import PuzzleIcon from '@lucide/svelte/icons/puzzle';
-	import type { Snippet } from 'svelte';
+	import InfoIcon from '@lucide/svelte/icons/info';
+	import PlusIcon from '@lucide/svelte/icons/plus';
+	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
 	import { copyText } from '#lib/clipboard.ts';
 	import type { AdminAddon } from '#lib/api/types.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
-	import { formatBytes } from '#lib/i18n/format.ts';
-	import { getLocale } from '#lib/i18n/locale.ts';
-	import {
-		canErase,
-		idleMemory,
-		isAdded,
-		TOOLS_COMMAND,
-		type CardStatus
-	} from '#lib/addons/model.ts';
+	import { categoryKey, categoryOf, iconOf, type SearchHit } from '#lib/addons/catalog.ts';
+	import { highlightParts } from '#lib/addons/highlight.ts';
+	import { isAdded, TOOLS_COMMAND, type CardStatus } from '#lib/addons/model.ts';
 	import { textOf } from '#lib/addons/text.ts';
 	import * as m from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.ts';
 
 	/*
-	 * One component of Administration > Components: its name, what it does,
-	 * what it costs while idle, its state, and the one action that fits
-	 * ("Add", "Remove", or "Undo" while the change is not saved); a component
-	 * removed with its data kept also offers "Erase the data" (#173). A component
-	 * in error shows the reason the server gave; one waiting for the Tools
+	 * One component of the catalogue (Administration > Components): its icon,
+	 * name and state, what it does (two lines, whole and marked when the
+	 * search found it there), its category, and on the right the one thing
+	 * to do: "Settings" (a link to its page) for a component that is added,
+	 * "Add" / "Cancel" (one button, so the focus stays on it) for one that is
+	 * not. Its settings, access and removal live on its page. A component in
+	 * error shows the reason the server gave; one waiting for the Tools
 	 * service shows the command that starts it, with a copy button.
+	 * A component that is not added has its page one click away too: its name
+	 * is a link (the card is not clickable as a whole, the "Add" button stays
+	 * apart). On a phone the link of an added component covers the whole card,
+	 * except what must stay clickable (the copy button, the error text).
 	 */
 	let {
 		addon,
 		status,
 		onadd,
-		onremove,
 		onundo,
-		onerase,
 		busy = false,
 		toolsChecking = false,
 		toolsStalled = false,
-		children
+		query = '',
+		hit = null,
+		blocked = null,
+		needsSso = false,
+		secret = null
 	}: {
 		addon: AdminAddon;
 		status: CardStatus;
 		onadd: () => void;
-		onremove: () => void;
 		onundo: () => void;
-		/** "Erase the data" on a removed card: the same dialog as a removal, erase only. */
-		onerase: () => void;
 		/** A save is running: the request is sent, so the choices cannot change any more. */
 		busy?: boolean;
 		/** The server is still checking the Tools service: a card waiting for it says so instead of its command (#344). */
 		toolsChecking?: boolean;
 		/** The page stopped reading the list again and the check never answered: the card says to reload. */
 		toolsStalled?: boolean;
-		/** Under the status and above the buttons: the settings form of a component that has one. */
-		children?: Snippet;
+		/** What the person searched for: the words found are marked. */
+		query?: string;
+		/** Why the search found this component. */
+		hit?: SearchHit | null;
+		/** The other directory component, added or being added: "Add" is greyed, with the reason. */
+		blocked?: 'ldap' | 'entra' | null;
+		/** Entra ID asks for the single sign-on, which is neither added nor being added. */
+		needsSso?: boolean;
+		/** The Entra ID client secret is about to expire, or has expired. */
+		secret?: { kind: 'soon' | 'expired'; date: string } | null;
 	} = $props();
 
-	const locale = getLocale();
 	const name = $derived(textOf(addon.nameKey, addon.id));
 	const description = $derived(textOf(addon.descriptionKey, ''));
-	const changing = $derived(
-		status === 'will_add' || status === 'will_remove' || status === 'will_erase'
+	const category = $derived.by(() => {
+		const value = categoryOf(addon.id);
+		return value === null ? '' : textOf(categoryKey(value), '');
+	});
+	const Icon = $derived(iconOf(addon.id));
+	const changing = $derived(status === 'will_add');
+	const added = $derived(isAdded(addon));
+	const nameParts = $derived(hit?.by === 'name' ? highlightParts(name, query) : null);
+	const descriptionParts = $derived(
+		hit?.by === 'description' ? highlightParts(description, query) : null
 	);
-	const tasks = $derived(
-		addon.idleCost.tasks === 0
-			? m.addons_cost_no_tasks()
-			: m.addons_cost_tasks({ count: addon.idleCost.tasks })
+	const keywordParts = $derived(
+		hit?.by === 'keyword' ? highlightParts(hit.keyword, query) : null
 	);
-	const memory = $derived(idleMemory(addon.idleCost));
-	const addedOn = $derived(
-		addon.addedAt && isAdded(addon)
-			? new Intl.DateTimeFormat(locale, { dateStyle: 'long' }).format(new Date(addon.addedAt))
-			: null
+
+	/** "Found by the keyword « … »": the text around the keyword, which is put in between marked. */
+	const SLOT = '\u0000';
+	const keywordSentence = $derived(
+		m.addons_catalog_found_by_keyword({ keyword: SLOT }).split(SLOT)
 	);
 
 	const BADGES: Record<CardStatus, { label: () => string; tone: string } | null> = {
@@ -96,11 +111,7 @@
 			tone: 'bg-primary-soft text-primary-ink'
 		},
 		will_erase: {
-			// Removed already: only its data goes.
-			label: () =>
-				addon.state === 'removed'
-					? m.addons_state_will_erase_data()
-					: m.addons_state_will_erase(),
+			label: m.addons_state_will_erase,
 			tone: 'bg-destructive-soft text-destructive'
 		}
 	};
@@ -108,28 +119,19 @@
 	const badge = $derived(
 		checking
 			? { label: m.addons_state_checking_tools, tone: 'bg-secondary text-muted-foreground' }
-			: BADGES[status]
+			: secret && status === 'running'
+				? { label: m.addons_catalog_secret_badge, tone: 'bg-warning-soft text-warning' }
+				: BADGES[status]
 	);
 
-	const action = $derived(
-		changing
-			? {
-					label: m.addons_action_undo(),
-					aria: m.addons_action_undo_named({ name }),
-					run: onundo
-				}
-			: isAdded(addon)
-				? {
-						label: m.addons_action_remove(),
-						aria: m.addons_action_remove_named({ name }),
-						run: onremove
-					}
-				: {
-						label: m.addons_action_add(),
-						aria: m.addons_action_add_named({ name }),
-						run: onadd
-					}
+	const reason = $derived(
+		blocked === 'entra'
+			? m.addons_catalog_not_with_entra()
+			: blocked === 'ldap'
+				? m.addons_catalog_not_with_ldap()
+				: ''
 	);
+	const reasonId = $derived(`addon-blocked-${addon.id}`);
 
 	let copied = $state(false);
 	async function copyCommand() {
@@ -143,55 +145,83 @@
 	}
 </script>
 
+{#snippet marked(parts: { text: string; hit: boolean }[])}
+	{#each parts as part, index (index)}
+		{#if part.hit}<mark class="rounded-sm bg-primary-soft px-0.5 text-inherit">
+				{part.text}
+			</mark>{:else}{part.text}{/if}
+	{/each}
+{/snippet}
+
 <li
 	data-addon={addon.id}
 	data-status={status}
-	class="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
+	class={cn(
+		'relative flex flex-col gap-3 rounded-lg border bg-card p-4',
+		secret ? 'border-warning/50' : 'border-border'
+	)}
 >
-	<div class="flex flex-wrap items-start gap-3">
+	<div class="flex items-start gap-3">
 		<span
 			class="grid size-10 shrink-0 place-items-center rounded-md bg-primary-soft text-primary-ink"
 			aria-hidden="true"
 		>
-			<PuzzleIcon class="size-5" />
+			<Icon class="size-5" />
 		</span>
-		<div class="min-w-40 flex-1">
-			<h3 class="text-lg leading-tight font-bold">{name}</h3>
-			<p class="text-sm text-muted-foreground tabular-nums">
-				{m.addons_version({ version: addon.version })}
-				{#if addedOn}· {m.addons_added_on({ date: addedOn })}{/if}
-			</p>
+		<div class="min-w-0 flex-1">
+			<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+				<h4 class="leading-tight font-bold" data-addon-name>
+					{#if added}
+						{#if nameParts}{@render marked(nameParts)}{:else}{name}{/if}
+					{:else}
+						<!-- Not added: the name leads to the page (its access list before the add, "Erase the data" once removed). -->
+						<a
+							href={resolve('/(app)/admin/components/[id]', { id: addon.id })}
+							data-addon-link
+							class="rounded-sm hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+						>
+							{#if nameParts}{@render marked(nameParts)}{:else}{name}{/if}
+						</a>
+					{/if}
+				</h4>
+				{#if badge}
+					<span
+						class={cn(
+							'max-w-full rounded-full px-2 py-0.5 text-xs leading-tight font-semibold',
+							badge.tone
+						)}
+					>
+						{badge.label()}
+					</span>
+				{/if}
+			</div>
+			{#if description}
+				<p
+					class={cn(
+						'mt-1 text-sm text-muted-foreground',
+						!descriptionParts && 'line-clamp-2'
+					)}
+					data-addon-description
+				>
+					{#if descriptionParts}{@render marked(
+							descriptionParts
+						)}{:else}{description}{/if}
+				</p>
+			{/if}
+			{#if keywordParts && hit?.by === 'keyword'}
+				<p class="mt-1 text-sm text-muted-foreground" data-found-by-keyword>
+					{keywordSentence[0]}<span class="font-medium text-foreground">
+						{@render marked(keywordParts)}
+					</span>{keywordSentence[1]}
+				</p>
+			{/if}
 		</div>
-		{#if badge}
-			<span
-				class={cn(
-					'max-w-full rounded-full px-2.5 py-1 text-sm leading-tight font-semibold',
-					badge.tone
-				)}
-			>
-				{badge.label()}
-			</span>
-		{/if}
 	</div>
-
-	{#if description}
-		<p>{description}</p>
-	{/if}
-	<p class="text-sm text-muted-foreground">
-		{#if memory === null}
-			{m.addons_cost_tasks_only({ tasks })}
-		{:else}
-			{m.addons_cost({ memory: formatBytes(memory, locale), tasks })}
-		{/if}
-		{#if addon.needsTools}
-			<span class="font-semibold">· {m.addons_needs_tools()}</span>
-		{/if}
-	</p>
 
 	{#if status === 'error'}
 		<div
 			role="alert"
-			class="flex flex-col gap-1.5 rounded-md border border-destructive/40 bg-destructive-soft p-3 text-sm"
+			class="relative z-10 flex flex-col gap-1.5 rounded-md border border-destructive/40 bg-destructive-soft p-3 text-sm"
 		>
 			<p class="flex items-center gap-2 font-semibold text-destructive">
 				<CircleAlertIcon class="size-4 shrink-0" aria-hidden="true" />
@@ -231,7 +261,7 @@
 				>
 					{TOOLS_COMMAND}
 				</code>
-				<Button variant="secondary" size="sm" onclick={copyCommand}>
+				<Button variant="secondary" size="sm" class="relative z-10" onclick={copyCommand}>
 					{#if copied}
 						<CheckIcon aria-hidden="true" />
 					{:else}
@@ -245,32 +275,64 @@
 		<p class="text-sm text-muted-foreground">{m.addons_removed_note()}</p>
 	{/if}
 
-	{@render children?.()}
-
-	<!--
-		One button for the three actions: the focus stays on it when the choice changes.
-		A removed card adds "Erase the data" after it; once the erase is chosen, the first
-		button reads Undo and the focus goes back to it.
-	-->
-	<div class="flex flex-wrap justify-end gap-2">
-		<Button
-			variant={isAdded(addon) || changing ? 'secondary' : 'primary'}
-			aria-label={action.aria}
-			disabled={busy}
-			onclick={action.run}
+	{#if secret}
+		<p
+			data-secret-warning={secret.kind}
+			class="flex items-center gap-2 rounded-md bg-warning-soft px-3 py-2 text-sm text-warning"
 		>
-			{action.label}
-		</Button>
-		{#if canErase(addon) && !changing}
-			<Button
-				variant="secondary"
-				class="text-destructive"
-				data-action="erase"
-				aria-label={m.addons_action_erase_named({ name })}
-				disabled={busy}
-				onclick={onerase}
+			<TriangleAlertIcon class="size-4 shrink-0" aria-hidden="true" />
+			{secret.kind === 'expired'
+				? m.addons_catalog_secret_expired({ date: secret.date })
+				: m.addons_catalog_secret_soon({ date: secret.date })}
+		</p>
+	{/if}
+	{#if reason}
+		<p
+			id={reasonId}
+			data-blocked={blocked}
+			class="flex items-start gap-2 text-sm text-muted-foreground"
+		>
+			<InfoIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+			{reason}
+		</p>
+	{/if}
+	{#if needsSso && !added}
+		<p data-needs-sso class="flex items-start gap-2 text-sm text-muted-foreground">
+			<InfoIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+			{m.addons_catalog_entra_needs_sso()}
+		</p>
+	{/if}
+
+	<div class="mt-auto flex items-center justify-between gap-2">
+		<span class="text-sm text-muted-foreground" data-addon-category>{category}</span>
+		{#if added}
+			<!-- One link: a phone gets it stretched over the whole card, with only its chevron showing. -->
+			<a
+				href={resolve('/(app)/admin/components/[id]', { id: addon.id })}
+				aria-label={m.addons_catalog_settings_named({ name })}
+				data-addon-settings
+				data-addon-link
+				class="inline-flex min-h-9 items-center gap-1 rounded-md bg-secondary px-3 text-sm font-semibold text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:bg-transparent max-md:px-0 max-md:after:absolute max-md:after:inset-0 max-md:after:rounded-lg max-md:focus-visible:ring-0 max-md:after:focus-visible:ring-2 max-md:after:focus-visible:ring-ring"
 			>
-				{m.addons_action_erase()}
+				<span class="max-md:sr-only">{m.addons_catalog_settings()}</span>
+				<ChevronRightIcon class="size-4" aria-hidden="true" />
+			</a>
+		{:else}
+			<!-- One button for Add and Cancel: the focus stays on it when the choice changes. -->
+			<Button
+				variant={changing ? 'secondary' : 'ghost'}
+				class={changing
+					? ''
+					: 'border border-primary-ink/60 bg-card text-primary-ink hover:bg-primary-soft'}
+				aria-label={changing
+					? m.addons_action_undo_named({ name })
+					: m.addons_action_add_named({ name })}
+				aria-describedby={blocked && !changing ? reasonId : undefined}
+				disabled={busy || (blocked !== null && !changing)}
+				onclick={changing ? onundo : onadd}
+			>
+				{#if !changing}<PlusIcon aria-hidden="true" />{/if}
+				{changing ? m.addons_action_undo() : m.addons_action_add()}
 			</Button>
 		{/if}
 	</div>

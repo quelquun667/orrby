@@ -288,9 +288,13 @@ func (r *Registry) Catalog(ctx context.Context) ([]api.AddonInfo, error) {
 	for i, row := range rows {
 		stored[row.ID] = i
 	}
+	manifests := make(map[*entry]addon.Manifest, len(r.order))
+	for _, e := range r.order {
+		manifests[e] = r.manifestOf(e)
+	}
 	out := make([]api.AddonInfo, 0, len(r.order))
 	for _, e := range r.order {
-		m := r.manifestOf(e)
+		m := manifests[e]
 		info := api.AddonInfo{
 			ID:             e.id,
 			NameKey:        cmp.Or(m.NameKey, "addon_"+e.id+"_name"),
@@ -305,6 +309,11 @@ func (r *Registry) Catalog(ctx context.Context) ([]api.AddonInfo, error) {
 			info.Stored = rows[i].State
 			info.LastError = rows[i].LastError.String
 			info.AddedAt = time.Unix(rows[i].AddedAt, 0).UTC()
+			// Only an added addon names those that need it (the page's
+			// reminder before a removal); the others answer [].
+			if info.Stored == "added" {
+				info.RequiredBy = r.requiredBy(e, func(d *entry) addon.Manifest { return manifests[d] })
+			}
 		}
 		// changing before cur: once it reads false, cur is the change's end.
 		info.Changing = e.changing.Load()
@@ -314,6 +323,24 @@ func (r *Registry) Catalog(ctx context.Context) ([]api.AddonInfo, error) {
 		out = append(out, info)
 	}
 	return out, nil
+}
+
+// requiredBy lists the addons the registry runs that need e: those whose
+// Requires holds its id, and those whose RequiresAny holds it while no other
+// of that list runs. Removing e puts them in error. Impact warns of them
+// (warnRequired) and Catalog names them (requiredBy); never nil.
+func (r *Registry) requiredBy(e *entry, manifest func(*entry) addon.Manifest) []string {
+	out := []string{}
+	for _, d := range r.order {
+		if d == e || d.cur.Load() == nil {
+			continue
+		}
+		dm := manifest(d)
+		if slices.Contains(dm.Requires, e.id) || slices.Contains(dm.RequiresAny, e.id) && !r.otherRunning(dm.RequiresAny, e.id) {
+			out = append(out, d.id)
+		}
+	}
+	return out
 }
 
 // impactFacts is what the database and the registry say of an addon, for
@@ -382,15 +409,7 @@ func (r *Registry) Impact(ctx context.Context, id string) (api.AddonImpact, erro
 	if run := e.cur.Load(); run != nil && run.state == api.AddonRunning {
 		f.Running = true
 	}
-	for _, d := range r.order {
-		if d == e || d.cur.Load() == nil {
-			continue
-		}
-		dm := r.manifestOf(d)
-		if slices.Contains(dm.Requires, id) || slices.Contains(dm.RequiresAny, id) && !r.otherRunning(dm.RequiresAny, id) {
-			f.RequiredBy = append(f.RequiredBy, d.id)
-		}
-	}
+	f.RequiredBy = r.requiredBy(e, r.manifestOf)
 	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return api.AddonImpact{}, fmt.Errorf("impact of %s: %w", id, err)

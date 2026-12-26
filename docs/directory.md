@@ -64,7 +64,7 @@ A ninth person, nathan, was in no group.
 
 The service account's password is kept in Orrby's vault of secrets, never in the settings: after a save the field shows "•••• saved", with **Replace**.
 
-The card of the component shows what it costs at rest (in the lab: "about 3 MB of memory, 1 background task"), and, under **Synchronization**, the last syncs: their time, whether each was done or held, and the accounts created, updated, disabled and enabled again. In the lab, the sync applied with **Apply anyway** was not in that list: only the held one and the first one were.
+The page of the component shows what it costs at rest (in the lab: "about 3 MB of memory, 1 background task"), and, under **Synchronization**, the last syncs: their time, whether each was done or held, and the accounts created, updated, disabled and enabled again. In the lab, the sync applied with **Apply anyway** was not in that list: only the held one and the first one were.
 
 ## What the sync does
 

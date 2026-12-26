@@ -167,7 +167,7 @@
 	"addons_added_title": "Added",
 	"addons_available_empty": "Every component is added.",
 	"addons_available_title": "Available",
-	"addons_confirm_hint": "The identifier is {id}, as written here: lower case, no space. It is not the name shown on the card.",
+	"addons_confirm_hint": "The identifier is {id}, as written here: lower case, no space. It is not the displayed name.",
 	"addons_confirm_label": "Type the identifier of the component to confirm",
 	"addons_confirm_wrong": "This is not the identifier. Type {id} exactly.",
 	"addons_cost": "When idle: about {memory} of memory, {tasks}.",
@@ -5311,7 +5311,7 @@
 	"addon_entra_banner_soon_elsewhere": "The Entra ID client secret expires on {date}. Create a new one in Entra ID and enter it in Components > Entra ID before that date.",
 	"addon_entra_banner_expired": "The Entra ID client secret expired on {date}: syncs are stopped, nobody is disabled.",
 	"addon_entra_banner_expired_todo": "Create a new secret in Entra ID, enter it in Components > Entra ID, then save.",
-	"addon_entra_banner_link": "Open Components",
+	"addon_entra_banner_link": "Open Entra ID",
 	"addon_entra_banner_sso": "If single sign-on (SSO) uses the same application, its secret may need replacing too.",
 	"admin_source_entra": "Entra ID",
 	"directory_source_entra": "Entra ID",
@@ -5468,5 +5468,108 @@
 	"checkup_s3_versions_ok": "No old version in the clear is known.",
 	"checkup_s3_versions_kept": "The bucket keeps old versions, locks its objects or copies them elsewhere: copies in the clear may stay at the provider.",
 	"checkup_s3_versions_kept_todo": "Remove the old versions at the provider, or add a lifecycle rule that does.",
-	"checkup_s3_encryption_off_todo": "To encrypt the files, turn it on in Administration > Storage."
+	"checkup_s3_encryption_off_todo": "To encrypt the files, turn it on in Administration > Storage.",
+	"addons_category_all": "All",
+	"addons_category_personal": "Personal",
+	"addons_category_files": "Files and sharing",
+	"addons_category_accounts": "Accounts and sign-in",
+	"addons_category_tools": "Tools",
+	"addon_notes_keywords": "markdown, notebooks",
+	"addon_calendar_keywords": "agenda, events, schedule",
+	"addon_reminders_keywords": "tasks, to-do",
+	"addon_caldav_keywords": "iPhone, Android, Thunderbird, sync",
+	"addon_history_keywords": "restore, versions",
+	"addon_devices_keywords": "send, transfer",
+	"addon_webdav_keywords": "network drive, mapped drive",
+	"addon_sso_keywords": "OIDC, OpenID",
+	"addon_entra_keywords": "sync, synchronization, Azure AD, Microsoft 365",
+	"addon_ldap_keywords": "Active Directory",
+	"addon_ntfsimport_keywords": "NTFS, ACL",
+	"addon_videopreviews_keywords": "ffmpeg, thumbnails",
+	"addon_convert_keywords": "conversion, ffmpeg",
+	"addons_catalog_search_label": "Search for a component",
+	"addons_catalog_search_placeholder": "Search for a component…",
+	"addons_catalog_search_clear": "Clear the search",
+	"addons_catalog_categories_label": "Categories",
+	"addons_catalog_chip": "{name}, {count}",
+	"addons_catalog_found_by_keyword": "Found by the keyword “{keyword}”",
+	"addons_catalog_no_result": "No component matches “{query}”.",
+	"addons_catalog_results": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} component",
+				"countPlural=other": "{count} components"
+			}
+		}
+	],
+	"addons_catalog_not_with_entra": "Not together with Entra ID: remove Entra ID first.",
+	"addons_catalog_not_with_ldap": "Not together with the directory (AD/LDAP): remove the directory first.",
+	"addons_catalog_entra_needs_sso": "Needs single sign-on (SSO): add it too.",
+	"addons_catalog_settings": "Settings",
+	"addons_catalog_settings_named": "{name} settings",
+	"addons_catalog_secret_badge": "Secret to renew",
+	"addons_catalog_secret_soon": "The client secret expires on {date}.",
+	"addons_catalog_secret_expired": "The client secret expired on {date}.",
+	"addon_page_unknown": "The component “{id}” does not exist in this version of Orrby.",
+	"addon_page_unknown_title": "Component not found",
+	"addon_page_generic_title": "Component",
+	"addon_page_back": "Back to components",
+	"addon_page_back_named": "Back to components: {name}",
+	"addon_page_breadcrumb": "Breadcrumb",
+	"addon_page_no_settings": "This component has no settings.",
+	"addon_page_people": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} person can use it",
+				"countPlural=other": "{count} people can use it"
+			}
+		}
+	],
+	"addon_page_people_none": "Nobody can use it",
+	"addon_page_everyone": "Everyone can use it",
+	"addon_page_sections": "Sections",
+	"addon_page_section_add": "Add",
+	"addon_page_section_settings": "Settings",
+	"addon_page_section_test": "Test",
+	"addon_page_section_sync": "Sync",
+	"addon_page_section_access": "Who can use it",
+	"addon_page_section_remove": "Remove",
+	"addon_page_status_available": "Available",
+	"addon_page_added_on": "Added on {date}",
+	"addon_page_version": "Version {version}",
+	"addon_page_required_by": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Removing it puts this component in error, as it needs it:",
+				"countPlural=other": "Removing it puts these components in error, as they need it:"
+			}
+		}
+	],
+	"addon_page_add_text": "Add it, then press “Save”. Its menu entries and screens appear as soon as you save.",
+	"addon_page_remove_text": "Its menu entries, screens and routes go away as soon as you save. You then choose what becomes of its data: keep it, or erase it.",
+	"addon_page_remove_button": "Remove {name}…",
+	"addon_page_erase_title": "Erase the data",
+	"addon_page_erase_button": "Erase the data…",
+	"addon_page_will_erase": "Its data is erased when you save.",
+	"addon_form_changed_before": "Changed: {before} before. Applied when you save.",
+	"addon_form_changed_secret": "Changed. Applied when you save.",
+	"addon_form_before_empty": "empty",
+	"addon_form_sso_link": "Single sign-on settings",
+	"addon_form_savebar_detail": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} unsaved change: {detail}",
+				"countPlural=other": "{count} unsaved changes: {detail}"
+			}
+		}
+	],
+	"addon_form_test_hint": "Tries the settings as typed, without saving anything."
 }

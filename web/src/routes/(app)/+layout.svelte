@@ -3,6 +3,7 @@
 	import { toast } from 'svelte-sonner';
 	import { afterNavigate, goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { componentPageId } from '#lib/admin/component-path.ts';
 	import { page } from '$app/state';
 	import AddressBanner from '#lib/components/app/AddressBanner.svelte';
 	import AddMenu from '#lib/components/app/AddMenu.svelte';
@@ -63,6 +64,8 @@
 	// Other pages (admin) bring their own header; phones keep the menu button.
 	const onExplorer = $derived(EXPLORER_ROUTES.includes(page.route.id));
 	const onHome = $derived(page.route.id === '/(app)');
+	// The page of a component brings its own bar back to the components on a phone (1.13.0): no top bar above it.
+	const onComponentPage = $derived(componentPageId(page.url.pathname) !== null);
 	const pageTitle = $derived(
 		page.route.id?.startsWith('/(app)/admin')
 			? nav_admin()
@@ -296,7 +299,7 @@
 	<div
 		class="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-card md:my-2 md:me-2 md:rounded-xl md:border"
 	>
-		{#if shell.isPhone}
+		{#if shell.isPhone && !onComponentPage}
 			<PhoneTopBar title={onExplorer ? undefined : pageTitle} home={onHome} />
 		{:else if onExplorer || onHome}
 			<DesktopTopBar home={onHome} />

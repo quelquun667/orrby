@@ -171,7 +171,7 @@
 	"addons_added_title": "Ajoutés",
 	"addons_available_empty": "Tous les composants sont ajoutés.",
 	"addons_available_title": "Disponibles",
-	"addons_confirm_hint": "L’identifiant est {id}, écrit tel quel : en minuscules, sans espace. Ce n’est pas le nom affiché sur la carte.",
+	"addons_confirm_hint": "L’identifiant est {id}, écrit tel quel : en minuscules, sans espace. Ce n’est pas le nom affiché.",
 	"addons_confirm_label": "Tapez l’identifiant du composant pour confirmer",
 	"addons_confirm_wrong": "Ce n’est pas l’identifiant. Tapez exactement {id}.",
 	"addons_cost": "Au repos : environ {memory} de mémoire, {tasks}.",
@@ -5389,7 +5389,7 @@
 	"addon_entra_banner_soon_elsewhere": "Le secret client d’Entra ID expire le {date}. Créez-en un nouveau dans Entra ID et saisissez-le dans Composants > Entra ID avant cette date.",
 	"addon_entra_banner_expired": "Le secret client d’Entra ID a expiré le {date} : les synchronisations sont arrêtées, personne n’est désactivé.",
 	"addon_entra_banner_expired_todo": "Créez un nouveau secret dans Entra ID, saisissez-le dans Composants > Entra ID, puis enregistrez.",
-	"addon_entra_banner_link": "Ouvrir Composants",
+	"addon_entra_banner_link": "Ouvrir Entra ID",
 	"addon_entra_banner_sso": "Si la connexion unique (SSO) utilise la même application, son secret est peut-être à remplacer aussi.",
 	"admin_source_entra": "Entra ID",
 	"directory_source_entra": "Entra ID",
@@ -5546,5 +5546,108 @@
 	"checkup_s3_versions_ok": "Aucune ancienne version en clair n’est connue.",
 	"checkup_s3_versions_kept": "Le compartiment garde les anciennes versions, verrouille ses objets ou les recopie ailleurs : des copies en clair peuvent rester chez l’hébergeur.",
 	"checkup_s3_versions_kept_todo": "Effacez les anciennes versions chez l’hébergeur, ou ajoutez une règle de cycle de vie qui le fait.",
-	"checkup_s3_encryption_off_todo": "Pour chiffrer les fichiers, activez le chiffrement dans Administration > Stockage."
+	"checkup_s3_encryption_off_todo": "Pour chiffrer les fichiers, activez le chiffrement dans Administration > Stockage.",
+	"addons_category_all": "Tous",
+	"addons_category_personal": "Personnel",
+	"addons_category_files": "Fichiers et partage",
+	"addons_category_accounts": "Comptes et connexion",
+	"addons_category_tools": "Outils",
+	"addon_notes_keywords": "markdown, carnets",
+	"addon_calendar_keywords": "agenda, événements",
+	"addon_reminders_keywords": "tâches, à faire",
+	"addon_caldav_keywords": "iPhone, Android, Thunderbird",
+	"addon_history_keywords": "restaurer, versions",
+	"addon_devices_keywords": "envoyer, transfert",
+	"addon_webdav_keywords": "lecteur réseau",
+	"addon_sso_keywords": "OIDC, OpenID",
+	"addon_entra_keywords": "synchronisation, Azure AD, Microsoft 365",
+	"addon_ldap_keywords": "Active Directory",
+	"addon_ntfsimport_keywords": "NTFS, ACL",
+	"addon_videopreviews_keywords": "ffmpeg, miniatures",
+	"addon_convert_keywords": "conversion",
+	"addons_catalog_search_label": "Chercher un composant",
+	"addons_catalog_search_placeholder": "Chercher un composant…",
+	"addons_catalog_search_clear": "Effacer la recherche",
+	"addons_catalog_categories_label": "Catégories",
+	"addons_catalog_chip": "{name}, {count}",
+	"addons_catalog_found_by_keyword": "Trouvé par le mot-clé « {keyword} »",
+	"addons_catalog_no_result": "Aucun composant ne correspond à « {query} ».",
+	"addons_catalog_results": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} composant",
+				"countPlural=other": "{count} composants"
+			}
+		}
+	],
+	"addons_catalog_not_with_entra": "Pas en même temps qu’Entra ID : retirez Entra ID d’abord.",
+	"addons_catalog_not_with_ldap": "Pas en même temps que l’annuaire (AD/LDAP) : retirez l’annuaire d’abord.",
+	"addons_catalog_entra_needs_sso": "Demande la connexion unique (SSO) : ajoutez-la aussi.",
+	"addons_catalog_settings": "Réglages",
+	"addons_catalog_settings_named": "Réglages de {name}",
+	"addons_catalog_secret_badge": "Secret à renouveler",
+	"addons_catalog_secret_soon": "Le secret client expire le {date}.",
+	"addons_catalog_secret_expired": "Le secret client a expiré le {date}.",
+	"addon_page_unknown": "Le composant « {id} » n’existe pas dans cette version d’Orrby.",
+	"addon_page_unknown_title": "Composant introuvable",
+	"addon_page_generic_title": "Composant",
+	"addon_page_back": "Retour aux composants",
+	"addon_page_back_named": "Retour aux composants : {name}",
+	"addon_page_breadcrumb": "Fil d’Ariane",
+	"addon_page_no_settings": "Ce composant n’a pas de réglages.",
+	"addon_page_people": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} personne peut l’utiliser",
+				"countPlural=other": "{count} personnes peuvent l’utiliser"
+			}
+		}
+	],
+	"addon_page_people_none": "Personne ne peut l’utiliser",
+	"addon_page_everyone": "Tout le monde peut l’utiliser",
+	"addon_page_sections": "Sections",
+	"addon_page_section_add": "Ajouter",
+	"addon_page_section_settings": "Réglages",
+	"addon_page_section_test": "Test",
+	"addon_page_section_sync": "Synchronisation",
+	"addon_page_section_access": "Qui peut l’utiliser",
+	"addon_page_section_remove": "Retirer",
+	"addon_page_status_available": "Disponible",
+	"addon_page_added_on": "Ajouté le {date}",
+	"addon_page_version": "Version {version}",
+	"addon_page_required_by": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Le retirer met en erreur ce composant, qui en a besoin :",
+				"countPlural=other": "Le retirer met en erreur ces composants, qui en ont besoin :"
+			}
+		}
+	],
+	"addon_page_add_text": "Ajoutez-le, puis appuyez sur « Enregistrer ». Ses entrées de menu et ses écrans apparaissent dès l’enregistrement.",
+	"addon_page_remove_text": "Ses entrées de menu, ses écrans et ses routes disparaissent dès l’enregistrement. Vous choisirez ensuite ce que deviennent ses données : les garder, ou les effacer.",
+	"addon_page_remove_button": "Retirer {name}…",
+	"addon_page_erase_title": "Effacer les données",
+	"addon_page_erase_button": "Effacer les données…",
+	"addon_page_will_erase": "Ses données seront effacées à l’enregistrement.",
+	"addon_form_changed_before": "Modifié : {before} avant. Appliqué à l’enregistrement.",
+	"addon_form_changed_secret": "Modifié. Appliqué à l’enregistrement.",
+	"addon_form_before_empty": "vide",
+	"addon_form_sso_link": "Réglages de la connexion unique",
+	"addon_form_savebar_detail": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} modification non enregistrée : {detail}",
+				"countPlural=other": "{count} modifications non enregistrées : {detail}"
+			}
+		}
+	],
+	"addon_form_test_hint": "Essaie les réglages saisis, sans rien enregistrer."
 }

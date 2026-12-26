@@ -61,6 +61,8 @@ describe('a component closed while its page is open', () => {
 		expect(addonOfPath('/a/notes')).toBe('notes');
 		expect(addonOfPath('/a/notes/n/12')).toBe('notes');
 		expect(addonOfPath('/admin/components')).toBeNull();
+		// The page of a component in the Administration (1.13.0) is not one of its screens.
+		expect(addonOfPath('/admin/components/notes')).toBeNull();
 		expect(addonOfPath('/a')).toBeNull();
 	});
 

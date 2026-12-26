@@ -10,7 +10,9 @@ import Banner from './EntraSecretBanner.svelte';
 
 const nav = vi.hoisted(() => ({ page: { url: new URL('http://localhost/admin/users') } }));
 vi.mock('$app/state', () => ({ page: nav.page }));
-vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
+vi.mock('$app/paths', () => ({
+	resolve: (path: string, params?: { id?: string }) => path.replace('[id]', params?.id ?? '')
+}));
 
 /* The banner of the client secret that expires: soon, expired, the sentence about single sign-on, administrators only. */
 let instance: object | null = null;
@@ -84,7 +86,7 @@ describe('the Entra ID secret banner', () => {
 	it('elsewhere than Components: a link goes there, and "here" is not written', async () => {
 		await open({ secretExpiry: 'soon', secretExpiresOn: '2027-03-01' });
 		const link = banner()!.querySelector<HTMLAnchorElement>('[data-entra-banner-link]')!;
-		expect(link.getAttribute('href')).toBe('/(app)/admin/components');
+		expect(link.getAttribute('href')).toBe('/(app)/admin/components/entra#reglages');
 		expect(link.textContent!.trim()).toBe(m.addon_entra_banner_link());
 		expect(banner()!.textContent).toContain(
 			m.addon_entra_banner_soon_elsewhere({ date: '1 mars 2027' })
@@ -92,12 +94,30 @@ describe('the Entra ID secret banner', () => {
 		expect(banner()!.textContent).not.toContain('ici');
 	});
 
-	it('on Components: no link, and "here" is true', async () => {
-		nav.page.url = new URL('http://localhost/admin/components');
+	it('on the page of Entra ID: no link, and "here" is true', async () => {
+		nav.page.url = new URL('http://localhost/admin/components/entra');
 		await open({ secretExpiry: 'soon', secretExpiresOn: '2027-03-01' });
 		expect(banner()!.querySelector('[data-entra-banner-link]')).toBeNull();
 		expect(banner()!.textContent).toContain(m.addon_entra_banner_soon({ date: '1 mars 2027' }));
 		expect(banner()!.textContent).toContain('ici');
+	});
+
+	it('on the Components catalogue: the link is shown, and "here" is not written', async () => {
+		nav.page.url = new URL('http://localhost/admin/components');
+		await open({ secretExpiry: 'soon', secretExpiresOn: '2027-03-01' });
+		const link = banner()!.querySelector<HTMLAnchorElement>('[data-entra-banner-link]')!;
+		expect(link.getAttribute('href')).toBe('/(app)/admin/components/entra#reglages');
+		expect(banner()!.textContent).toContain(
+			m.addon_entra_banner_soon_elsewhere({ date: '1 mars 2027' })
+		);
+		expect(banner()!.textContent).not.toContain('ici');
+	});
+
+	it('on the page of another component: the link is shown', async () => {
+		nav.page.url = new URL('http://localhost/admin/components/sso');
+		await open({ secretExpiry: 'soon', secretExpiresOn: '2027-03-01' });
+		expect(banner()!.querySelector('[data-entra-banner-link]')).not.toBeNull();
+		expect(banner()!.textContent).not.toContain('ici');
 	});
 
 	it('expired: says what to do, with the link, on any other page', async () => {

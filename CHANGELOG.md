@@ -12,6 +12,7 @@ published.
 
 ### Changed
 
+- **Administration** > **Components** is a catalogue: a search field (name, description and keywords), categories, and the added components apart from the available ones. Each component has its own page, `/admin/components/<name>`, with its settings, who can use it, and **Remove**, and a **Save** bar that says which settings you changed (never the value of a secret). See [Components](docs/addons.md#what-a-component-is).
 - The Orrby image and the Tools image are built on Alpine 3.25. The Tools image carries ffmpeg 9.1, up from 8.1.4; the largest pictures it converts still fit in its 1 GB of memory.
 
 ## [1.12.1] - 2026-12-26

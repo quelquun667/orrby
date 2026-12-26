@@ -54,7 +54,7 @@ The menus of Entra ID change from time to time; these are the names Microsoft's 
 
 ## Add and set the component
 
-In **Administration** > **Components**, add **Entra ID** (the SSO must be added, and the AD/LDAP directory not). On its card:
+In **Administration** > **Components**, add **Entra ID** (the SSO must be added, and the AD/LDAP directory not), then open its page with **Settings** on its card ([the page of a component](addons.md#a-components-page)). In its **Settings** section:
 
 | Setting | What to enter |
 | --- | --- |
@@ -105,7 +105,7 @@ Click **Sync now** under **Synchronization**, or wait for the next one. **Sync n
 
 ### The first sync is held
 
-The first sync **changes nothing**: it is held as a preview. The card says "This is the first sync for this tenant. Nothing was changed: check the counts, then apply it." and counts the accounts that will be created, the names to link, the administrators, the groups and the guests left out. Click **Apply** and confirm to apply it ("Nobody is disabled."). Only an administrator can apply it. The first sync **after you change the tenant** is held in the same way, whatever the earlier ones did. Later syncs are applied at once, unless the brake of the directory holds them ([The brake](directory.md#what-the-sync-does)).
+The first sync **changes nothing**: it is held as a preview. The page says "This is the first sync for this tenant. Nothing was changed: check the counts, then apply it." and counts the accounts that will be created, the names to link, the administrators, the groups and the guests left out. Click **Apply** and confirm to apply it ("Nobody is disabled."). Only an administrator can apply it. The first sync **after you change the tenant** is held in the same way, whatever the earlier ones did. Later syncs are applied at once, unless the brake of the directory holds them ([The brake](directory.md#what-the-sync-does)).
 
 ### Limits
 
@@ -115,7 +115,7 @@ The first sync **changes nothing**: it is held as a preview. The card says "This
 
 ## The client secret expires
 
-A client secret of Entra ID has an end date. Orrby does not see it: you type it in **Secret expiry date**. Thirty days before it, an administrator sees a band: "The Entra ID client secret expires on 2027-03-01. Create a new one in Entra ID and enter it here before that date." (with the date of your secret), and the Journal gets a line. Create a new secret in Entra ID, enter its value and its date on the card, and save.
+A client secret of Entra ID has an end date. Orrby does not see it: you type it in **Secret expiry date**. Thirty days before it, an administrator sees a band: "The Entra ID client secret expires on 2027-03-01. Create a new one in Entra ID and enter it here before that date." (with the date of your secret), and the Journal gets a line. Create a new secret in Entra ID, enter its value and its date on the page of Entra ID, and save.
 
 When the secret has expired, **the syncs stop and nothing is disabled**; the band says so ("syncs are stopped, nobody is disabled"). The accounts already linked keep signing in. If the SSO uses the same application, its own secret may need replacing too.
 

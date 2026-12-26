@@ -70,6 +70,7 @@ export const FIELDS_READ = [
 	'addons[].lastError',
 	'addons[].nameKey',
 	'addons[].needsTools',
+	'addons[].requiredBy',
 	'addons[].state',
 	'addons[].version',
 	'toolsAvailable',
@@ -104,6 +105,11 @@ export function idleMemory(cost: Pick<AdminAddon['idleCost'], 'memoryBytes'>): n
 	return cost.memoryBytes > 0 ? cost.memoryBytes : null;
 }
 
+/** The ids of the added components that need this one (`requiredBy`), [] when none. */
+export function requiredByOf(addon: Pick<AdminAddon, 'requiredBy'>): AddonId[] {
+	return addon.requiredBy ?? [];
+}
+
 /** Added: running, in error, or waiting for Tools. Anything else is listed under "Available". */
 export function isAdded(addon: Pick<AdminAddon, 'state'>): boolean {
 	return addon.state === 'added' || addon.state === 'error' || addon.state === 'waiting_tools';
@@ -121,6 +127,39 @@ export function entraGate(
 	const choice = pending['entra'];
 	if (choice) return choice.action === 'add';
 	return addons.some((addon) => addon.id === 'entra' && isAdded(addon));
+}
+
+/** The two directories: the server runs one at a time (`checkOneDirectory`). */
+const DIRECTORIES = { ldap: 'entra', entra: 'ldap' } as const;
+
+/**
+ * The directory that keeps "Add" of the other one greyed: the directory
+ * (AD/LDAP) while Entra ID is added or being added, and the other way round;
+ * null for any other component, or when the other one is neither. The
+ * server's refusal (409 `addon_one_directory`) stays read: a list read
+ * before another administrator's add can still reach it.
+ */
+export function directoryBlocked(
+	addon: Pick<AdminAddon, 'id'>,
+	addons: readonly Pick<AdminAddon, 'id' | 'state'>[],
+	pending: PendingAddons
+): 'ldap' | 'entra' | null {
+	if (addon.id !== 'ldap' && addon.id !== 'entra') return null;
+	const other = DIRECTORIES[addon.id];
+	if (pending[other]?.action === 'add') return other;
+	return addons.some((a) => a.id === other && isAdded(a)) ? other : null;
+}
+
+/**
+ * Who can use a component, for "18 people can use it": `everyone` and the
+ * enabled accounts let in (`access.people`); null for a component that
+ * serves the server (it has no "Who can use it").
+ */
+export function countFor(
+	addon: Pick<AdminAddon, 'audience' | 'access'>
+): { everyone: boolean; people: number } | null {
+	if (addon.audience !== 'people' || !addon.access) return null;
+	return { everyone: addon.access.everyone, people: addon.access.people };
 }
 
 /** An erase is confirmed by typing the component's id, compared exactly (not its translated name). */
@@ -206,6 +245,12 @@ export interface SettingsChange {
 	errors: FieldErrors;
 	/** Runs once the settings are saved (the directory's password has its own route). */
 	after?: () => Promise<void>;
+	/**
+	 * 1.13.0: the fields changed, by their label, with what was stored before
+	 * ("Modified: 60 before"). `before` is null for a secret (the client
+	 * secret, the directory's password): never its value, "Modified" alone.
+	 */
+	changed?: { label: string; before: string | null }[];
 }
 
 export type PendingSettings = Readonly<Record<AddonId, SettingsChange>>;
