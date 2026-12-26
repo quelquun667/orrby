@@ -1446,6 +1446,8 @@
 	"language_label": "Language",
 	"leave_discard": "Leave without saving",
 	"leave_save": "Save and leave",
+	"leave_saving_text": "You will leave the page as soon as it is done.",
+	"leave_saving_title": "Saving",
 	"leave_stay": "Stay",
 	"leave_text": "Your changes are not applied yet. Save them before you leave, or leave without keeping them.",
 	"leave_title": "Leave without saving?",

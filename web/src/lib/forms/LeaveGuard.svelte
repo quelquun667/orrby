@@ -3,7 +3,14 @@
 	import Deferred from '#lib/components/app/Deferred.svelte';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import * as m from '#lib/paraglide/messages.js';
-	import { goOnTo, heldBack, leaveDecision, shouldWarnOnUnload, type HeldBack } from './guard.ts';
+	import {
+		afterWait,
+		goOnTo,
+		heldBack,
+		leaveDecision,
+		shouldWarnOnUnload,
+		type HeldBack
+	} from './guard.ts';
 	import { pending } from './pending.svelte.ts';
 
 	/*
@@ -19,8 +26,21 @@
 	 * before it is there; the guard stays here because it has to be in place from
 	 * the first navigation. A back button goes on by the same step in the history
 	 * (see goOnTo), as the sharing window does.
+	 *
+	 * While a save runs (#156) a way out is held back the same way, but the
+	 * window only says "Saving" and offers "Stay": the save may be sending what
+	 * the person is about to leave, and "Save and leave" has nothing to start.
+	 * When the save ends, the way out goes on by itself if nothing is left
+	 * pending; a refusal keeps the person on the page, with the message shown
+	 * there; an expired session drops the held way out, the sign-in screen wins.
 	 */
 	let destination = $state<HeldBack | null>(null);
+	/** The held way out waits for the running save. */
+	let waiting = $state(false);
+	/** Each wait has a number: "Stay" forgets it, so a late end of the save does nothing. */
+	let waitNumber = 0;
+	/** The window closes on a refusal: the focus goes to its message, not back to where it was. */
+	let focusRefusal = false;
 
 	const open = $derived(destination !== null || pending.waiting !== null);
 
@@ -28,18 +48,33 @@
 		if (pending.leaving) return;
 		const to = navigation.to?.url;
 		const from = navigation.from?.url;
+		// A save that met an expired session sends the person to the sign-in screen: it wins, nothing is held.
+		if (pending.saving && session.user === null) return;
 		const decision = leaveDecision({
 			pending: pending.count,
+			saving: pending.saving,
 			type: navigation.type,
 			sameScreen: !!to && !!from && to.pathname === from.pathname && to.search === from.search
 		});
 		if (decision === 'allow') return;
 		navigation.cancel();
+		if (decision === 'wait') {
+			// A second way out replaces the first: one window, one navigation at the end.
+			pending.settleWaiting(false);
+			destination = heldBack(navigation);
+			beginWait();
+			return;
+		}
 		destination = heldBack(navigation);
 	});
 
+	// Signing out while a save runs waits for it too.
 	$effect(() => {
-		if (!shouldWarnOnUnload(pending.count)) return;
+		if (pending.waiting !== null && pending.saving && session.user !== null) beginWait();
+	});
+
+	$effect(() => {
+		if (!shouldWarnOnUnload(pending.count, pending.saving)) return;
 		const warn = (event: BeforeUnloadEvent) => {
 			// Leaving for the confirmation at the provider: its window already said that the changes are lost.
 			if (pending.leaving) return;
@@ -71,15 +106,59 @@
 
 	function stay() {
 		destination = null;
+		waiting = false;
+		waitNumber++;
 		pending.settleWaiting(false);
 	}
 
+	function beginWait() {
+		if (waiting) return;
+		waiting = true;
+		const mine = ++waitNumber;
+		void pending.whenSaved().then(() => {
+			if (mine === waitNumber) void endWait(true);
+		});
+	}
+
+	/** The save a way out waited for has ended. */
+	async function endWait(fromWait: boolean) {
+		waiting = false;
+		const outcome = afterWait({ pendingLeft: pending.count, signedIn: session.user !== null });
+		if (outcome === 'leave') {
+			await goOn();
+			return;
+		}
+		// What failed stays pending, with its message on the page: the person stays and sees it.
+		focusRefusal = fromWait && outcome === 'stay';
+		stay();
+	}
+
 	async function saveAndLeave() {
-		// A save that met an expired session already sent the person to the
-		// sign-in screen: there is nowhere left to go on to.
-		if ((await pending.save()) && session.user) await goOn();
-		// What failed stays pending, with its message on the page: the person stays.
-		else stay();
+		// A save started a moment before the click is the one to wait for.
+		if (!pending.saving) await pending.save();
+		else await pending.whenSaved();
+		await endWait(false);
+	}
+
+	/** Where the focus goes when the window closes on a refusal: its message, else the "Save" bar. */
+	function closeFocus(event: Event) {
+		if (!focusRefusal) return;
+		focusRefusal = false;
+		event.preventDefault();
+		const message = [...document.querySelectorAll<HTMLElement>('[role="alert"]')].find(
+			(element) => !element.closest('[role="dialog"]')
+		);
+		const target =
+			message ??
+			[...document.querySelectorAll<HTMLElement>('[data-slot="save-bar"] button')].at(-1);
+		if (!target) return;
+		if (
+			!target.hasAttribute('tabindex') &&
+			!target.matches('button, a, input, select, textarea')
+		) {
+			target.setAttribute('tabindex', '-1');
+		}
+		target.focus();
 	}
 
 	function leaveWithoutSaving() {
@@ -103,5 +182,12 @@
 	load={() => import('./LeaveDialog.svelte')}
 	now={open}
 	onfail={windowMissing}
-	props={{ open, onstay: stay, ondiscard: leaveWithoutSaving, onsave: saveAndLeave }}
+	props={{
+		open,
+		waiting,
+		onstay: stay,
+		ondiscard: leaveWithoutSaving,
+		onsave: saveAndLeave,
+		onclosefocus: closeFocus
+	}}
 />
