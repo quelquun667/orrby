@@ -5597,17 +5597,6 @@
 	"addon_page_back_named": "Retour aux composants : {name}",
 	"addon_page_breadcrumb": "Fil d’Ariane",
 	"addon_page_no_settings": "Ce composant n’a pas de réglages.",
-	"addon_page_people": [
-		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
-			"match": {
-				"countPlural=one": "{count} personne peut l’utiliser",
-				"countPlural=other": "{count} personnes peuvent l’utiliser"
-			}
-		}
-	],
-	"addon_page_people_none": "Personne ne peut l’utiliser",
 	"addon_page_everyone": "Tout le monde peut l’utiliser",
 	"addon_page_sections": "Sections",
 	"addon_page_section_add": "Ajouter",

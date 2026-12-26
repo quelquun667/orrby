@@ -224,7 +224,7 @@ describe('the page of a component', () => {
 		expect(root().querySelector('#history-retention')).not.toBeNull();
 	});
 
-	it('says how many people can use it, from the rule the server counted', async () => {
+	it('says how many people can use it, from the rule the server counted, once', async () => {
 		await setup();
 		const read = mock.adminAddons.bind(mock);
 		const chosen = { everyone: false, users: [], groups: [], people: 18 };
@@ -236,9 +236,27 @@ describe('the page of a component', () => {
 			};
 		});
 		await open('notes');
-		expect(root().querySelector('[data-people-count]')!.textContent?.trim()).toBe(
-			m.addon_page_people({ count: 18 })
+		// The block of the list says the count; the page does not say it a second time.
+		const said = [...root().querySelectorAll('#acces p')].filter(
+			(p) => p.textContent?.trim() === m.addons_access_count({ count: 18 })
 		);
+		expect(said).toHaveLength(1);
+		expect(said[0].hasAttribute('data-people')).toBe(true);
+		expect(root().querySelector('[data-people-count]')).toBeNull();
+	});
+
+	it('says that everyone can use it under the block, which says nothing then', async () => {
+		await setup();
+		await open('notes');
+		expect(root().querySelector('#acces [data-people]')).toBeNull();
+		expect(root().querySelector('[data-people-count]')!.textContent?.trim()).toBe(
+			m.addon_page_everyone()
+		);
+		// Once a chosen list is drafted, the block speaks for it: "everyone" goes.
+		const radios = root().querySelectorAll<HTMLInputElement>('#acces input[type="radio"]');
+		radios[1].click();
+		await settle();
+		expect(root().querySelector('[data-people-count]')).toBeNull();
 	});
 
 	it('names the components that need it in Remove, each a link to its page', async () => {

@@ -484,13 +484,11 @@
 						onchange={(draft) => editor.setList(addon, draft)}
 					/>
 				</div>
-				{#if count}
+				<!-- A chosen list says its own count (or that nobody is in it) inside the block:
+				     only "everyone", where the block says nothing, is said here. -->
+				{#if count?.everyone && editor.access[addon.id] == null}
 					<p class="mt-3 text-sm text-muted-foreground" data-people-count>
-						{count.everyone
-							? m.addon_page_everyone()
-							: count.people === 0
-								? m.addon_page_people_none()
-								: m.addon_page_people({ count: count.people })}
+						{m.addon_page_everyone()}
 					</p>
 				{/if}
 			</section>
