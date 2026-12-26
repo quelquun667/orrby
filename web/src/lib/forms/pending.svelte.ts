@@ -42,6 +42,8 @@ class PendingChanges {
 	leaving = false;
 	/** An action that leaves the page (signing out), waiting for the person's answer. */
 	#waiting = $state.raw<LeaveAction | null>(null);
+	/** The save that runs now, so that a way out can wait for its end (#156). */
+	#running: Promise<boolean> | null = null;
 
 	get waiting(): LeaveAction | null {
 		return this.#waiting;
@@ -73,13 +75,29 @@ class PendingChanges {
 		const source = this.#source;
 		if (!source || this.saving) return false;
 		this.saving = true;
+		const run = (async () => {
+			try {
+				await source.save();
+			} finally {
+				this.saving = false;
+				this.askingPerson = false;
+			}
+			return afterSave(source.count) === 'leave';
+		})();
+		this.#running = run;
 		try {
-			await source.save();
+			return await run;
 		} finally {
-			this.saving = false;
-			this.askingPerson = false;
+			if (this.#running === run) this.#running = null;
 		}
-		return afterSave(source.count) === 'leave';
+	}
+
+	/**
+	 * Resolves when the save that runs now ends (at once when none runs):
+	 * true when nothing is left pending. A save that threw counts as not done.
+	 */
+	whenSaved(): Promise<boolean> {
+		return (this.#running ?? Promise.resolve(false)).catch(() => false);
 	}
 
 	discard(): void {
@@ -99,10 +117,11 @@ class PendingChanges {
 	 * the pending changes are dealt with. With nothing pending it runs at once;
 	 * otherwise the leave guard asks first, and the action only runs on "Save
 	 * and leave" (when everything was saved) or "Leave without saving".
-	 * "Stay" never runs it.
+	 * "Stay" never runs it. While a save runs, the action waits for its end
+	 * even with nothing left on the list (#156).
 	 */
 	askBeforeLeaving(action: LeaveAction): void {
-		if (this.count <= 0) void action();
+		if (this.count <= 0 && !this.saving) void action();
 		else this.#waiting = action;
 	}
 

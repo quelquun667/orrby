@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { afterSave, goOnTo, heldBack, leaveDecision, shouldWarnOnUnload } from './guard.ts';
+import {
+	afterSave,
+	afterWait,
+	goOnTo,
+	heldBack,
+	leaveDecision,
+	shouldWarnOnUnload
+} from './guard.ts';
 
 describe('leaveDecision', () => {
 	it('lets the person go when nothing is pending', () => {
@@ -79,5 +86,50 @@ describe('goOnTo', () => {
 		await goOnTo({ url: null, delta: null }, go);
 		expect(go.history).not.toHaveBeenCalled();
 		expect(go.goto).not.toHaveBeenCalled();
+	});
+});
+
+describe('leaveDecision while a save runs (#156)', () => {
+	const types = ['link', 'goto', 'popstate', 'form', 'enter'] as const;
+
+	it('holds every way out until the save ends, with something pending or not', () => {
+		for (const type of types) {
+			expect(leaveDecision({ pending: 0, saving: true, type })).toBe('wait');
+			expect(leaveDecision({ pending: 1, saving: true, type })).toBe('wait');
+		}
+	});
+
+	it('still asks, as before, when nothing is saving', () => {
+		for (const type of types) {
+			expect(leaveDecision({ pending: 1, saving: false, type })).toBe('ask');
+			expect(leaveDecision({ pending: 0, saving: false, type })).toBe('allow');
+		}
+	});
+
+	it('leaves closing the tab to the browser, and a change of hash or query alone', () => {
+		expect(leaveDecision({ pending: 0, saving: true, type: 'leave' })).toBe('allow');
+		expect(leaveDecision({ pending: 1, saving: true, type: 'link', sameScreen: true })).toBe(
+			'allow'
+		);
+	});
+});
+
+describe('shouldWarnOnUnload while a save runs (#156)', () => {
+	it('warns while a save runs even when nothing is left pending', () => {
+		expect(shouldWarnOnUnload(0, true)).toBe(true);
+		expect(shouldWarnOnUnload(0, false)).toBe(false);
+		expect(shouldWarnOnUnload(0)).toBe(false);
+	});
+});
+
+describe('afterWait', () => {
+	it('goes on only when nothing is left pending and the session is still there', () => {
+		expect(afterWait({ pendingLeft: 0, signedIn: true })).toBe('leave');
+		expect(afterWait({ pendingLeft: 2, signedIn: true })).toBe('stay');
+	});
+
+	it('drops the held way out when the session expired: the sign-in screen wins', () => {
+		expect(afterWait({ pendingLeft: 0, signedIn: false })).toBe('drop');
+		expect(afterWait({ pendingLeft: 1, signedIn: false })).toBe('drop');
 	});
 });
