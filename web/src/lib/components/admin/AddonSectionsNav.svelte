@@ -1,3 +1,21 @@
+<script lang="ts" module>
+	/**
+	 * Scrolls to the section with this anchor and puts the focus on its title,
+	 * so the keyboard goes on from there. False when the page has no such
+	 * section (yet).
+	 */
+	export function goToSection(id: string): boolean {
+		const section = document.getElementById(id);
+		if (!section) return false;
+		const title = section.querySelector<HTMLElement>('h2, h3, h4') ?? section;
+		if (!title.hasAttribute('tabindex')) title.setAttribute('tabindex', '-1');
+		const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+		title.scrollIntoView?.({ block: 'start', behavior: still ? 'auto' : 'smooth' });
+		title.focus({ preventScroll: true });
+		return true;
+	}
+</script>
+
 <script lang="ts">
 	import { SECTION_KEY, type SectionId } from '#lib/addons/sections.ts';
 	import { textOf } from '#lib/addons/text.ts';
@@ -20,14 +38,7 @@
 	} = $props();
 
 	function go(event: MouseEvent, id: SectionId) {
-		const section = document.getElementById(id);
-		if (!section) return;
-		event.preventDefault();
-		const title = section.querySelector<HTMLElement>('h2, h3, h4') ?? section;
-		if (!title.hasAttribute('tabindex')) title.setAttribute('tabindex', '-1');
-		const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-		title.scrollIntoView?.({ block: 'start', behavior: still ? 'auto' : 'smooth' });
-		title.focus({ preventScroll: true });
+		if (goToSection(id)) event.preventDefault();
 	}
 </script>
 

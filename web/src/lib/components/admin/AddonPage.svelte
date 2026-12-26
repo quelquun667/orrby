@@ -31,6 +31,7 @@
 	import { onMount, tick } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { AddonEditor } from '#lib/addons/addon-editor.svelte.ts';
 	import { AddonsList } from '#lib/addons/admin-list.svelte.ts';
 	import { rememberOpened } from '#lib/addons/last-opened.ts';
@@ -50,7 +51,7 @@
 	import AddonHeader from '#lib/components/admin/AddonHeader.svelte';
 	import AddonRemoveDialog from '#lib/components/admin/AddonRemoveDialog.svelte';
 	import AddonRemoveSection from '#lib/components/admin/AddonRemoveSection.svelte';
-	import AddonSectionsNav from '#lib/components/admin/AddonSectionsNav.svelte';
+	import AddonSectionsNav, { goToSection } from '#lib/components/admin/AddonSectionsNav.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
 	import { barOf } from '#lib/forms/changed-fields.ts';
@@ -147,12 +148,32 @@
 
 	onMount(() => rememberOpened(id));
 
-	// On arrival, once the list is read: the focus on the page's title.
+	/*
+	 * On arrival, once the list is read: the focus on the page's title, or,
+	 * for an address with an anchor (/admin/components/entra#reglages), the
+	 * page scrolls to that section and focuses its title. The section may not
+	 * be there yet (the settings form is loaded on demand, and SvelteKit has
+	 * already tried to scroll when it was not): a few renders are given to it.
+	 */
 	let arrived = false;
+	async function arrive() {
+		const anchor = decodeURIComponent(page.url.hash.slice(1));
+		if (anchor !== '') {
+			await loader?.().catch(() => undefined);
+			for (let i = 0; i < 10; i++) {
+				await tick();
+				if (document.getElementById(anchor)) break;
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			}
+			if (goToSection(anchor)) return;
+		}
+		await tick();
+		document.getElementById('addon-page-title')?.focus();
+	}
 	$effect(() => {
 		if (source.status === 'loading' || arrived) return;
 		arrived = true;
-		void tick().then(() => document.getElementById('addon-page-title')?.focus());
+		void arrive();
 	});
 
 	// A refused save: the banner at the top takes the focus, so it is read first.
