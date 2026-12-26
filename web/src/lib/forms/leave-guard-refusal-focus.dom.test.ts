@@ -5,6 +5,7 @@ import type { User } from '#lib/api/types.ts';
 import { session } from '#lib/auth/session.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
 import LeaveGuard from './LeaveGuard.svelte';
+import SaveBar from './SaveBar.svelte';
 import { pending } from './pending.svelte.ts';
 
 /*
@@ -136,5 +137,30 @@ describe('the focus after a refusal', () => {
 		await done;
 		await settle();
 		expect(document.activeElement).toBe(button);
+	});
+});
+
+describe('the focus falls back on the real bar', () => {
+	it('goes to "Save", not to "Cancel" that comes first, when the refusal has no message of its own', async () => {
+		const bar = mount(SaveBar, { target: document.body });
+		try {
+			flushSync();
+			const names = [
+				...document.querySelectorAll<HTMLElement>('[data-slot="save-bar"] button')
+			].map((b) => b.textContent?.trim());
+			expect(names).toEqual([m.action_cancel(), m.action_save()]);
+			gate(1);
+			const { done } = await startSave();
+			navigate('link', '/files');
+			await settle();
+			open();
+			await done;
+			await settle();
+			expect(dialog()).toBeNull();
+			expect(document.activeElement?.textContent?.trim()).toBe(m.action_save());
+			expect(document.activeElement?.closest('[data-slot="save-bar"]')).not.toBeNull();
+		} finally {
+			void unmount(bar);
+		}
 	});
 });
