@@ -8,6 +8,7 @@ import * as m from '#lib/paraglide/messages.js';
 import { overwriteGetLocale } from '#lib/paraglide/runtime.js';
 import AdminLayout from './+layout.svelte';
 import ComponentPage from './components/[id]/+page.svelte';
+import appLayout from '../+layout.svelte?raw';
 
 const nav = vi.hoisted(() => ({
 	page: {
@@ -111,6 +112,16 @@ describe('the page of a component on a phone', () => {
 				.querySelector(`nav[aria-label="${m.admin_tabs_label()}"]`)!
 				.classList.contains('hidden')
 		).toBe(false);
+	});
+
+	it('draws no app top bar (menu and title) above it on a phone: its own bar takes that place', () => {
+		// The app shell is too wide to mount here: its source says when the phone's top bar is drawn.
+		expect(appLayout).toMatch(
+			/const onComponentPage = \$derived\(componentPageId\(page\.url\.pathname\) !== null\);/
+		);
+		expect(appLayout).toMatch(/\{#if shell\.isPhone && !onComponentPage\}\s*<PhoneTopBar/);
+		expect(componentPageId('/admin/components/entra')).toBe('entra');
+		expect(componentPageId('/admin/users')).toBeNull();
 	});
 
 	it('shows a bar back to the components, with the name, for phones only', () => {
