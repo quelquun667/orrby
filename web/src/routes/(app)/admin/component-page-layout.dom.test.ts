@@ -1,4 +1,5 @@
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
+import { SvelteMap } from 'svelte/reactivity';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { componentPageId, tabCurrent } from '#lib/admin/tabs.ts';
 import { api } from '#lib/api/index.ts';
@@ -10,12 +11,19 @@ import AdminLayout from './+layout.svelte';
 import ComponentPage from './components/[id]/+page.svelte';
 import appLayout from '../+layout.svelte?raw';
 
-const nav = vi.hoisted(() => ({
-	page: {
-		url: new URL('http://localhost/admin/components'),
-		params: {} as Record<string, string>
-	}
-}));
+const nav = vi.hoisted(() => {
+	// The page state, reactive like SvelteKit's: `at()` after mounting moves the layout to another page.
+	const state = { path: '/admin/components', read: (): string => '' };
+	return {
+		state,
+		page: {
+			get url() {
+				return new URL(`http://localhost${state.read()}`);
+			},
+			params: {} as Record<string, string>
+		}
+	};
+});
 vi.mock('$app/state', () => ({ page: nav.page }));
 vi.mock('$app/paths', () => ({ resolve: (path: string) => path.replace('/(app)', '') }));
 
@@ -28,8 +36,11 @@ vi.mock('$app/paths', () => ({ resolve: (path: string) => path.replace('/(app)',
 const mounted: object[] = [];
 let scrolled: Element[] = [];
 
+const here = new SvelteMap<string, string>([['path', '/admin/components']]);
+nav.state.read = () => here.get('path') ?? '';
+
 function at(path: string, params: Record<string, string> = {}) {
-	nav.page.url = new URL(`http://localhost${path}`);
+	here.set('path', path);
 	nav.page.params = params;
 }
 
@@ -82,6 +93,19 @@ describe('the current tab', () => {
 		at('/admin/users');
 		openLayout();
 		expect(current()).toEqual([m.admin_tab_users()]);
+	});
+
+	it('is scrolled into view again at each change of page, not only once mounted', async () => {
+		at('/admin/components', { id: '' });
+		openLayout();
+		expect(scrolled).toEqual([tab(m.admin_tab_components())]);
+		at('/admin/users');
+		flushSync();
+		await Promise.resolve();
+		flushSync();
+		expect(current()).toEqual([m.admin_tab_users()]);
+		expect(scrolled.at(-1)).toBe(tab(m.admin_tab_users()));
+		expect(scrolled).toHaveLength(2);
 	});
 
 	it('is scrolled into view once mounted (the tabs scroll on a phone)', () => {

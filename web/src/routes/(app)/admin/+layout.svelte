@@ -24,9 +24,10 @@
 	/** On a component's page, the title and the tabs are for wider screens only. */
 	const onComponentPage = $derived(componentPageId(page.url.pathname) !== null);
 
-	/** The tabs scroll on a phone: the current one is brought into view, once mounted. */
+	/** The tabs scroll on a phone: the current one is brought into view, on each change of page (this layout stays mounted from one tab to the next). */
 	let tabs = $state<HTMLElement | null>(null);
-	onMount(() => {
+	$effect(() => {
+		void page.url.pathname;
 		tabs?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView?.({
 			inline: 'nearest',
 			block: 'nearest'
