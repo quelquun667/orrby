@@ -5389,7 +5389,7 @@
 	"addon_entra_banner_soon_elsewhere": "Le secret client d’Entra ID expire le {date}. Créez-en un nouveau dans Entra ID et saisissez-le dans Composants > Entra ID avant cette date.",
 	"addon_entra_banner_expired": "Le secret client d’Entra ID a expiré le {date} : les synchronisations sont arrêtées, personne n’est désactivé.",
 	"addon_entra_banner_expired_todo": "Créez un nouveau secret dans Entra ID, saisissez-le dans Composants > Entra ID, puis enregistrez.",
-	"addon_entra_banner_link": "Ouvrir Composants",
+	"addon_entra_banner_link": "Ouvrir Entra ID",
 	"addon_entra_banner_sso": "Si la connexion unique (SSO) utilise la même application, son secret est peut-être à remplacer aussi.",
 	"admin_source_entra": "Entra ID",
 	"directory_source_entra": "Entra ID",
@@ -5564,5 +5564,82 @@
 	"addon_ldap_keywords": "Active Directory",
 	"addon_ntfsimport_keywords": "NTFS, ACL",
 	"addon_videopreviews_keywords": "ffmpeg, miniatures",
-	"addon_convert_keywords": "conversion"
+	"addon_convert_keywords": "conversion",
+	"addons_catalog_search_label": "Chercher un composant",
+	"addons_catalog_search_placeholder": "Chercher un composant…",
+	"addons_catalog_search_clear": "Effacer la recherche",
+	"addons_catalog_categories_label": "Catégories",
+	"addons_catalog_chip": "{name}, {count}",
+	"addons_catalog_found_by_keyword": "Trouvé par le mot-clé « {keyword} »",
+	"addons_catalog_no_result": "Aucun composant ne correspond à « {query} ».",
+	"addons_catalog_results": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} composant",
+				"countPlural=other": "{count} composants"
+			}
+		}
+	],
+	"addons_catalog_not_with_entra": "Pas en même temps qu’Entra ID : retirez Entra ID d’abord.",
+	"addons_catalog_not_with_ldap": "Pas en même temps que l’annuaire (AD/LDAP) : retirez l’annuaire d’abord.",
+	"addons_catalog_entra_needs_sso": "Demande la connexion unique (SSO) : ajoutez-la aussi.",
+	"addons_catalog_settings": "Réglages",
+	"addons_catalog_settings_named": "Réglages de {name}",
+	"addons_catalog_secret_badge": "Secret à renouveler",
+	"addons_catalog_secret_soon": "Le secret client expire le {date}.",
+	"addons_catalog_secret_expired": "Le secret client a expiré le {date}.",
+	"addon_page_unknown": "Ce composant n’existe pas dans cette version d’Orrby.",
+	"addon_page_back": "Retour aux composants",
+	"addon_page_breadcrumb": "Fil d’Ariane",
+	"addon_page_no_settings": "Ce composant n’a pas de réglages.",
+	"addon_page_people": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} personne peut l’utiliser",
+				"countPlural=other": "{count} personnes peuvent l’utiliser"
+			}
+		}
+	],
+	"addon_page_people_none": "Personne ne peut l’utiliser",
+	"addon_page_everyone": "Tout le monde peut l’utiliser",
+	"addon_page_sections": "Sections",
+	"addon_page_section_add": "Ajouter",
+	"addon_page_section_settings": "Réglages",
+	"addon_page_section_test": "Test",
+	"addon_page_section_sync": "Synchronisation",
+	"addon_page_section_access": "Qui peut l’utiliser",
+	"addon_page_section_remove": "Retirer",
+	"addon_page_status_available": "Disponible",
+	"addon_page_added_on": "Ajouté le {date}",
+	"addon_page_version": "Version {version}",
+	"addon_page_category": "Catégorie : {category}",
+	"addon_page_required_by": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Le retirer met en erreur ce composant, qui en a besoin :",
+				"countPlural=other": "Le retirer met en erreur ces composants, qui en ont besoin :"
+			}
+		}
+	],
+	"addon_form_changed_before": "Modifié : {before} avant. Appliqué à l’enregistrement.",
+	"addon_form_changed": "Modifié",
+	"addon_form_changed_secret": "Modifié. Appliqué à l’enregistrement.",
+	"addon_form_before_empty": "vide",
+	"addon_form_sso_link": "Réglages de la connexion unique",
+	"addon_form_savebar_detail": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} modification non enregistrée : {detail}",
+				"countPlural=other": "{count} modifications non enregistrées : {detail}"
+			}
+		}
+	]
 }
