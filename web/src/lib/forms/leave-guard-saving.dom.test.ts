@@ -143,6 +143,7 @@ describe('a link clicked while a save runs', () => {
 	it('stays when the save is refused: no navigation, the window closed, the focus on the message', async () => {
 		const message = document.body.appendChild(document.createElement('p'));
 		message.setAttribute('role', 'alert');
+		message.dataset.saveRefusal = '';
 		message.textContent = 'The change was refused';
 		const bar = document.body.appendChild(document.createElement('div'));
 		bar.dataset.slot = 'save-bar';
@@ -165,6 +166,7 @@ describe('a link clicked while a save runs', () => {
 		const bar = document.body.appendChild(document.createElement('div'));
 		bar.dataset.slot = 'save-bar';
 		const button = bar.appendChild(document.createElement('button'));
+		button.dataset.saveButton = '';
 		button.textContent = m.action_save();
 		gate(1);
 		const { done } = await startSave();
@@ -423,6 +425,7 @@ describe('a refusal that leaves nothing pending (1.13.1)', () => {
 	const refusalMessage = () => {
 		const message = document.body.appendChild(document.createElement('p'));
 		message.setAttribute('role', 'alert');
+		message.dataset.saveRefusal = '';
 		message.textContent = 'The change was refused';
 		return message;
 	};

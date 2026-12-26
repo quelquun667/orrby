@@ -406,7 +406,11 @@
 
 {#snippet note(text: string | null)}
 	{#if text}
-		<p class="mt-1 flex items-start gap-1.5 text-sm text-destructive" role="alert">
+		<p
+			class="mt-1 flex items-start gap-1.5 text-sm text-destructive"
+			role="alert"
+			data-save-refusal
+		>
 			<TriangleAlertIcon class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
 			{text}
 		</p>

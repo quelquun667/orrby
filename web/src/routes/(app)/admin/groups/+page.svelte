@@ -373,7 +373,9 @@
 						</Button>
 					</div>
 					{#if failures[d.key]}
-						<p role="alert" class="text-sm text-destructive">{failures[d.key]}</p>
+						<p role="alert" data-save-refusal class="text-sm text-destructive">
+							{failures[d.key]}
+						</p>
 					{/if}
 					{#if open[d.key]}
 						<div id="group-panel-{d.key}" class="grid gap-4 md:ps-11">

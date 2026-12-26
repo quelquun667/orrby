@@ -314,7 +314,9 @@
 						</p>
 					{/if}
 					{#if failures[d.key]}
-						<p role="alert" class="text-sm text-destructive">{failures[d.key]}</p>
+						<p role="alert" data-save-refusal class="text-sm text-destructive">
+							{failures[d.key]}
+						</p>
 					{/if}
 					<fieldset disabled={d.remove} class="grid gap-2">
 						<legend class="mb-1 text-sm font-semibold">{m.spaces_access()}</legend>
@@ -446,7 +448,11 @@
 								</span>
 							</span>
 							{#if failures[d.key]}
-								<p role="alert" class="w-full text-sm text-destructive">
+								<p
+									role="alert"
+									data-save-refusal
+									class="w-full text-sm text-destructive"
+								>
 									{failures[d.key]}
 								</p>
 							{/if}

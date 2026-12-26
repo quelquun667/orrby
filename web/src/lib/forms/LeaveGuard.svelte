@@ -164,12 +164,12 @@
 		if (!focusRefusal) return;
 		focusRefusal = false;
 		event.preventDefault();
-		const message = [...document.querySelectorAll<HTMLElement>('[role="alert"]')].find(
+		const message = [...document.querySelectorAll<HTMLElement>('[data-save-refusal]')].find(
 			(element) => !element.closest('[role="dialog"]')
 		);
 		const target =
 			message ??
-			[...document.querySelectorAll<HTMLElement>('[data-slot="save-bar"] button')].at(-1);
+			document.querySelector<HTMLElement>('[data-slot="save-bar"] [data-save-button]');
 		if (!target) return;
 		if (
 			!target.hasAttribute('tabindex') &&

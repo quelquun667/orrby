@@ -93,6 +93,7 @@
 				{m.action_cancel()}
 			</Button>
 			<Button
+				data-save-button
 				loading={pending.saving && !pending.askingPerson}
 				onclick={() => {
 					onsave?.();

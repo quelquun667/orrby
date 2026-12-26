@@ -243,7 +243,9 @@
 						{rowText(c, sourceWord(c), kindWord(c))}
 					</p>
 					{#if failures[c.id]}
-						<p role="alert" class="text-sm text-destructive">{failures[c.id]}</p>
+						<p role="alert" data-save-refusal class="text-sm text-destructive">
+							{failures[c.id]}
+						</p>
 					{/if}
 					<div class="flex flex-wrap gap-2">
 						{#if decision}

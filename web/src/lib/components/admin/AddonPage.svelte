@@ -250,6 +250,7 @@
 		<p
 			role="status"
 			data-failure="cancelled"
+			data-save-refusal
 			class="mt-4 rounded-lg border border-border bg-secondary p-3 text-sm"
 		>
 			{m.confirm_cancelled_note()}
@@ -259,6 +260,7 @@
 			role="alert"
 			tabindex="-1"
 			bind:this={banner}
+			data-save-refusal
 			data-failure={editor.failure.kind}
 			class="mt-4 flex flex-col gap-1 rounded-lg border border-destructive/40 bg-destructive-soft p-3"
 		>
