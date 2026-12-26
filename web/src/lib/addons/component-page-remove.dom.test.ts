@@ -203,6 +203,22 @@ describe('Remove and erase on the page of a component', () => {
 			expect(pending.count).toBe(0);
 			expect(card('notes')!.dataset.status).toBe('running');
 		});
+		it('a removed component says its data is kept, and Add brings it back', async () => {
+			// From components-page.dom.test.ts (1.13.0): the whole round on the page itself, which
+			// offers Add once the removal is saved.
+			await setup();
+			await open();
+			await click(cardButton('notes'));
+			await click(document.querySelector<HTMLButtonElement>('button[type="submit"]'));
+			await save();
+			const removed = card('notes')!;
+			expect(removed.dataset.status).toBe('removed');
+			expect(removed.textContent).toContain(m.addons_removed_note());
+			await click(cardButton('notes'));
+			await save();
+			expect(apply).toHaveBeenLastCalledWith({ changes: [{ id: 'notes', action: 'add' }] });
+			expect(card('notes')!.dataset.status).toBe('running');
+		});
 	});
 
 	describe('the removal dialog: keyboard and focus', () => {
