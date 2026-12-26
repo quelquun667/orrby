@@ -189,7 +189,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/sources/orrby-tools-sources"
           docker run --rm --user "$(id -u)" \
             -v "$PWD/tools:/tools:ro" -v "$RUNNER_TEMP/tools:/in:ro" -v "$RUNNER_TEMP/sources/orrby-tools-sources:/out" \
-            alpine:3.24 sh /tools/sources.sh /in/packages-all.txt /out
+            alpine:3.25 sh /tools/sources.sh /in/packages-all.txt /out
           cp "$RUNNER_TEMP/tools/packages-amd64.txt" "$RUNNER_TEMP/tools/packages-arm64.txt" tools/NOTICE "$RUNNER_TEMP/sources/orrby-tools-sources/"
           # A dry run on a branch named "docs/x" must not put a folder in the
           # file name: the tag's name has no slash.
