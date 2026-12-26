@@ -13,6 +13,8 @@
 	let { onsave }: { onsave?: () => void } = $props();
 
 	const count = $derived(pending.count);
+	// A page that names its changes ("3 changes: Sync every (minutes)"): only names, never a value.
+	const detail = $derived(pending.detail);
 
 	/*
 	 * `pending.nudge()` makes the bar draw the eye for a moment (a ring around
@@ -77,10 +79,14 @@
 		class="sticky bottom-0 z-20 -mx-4 mt-6 -mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border bg-popover px-4 py-3 shadow-overlay md:-mx-6 md:-mb-6 md:px-6"
 	>
 		<p class="flex-1 basis-48 font-semibold" role="status">
-			{m.pending_title()}
-			<span class="font-normal text-muted-foreground">
-				· {m.pending_count({ count })}
-			</span>
+			{#if detail}
+				<span data-save-bar-detail>{m.addon_form_savebar_detail({ count, detail })}</span>
+			{:else}
+				{m.pending_title()}
+				<span class="font-normal text-muted-foreground">
+					· {m.pending_count({ count })}
+				</span>
+			{/if}
 		</p>
 		<div class="flex flex-wrap gap-2">
 			<Button variant="secondary" disabled={pending.saving} onclick={() => pending.discard()}>

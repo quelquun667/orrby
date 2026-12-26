@@ -51,6 +51,11 @@ class PendingChanges {
 		return this.#source?.count ?? 0;
 	}
 
+	/** 1.13.0: the names of what changed, when the source gives them ('' otherwise: the bar shows the count only). */
+	get detail(): string {
+		return this.#source?.detail?.trim() ?? '';
+	}
+
 	/** Takes the place of the current source; the returned function gives it back. */
 	register(source: PendingSource): () => void {
 		this.#source = source;

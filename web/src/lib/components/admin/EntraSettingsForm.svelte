@@ -156,6 +156,7 @@
 			found.clientId = plainField(m.addon_entra_client_label(), was.clientId);
 		if (differs('secretExpiresOn'))
 			found.secretExpiresOn = plainField(m.addon_entra_expiry_label(), was.secretExpiresOn);
+		if (draft.secret !== '') found.secret = secretField(m.addon_entra_secret_label());
 		if (differs('groups'))
 			found.groups = plainField(
 				m.addon_entra_groups_label(),
@@ -176,7 +177,6 @@
 				m.addon_entra_interval_label(),
 				saved.intervalMinutes
 			);
-		if (draft.secret !== '') found.secret = secretField(m.addon_entra_secret_label());
 		return found;
 	});
 	const changedFields = $derived(Object.values(changes));
