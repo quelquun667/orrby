@@ -245,6 +245,12 @@ export interface SettingsChange {
 	errors: FieldErrors;
 	/** Runs once the settings are saved (the directory's password has its own route). */
 	after?: () => Promise<void>;
+	/**
+	 * 1.13.0: the fields changed, by their label, with what was stored before
+	 * ("Modified: 60 before"). `before` is null for a secret (the client
+	 * secret, the directory's password): never its value, "Modified" alone.
+	 */
+	changed?: { label: string; before: string | null }[];
 }
 
 export type PendingSettings = Readonly<Record<AddonId, SettingsChange>>;

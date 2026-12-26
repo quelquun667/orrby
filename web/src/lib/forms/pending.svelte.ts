@@ -14,6 +14,12 @@ export interface PendingSource {
 	save(): Promise<void>;
 	/** Drops every change. */
 	discard(): void;
+	/**
+	 * 1.13.0: what the changes are, in a few words ("Sync every (minutes)"),
+	 * for the bar to name them. Optional: a page without it shows the count
+	 * only. Never a secret's value.
+	 */
+	readonly detail?: string;
 }
 
 /** What leaving the page does, once the person has answered. */
