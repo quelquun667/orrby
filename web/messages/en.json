@@ -167,7 +167,7 @@
 	"addons_added_title": "Added",
 	"addons_available_empty": "Every component is added.",
 	"addons_available_title": "Available",
-	"addons_confirm_hint": "The identifier is {id}, as written here: lower case, no space. It is not the name shown on the card.",
+	"addons_confirm_hint": "The identifier is {id}, as written here: lower case, no space. It is not the displayed name.",
 	"addons_confirm_label": "Type the identifier of the component to confirm",
 	"addons_confirm_wrong": "This is not the identifier. Type {id} exactly.",
 	"addons_cost": "When idle: about {memory} of memory, {tasks}.",

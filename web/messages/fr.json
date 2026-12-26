@@ -171,7 +171,7 @@
 	"addons_added_title": "Ajoutés",
 	"addons_available_empty": "Tous les composants sont ajoutés.",
 	"addons_available_title": "Disponibles",
-	"addons_confirm_hint": "L’identifiant est {id}, écrit tel quel : en minuscules, sans espace. Ce n’est pas le nom affiché sur la carte.",
+	"addons_confirm_hint": "L’identifiant est {id}, écrit tel quel : en minuscules, sans espace. Ce n’est pas le nom affiché.",
 	"addons_confirm_label": "Tapez l’identifiant du composant pour confirmer",
 	"addons_confirm_wrong": "Ce n’est pas l’identifiant. Tapez exactement {id}.",
 	"addons_cost": "Au repos : environ {memory} de mémoire, {tasks}.",
