@@ -15,6 +15,7 @@
 	 * `import()` then). Expired: the syncs are stopped, nobody is disabled,
 	 * the accounts already linked still sign in. Never on the Home page nor in
 	 * the app layout: it is the administrators' to read, not everyone's.
+	 * 1.13.0: its link opens the page of Entra ID, at its settings.
 	 */
 	let status = $state.raw<EntraStatus | null>(null);
 	const admin = $derived(session.user?.isAdmin === true);
@@ -36,8 +37,9 @@
 			: ''
 	);
 	const kind = $derived(admin && status?.secretExpiry ? status.secretExpiry : null);
-	// "Enter it here" is only true on the Components page: anywhere else, a link goes there.
-	const onComponents = $derived(page.url.pathname.startsWith('/admin/components'));
+	// "Enter it here" is only true on the page of Entra ID (1.13.0: one page per component):
+	// anywhere else, the Components catalogue included, a link goes there.
+	const onEntra = $derived(page.url.pathname.replace(/\/$/, '') === '/admin/components/entra');
 </script>
 
 {#if kind}
@@ -51,7 +53,7 @@
 			<p class="font-medium">
 				{kind === 'expired'
 					? m.addon_entra_banner_expired({ date })
-					: onComponents
+					: onEntra
 						? m.addon_entra_banner_soon({ date })
 						: m.addon_entra_banner_soon_elsewhere({ date })}
 			</p>
@@ -61,10 +63,10 @@
 			<p class="text-sm text-muted-foreground" data-entra-banner-sso>
 				{m.addon_entra_banner_sso()}
 			</p>
-			{#if !onComponents}
+			{#if !onEntra}
 				<p class="mt-1 text-sm">
 					<a
-						href={resolve('/(app)/admin/components')}
+						href="{resolve('/(app)/admin/components/[id]', { id: 'entra' })}#reglages"
 						class="font-semibold text-primary-ink underline"
 						data-entra-banner-link
 					>
