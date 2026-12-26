@@ -5549,6 +5549,12 @@
 			}
 		}
 	],
+	"addon_page_add_text": "Add it, then press “Save”. Its menu entries and screens appear as soon as you save.",
+	"addon_page_remove_text": "Its menu entries, screens and routes go away as soon as you save. You then choose what becomes of its data: keep it, or erase it.",
+	"addon_page_remove_button": "Remove {name}…",
+	"addon_page_erase_title": "Erase the data",
+	"addon_page_erase_button": "Erase the data…",
+	"addon_page_will_erase": "Its data is erased when you save.",
 	"addon_form_changed_before": "Changed: {before} before. Applied when you save.",
 	"addon_form_changed": "Changed",
 	"addon_form_changed_secret": "Changed. Applied when you save.",
