@@ -1,72 +1,158 @@
 <script lang="ts">
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import { tick } from 'svelte';
-	import type { AdminAddon } from '#lib/api/index.ts';
+	import { page } from '$app/state';
+	import { api, type EntraStatus } from '#lib/api/index.ts';
 	import { AddonEditor } from '#lib/addons/addon-editor.svelte.ts';
 	import { AddonsList } from '#lib/addons/admin-list.svelte.ts';
-	import { cardStatus, entraGate, showsAccess, split } from '#lib/addons/model.ts';
-	import { settingsFormFor } from '#lib/addons/registry.ts';
-	import AddonAccessBlock from '#lib/components/admin/AddonAccessBlock.svelte';
+	import {
+		CATEGORIES,
+		inCategory,
+		searchAddon,
+		searchTexts,
+		type Category,
+		type SearchHit
+	} from '#lib/addons/catalog.ts';
+	import { takeLastOpened } from '#lib/addons/last-opened.ts';
+	import { cardStatus, directoryBlocked, isAdded, split } from '#lib/addons/model.ts';
+	import type { AdminAddon } from '#lib/api/index.ts';
+	import { session } from '#lib/auth/session.svelte.ts';
 	import AddonCard from '#lib/components/admin/AddonCard.svelte';
-	import AddonRemoveDialog from '#lib/components/admin/AddonRemoveDialog.svelte';
+	import CatalogFilters from '#lib/components/admin/CatalogFilters.svelte';
 	import ToolsUnneeded from '#lib/components/admin/ToolsUnneeded.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
 	import { pending } from '#lib/forms/pending.svelte.ts';
 	import SaveBar from '#lib/forms/SaveBar.svelte';
+	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
 
 	/*
-	 * Administration > Components: the components compiled into Orrby, those
-	 * that are added and those that are available. "Add" and "Remove" only
-	 * mark a change; the "Save" bar applies all of them in one call
-	 * (POST /admin/addons/apply), and leaving with changes opens the leave
-	 * dialog, as on the other settings pages. The settings of a component
-	 * (its form under the card) are pending changes too: "Save" sends them
-	 * (PUT /admin/addons/{id}/settings) after the adds and the removals. "Who can
-	 * use it" (#78) is a pending change too, and its lists are sent FIRST
-	 * (PUT /admin/addons/{id}/access), before the adds: a component added with a
-	 * list is never open to everyone, even for an instant. Only a
-	 * running component has a form, so there is nothing to order between a
-	 * component added and its settings in the same save; removing a component
-	 * drops its pending settings. Removing asks what becomes of
-	 * the data (keep, or erase after typing the identifier). A component
-	 * removed with its data kept can have it erased later, through the same
-	 * dialog (#173). The list and the save live in AddonsList and AddonEditor.
+	 * Administration > Components: the catalogue of the components compiled
+	 * into Orrby, those that are added and those that are available, with a
+	 * search and category chips. "Add" only marks a choice; the "Save" bar
+	 * applies the adds in one call (POST /admin/addons/apply), and leaving with
+	 * changes opens the leave dialog, as on the other settings pages. Settings,
+	 * "Who can use it" and removal are on the page of each component. The
+	 * list and the save live in AddonsList and AddonEditor.
 	 */
 	const source: AddonsList = new AddonsList({ lost: (): boolean => editor.total > 0 });
 	const editor: AddonEditor = new AddonEditor(source, {
 		ids: () => true,
-		actions: ['add', 'remove', 'erase']
+		actions: ['add']
 	});
-
-	let removeOpen = $state(false);
 
 	const list = $derived(source.list);
 	const status = $derived(source.status);
-	const lists = $derived(split(source.addons));
 
-	/** The button that opened the dialog. */
-	let opener: HTMLElement | null = null;
+	// What is searched and which chip is pressed: read from the address once, written back by CatalogFilters.
+	const CATEGORY_VALUES: readonly string[] = CATEGORIES;
+	const arrivedCategory = page.url.searchParams.get('cat') ?? '';
+	let query = $state(page.url.searchParams.get('q') ?? '');
+	let category = $state<Category | 'all'>(
+		CATEGORY_VALUES.includes(arrivedCategory) ? (arrivedCategory as Category) : 'all'
+	);
 
-	function askRemove(addon: AdminAddon) {
-		opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-		if (editor.askRemove(addon)) removeOpen = true;
+	/** The components the search finds, each with why (the name, the description or a keyword). */
+	const found = $derived.by(() => {
+		const rows: { addon: AdminAddon; hit: SearchHit }[] = [];
+		for (const addon of source.addons) {
+			const hit = searchAddon(searchTexts(addon), query);
+			if (hit) rows.push({ addon, hit });
+		}
+		return rows;
+	});
+	const shown = $derived(found.filter((row) => inCategory(row.addon.id, category)));
+	const hits = $derived(new Map(shown.map((row) => [row.addon.id, row.hit])));
+	// The chips count what the search finds, whatever chip is pressed.
+	const counts = $derived.by(() => {
+		const all: Record<Category | 'all', number> = {
+			all: found.length,
+			personal: 0,
+			files: 0,
+			accounts: 0,
+			tools: 0
+		};
+		for (const category of CATEGORIES) {
+			all[category] = found.filter((row) => inCategory(row.addon.id, category)).length;
+		}
+		return all;
+	});
+	const lists = $derived(split(shown.map((row) => row.addon)));
+	const filtered = $derived(query.trim() !== '' || category !== 'all');
+
+	// Entra ID asks for the single sign-on, which is neither added nor being added.
+	const ssoCovered = $derived(
+		editor.choices['sso']?.action === 'add' ||
+			source.addons.some((a) => a.id === 'sso' && isAdded(a))
+	);
+
+	// The Entra ID client secret, read only when Entra ID is added (administrators only, as its banner).
+	const entraAdded = $derived(source.addons.some((a) => a.id === 'entra' && isAdded(a)));
+	let entra = $state.raw<EntraStatus | null>(null);
+	$effect(() => {
+		if (!entraAdded || session.user?.isAdmin !== true) {
+			entra = null;
+			return;
+		}
+		let live = true;
+		void api.directory
+			.entraStatus()
+			// A warning never gets in the way: no answer, none shown.
+			.then((next) => live && (entra = next))
+			.catch(() => live && (entra = null));
+		return () => {
+			live = false;
+		};
+	});
+	const secret = $derived(
+		entraAdded && entra && entra.secretExpiry !== ''
+			? {
+					kind: entra.secretExpiry,
+					date: entra.secretExpiresOn
+						? new Intl.DateTimeFormat(getLocale(), {
+								dateStyle: 'long',
+								timeZone: 'UTC'
+							}).format(new Date(`${entra.secretExpiresOn}T00:00:00Z`))
+						: ''
+				}
+			: null
+	);
+
+	/** The way to a card's own page, or its Add button when it is not added. */
+	function cardTarget(id: string): HTMLElement | null {
+		return document.querySelector<HTMLElement>(
+			`[data-addon="${CSS.escape(id)}"] :is(a[href], button:not([disabled]))`
+		);
 	}
 
+	// Back from a component's page: the focus goes to its card, once.
+	let returned = false;
+	$effect(() => {
+		if (status !== 'ready' || returned) return;
+		returned = true;
+		const id = takeLastOpened();
+		if (id) void tick().then(() => cardTarget(id)?.focus());
+	});
+
 	/**
-	 * The dialog gives the focus back to the button that opened it. "Erase the
-	 * data" of a removed card is gone once the erase is chosen: the focus then
-	 * goes to the card's first button, which reads Undo.
+	 * Save. When exactly one component was added, its "Settings" link takes the
+	 * focus: the card moved to Added, and the Save bar that had it is gone.
 	 */
-	async function focusBack(event: Event) {
-		const from = opener;
-		const id = editor.removing?.id;
-		if (!from || !id || from.dataset.action !== 'erase') return;
-		event.preventDefault();
+	async function save() {
+		const adding = Object.keys(editor.choices).filter(
+			(id) => editor.choices[id]?.action === 'add'
+		);
+		await editor.save();
+		if (adding.length !== 1) return;
+		const [id] = adding;
 		await tick();
-		const card = document.querySelector<HTMLElement>(`[data-addon="${CSS.escape(id)}"]`);
-		(from.isConnected ? from : card?.querySelector<HTMLElement>('button'))?.focus();
+		if (
+			editor.choices[id] === undefined &&
+			source.addons.some((a) => a.id === id && isAdded(a))
+		) {
+			cardTarget(id)?.focus();
+		}
 	}
 
 	$effect(() =>
@@ -74,15 +160,15 @@
 			get count() {
 				return editor.total;
 			},
-			save: () => editor.save(),
+			save,
 			discard: () => editor.discard()
 		})
 	);
 </script>
 
-<section class="max-w-3xl" aria-labelledby="addons-title">
+<section class="max-w-5xl" aria-labelledby="addons-title">
 	<h2 id="addons-title" class="text-xl font-bold">{m.addons_title()}</h2>
-	<p class="mt-1 text-muted-foreground">{m.addons_intro()}</p>
+	<p class="mt-1 max-w-3xl text-muted-foreground">{m.addons_intro()}</p>
 	<!-- Always there, so a screen reader announces what changes in it: the check of the Tools service, then its result (#344). -->
 	<p class="sr-only" role="status" data-tools-status>{source.toolsAnnouncement}</p>
 
@@ -166,87 +252,47 @@
 		{#if list.toolsUnneeded}
 			<ToolsUnneeded />
 		{/if}
+		<CatalogFilters bind:query bind:category {counts} total={shown.length} />
 		{#each [{ id: 'added', title: m.addons_added_title(), empty: m.addons_added_empty(), items: lists.added }, { id: 'available', title: m.addons_available_title(), empty: m.addons_available_empty(), items: lists.available }] as group (group.id)}
-			<section class="mt-6" aria-labelledby="addons-{group.id}">
-				<h3 id="addons-{group.id}" class="mb-2 text-lg font-bold">
-					{group.title}
-					<span class="font-normal text-muted-foreground tabular-nums">
-						· {group.items.length}
-					</span>
-				</h3>
-				{#if group.items.length === 0}
-					<p
-						class="rounded-lg border border-dashed border-border p-4 text-muted-foreground"
-					>
-						{group.empty}
-					</p>
-				{:else}
-					<ul class="grid gap-3">
-						{#each group.items as addon (addon.id)}
-							<AddonCard
-								{addon}
-								status={cardStatus(
-									addon,
-									editor.choices,
-									editor.settings,
-									editor.access
-								)}
-								busy={pending.saving}
-								toolsChecking={list?.toolsChecking ?? false}
-								toolsStalled={source.stalled}
-								onadd={() => editor.add(addon)}
-								onremove={() => askRemove(addon)}
-								onerase={() => askRemove(addon)}
-								onundo={() => editor.undo(addon)}
-							>
-								{@const shown = cardStatus(
-									addon,
-									editor.choices,
-									editor.settings,
-									editor.access
-								)}
-								{@const loader =
-									addon.state === 'added' ? settingsFormFor(addon.id) : undefined}
-								<!-- Who can use it: for a component that serves people, added or being added. -->
-								{#if showsAccess(addon, shown)}
-									<AddonAccessBlock
-										{addon}
-										draft={editor.access[addon.id] ?? null}
-										kept={editor.kept[addon.id] ?? null}
-										onreload={() => void editor.reread()}
-										refusal={editor.accessRefusals[addon.id] ?? null}
-										disabled={pending.saving}
-										onchange={(draft) => editor.setList(addon, draft)}
-									/>
-								{/if}
-								<!-- Its settings, loaded when the card shows them (never for Notes and video previews). -->
-								{#if loader && (shown === 'running' || shown === 'will_configure')}
-									<!-- `loader` does not depend on the choices: a new promise would mount the form again and lose its draft. -->
-									{#await loader() then loaded}
-										<loaded.default
-											addonId={addon.id}
-											onchange={(change) =>
-												editor.configure(addon.id, change)}
-											refusal={editor.refusals[addon.id] ?? null}
-											generation={editor.generations[addon.id] ?? 0}
-											disabled={pending.saving}
-											directoryGate={entraGate(list.addons, editor.choices)}
-										/>
-									{/await}
-								{/if}
-							</AddonCard>
-						{/each}
-					</ul>
-				{/if}
-			</section>
+			<!-- A group with nothing to show is hidden while a filter is on; with none, it says why it is empty. -->
+			{#if group.items.length > 0 || !filtered}
+				<section class="mt-6" aria-labelledby="addons-{group.id}">
+					<h3 id="addons-{group.id}" class="mb-2 text-lg font-bold">
+						{group.title}
+						<span class="font-normal text-muted-foreground tabular-nums">
+							· {group.items.length}
+						</span>
+					</h3>
+					{#if group.items.length === 0}
+						<p
+							class="rounded-lg border border-dashed border-border p-4 text-muted-foreground"
+						>
+							{group.empty}
+						</p>
+					{:else}
+						<ul class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+							{#each group.items as addon (addon.id)}
+								<AddonCard
+									{addon}
+									status={cardStatus(addon, editor.choices)}
+									busy={pending.saving}
+									toolsChecking={list?.toolsChecking ?? false}
+									toolsStalled={source.stalled}
+									{query}
+									hit={hits.get(addon.id) ?? null}
+									blocked={directoryBlocked(addon, list.addons, editor.choices)}
+									needsSso={addon.id === 'entra' && !ssoCovered}
+									secret={addon.id === 'entra' ? secret : null}
+									onadd={() => editor.add(addon)}
+									onundo={() => editor.undo(addon)}
+								/>
+							{/each}
+						</ul>
+					{/if}
+				</section>
+			{/if}
 		{/each}
 	{/if}
 </section>
 
-<AddonRemoveDialog
-	bind:open={removeOpen}
-	addon={editor.removing}
-	onconfirm={(data, typed) => editor.confirmRemove(data, typed)}
-	oncloseautofocus={focusBack}
-/>
 <SaveBar />

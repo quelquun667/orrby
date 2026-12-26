@@ -140,11 +140,14 @@ describe('the Tools container is no longer needed', () => {
 		await save();
 		expect(card('videopreviews')!.dataset.status).toBe('running');
 		expect(notice()).toBeNull();
-		// Remove it, still unsaved: the notice waits for the saved state.
-		await click(card('videopreviews')!.querySelector('button'));
-		await click(document.querySelector<HTMLButtonElement>('button[type="submit"]'));
+		// Its removal is made on its own page: here it is saved straight on the server, and the list read again shows the notice.
+		await mock.applyAddons({
+			changes: [{ id: 'videopreviews', action: 'remove', data: 'keep' }]
+		});
 		expect(notice()).toBeNull();
-		await save();
+		void unmount(instance!);
+		document.body.innerHTML = '';
+		await open();
 		expect(notice()).toBeTruthy();
 	});
 });
