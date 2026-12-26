@@ -259,7 +259,7 @@
 				</div>
 			</div>
 
-			<div class="orbit" style:transform="rotateZ({turn}deg)" class:dragging>
+			<div class={['orbit', { dragging }]} style:transform="rotateZ({turn}deg)">
 				{#if route && relay}
 					<svg class={cn('route', !relay.moving && 'wait')} aria-hidden="true" data-route>
 						<line x1={route.from.x} y1={route.from.y} x2={CENTER} y2={CENTER}></line>
@@ -281,9 +281,8 @@
 					{const status = $derived(statusOf(device, slot.mine))}
 					<div class="slot" style:left="{slot.x}px" style:top="{slot.y}px">
 						<div
-							class="ctr"
+							class={['ctr', { dragging }]}
 							style:transform="rotateZ({-turn}deg)"
-							class:dragging
 							role="presentation"
 							ondragenter={(event) => hover(device, event)}
 							ondragover={(event) => hover(device, event)}

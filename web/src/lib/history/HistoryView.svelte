@@ -130,7 +130,7 @@
 </script>
 
 {#if past}
-	<div class="flex min-h-0 flex-1 flex-col" class:pb-72={phone}>
+	<div class={['flex min-h-0 flex-1 flex-col', { 'pb-72': phone }]}>
 		<p
 			role="status"
 			data-testid="past-banner"

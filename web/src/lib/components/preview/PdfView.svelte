@@ -186,8 +186,10 @@
 		role="region"
 		aria-label={viewer_pdf_pages({ name: entry.name })}
 		tabindex="0"
-		class="relative size-full overflow-auto overscroll-contain pb-24 outline-offset-[-2px]"
-		class:hidden={status !== 'ready'}
+		class={[
+			'relative size-full overflow-auto overscroll-contain pb-24 outline-offset-[-2px]',
+			{ hidden: status !== 'ready' }
+		]}
 	>
 		<div class="flex min-w-max flex-col items-center gap-4 px-4 py-4">
 			{#each { length: pageCount }, index (index)}

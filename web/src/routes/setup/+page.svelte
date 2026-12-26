@@ -454,8 +454,10 @@
 <AuthCard wide>
 	{#if done}
 		<div
-			class="step flex flex-col items-center gap-3 py-4 text-center"
-			class:back={direction < 0}
+			class={[
+				'step flex flex-col items-center gap-3 py-4 text-center',
+				{ back: direction < 0 }
+			]}
 		>
 			<CircleCheckIcon class="size-12 text-success" aria-hidden="true" />
 			<h1 bind:this={readyHeading} tabindex="-1" class="text-2xl font-bold outline-none">
@@ -563,7 +565,7 @@
 			}}
 		>
 			{#key step}
-				<div class="step" class:back={direction < 0}>
+				<div class={['step', { back: direction < 0 }]}>
 					{#if step === 0}
 						<AccountStep {form} {errorFor} {touch} {edit} />
 					{:else if step === 1}
