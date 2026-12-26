@@ -114,3 +114,18 @@ describe('the icon of a component: one table, read by the card and by the header
 		expect(ICONS.convert).toBe(ArrowLeftRightIcon);
 	});
 });
+
+describe('the title of a component page, focused on arrival (like the other pages)', () => {
+	it('can take the focus without showing a frame: tabindex -1 and no outline', () => {
+		overwriteGetLocale(() => 'fr');
+		instance = mount(AddonHeader, {
+			target: document.body,
+			props: { addon: card(0, 0), status: 'running' }
+		});
+		flushSync();
+		const title = document.getElementById('addon-page-title')!;
+		expect(title.tagName).toBe('H2');
+		expect(title.getAttribute('tabindex')).toBe('-1');
+		expect(title.className).toContain('outline-none');
+	});
+});
