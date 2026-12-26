@@ -215,7 +215,12 @@
 	<p class="sr-only" role="status" data-tools-status>{source.toolsAnnouncement}</p>
 
 	{#if addon && status}
-		<AddonHeader {addon} {status} toolsChecking={list?.toolsChecking ?? false} />
+		<AddonHeader
+			{addon}
+			{status}
+			toolsChecking={list?.toolsChecking ?? false}
+			toolsAnswered={list?.toolsAnswered ?? false}
+		/>
 	{:else}
 		<!-- No component to name (still loading, not read, or an id this version does not have): a title that never repeats the identifier, and the way back. -->
 		<nav aria-label={m.addon_page_breadcrumb()} class="mb-4 hidden md:block" data-breadcrumb>
@@ -245,6 +250,7 @@
 		<p
 			role="status"
 			data-failure="cancelled"
+			data-save-refusal
 			class="mt-4 rounded-lg border border-border bg-secondary p-3 text-sm"
 		>
 			{m.confirm_cancelled_note()}
@@ -254,6 +260,7 @@
 			role="alert"
 			tabindex="-1"
 			bind:this={banner}
+			data-save-refusal
 			data-failure={editor.failure.kind}
 			class="mt-4 flex flex-col gap-1 rounded-lg border border-destructive/40 bg-destructive-soft p-3"
 		>
@@ -353,7 +360,7 @@
 				</p>
 				<p class="text-muted-foreground">{m.addons_error_hint()}</p>
 			</div>
-		{:else if status === 'waiting_tools' && list.toolsChecking}
+		{:else if status === 'waiting_tools' && list.toolsChecking && !list.toolsAnswered}
 			<div
 				data-tools-checking
 				class="mt-5 flex flex-col gap-2 rounded-md border border-border bg-secondary p-3 text-sm"

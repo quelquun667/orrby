@@ -2922,6 +2922,9 @@ export interface UserAddonsResponse {
  * or not, sorted by id. `toolsAvailable`: the Tools service answers, as of
  * its last check, which the server never waits for. `toolsChecking`: a check
  * runs, so `toolsAvailable` may change: ask again in a moment.
+ * `toolsAnswered`: a check has ended since Orrby started, so
+ * `toolsAvailable` is a real answer, kept while the next check runs: the page
+ * shows it then, and says "Checking..." only before the first answer (#160).
  * `toolsUnneeded`: the Tools container answers and no added component needs
  * it (Video previews and Convert removed, or never added): it keeps running
  * for nothing, and the page shows the commands that stop it. Never true
@@ -2931,6 +2934,8 @@ export interface AdminAddonsResponse {
 	addons: AdminAddon[];
 	toolsAvailable: boolean;
 	toolsChecking: boolean;
+	/** Sent by every server from 1.13.1; absent counts as false (no answer yet). */
+	toolsAnswered?: boolean;
 	toolsUnneeded: boolean;
 }
 

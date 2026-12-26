@@ -282,8 +282,8 @@ export class AddonEditor {
 	 * before anything is added, and a failed apply sends no settings, the page
 	 * said what failed.
 	 */
-	async save() {
-		if (!this.#list.list || this.total === 0) return;
+	async save(): Promise<boolean> {
+		if (!this.#list.list || this.total === 0) return true;
 		this.failure = null;
 		this.refusals = {};
 		this.accessRefusals = {};
@@ -291,16 +291,17 @@ export class AddonEditor {
 		if (invalid.length > 0) {
 			for (const id of invalid) this.#refuse(id, { fields: this.settings[id].errors });
 			this.failure = { kind: 'settings' };
-			return;
+			return false;
 		}
 		const choicesCount = countChanges(this.choices);
 		const listsCount = accessToSend(this.access).length;
-		if (listsCount > 0 && !(await this.#saveAccess())) return;
-		if (choicesCount > 0 && !(await this.#applyChoices())) return;
-		if (!(await this.#saveSettings())) return;
+		if (listsCount > 0 && !(await this.#saveAccess())) return false;
+		if (choicesCount > 0 && !(await this.#applyChoices())) return false;
+		if (!(await this.#saveSettings())) return false;
 		toast.success(
 			choicesCount > 0 || listsCount > 0 ? m.addons_saved() : m.addon_history_settings_saved()
 		);
+		return true;
 	}
 
 	discard() {

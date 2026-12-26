@@ -2,7 +2,8 @@
  * The leave guard, as pure decisions. Nothing about rights or settings is
  * applied before "Save": while changes are pending, leaving the page asks
  * first (a three button dialog), and closing or reloading the tab triggers
- * the browser's own warning.
+ * the browser's own warning. While a save runs, a way out waits for its end
+ * instead (#156): the save may be sending what the person is about to leave.
  */
 
 /** How SvelteKit says a navigation started (`beforeNavigate`'s `type`). */
@@ -12,7 +13,9 @@ export type LeaveDecision =
 	/** Go on, nothing is lost. */
 	| 'allow'
 	/** Cancel the navigation and ask: save and leave, leave without saving, or stay. */
-	| 'ask';
+	| 'ask'
+	/** A save is running: cancel the navigation and hold it until the save ends (#156). */
+	| 'wait';
 
 /**
  * What to do when the person starts a navigation. `leave` is the tab closing
@@ -22,18 +25,40 @@ export type LeaveDecision =
  */
 export function leaveDecision(input: {
 	pending: number;
+	saving?: boolean;
 	type: NavigationType;
 	sameScreen?: boolean;
 }): LeaveDecision {
-	if (input.pending <= 0) return 'allow';
+	if (input.pending <= 0 && !input.saving) return 'allow';
 	if (input.type === 'leave') return 'allow';
 	if (input.sameScreen) return 'allow';
-	return 'ask';
+	return input.saving ? 'wait' : 'ask';
 }
 
-/** True when the browser must warn before the tab is closed or reloaded. */
-export function shouldWarnOnUnload(pending: number): boolean {
-	return pending > 0;
+/**
+ * True when the browser must warn before the tab is closed or reloaded: while
+ * something is pending, and while a save runs even when its changes already
+ * left the list (the answer of the server is not in yet).
+ */
+export function shouldWarnOnUnload(pending: number, saving = false): boolean {
+	return pending > 0 || saving;
+}
+
+/**
+ * When the save a way out waited for ends: on to the target when nothing is
+ * left pending and the save was not refused; stay when something is, or when
+ * it was refused (shown on the page, even if the refusal emptied the list); drop it
+ * when the session expired meanwhile, because the sign-in screen wins.
+ */
+export function afterWait(input: {
+	pendingLeft: number;
+	signedIn: boolean;
+	/** What the save said (`pending.whenSaved`): false when it was refused, even if the refusal emptied the list. */
+	saved?: boolean;
+}): 'leave' | 'stay' | 'drop' {
+	if (!input.signedIn) return 'drop';
+	if (input.saved === false) return 'stay';
+	return afterSave(input.pendingLeft);
 }
 
 /**

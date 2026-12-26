@@ -70,3 +70,89 @@ describe('abandon', () => {
 		expect(pending.waiting).toBeNull();
 	});
 });
+
+describe('a way out while a save runs (#156)', () => {
+	/** A source whose save waits for the test; `left` is what stays pending when it ends. */
+	function held(left: number) {
+		let open!: () => void;
+		const opened = new Promise<void>((resolve) => (open = resolve));
+		const s = source(1);
+		s.save = async () => {
+			await opened;
+			s.left = left;
+		};
+		return { s, open };
+	}
+
+	it('keeps a sign-out waiting while the save runs, even with nothing left on the list', async () => {
+		const { s, open } = held(0);
+		s.left = 0;
+		unregister = pending.register(s);
+		const action = vi.fn();
+		const done = pending.save();
+		pending.askBeforeLeaving(action);
+		expect(action).not.toHaveBeenCalled();
+		expect(pending.waiting).toBe(action);
+		open();
+		await done;
+		pending.settleWaiting(false);
+	});
+
+	it('whenSaved tells how the running save ended, and is false when none runs', async () => {
+		expect(await pending.whenSaved()).toBe(false);
+		const worked = held(0);
+		unregister = pending.register(worked.s);
+		const done = pending.save();
+		const ended = pending.whenSaved();
+		worked.open();
+		expect(await ended).toBe(true);
+		await done;
+		unregister();
+		const refused = held(1);
+		unregister = pending.register(refused.s);
+		const second = pending.save();
+		const refusedEnd = pending.whenSaved();
+		refused.open();
+		expect(await refusedEnd).toBe(false);
+		await second;
+	});
+
+	it('whenSaved counts a save that threw as not done', async () => {
+		const s = source(1);
+		s.save = async () => {
+			throw new Error('invalid');
+		};
+		unregister = pending.register(s);
+		const done = pending.save().catch(() => false);
+		expect(await pending.whenSaved()).toBe(false);
+		await done;
+		expect(pending.saving).toBe(false);
+	});
+
+	it('a source that says false has refused: save and whenSaved are false even with nothing left pending', async () => {
+		const refused = source(1);
+		refused.save = async () => {
+			refused.left = 0;
+			return false;
+		};
+		unregister = pending.register(refused);
+		const done = pending.save();
+		const ended = pending.whenSaved();
+		expect(await ended).toBe(false);
+		expect(await done).toBe(false);
+		expect(pending.count).toBe(0);
+	});
+
+	it('a source that says true, or nothing, with nothing left is saved', async () => {
+		const answered = source(1);
+		answered.save = async () => {
+			answered.left = 0;
+			return true;
+		};
+		unregister = pending.register(answered);
+		expect(await pending.save()).toBe(true);
+		unregister();
+		unregister = pending.register(source(1));
+		expect(await pending.save()).toBe(true);
+	});
+});

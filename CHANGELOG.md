@@ -10,6 +10,15 @@ published.
 
 ## [Unreleased]
 
+### Changed
+
+- `GET /api/v1/admin/addons` and `POST /api/v1/admin/addons/apply` answer `toolsAnswered`: whether the Tools service has answered once since Orrby started.
+
+### Fixed
+
+- Administration > Components no longer says "Checking the Tools service" each time it is opened: once the Tools service has answered, it shows that answer while the next check runs.
+- Leaving a page while its save runs waits for the save to end: the page is left once everything is saved, and a refusal keeps you on the page with its message. Before, "Save and leave" did nothing and "Leave without saving" lost the answer of the save already sent.
+
 ## [1.13.0] - 2026-12-26
 
 A new Components page, and the images on Alpine 3.25. No migration: the schema stays at 44.

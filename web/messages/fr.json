@@ -1470,6 +1470,8 @@
 	"language_label": "Langue",
 	"leave_discard": "Quitter sans enregistrer",
 	"leave_save": "Enregistrer et quitter",
+	"leave_saving_text": "Vous quitterez la page dès qu’il sera fini.",
+	"leave_saving_title": "Enregistrement en cours",
 	"leave_stay": "Rester",
 	"leave_text": "Vos modifications ne sont pas encore appliquées. Enregistrez-les avant de quitter, ou quittez sans les garder.",
 	"leave_title": "Quitter sans enregistrer ?",
