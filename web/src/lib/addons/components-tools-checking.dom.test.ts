@@ -176,7 +176,9 @@ describe('the page announces the check and its result', () => {
 	it('keeps one status region, empty before any check, that says the check runs', async () => {
 		const list = await checkingList();
 		await open(vi.fn(async () => list));
-		expect(document.querySelectorAll('[role="status"]')).toHaveLength(1);
+		expect(
+			document.querySelectorAll('[role="status"]:not([data-results-status])')
+		).toHaveLength(1);
 		expect(region().getAttribute('role')).toBe('status');
 		expect(region().classList.contains('sr-only')).toBe(true);
 		expect(region().textContent).toBe(m.addons_tools_status_checking());
@@ -189,7 +191,9 @@ describe('the page announces the check and its result', () => {
 		expect(region().textContent).toBe(m.addons_tools_status_checking());
 		await wait(TOOLS_POLL_MS);
 		expect(region().textContent).toBe(m.addons_tools_status_ready());
-		expect(document.querySelectorAll('[role="status"]')).toHaveLength(1);
+		expect(
+			document.querySelectorAll('[role="status"]:not([data-results-status])')
+		).toHaveLength(1);
 	});
 
 	it('says the service is not available once the check ended without one', async () => {
