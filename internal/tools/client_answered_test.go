@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -80,5 +81,35 @@ func TestAnsweredBeforeAndAfterTheFirstCheck(t *testing.T) {
 	var nilClient *Client
 	if nilClient.Answered() {
 		t.Error("a nil client has an answer")
+	}
+}
+
+// A check whose caller left (a request abandoned while the first check runs)
+// learnt nothing about the service: Answered must stay false, or the page
+// would say "unavailable" for a service nobody got an answer from (#160).
+func TestACheckCancelledByItsCallerIsNotAnAnswer(t *testing.T) {
+	started := make(chan struct{})
+	var once sync.Once
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		once.Do(func() { close(started) })
+		<-r.Context().Done()
+	}))
+	t.Cleanup(service.Close)
+	c, _ := newRemote(t, service.URL, time.Now)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	result := make(chan bool, 1)
+	go func() { result <- c.Available(ctx) }()
+	<-started
+	cancel()
+	if <-result {
+		t.Fatal("Available() = true for a check its caller abandoned")
+	}
+	if c.Answered() {
+		t.Fatal("Answered() = true after a check its caller abandoned: nothing was learnt")
+	}
+	if ok, _ := c.Status(); ok {
+		t.Fatal("Status() says available after an abandoned check")
 	}
 }
