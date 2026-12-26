@@ -145,7 +145,8 @@ export interface V02State {
 		| 'ntfsimport'
 		| 'checking'
 		| 'unneeded'
-		| 'entra';
+		| 'entra'
+		| 'all';
 	/** The ldap service account's password is saved (PUT /addons/ldap/password); the settings never carry it. */
 	ldapPasswordSet?: boolean;
 	/** The sso client secret is saved (PUT /addons/sso/secret); the settings never carry it. */
@@ -171,6 +172,7 @@ export function emptyV02(
 		| 'checking'
 		| 'unneeded'
 		| 'entra'
+		| 'all'
 ): V02State {
 	return {
 		addons: [
@@ -234,6 +236,15 @@ export function emptyV02(
 			...(demo === 'directory'
 				? DIRECTORY_CATALOG.filter((addon) => addon.id !== 'entra').map((addon) => ({
 						id: addon.id,
+						state: 'added' as const,
+						lastError: null,
+						addedAt: new Date(nowMs - 3 * DAY_MS).toISOString()
+					}))
+				: []),
+			// `&addons=all` (dev only): the 13 components; the calendar alone serves CalDAV, Entra ID needs the single sign-on.
+			...(demo === 'all'
+				? (['calendar', 'caldav', 'sso', 'entra'] as const).map((id) => ({
+						id,
 						state: 'added' as const,
 						lastError: null,
 						addedAt: new Date(nowMs - 3 * DAY_MS).toISOString()
@@ -371,15 +382,68 @@ export const DIRECTORY_CATALOG: readonly CatalogAddon[] = [
 	}
 ];
 
-function catalogAddon(id: AddonId): CatalogAddon {
-	const addon = [...ADDON_CATALOG, ...DIRECTORY_CATALOG].find((a) => a.id === id);
+/**
+ * The components the other demos do not list (1.13.0): only in the demo
+ * `&addons=all`, with the directory ones, so that the catalogue shows all 13
+ * and the counts the other demos and tests read stay as they are. Idle costs
+ * are the mock's own estimates.
+ */
+export const MORE_CATALOG: readonly CatalogAddon[] = [
+	{
+		id: 'calendar',
+		version: '0.3.0',
+		idleCost: { memoryBytes: 2 * MIB, tasks: 0 },
+		needsTools: false,
+		menu: [],
+		links: true
+	},
+	{
+		id: 'reminders',
+		version: '0.3.0',
+		idleCost: { memoryBytes: 2 * MIB, tasks: 1 },
+		needsTools: false,
+		menu: [],
+		links: true
+	},
+	{
+		id: 'webdav',
+		version: '0.1.0',
+		idleCost: { memoryBytes: 1 * MIB, tasks: 0 },
+		needsTools: false,
+		menu: [],
+		links: false
+	},
+	{
+		id: 'convert',
+		version: '0.1.0',
+		idleCost: { memoryBytes: MIB / 4, tasks: 0 },
+		needsTools: true,
+		menu: [],
+		links: false
+	}
+];
+
+/** Every component the mock knows, whichever demo lists it. */
+const EVERY_ADDON: readonly CatalogAddon[] = [
+	...ADDON_CATALOG,
+	...DIRECTORY_CATALOG,
+	...MORE_CATALOG
+];
+
+/** The components this demo knows: the four more only in `&addons=all`, so that elsewhere their ids stay unknown (404). */
+function knownAddons(v02: V02State | undefined): readonly CatalogAddon[] {
+	return v02?.demo === 'all' ? EVERY_ADDON : [...ADDON_CATALOG, ...DIRECTORY_CATALOG];
+}
+
+function catalogAddon(id: AddonId, v02: V02State): CatalogAddon {
+	const addon = knownAddons(v02).find((a) => a.id === id);
 	if (!addon) throw addonNotFound();
 	return addon;
 }
 
 /** The addons that are added (any state but removed), in catalog order. */
 function addedAddons(v02: V02State): { row: MockAddon; addon: CatalogAddon }[] {
-	return [...ADDON_CATALOG, ...DIRECTORY_CATALOG].flatMap((addon) => {
+	return EVERY_ADDON.flatMap((addon) => {
 		const row = v02.addons.find((r) => r.id === addon.id);
 		return row && row.state !== 'removed' ? [{ row, addon }] : [];
 	});
@@ -427,7 +491,10 @@ export function adminAddons(
 ): AdminAddonsResponse {
 	const catalog = [
 		...ADDON_CATALOG,
-		...(v02.demo === 'directory' || v02.demo === 'entra' ? DIRECTORY_CATALOG : [])
+		...(v02.demo === 'directory' || v02.demo === 'entra' || v02.demo === 'all'
+			? DIRECTORY_CATALOG
+			: []),
+		...(v02.demo === 'all' ? MORE_CATALOG : [])
 	];
 	return {
 		addons: catalog.map((addon): AdminAddon => {
@@ -463,7 +530,7 @@ export function adminAddons(
 
 /** GET /admin/addons/{id}/impact. */
 export function addonImpact(caller: Caller, id: AddonId): AddonImpact {
-	const addon = catalogAddon(id);
+	const addon = catalogAddon(id, caller.v02);
 	if (addon.id === 'notes') {
 		const links = DEMO_NOTES.filter((n) => n.linkedTo !== undefined).length;
 		return {
@@ -498,7 +565,7 @@ const CONFIGURABLE: readonly AddonId[] = ['history', 'ldap', 'sso', 'entra'];
 
 /** The state of a configurable addon, or the refusal the server gives (404, 409, 409). */
 function configurable(v02: V02State, id: AddonId): void {
-	catalogAddon(id);
+	catalogAddon(id, v02);
 	if (!CONFIGURABLE.includes(id)) {
 		throw new ApiError(409, 'addon_not_configurable', 'This addon has no settings');
 	}
@@ -634,13 +701,13 @@ function saveEntraSettings(v02: V02State, body: object): AddonSettingsResponse {
 }
 
 /** Checks the whole request before changing anything, like the server. */
-function checkChanges(changes: readonly AddonChange[]): void {
+function checkChanges(changes: readonly AddonChange[], v02: V02State): void {
 	if (changes.length === 0) throw badRequest('No change to apply');
 	const seen = new Set<string>();
 	for (const change of changes) {
 		if (seen.has(change.id)) throw badRequest('An addon is listed twice');
 		seen.add(change.id);
-		catalogAddon(change.id);
+		catalogAddon(change.id, v02);
 		if (
 			change.action === 'add' &&
 			(change.data !== undefined || change.confirmName !== undefined)
@@ -693,7 +760,7 @@ export function applyAddons(
 	nowMs: number,
 	dir: AccessDirectory = NO_DIRECTORY
 ): AdminAddonsResponse {
-	checkChanges(request.changes);
+	checkChanges(request.changes, v02);
 	if (v02.demo === 'busy') {
 		delete v02.demo; // the other change is done: the next try goes through
 		throw new ApiError(409, 'addon_busy', 'Another change is running, try again in a moment');
@@ -739,7 +806,7 @@ export function applyAddons(
 		);
 	}
 	for (const change of request.changes) {
-		const addon = catalogAddon(change.id);
+		const addon = catalogAddon(change.id, v02);
 		const row = v02.addons.find((r) => r.id === change.id);
 		if (change.action === 'add') {
 			if (row && row.state !== 'removed') continue;
@@ -1072,8 +1139,8 @@ export interface AccessDirectory {
 export const NO_DIRECTORY: AccessDirectory = { users: [], groups: [] };
 
 /** 404 for an id this Orrby does not have, 400 for a component that serves the server. */
-function accessTarget(id: AddonId): void {
-	if (![...ADDON_CATALOG, ...DIRECTORY_CATALOG].some((addon) => addon.id === id)) {
+function accessTarget(id: AddonId, v02: V02State | undefined): void {
+	if (!knownAddons(v02).some((addon) => addon.id === id)) {
 		throw new ApiError(404, 'addon_not_found', 'No such component.');
 	}
 	if (SERVER_ADDONS.includes(id)) {
@@ -1150,7 +1217,7 @@ export function addonAccessOf(
 
 /** GET /admin/addons/{id}/access. */
 export function addonAccess(v02: V02State, id: AddonId, dir: AccessDirectory): AddonAccessResponse {
-	accessTarget(id);
+	accessTarget(id, v02);
 	return { id, access: addonAccessOf(v02, id, dir) as AddonAccess };
 }
 
@@ -1161,7 +1228,7 @@ export function saveAddonAccess(
 	body: AddonAccessRequest,
 	dir: AccessDirectory
 ): AddonAccessResponse {
-	accessTarget(id);
+	accessTarget(id, v02);
 	const rule = accessRule(body);
 	const entries = rule.users.length + rule.groups.length;
 	if (rule.everyone && entries > 0) throw accessInvalid('everyone', 'with_entries');
@@ -1184,9 +1251,10 @@ export function previewAddonAccess(
 	id: AddonId,
 	body: AddonAccessRequest,
 	dir: AccessDirectory,
-	userId: number
+	userId: number,
+	v02?: V02State
 ): AddonAccessPreview {
-	accessTarget(id);
+	accessTarget(id, v02);
 	const rule = accessRule(body);
 	return { people: accessPeople(rule, dir), includesYou: letIn(rule, dir, userId) };
 }

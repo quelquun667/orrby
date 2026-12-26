@@ -207,7 +207,8 @@ export interface MockOptions {
 		| 'directory'
 		| 'ntfsimport'
 		| 'checking'
-		| 'unneeded';
+		| 'unneeded'
+		| 'all';
 	/**
 	 * With a preset, Alex's old archives for the Storage page: old files,
 	 * duplicates and a file still waiting for its hash (mock-v02b.ts).
@@ -488,6 +489,8 @@ export function createMockApi(options: MockOptions = {}): Api {
 			state.v02 = v02.emptyV02(now(), addons);
 			if (addons === 'directory') seedDirectoryUsers(state, now());
 			if (addons === 'entra' && options.demoEntra) seedEntra(state, options.demoEntra, now());
+			// `&addons=all`: Entra ID is added there too, with its settings saved.
+			if (addons === 'all') seedEntra(state, options.demoEntra ?? 'ready', now());
 			write(state);
 		}
 		if (options.demoAccess) {
@@ -2043,7 +2046,13 @@ export function createMockApi(options: MockOptions = {}): Api {
 			await delay();
 			const state = read();
 			const me = adminUser(state);
-			return v02.previewAddonAccess(id, request, await accessDirectory(state), me.id);
+			return v02.previewAddonAccess(
+				id,
+				request,
+				await accessDirectory(state),
+				me.id,
+				state.v02
+			);
 		},
 
 		async userShares(userId) {
