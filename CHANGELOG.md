@@ -10,7 +10,7 @@ published.
 
 ## [Unreleased]
 
-## [1.12.1] - 2026-12-25
+## [1.12.1] - 2026-12-26
 
 Small fixes found by the real run of 1.12.0. No migration: the schema stays at 44.
 
