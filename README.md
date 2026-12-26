@@ -4,7 +4,7 @@ Lightweight self-hosted cloud: what most people use in Nextcloud, for a fraction
 
 https://github.com/user-attachments/assets/65468474-8a11-4220-a125-022d77e51f47
 
-**v1.13.1**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); 1.13.1 fixes two small points of **Administration** > **Components**: leaving a page while it saves, and the last answer of the Tools service. [What changed](CHANGELOG.md) · [Upgrade from 1.13.0](docs/upgrade.md#from-1130-to-1131)
+**v1.13.1**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); 1.13.1 waits for a running save before leaving a page, and shows the last answer of the Tools service in **Administration** > **Components**. [What changed](CHANGELOG.md) · [Upgrade from 1.13.0](docs/upgrade.md#from-1130-to-1131)
 
 ## What it does
 

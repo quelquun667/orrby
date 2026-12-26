@@ -12,7 +12,7 @@ published.
 
 ## [1.13.1] - 2026-12-26
 
-Two small fixes of the Components page. No migration: the schema stays at 44.
+Two small fixes: leaving a page while it saves, and the Tools service on the Components page. No migration: the schema stays at 44.
 
 ### Changed
 
