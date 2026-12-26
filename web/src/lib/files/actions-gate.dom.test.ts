@@ -59,10 +59,12 @@ describe('when actions.ts cannot be fetched', () => {
 
 	it('returns the reason in words for a move, the way a failed move does', async () => {
 		const { moveTo, toast, unavailable } = await gate(false);
-		vi.spyOn(toast, 'error').mockReturnValue(1);
+		const error = vi.spyOn(toast, 'error').mockReturnValue(1);
 		await expect(
 			moveTo({ id: 'a', name: 'a', kind: 'file' } as never, { id: null, name: 'Home' })
 		).resolves.toBe(unavailable);
+		// The reason is returned, and the caller shows it: no message from the gate.
+		expect(error).not.toHaveBeenCalled();
 	});
 
 	it('tells the person for files handed over, and queues nothing', async () => {

@@ -17,15 +17,18 @@ import { isProvisional } from './explorer.svelte.ts';
 
 type Actions = typeof import('./actions.ts');
 
-/** `actions.ts`, or null after telling the person it could not be fetched. */
-async function loadActions(): Promise<Actions | null> {
+/**
+ * `actions.ts`, or null after telling the person it could not be fetched (not
+ * told with `quiet`: the caller shows the reason itself).
+ */
+async function loadActions(options?: { quiet?: boolean }): Promise<Actions | null> {
 	try {
 		const actions = await import('./actions.ts');
 		staleVersion.recovered();
 		return actions;
 	} catch {
 		staleVersion.report();
-		toast.error(files_action_unavailable());
+		if (!options?.quiet) toast.error(files_action_unavailable());
 		return null;
 	}
 }
@@ -51,7 +54,8 @@ export async function trashMany(ids: readonly string[]): Promise<void> {
  * words when the move fails, here also when its code could not be fetched.
  */
 export async function moveTo(...args: Parameters<Actions['moveTo']>): Promise<string | null> {
-	const actions = await loadActions();
+	// Quiet: the reason is returned, and whoever asked shows it (once).
+	const actions = await loadActions({ quiet: true });
 	return actions ? actions.moveTo(...args) : files_action_unavailable();
 }
 
