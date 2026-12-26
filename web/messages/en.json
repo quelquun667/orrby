@@ -5538,7 +5538,6 @@
 	"addon_page_status_available": "Available",
 	"addon_page_added_on": "Added on {date}",
 	"addon_page_version": "Version {version}",
-	"addon_page_category": "Category: {category}",
 	"addon_page_required_by": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -5556,7 +5555,6 @@
 	"addon_page_erase_button": "Erase the data…",
 	"addon_page_will_erase": "Its data is erased when you save.",
 	"addon_form_changed_before": "Changed: {before} before. Applied when you save.",
-	"addon_form_changed": "Changed",
 	"addon_form_changed_secret": "Changed. Applied when you save.",
 	"addon_form_before_empty": "empty",
 	"addon_form_sso_link": "Single sign-on settings",

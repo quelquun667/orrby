@@ -5616,7 +5616,6 @@
 	"addon_page_status_available": "Disponible",
 	"addon_page_added_on": "Ajouté le {date}",
 	"addon_page_version": "Version {version}",
-	"addon_page_category": "Catégorie : {category}",
 	"addon_page_required_by": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -5634,7 +5633,6 @@
 	"addon_page_erase_button": "Effacer les données…",
 	"addon_page_will_erase": "Ses données seront effacées à l’enregistrement.",
 	"addon_form_changed_before": "Modifié : {before} avant. Appliqué à l’enregistrement.",
-	"addon_form_changed": "Modifié",
 	"addon_form_changed_secret": "Modifié. Appliqué à l’enregistrement.",
 	"addon_form_before_empty": "vide",
 	"addon_form_sso_link": "Réglages de la connexion unique",
