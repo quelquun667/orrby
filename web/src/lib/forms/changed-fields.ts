@@ -47,7 +47,7 @@ export function detailOf(changes: readonly (SettingsChange | null | undefined)[]
 	const labels: string[] = [];
 	for (const change of changes) {
 		for (const field of change?.changed ?? []) {
-			if (!labels.includes(field.label)) labels.push(field.label);
+			if (field.label !== '' && !labels.includes(field.label)) labels.push(field.label);
 		}
 	}
 	return labels.join(', ');

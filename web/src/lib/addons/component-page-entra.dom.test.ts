@@ -4,8 +4,16 @@ import { api } from '#lib/api/index.ts';
 import { createMockApi } from '#lib/api/mock.ts';
 import type { Api, User } from '#lib/api/types.ts';
 import { session } from '#lib/auth/session.svelte.ts';
-import { SAVED, settle, spyClient } from '#lib/directory/entra-testkit.ts';
+import {
+	buttonNamed,
+	SAVED,
+	settle,
+	spyClient,
+	type as typeInto
+} from '#lib/directory/entra-testkit.ts';
+import { detailOf } from '#lib/forms/changed-fields.ts';
 import { pending } from '#lib/forms/pending.svelte.ts';
+import * as m from '#lib/paraglide/messages.js';
 import Host from './ComponentPageHost.test-host.svelte';
 
 /*
@@ -37,6 +45,8 @@ async function openEntra() {
 
 const byId = (id: string) => document.getElementById(id)!;
 const slot = () => document.querySelector<HTMLElement>('[data-settings-slot]')!;
+const barDetail = () =>
+	document.querySelector<HTMLElement>('[data-save-bar-detail]')?.textContent?.trim() ?? '';
 const titleOf = (anchor: string) => byId(byId(anchor).getAttribute('aria-labelledby')!);
 
 beforeAll(async () => {
@@ -88,5 +98,34 @@ describe('the page of Entra ID with its form', () => {
 			await settle(2);
 			expect(document.activeElement).toBe(titleOf(anchor));
 		}
+	});
+
+	it('names in the save bar the setting changed, and the secret by its label only', async () => {
+		const value = 'not-a-real-secret-4f1c';
+		await openEntra();
+		expect(barDetail()).toBe('');
+		typeInto('entra-intervalMinutes', '45');
+		await settle(2);
+		expect(barDetail()).toContain(m.addon_entra_interval_label());
+		expect(barDetail()).not.toContain(m.addon_entra_secret_label());
+		buttonNamed(m.addon_directory_secret_replace())!.click();
+		await settle(2);
+		typeInto('entra-secret', value);
+		await settle(2);
+		expect(barDetail()).toContain(m.addon_entra_secret_label());
+		expect(barDetail()).toContain(m.addon_entra_interval_label());
+		const bar = document.querySelector<HTMLElement>('[data-slot="save-bar"]')!;
+		expect(bar.textContent).not.toContain(value);
+		// The "Modified" notes under the fields never carry the value either.
+		const notes = [...document.querySelectorAll<HTMLElement>('[data-changed]')];
+		expect(notes.length).toBeGreaterThanOrEqual(2);
+		for (const note of notes) expect(note.textContent).not.toContain(value);
+		expect(document.querySelector('[data-changed="secret"]')?.textContent?.trim()).toBe(
+			m.addon_form_changed_secret()
+		);
+	});
+
+	it('leaves out a field with no label', () => {
+		expect(detailOf([{ body: {}, changed: [{ label: '', before: null }] } as never])).toBe('');
 	});
 });

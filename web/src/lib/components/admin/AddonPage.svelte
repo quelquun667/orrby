@@ -1,7 +1,7 @@
 <script lang="ts" module>
 	import type { AddonId, AdminAddon } from '#lib/api/types.ts';
 	import type { EditorAction, EditorScope } from '#lib/addons/addon-editor.svelte.ts';
-	import { isAdded, type SettingsChange } from '#lib/addons/model.ts';
+	import { isAdded } from '#lib/addons/model.ts';
 
 	/**
 	 * What the page of a component holds and sends: its own id only, so a
@@ -17,12 +17,6 @@
 				return addon && !isAdded(addon) ? ['add', 'remove', 'erase'] : ['remove', 'erase'];
 			}
 		};
-	}
-
-	/** The save bar's detail: the labels of the settings changed, joined; nothing when the form names none. */
-	export function pageDetail(change: SettingsChange | undefined): string | undefined {
-		const labels = (change?.changed ?? []).map((c) => c.label).filter((l) => l !== '');
-		return labels.length > 0 ? labels.join(', ') : undefined;
 	}
 </script>
 
@@ -57,6 +51,7 @@
 	import AddonSectionsNav from '#lib/components/admin/AddonSectionsNav.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+	import { detailOf } from '#lib/forms/changed-fields.ts';
 	import { pending } from '#lib/forms/pending.svelte.ts';
 	import SaveBar from '#lib/forms/SaveBar.svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -164,7 +159,8 @@
 				return editor.total;
 			},
 			get detail() {
-				return pageDetail(editor.settings[id]);
+				// The labels of the settings changed (detailOf: names only, never a value).
+				return detailOf([editor.settings[id]]);
 			},
 			save: () => editor.save(),
 			discard: () => editor.discard()

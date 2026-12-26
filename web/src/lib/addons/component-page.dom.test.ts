@@ -5,7 +5,7 @@ import { api } from '#lib/api/index.ts';
 import { createMockApi } from '#lib/api/mock.ts';
 import type { AdminAddon, Api, User } from '#lib/api/types.ts';
 import { session } from '#lib/auth/session.svelte.ts';
-import { pageDetail, pageScope } from '#lib/components/admin/AddonPage.svelte';
+import { pageScope } from '#lib/components/admin/AddonPage.svelte';
 import { pending } from '#lib/forms/pending.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
 import Route from '../../routes/(app)/admin/components/[id]/+page.svelte';
@@ -270,19 +270,5 @@ describe('what the page holds and names', () => {
 		expect(scope.actions).toEqual(['remove', 'erase']);
 		list = [addon('notes', 'removed'), addon('sso', null)];
 		expect(scope.actions).toEqual(['add', 'remove', 'erase']);
-	});
-
-	it('names the settings changed in the save bar, joined; nothing when the form names none', () => {
-		expect(
-			pageDetail({
-				body: {},
-				changed: [
-					{ label: 'Sync every (minutes)', before: '60' },
-					{ label: 'Client secret', before: null }
-				]
-			} as never)
-		).toBe('Sync every (minutes), Client secret');
-		expect(pageDetail({ body: {} } as never)).toBeUndefined();
-		expect(pageDetail(undefined)).toBeUndefined();
 	});
 });
