@@ -17,14 +17,20 @@ import { isProvisional } from './explorer.svelte.ts';
 
 type Actions = typeof import('./actions.ts');
 
+/** Lets go of the upload listeners; set once the first gesture has plugged them. */
+let releaseUploadWatch: (() => void) | null = null;
+
 /**
  * `actions.ts`, or null after telling the person it could not be fetched (not
- * told with `quiet`: the caller shows the reason itself).
+ * told with `quiet`: the caller shows the reason itself). The first load also
+ * plugs what the uploads bring to the screen, so an upload this gesture starts
+ * is seen even if `UploadWatch` has not arrived yet.
  */
 async function loadActions(options?: { quiet?: boolean }): Promise<Actions | null> {
 	try {
 		const actions = await import('./actions.ts');
 		staleVersion.recovered();
+		releaseUploadWatch ??= actions.holdUploadWatch();
 		return actions;
 	} catch {
 		staleVersion.report();

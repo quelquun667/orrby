@@ -10,7 +10,8 @@ const actions = {
 	trashMany: vi.fn<(ids: readonly string[]) => Promise<void>>(),
 	moveTo: vi.fn<(...args: unknown[]) => Promise<string | null>>(),
 	sendFiles: vi.fn<(...args: unknown[]) => Promise<void>>(),
-	sendPicked: vi.fn<(...args: unknown[]) => Promise<void>>()
+	sendPicked: vi.fn<(...args: unknown[]) => Promise<void>>(),
+	holdUploadWatch: vi.fn<() => () => void>(() => () => {})
 };
 
 /**

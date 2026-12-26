@@ -37,6 +37,7 @@ import { itemsFromFiles } from './drop.ts';
 import { fileErrorMessage, nameMessage } from './errors.ts';
 import { explorer, files, isProvisional } from './explorer.svelte.ts';
 import { openFileHref } from './nav.ts';
+export { holdUploadWatch } from './upload-watch.ts';
 import { LEAVE_MS } from './files.svelte.ts';
 import { spaces } from './spaces.svelte.ts';
 import { isFolder, neighbourAfterRemoval, type FileEntry } from './model.ts';
