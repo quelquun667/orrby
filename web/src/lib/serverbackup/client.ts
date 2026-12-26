@@ -1,5 +1,5 @@
 import type { ConfirmHow, MeResponse } from '#lib/api/types.ts';
-import { confirmationHolds } from './confirm.ts';
+import { confirmationHolds } from './rules.ts';
 import type { OffsiteApi, ServerBackupApi } from './types.ts';
 
 /** What `api.serverBackup` borrows from the API client (client.ts). */

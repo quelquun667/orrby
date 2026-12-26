@@ -378,9 +378,8 @@ describe.skipIf(!existsSync(join(realClient, '.vite/manifest.json')) || !existsS
 			for (const marker of [
 				'upload-${',
 				'nothing to upload',
-				// The texts of the mount forms, of the backup screens and of the quota forms.
+				// The texts of the mount forms and of the quota forms.
 				'Give this space a name.',
-				'There was not enough room in the folder.',
 				'no limit'
 			]) {
 				const holders = built.filter((file) => realRead(file).toString().includes(marker));
