@@ -145,6 +145,15 @@ describe('the page of a component', () => {
 		expect(document.querySelector('[data-unknown]')).toBeNull();
 	});
 
+	it('while the list is read, a component this version knows keeps its name as the title', async () => {
+		await setup();
+		vi.spyOn(api, 'adminAddons').mockImplementation(() => new Promise(() => {}));
+		await open('notes');
+		expect(document.getElementById('addon-page-title')!.textContent?.trim()).toBe(
+			m.addon_notes_name()
+		);
+	});
+
 	it('puts the focus on its title once the list is read, and remembers the page', async () => {
 		await setup();
 		await open('notes');

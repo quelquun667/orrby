@@ -102,9 +102,11 @@
 	);
 	const count = $derived(addon && isAdded(addon) ? countFor(addon) : null);
 	const name = $derived(addon ? textOf(addon.nameKey, addon.id) : textOf(`addon_${id}_name`, id));
-	// Without a component to name, never the raw identifier: it goes in the sentence only.
+	// Without a component to name, never the raw identifier (it goes in the sentence only): the name of one this version knows, while the list is read, or a generic title.
 	const unavailableTitle = $derived(
-		list && !addon ? m.addon_page_unknown_title() : m.addon_page_generic_title()
+		list && !addon
+			? m.addon_page_unknown_title()
+			: textOf(`addon_${id}_name`, '') || m.addon_page_generic_title()
 	);
 
 	let removeOpen = $state(false);
