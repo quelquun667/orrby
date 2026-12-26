@@ -5,7 +5,7 @@
 # root:  docker build -f tools/Dockerfile -t orrby-tools:dev .
 
 # 1. The server: a static binary (the standard library only).
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine3.24 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine3.25 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY cmd/orrby-tools cmd/orrby-tools
@@ -22,9 +22,9 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 # program of the target architecture): the arm64 image needs no emulation
 # (QEMU), as for the Orrby image. The scripts of these packages only make
 # links and caches for programs that the image does not use.
-FROM --platform=$BUILDPLATFORM alpine:3.24 AS rootfs
+FROM --platform=$BUILDPLATFORM alpine:3.25 AS rootfs
 ARG TARGETARCH
-ARG ALPINE_MIRROR=https://dl-cdn.alpinelinux.org/alpine/v3.24
+ARG ALPINE_MIRROR=https://dl-cdn.alpinelinux.org/alpine/v3.25
 RUN set -eu; \
     case "$TARGETARCH" in amd64) arch=x86_64;; arm64) arch=aarch64;; *) echo "unsupported architecture $TARGETARCH" >&2; exit 1;; esac; \
     apk add --root /layer --initdb --no-scripts --no-cache --arch "$arch" \

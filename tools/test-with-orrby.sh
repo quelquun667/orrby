@@ -67,4 +67,4 @@ docker run --rm --name "$id-orrby" --network "$id" --network-alias orrby-test --
   -e ORRBY_TEST_TOOLS_LISTEN=orrby-test:8090 \
   -e ORRBY_TEST_TOOLS_VIDEO=/work/clip.mp4 \
   -e ORRBY_TEST_TOOLS_DURATION=3.5 \
-  alpine:3.24 /work/api.test -test.run '^TestToolsImage$' -test.v -test.count 1
+  alpine:3.25 /work/api.test -test.run '^TestToolsImage$' -test.v -test.count 1

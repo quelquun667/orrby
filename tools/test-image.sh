@@ -66,16 +66,16 @@ docker run -d --name "$id-media" --network "$id" --network-alias media -v "$work
 # A server that answers the headers of a big file, then sends nothing: a
 # download that stalls (one connection after the other, as many as asked).
 docker run -d --name "$id-stall" --network "$id" --network-alias stall \
-  alpine:3.24 nc -ll -p 8000 -e sh -c 'printf "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 100000000\r\n\r\n"; sleep 600' >/dev/null
+  alpine:3.25 nc -ll -p 8000 -e sh -c 'printf "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 100000000\r\n\r\n"; sleep 600' >/dev/null
 # Two servers that answer every request with a redirect: one to a host that is
 # not on the allow list ("other", which serves the same files and keeps a log),
 # one to an allowed host.
 docker run -d --name "$id-other" --network "$id" --network-alias other -v "$work/media:/usr/share/nginx/html:ro" \
   nginx:1.28-alpine sh -c 'sed -i "s/listen  *80;/listen 8000;/" /etc/nginx/conf.d/default.conf && exec nginx -g "daemon off;"' >/dev/null
 docker run -d --name "$id-redir" --network "$id" --network-alias redir \
-  alpine:3.24 nc -ll -p 8000 -e sh -c 'printf "HTTP/1.1 302 Found\r\nLocation: http://other:8000/good.mp4\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"' >/dev/null
+  alpine:3.25 nc -ll -p 8000 -e sh -c 'printf "HTTP/1.1 302 Found\r\nLocation: http://other:8000/good.mp4\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"' >/dev/null
 docker run -d --name "$id-redirok" --network "$id" --network-alias redirok \
-  alpine:3.24 nc -ll -p 8000 -e sh -c 'printf "HTTP/1.1 302 Found\r\nLocation: http://media:8000/good.mp4\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"' >/dev/null
+  alpine:3.25 nc -ll -p 8000 -e sh -c 'printf "HTTP/1.1 302 Found\r\nLocation: http://media:8000/good.mp4\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"' >/dev/null
 # Orrby's shared secret, as Orrby writes it into the tools-secret volume.
 mkdir -p "$work/secret"
 secret="$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')"
