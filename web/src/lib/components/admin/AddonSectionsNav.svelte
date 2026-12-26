@@ -9,6 +9,8 @@
 		if (!section) return false;
 		const title = section.querySelector<HTMLElement>('h2, h3, h4') ?? section;
 		if (!title.hasAttribute('tabindex')) title.setAttribute('tabindex', '-1');
+		// A title the page focuses draws no ring, as on the other pages: it is not a control.
+		title.classList.add('outline-none');
 		const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 		title.scrollIntoView?.({ block: 'start', behavior: still ? 'auto' : 'smooth' });
 		title.focus({ preventScroll: true });

@@ -235,7 +235,9 @@
 				<li aria-current="page" class="text-muted-foreground">{unavailableTitle}</li>
 			</ol>
 		</nav>
-		<h2 id="addon-page-title" tabindex="-1" class="text-xl font-bold">{unavailableTitle}</h2>
+		<h2 id="addon-page-title" tabindex="-1" class="text-xl font-bold outline-none">
+			{unavailableTitle}
+		</h2>
 	{/if}
 
 	{#if editor.failure?.kind === 'cancelled'}
@@ -400,7 +402,7 @@
 				aria-labelledby="ajouter-title"
 				class="mt-5 rounded-lg border border-border bg-card p-5"
 			>
-				<h3 id="ajouter-title" tabindex="-1" class="text-lg font-bold">
+				<h3 id="ajouter-title" tabindex="-1" class="text-lg font-bold outline-none">
 					{m.addon_page_section_add()}
 				</h3>
 				<p class="mt-2 max-w-prose text-muted-foreground">{m.addon_page_add_text()}</p>
@@ -467,7 +469,7 @@
 				aria-labelledby="acces-title"
 				class="mt-5 rounded-lg border border-border bg-card p-5"
 			>
-				<h3 id="acces-title" tabindex="-1" class="text-lg font-bold">
+				<h3 id="acces-title" tabindex="-1" class="text-lg font-bold outline-none">
 					{m.addon_page_section_access()}
 				</h3>
 				<div class="mt-3">

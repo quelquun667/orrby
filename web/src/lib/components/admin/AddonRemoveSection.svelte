@@ -47,7 +47,7 @@
 	class="mt-5 rounded-lg border border-border bg-card p-5"
 	data-remove-section
 >
-	<h3 id="retirer-title" tabindex="-1" class="text-lg font-bold">
+	<h3 id="retirer-title" tabindex="-1" class="text-lg font-bold outline-none">
 		{erasing ? m.addon_page_erase_title() : m.addon_page_section_remove()}
 	</h3>
 	{#if erasing}

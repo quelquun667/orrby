@@ -98,7 +98,14 @@ describe('the page of Entra ID with its form', () => {
 			link.click();
 			await settle(2);
 			expect(document.activeElement).toBe(titleOf(anchor));
+			// A focused title is not a control: no ring, as the title of the page.
+			expect(titleOf(anchor).classList.contains('outline-none')).toBe(true);
 		}
+		const remove = document.querySelector<HTMLAnchorElement>('[data-section-link="retirer"]')!;
+		remove.click();
+		await settle(2);
+		expect(document.activeElement?.id).toBe('retirer-title');
+		expect(document.activeElement!.classList.contains('outline-none')).toBe(true);
 	});
 
 	it('names in the save bar the setting changed, and the secret by its label only', async () => {
