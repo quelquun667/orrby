@@ -129,6 +129,39 @@ export function entraGate(
 	return addons.some((addon) => addon.id === 'entra' && isAdded(addon));
 }
 
+/** The two directories: the server runs one at a time (`checkOneDirectory`). */
+const DIRECTORIES = { ldap: 'entra', entra: 'ldap' } as const;
+
+/**
+ * The directory that keeps "Add" of the other one greyed: the directory
+ * (AD/LDAP) while Entra ID is added or being added, and the other way round;
+ * null for any other component, or when the other one is neither. The
+ * server's refusal (409 `addon_one_directory`) stays read: a list read
+ * before another administrator's add can still reach it.
+ */
+export function directoryBlocked(
+	addon: Pick<AdminAddon, 'id'>,
+	addons: readonly Pick<AdminAddon, 'id' | 'state'>[],
+	pending: PendingAddons
+): 'ldap' | 'entra' | null {
+	if (addon.id !== 'ldap' && addon.id !== 'entra') return null;
+	const other = DIRECTORIES[addon.id];
+	if (pending[other]?.action === 'add') return other;
+	return addons.some((a) => a.id === other && isAdded(a)) ? other : null;
+}
+
+/**
+ * Who can use a component, for "18 people can use it": `everyone` and the
+ * enabled accounts let in (`access.people`); null for a component that
+ * serves the server (it has no "Who can use it").
+ */
+export function countFor(
+	addon: Pick<AdminAddon, 'audience' | 'access'>
+): { everyone: boolean; people: number } | null {
+	if (addon.audience !== 'people' || !addon.access) return null;
+	return { everyone: addon.access.everyone, people: addon.access.people };
+}
+
 /** An erase is confirmed by typing the component's id, compared exactly (not its translated name). */
 export function confirmMatches(id: AddonId, typed: string): boolean {
 	return typed === id;
