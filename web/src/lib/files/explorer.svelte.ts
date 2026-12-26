@@ -16,7 +16,7 @@ import type {
 import { session } from '#lib/auth/session.svelte.ts';
 import { getLocale } from '#lib/i18n/locale.ts';
 import { nav_favorites, nav_my_files, nav_recent } from '#lib/paraglide/messages.js';
-import { writeBlock } from '#lib/storage/mounts.ts';
+import { writeBlock } from '#lib/storage/mounts-status.ts';
 import type { UploadTarget } from '#lib/upload/contract.ts';
 import { ViewCache } from './cache.ts';
 import { loadFailure, type LoadFailure } from './errors.ts';

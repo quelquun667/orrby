@@ -37,6 +37,7 @@ import { itemsFromFiles } from './drop.ts';
 import { fileErrorMessage, nameMessage } from './errors.ts';
 import { explorer, files, isProvisional } from './explorer.svelte.ts';
 import { openFileHref } from './nav.ts';
+export { holdUploadWatch } from './upload-watch.ts';
 import { LEAVE_MS } from './files.svelte.ts';
 import { spaces } from './spaces.svelte.ts';
 import { isFolder, neighbourAfterRemoval, type FileEntry } from './model.ts';
@@ -178,16 +179,6 @@ export async function trashMany(ids: readonly string[]): Promise<void> {
 				)
 		}
 	});
-}
-
-export function startRename(id: string): void {
-	if (isProvisional(id)) return;
-	shell.sheetOpen = false;
-	shell.dialog = { kind: 'rename', id };
-}
-
-export function startCreateFolder(): void {
-	shell.dialog = { kind: 'create' };
 }
 
 export function startMove(id: string, ids: readonly string[] = [id]): void {
@@ -478,22 +469,13 @@ export function sendFiles(
 	return run;
 }
 
-/**
- * The browser's file picker, then the queue: into `target`, or the folder on
- * screen when none is given.
- */
-export function pickFilesTo(target?: UploadTarget | null): void {
-	const input = document.createElement('input');
-	input.type = 'file';
-	input.multiple = true;
-	input.onchange = () => void sendFiles(itemsFromFiles(input.files ?? []), target);
-	input.click();
+/** The files chosen in the browser's picker, to the queue: into `target`, or the folder on screen. */
+export function sendPicked(picked: FileList | File[], target?: UploadTarget | null): Promise<void> {
+	return sendFiles(itemsFromFiles(picked), target);
 }
 
-/** The "Upload" button of the explorer: the folder on screen. */
-export function pickFiles(): void {
-	pickFilesTo();
-}
+// The gestures of the first screen live in actions-gate.ts (it fetches this file when one is used).
+export { pickFiles, pickFilesTo, startCreateFolder, startRename } from './actions-gate.ts';
 
 /**
  * The browser's folder picker, then the queue: the folder is recreated inside

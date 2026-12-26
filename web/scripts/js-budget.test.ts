@@ -342,6 +342,54 @@ describe.skipIf(!existsSync(join(realClient, '.vite/manifest.json')) || !existsS
 			);
 			expect(opening).not.toContain(m[key].file);
 		});
+
+		it('stays 5 KiB under the budget (195 KiB, written out here, not read from the constant)', () => {
+			const { opening } = measureSplit(realManifest(), realRoutes(), realRead);
+			expect(opening.total).toBeLessThanOrEqual(199_680);
+		});
+
+		it('keeps the parts the first screen does not draw out of the opening', () => {
+			const m = realManifest();
+			const { opening } = measureSplit(m, realRoutes(), realRead);
+			const atOpening = new Set(opening.files.map((f: { file: string }) => f.file));
+			// Each one is a chunk of its own (a dynamic entry): imported statically it would
+			// merge into the layout's chunk and lose its key.
+			for (const key of [
+				'src/lib/components/upload/UploadWatch.svelte',
+				'src/lib/components/upload/UploadPanel.svelte',
+				'src/lib/components/app/SidebarDrawer.svelte',
+				'src/lib/components/storage/move/MoveBanner.svelte'
+			]) {
+				expect(m[key]?.file, `${key} is not a chunk of its own`).toMatch(/\.js$/);
+				expect(atOpening.has(m[key].file), `${key} is loaded at opening`).toBe(false);
+			}
+		});
+
+		it('keeps the upload queue and the file actions out of the opening', () => {
+			const m = realManifest();
+			const { opening } = measureSplit(m, realRoutes(), realRead);
+			const atOpening = new Set(opening.files.map((f: { file: string }) => f.file));
+			const built = Object.values(m as Record<string, { file: string }>)
+				.map((entry) => entry.file)
+				.filter((file) => file.endsWith('.js'));
+			// A text only that code writes: the queue's task ids, and a message that only the
+			// file picker of `actions.ts` uses; then the same for the three split modules. The build must hold each one (a renamed text would
+			// pass for nothing), and not in a file loaded at opening.
+			for (const marker of [
+				'upload-${',
+				'nothing to upload',
+				// The texts of the mount forms and of the quota forms.
+				'Give this space a name.',
+				'no limit'
+			]) {
+				const holders = built.filter((file) => realRead(file).toString().includes(marker));
+				expect(holders.length, `${marker} is not in the build any more`).toBeGreaterThan(0);
+				expect(
+					holders.filter((file) => atOpening.has(file)),
+					`${marker} is loaded at opening`
+				).toEqual([]);
+			}
+		});
 	}
 );
 

@@ -38,7 +38,7 @@
 		sidebar_expand
 	} from '#lib/paraglide/messages.js';
 	import { shell } from '#lib/shell/shell.svelte.ts';
-	import { sidebarStatus } from '#lib/storage/mounts.ts';
+	import { sidebarStatus } from '#lib/storage/mounts-status.ts';
 	import { cn } from '#lib/utils.ts';
 	import NavLink from './NavLink.svelte';
 	import StorageGauge from './StorageGauge.svelte';

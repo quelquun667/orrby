@@ -13,7 +13,7 @@
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import { explorer, files } from '#lib/files/explorer.svelte.ts';
-	import { pickFilesTo } from '#lib/files/actions.ts';
+	import { pickFilesTo } from '#lib/files/actions-gate.ts';
 	import { folderHref, spaceHref } from '#lib/files/nav.ts';
 	import { historyAvailability } from '#lib/history/availability.ts';
 	import { timeMachine } from '#lib/history/mode.svelte.ts';

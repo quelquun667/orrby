@@ -22,7 +22,7 @@
 	import { formatBytes } from '#lib/i18n/format.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
-	import { sourceText, stateText } from '#lib/admin/quotas.ts';
+	import { sourceText, stateText } from '#lib/admin/quota-text.ts';
 	import { afterPaint, whenIdle } from '#lib/shell/idle.ts';
 	import { shell } from '#lib/shell/shell.svelte.ts';
 	import { CATEGORY_COLORS, CATEGORY_LABELS, storageHref } from '#lib/storage/page-labels.ts';

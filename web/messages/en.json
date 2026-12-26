@@ -2471,6 +2471,7 @@
 	"upload_error_unsupported": "{name} was not uploaded: this folder is read-only.",
 	"upload_expand": "Expand",
 	"upload_folder_empty": "This folder is empty: there is nothing to upload.",
+	"files_action_unavailable": "This action could not start: part of the page did not load. Check your connection and try again.",
 	"upload_folder_flat": "This browser cannot pick a folder: the chosen files are uploaded on their own, without their folder.",
 	"upload_group_done": [
 		{

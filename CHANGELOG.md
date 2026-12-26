@@ -10,6 +10,10 @@ published.
 
 ## [Unreleased]
 
+### Changed
+
+- The first screen loads about 15 KiB less JavaScript (gzip): the upload queue and the file actions (move, conflicts, the viewer) are fetched by the first gesture that needs them. When their code cannot be fetched, the gesture says so and does nothing.
+
 ## [1.13.1] - 2026-12-26
 
 Two small fixes: leaving a page while it saves, and the Tools service on the Components page. No migration: the schema stays at 44.
