@@ -245,7 +245,7 @@
 			aria-label={m.public_drop_list_label()}
 		>
 			{#each queue.items as item (item.id)}
-				{@const failed = item.status === 'failed'}
+				{const failed = $derived(item.status === 'failed')}
 				<li
 					class="grid gap-1.5 border-b border-border px-3 py-2.5 last:border-b-0"
 					data-testid="public-drop-row"

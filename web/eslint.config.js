@@ -37,5 +37,20 @@ export default defineConfig(
 		// Override or add rule settings here, such as:
 		// 'svelte/button-has-type': 'error'
 		rules: {}
+	},
+	{
+		// Deprecated since Svelte 5.63: keep new code on declaration tags and on the class attribute.
+		files: ['**/*.svelte'],
+		rules: {
+			'svelte/no-at-const-tags': 'error',
+			'no-restricted-syntax': [
+				'error',
+				{
+					selector: "SvelteDirective[kind='Class']",
+					message:
+						'Use a class attribute with an object or an array instead of a class: directive.'
+				}
+			]
+		}
 	}
 );

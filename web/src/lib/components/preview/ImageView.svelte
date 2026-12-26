@@ -180,8 +180,10 @@
 	onpointercancel={onpointerup}
 	{ondblclick}
 	role="presentation"
-	class="relative grid size-full touch-none place-items-center overflow-hidden select-none"
-	class:cursor-grab={view.scale > 1}
+	class={[
+		'relative grid size-full touch-none place-items-center overflow-hidden select-none',
+		{ 'cursor-grab': view.scale > 1 }
+	]}
 >
 	{#if current}
 		<img
@@ -191,8 +193,10 @@
 			draggable="false"
 			onload={() => (shown = true)}
 			onerror={() => (current === thumb ? (thumbFailed = true) : onfail())}
-			class="max-h-full max-w-full object-contain will-change-transform motion-safe:transition-opacity motion-safe:duration-(--duration-base)"
-			class:opacity-0={!shown}
+			class={[
+				'max-h-full max-w-full object-contain will-change-transform motion-safe:transition-opacity motion-safe:duration-(--duration-base)',
+				{ 'opacity-0': !shown }
+			]}
 			style:transform="translate({view.x}px, {view.y}px) scale({view.scale})"
 		/>
 	{/if}

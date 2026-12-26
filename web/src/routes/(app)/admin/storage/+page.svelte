@@ -396,7 +396,7 @@
 		</div>
 	{:else}
 		{#if storage.vault.locked}
-			{@const why = lockText(storage.vault.reason, storage.vault.keyPath)}
+			{const why = $derived(lockText(storage.vault.reason, storage.vault.keyPath))}
 			<div
 				role="alert"
 				class="flex gap-3 rounded-lg border border-destructive bg-destructive-soft p-4"

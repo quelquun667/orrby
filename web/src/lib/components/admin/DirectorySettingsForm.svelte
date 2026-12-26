@@ -295,7 +295,7 @@
 			{/if}
 			<fieldset {disabled} class="contents">
 				{#each fields as field (field.key)}
-					{@const fid = `directory-${id}-${field.key}`}
+					{const fid = $derived(`directory-${id}-${field.key}`)}
 					{#if !visible(field)}
 						<!-- LDAP only -->
 					{:else if field.kind === 'select'}

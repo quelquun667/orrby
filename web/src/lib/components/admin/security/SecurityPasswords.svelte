@@ -224,7 +224,7 @@
 		</div>
 		<div class="grid gap-4 lg:grid-cols-2">
 			{#each RULES as { name, title, hint } (name)}
-				{@const locked = name === 'accounts' && following}
+				{const locked = $derived(name === 'accounts' && following)}
 				<div class="flex flex-col gap-4 rounded-lg border p-4" data-rule={name}>
 					<div>
 						<h3 class="font-semibold">{title()}</h3>

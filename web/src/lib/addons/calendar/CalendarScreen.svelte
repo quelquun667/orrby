@@ -398,9 +398,11 @@
 						</div>
 					{/each}
 					{#each days as d (d)}
-						{@const list = perDay.get(d) ?? []}
-						{@const outside = view === 'month' && d.slice(0, 7) !== anchor.slice(0, 7)}
-						{@const cap = view === 'month' ? 3 : 50}
+						{const list = $derived(perDay.get(d) ?? [])}
+						{const outside = $derived(
+							view === 'month' && d.slice(0, 7) !== anchor.slice(0, 7)
+						)}
+						{const cap = $derived(view === 'month' ? 3 : 50)}
 						<div
 							role="group"
 							aria-label={fullDay(d)}

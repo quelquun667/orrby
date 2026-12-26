@@ -471,8 +471,8 @@
 									data-slot="event-calendar"
 								>
 									{#if readOnly}
-										{@const own = calendars.find(
-											(c) => c.id === shown?.calendarId
+										{const own = $derived(
+											calendars.find((c) => c.id === shown?.calendarId)
 										)}
 										<option value={shown?.calendarId}>
 											{own
@@ -713,7 +713,7 @@
 							{:else}
 								<ul class="grid gap-1" data-slot="event-links">
 									{#each links as l (l.linkId)}
-										{@const Icon = l.isDir ? FolderIcon : FileIcon}
+										{const Icon = $derived(l.isDir ? FolderIcon : FileIcon)}
 										<li
 											class="flex items-center gap-2 rounded-md border px-2 py-1 text-sm"
 										>

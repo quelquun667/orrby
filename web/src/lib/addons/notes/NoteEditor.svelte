@@ -350,7 +350,7 @@
 				{/if}
 				<ul class="contents" aria-label={m.notes_tags_label()}>
 					{#each tagIds as tagId (tagId)}
-						{@const tag = store.tags.find((t) => t.id === tagId)}
+						{const tag = $derived(store.tags.find((t) => t.id === tagId))}
 						{#if tag}
 							<li
 								class="inline-flex h-7 items-center gap-1 rounded-full bg-accent ps-3 pe-1 text-sm font-medium text-accent-foreground"

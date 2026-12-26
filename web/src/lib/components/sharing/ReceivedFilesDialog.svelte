@@ -128,8 +128,8 @@
 				aria-label={m.shared_received_list_label()}
 			>
 				{#each files as file, index (index)}
-					{@const href = hrefOf(file)}
-					{@const name = file.node?.name ?? m.shared_received_unavailable()}
+					{const href = $derived(hrefOf(file))}
+					{const name = $derived(file.node?.name ?? m.shared_received_unavailable())}
 					<li
 						class="flex items-center gap-3 border-b border-border px-3 py-2.5 last:border-b-0"
 						data-testid="received-row"

@@ -268,7 +268,7 @@
 		{/if}
 		<ul class="grid gap-3">
 			{#each live as d (d.key)}
-				{@const row = rowOf(d.id)}
+				{const row = $derived(rowOf(d.id))}
 				<li
 					class={cn(
 						'grid gap-3 rounded-lg border border-border bg-card p-4',
@@ -427,7 +427,7 @@
 				<p class="text-sm text-muted-foreground">{m.spaces_deleted_hint()}</p>
 				<ul class="grid gap-2">
 					{#each deleted as d (d.key)}
-						{@const row = rowOf(d.id)}
+						{const row = $derived(rowOf(d.id))}
 						<li
 							class={cn(
 								'flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-3',

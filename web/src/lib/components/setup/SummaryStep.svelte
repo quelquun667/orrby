@@ -137,8 +137,8 @@
 						<dd class="col-span-2 min-w-0 sm:col-span-1">
 							<ul class="flex flex-col gap-2.5">
 								{#each form.mounts as mount, index (mount.path)}
-									{@const group = folderGroups[index] ?? []}
-									{@const status = worstStatus(group)}
+									{const group = $derived(folderGroups[index] ?? [])}
+									{const status = $derived(worstStatus(group))}
 									<li class="break-words" data-folder={mount.path}>
 										<span class="font-mono text-sm">{mount.path}</span>
 										<span class="text-muted-foreground">

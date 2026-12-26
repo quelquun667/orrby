@@ -81,7 +81,7 @@
 	{:else}
 		<ol class="mt-3 divide-y divide-border" aria-label={m.admin_overview_top_title()}>
 			{#each rows as e (e.id)}
-				{@const percent = entryPercent(e)}
+				{const percent = $derived(entryPercent(e))}
 				<li
 					class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-2.5 md:grid-cols-[9rem_minmax(0,1fr)_5.5rem_11rem]"
 					data-entry={e.kind}

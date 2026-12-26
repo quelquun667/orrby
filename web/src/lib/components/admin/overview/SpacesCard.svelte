@@ -41,7 +41,7 @@
 	{:else}
 		<ul class="mt-2 divide-y divide-border">
 			{#each overview.teamSpaces as e (e.id)}
-				{@const percent = entryPercent(e)}
+				{const percent = $derived(entryPercent(e))}
 				<li class="py-2.5" data-space={e.id} data-state={e.state}>
 					<div class="flex flex-wrap items-baseline justify-between gap-x-3">
 						<a

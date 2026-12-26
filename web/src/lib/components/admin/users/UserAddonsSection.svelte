@@ -50,7 +50,7 @@
 		</div>
 		<ul class="grid gap-2">
 			{#each users as user (user.id)}
-				{@const reading = readings[user.id]}
+				{const reading = $derived(readings[user.id])}
 				<li class="rounded-lg border border-border bg-card" data-user-addons={user.id}>
 					<details
 						ontoggle={(event) => {

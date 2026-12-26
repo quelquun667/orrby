@@ -213,7 +213,7 @@
 			</p>
 		{:else}
 			{#each store.groups as group (group.key)}
-				{@const label = heading(group.kind, group.name)}
+				{const label = $derived(heading(group.kind, group.name))}
 				<section data-group={group.key}>
 					{#if label}
 						<h2
@@ -241,8 +241,8 @@
 					{/if}
 					<ul>
 						{#each group.notes as note (note.id)}
-							{@const notebook = notebookName(note.notebookId)}
-							{@const names = tagNames(note)}
+							{const notebook = $derived(notebookName(note.notebookId))}
+							{const names = $derived(tagNames(note))}
 							<li>
 								<button
 									type="button"

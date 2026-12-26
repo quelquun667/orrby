@@ -271,7 +271,7 @@
 		{#if currentDay}
 			<div class="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5">
 				{#each view.stops.slice(currentDay.first, currentDay.last + 1) as stop, offset (stop)}
-					{@const position = currentDay.first + offset}
+					{const position = $derived(currentDay.first + offset)}
 					<button
 						type="button"
 						aria-pressed={view.position === position}

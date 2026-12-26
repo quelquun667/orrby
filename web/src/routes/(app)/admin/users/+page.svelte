@@ -336,7 +336,7 @@
 {/snippet}
 
 {#snippet roleBadge(u: User)}
-	{@const e = shown(u)}
+	{const e = $derived(shown(u))}
 	<span class="inline-flex flex-wrap items-center gap-1.5">
 		<span
 			class={cn(
@@ -352,7 +352,7 @@
 {/snippet}
 
 {#snippet sourceBadge(account: Pick<User, 'source' | 'directoryKind'>)}
-	{@const source = SOURCES[badgeSourceOf(account)]}
+	{const source = $derived(SOURCES[badgeSourceOf(account)])}
 	<span
 		class="inline-flex h-6 items-center gap-1.5 rounded-full bg-accent px-2 text-xs font-semibold whitespace-nowrap text-muted-foreground"
 	>
@@ -362,8 +362,8 @@
 {/snippet}
 
 {#snippet identity(u: User)}
-	{@const e = shown(u)}
-	{@const gone = isDeleted(u)}
+	{const e = $derived(shown(u))}
+	{const gone = $derived(isDeleted(u))}
 	<div class="flex min-w-0 items-center gap-3">
 		<span
 			class="grid size-8 shrink-0 place-items-center rounded-full bg-primary-soft text-sm font-bold text-primary-ink"
@@ -449,15 +449,15 @@
 {/snippet}
 
 {#snippet usage(u: User)}
-	{@const listed = listedQuota(u)}
+	{const listed = $derived(listedQuota(u))}
 	{#if listed.bytes}
-		{@const ratio = percentOf(u)}
-		{@const full = ratio >= 0.9}
-		{@const text = {
+		{const ratio = $derived(percentOf(u))}
+		{const full = $derived(ratio >= 0.9)}
+		{const text = $derived({
 			used: formatBytes(u.usedBytes, locale),
 			total: formatBytes(listed.bytes, locale),
 			percent: Math.round(ratio * 100)
-		}}
+		})}
 		<div class="min-w-40">
 			<div class="mb-1 flex items-baseline justify-between gap-2 text-sm tabular-nums">
 				<span>{text.used}</span>
@@ -498,7 +498,7 @@
 {/snippet}
 
 {#snippet linkSetting(u: User, scope: string)}
-	{@const answer = linkAnswerOf(u)}
+	{const answer = $derived(linkAnswerOf(u))}
 	<div class="min-w-36">
 		<label for="link-setting-{scope}-{u.id}" class="sr-only">
 			{m.admin_links_setting_for({ name: u.username })}
@@ -546,7 +546,7 @@
 	blocked: string | null = null,
 	danger = false
 )}
-	{@const Icon = icon}
+	{const Icon = $derived(icon)}
 	<Tooltip.Root>
 		<Tooltip.Trigger>
 			{#snippet child({ props })}
@@ -572,7 +572,7 @@
 {/snippet}
 
 {#snippet actions(u: User)}
-	{@const e = shown(u)}
+	{const e = $derived(shown(u))}
 	<div class="flex items-center justify-end gap-0.5">
 		{#if isDeleted(u)}
 			{@render actionButton(Undo2Icon, m.admin_undo_delete({ name: u.username }), () =>

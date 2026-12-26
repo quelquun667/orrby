@@ -63,8 +63,8 @@
 	)}
 >
 	{#each rows as finding (finding.id)}
-		{@const look = LOOK[finding.status]}
-		{@const words = checkupText(finding)}
+		{const look = $derived(LOOK[finding.status])}
+		{const words = $derived(checkupText(finding))}
 		<li class="flex gap-3 p-3" data-status={finding.status} data-check={finding.id}>
 			<look.icon class={cn('mt-0.5 size-5 shrink-0', look.icon_class)} aria-hidden="true" />
 			<div class="min-w-0 flex-1">

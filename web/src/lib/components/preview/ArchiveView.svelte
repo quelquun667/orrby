@@ -165,7 +165,7 @@
 				<div class="min-h-0 flex-1 overflow-auto py-1">
 					<ul>
 						{#each view.rows as row (row.node.id)}
-							{@const node = row.node}
+							{const node = $derived(row.node)}
 							<li
 								class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-1 pe-4 text-sm sm:grid-cols-[minmax(0,1fr)_auto_7rem]"
 								style:padding-inline-start={`${0.75 + Math.min(row.depth, 12) * 1.25}rem`}

@@ -43,7 +43,7 @@
 	</thead>
 	<tbody>
 		{#each shown as row (row.extension)}
-			{@const active = selected === row.extension}
+			{const active = $derived(selected === row.extension)}
 			<tr
 				class={['h-11 hover:bg-accent', active && 'bg-primary-soft hover:bg-primary-soft']}
 				data-extension={row.extension}

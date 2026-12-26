@@ -284,7 +284,7 @@
 			<nav aria-label={m.reminders_lists_label()}>
 				<ul class="grid grid-cols-4 gap-1">
 					{#each LISTS as l (l.id)}
-						{@const n = counts ? counts[l.id] : null}
+						{const n = $derived(counts ? counts[l.id] : null)}
 						<li>
 							<button
 								type="button"
@@ -370,7 +370,7 @@
 						{/if}
 						<ul class="grid gap-0.5">
 							{#each g.items as r (r.id)}
-								{@const late = isOverdue(r, now())}
+								{const late = $derived(isOverdue(r, now()))}
 								<li
 									class="flex items-start gap-2 rounded-md px-1 hover:bg-accent {selectedId ===
 									r.id

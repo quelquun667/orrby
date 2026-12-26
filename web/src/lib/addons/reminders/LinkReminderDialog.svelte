@@ -161,7 +161,7 @@
 				{:else}
 					<ul class="grid gap-0.5">
 						{#each rows as row (row.id)}
-							{@const already = linked.has(row.id)}
+							{const already = $derived(linked.has(row.id))}
 							<li>
 								<button
 									type="button"

@@ -125,8 +125,8 @@
 			style:height={virtual ? `${rows.length * ROW}px` : undefined}
 		>
 			{#each drawn as { row, index } (row.entry.id)}
-				{@const text = stateText(row)}
-				{@const greyed = row.now === 'gone' && !row.restorable}
+				{const text = $derived(stateText(row))}
+				{const greyed = $derived(row.now === 'gone' && !row.restorable)}
 				<li
 					in:fade={{ duration: ms }}
 					out:fade={{ duration: ms }}

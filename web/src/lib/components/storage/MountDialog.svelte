@@ -153,8 +153,8 @@
 						</p>
 					{/if}
 					{#each folders as item (item.path)}
-						{@const used = item.mountedSpaceId !== undefined}
-						{@const blocked = used || item.problem !== undefined}
+						{const used = $derived(item.mountedSpaceId !== undefined)}
+						{const blocked = $derived(used || item.problem !== undefined)}
 						<label
 							class="flex items-start gap-3 rounded-lg border border-border-strong p-3 has-[input:checked]:border-primary has-[input:checked]:bg-primary-soft has-[input:disabled]:bg-secondary has-[input:focus-visible]:ring-[3px] has-[input:focus-visible]:ring-ring/40 {blocked
 								? 'cursor-not-allowed'

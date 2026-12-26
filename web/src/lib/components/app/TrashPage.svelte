@@ -199,7 +199,7 @@
 				</thead>
 				<tbody>
 					{#each trashStore.items as item (item.id)}
-						{@const entry = fromNode(item)}
+						{const entry = $derived(fromNode(item))}
 						<tr class="group h-14 hover:bg-accent md:h-12">
 							<th
 								scope="row"

@@ -289,7 +289,7 @@
 					</h1>
 				</div>
 				{#if view === 'ready' && home.data}
-					{@const data = home.data}
+					{const data = $derived(home.data)}
 					<Button
 						id="home-customize"
 						variant="secondary"
@@ -344,7 +344,7 @@
 			</Button>
 		</div>
 	{:else if home.data}
-		{@const data = home.data}
+		{const data = $derived(home.data)}
 		<div class="grid gap-4 lg:grid-cols-6">
 			{#each shown as id (id)}
 				<div
@@ -387,7 +387,7 @@
 
 {#snippet block(id: HomeBlockId, data: HomeResponse)}
 	{#if id === 'space'}
-		{@const box = personal(data)}
+		{const box = $derived(personal(data))}
 		<StackBox
 			title={m.home_space_title()}
 			hint={shell.isPhone ? m.home_space_hint_touch() : m.home_space_hint()}
@@ -410,7 +410,7 @@
 			<Skeleton class="mt-3 h-[260px] w-full rounded-xl" />
 		{/if}
 	{:else if id === 'teamSpaces'}
-		{@const box = team(data)}
+		{const box = $derived(team(data))}
 		{#if box.rows.length}
 			<StackBox
 				title={m.home_team_title()}

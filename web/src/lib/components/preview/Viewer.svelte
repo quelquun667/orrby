@@ -243,7 +243,7 @@
 					{/if}
 
 					{#each [{ side: 'previous', label: viewer_previous, icon: ChevronLeftIcon, edge: 'start-3' }, { side: 'next', label: viewer_next, icon: ChevronRightIcon, edge: 'end-3' }] as arrow (arrow.side)}
-						{@const Icon = arrow.icon}
+						{const Icon = $derived(arrow.icon)}
 						<button
 							type="button"
 							class={cn(

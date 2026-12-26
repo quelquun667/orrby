@@ -154,21 +154,21 @@
 		{onkeydown}
 	>
 		{#each rects as rect (rect.id)}
-			{@const entry = byId.get(rect.id)!}
-			{@const w = rect.w - GAP}
-			{@const h = rect.h - GAP}
-			{@const classes = [
+			{const entry = $derived(byId.get(rect.id)!)}
+			{const w = $derived(rect.w - GAP)}
+			{const h = $derived(rect.h - GAP)}
+			{const classes = $derived([
 				'absolute flex min-w-0 flex-col justify-between gap-1 overflow-hidden rounded-md p-2 text-start text-foreground no-underline',
 				entry.item
 					? 'cursor-pointer bg-[color-mix(in_oklab,var(--primary)_var(--k),var(--card))] outline-offset-[-2px] hover:shadow-[inset_0_0_0_2px_var(--primary)]'
 					: 'border bg-secondary text-muted-foreground'
-			]}
-			{@const place = {
+			])}
+			{const place = $derived({
 				left: pct(rect.x + GAP / 2, width),
 				top: pct(rect.y + GAP / 2, height),
 				width: pct(Math.max(w, 1), width),
 				height: pct(Math.max(h, 1), height)
-			}}
+			})}
 			{#snippet label()}
 				{#if showName(w, h)}
 					<span class="block truncate text-sm leading-tight font-bold">{entry.name}</span>

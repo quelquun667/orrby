@@ -302,8 +302,8 @@
 	{:else}
 		<ul class="grid gap-3">
 			{#each drafts as d (d.key)}
-				{@const row = rowOf(d)}
-				{@const detail = d.id === null ? undefined : details[d.id]}
+				{const row = $derived(rowOf(d))}
+				{const detail = $derived(d.id === null ? undefined : details[d.id])}
 				<li
 					class={cn(
 						'grid gap-3 rounded-lg border border-border bg-card p-3 md:p-4',
@@ -442,7 +442,7 @@
 												onkeydown={(e) => addFirstMatch(e, d)}
 											/>
 										</label>
-										{@const already = alreadyOf(d)}
+										{const already = $derived(alreadyOf(d))}
 										{#if already}
 											<p role="status" class="text-sm text-muted-foreground">
 												{m.groups_member_already({
@@ -450,7 +450,7 @@
 												})}
 											</p>
 										{:else if (queries[d.key] ?? '').trim()}
-											{@const matches = matchesOf(d)}
+											{const matches = $derived(matchesOf(d))}
 											{#if matches.length === 0}
 												<p
 													role="status"
