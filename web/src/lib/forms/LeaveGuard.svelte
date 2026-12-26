@@ -39,6 +39,8 @@
 	let waiting = $state(false);
 	/** Each wait has a number: "Stay" forgets it, so a late end of the save does nothing. */
 	let waitNumber = 0;
+	/** The save that runs is the one "Save and leave" started. */
+	let ownSave = false;
 	/** The window closes on a refusal: the focus goes to its message, not back to where it was. */
 	let focusRefusal = false;
 
@@ -68,9 +70,11 @@
 		destination = heldBack(navigation);
 	});
 
-	// Signing out while a save runs waits for it too.
+	// A way out already asked about (a link, or signing out) when a save starts behind the window: the window
+	// turns into the waiting one. The save of "Save and leave" itself is not that: its window keeps its buttons.
 	$effect(() => {
-		if (pending.waiting !== null && pending.saving && session.user !== null) beginWait();
+		const held = destination !== null || pending.waiting !== null;
+		if (held && pending.saving && !ownSave && session.user !== null) beginWait();
 	});
 
 	$effect(() => {
@@ -134,9 +138,12 @@
 	}
 
 	async function saveAndLeave() {
-		// A save started a moment before the click is the one to wait for.
-		if (!pending.saving) await pending.save();
-		else await pending.whenSaved();
+		ownSave = true;
+		try {
+			await pending.save();
+		} finally {
+			ownSave = false;
+		}
 		await endWait(false);
 	}
 

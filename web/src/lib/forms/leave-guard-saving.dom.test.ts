@@ -317,24 +317,80 @@ describe('an expired session while the window waits', () => {
 	});
 });
 
-describe('"Save and leave" pressed just as a save started', () => {
-	it('waits for that save instead of giving up', async () => {
-		// The window is open with three buttons; a save starts behind it and the click lands before the buttons are disabled.
+describe('a save that starts behind the window of a way out already asked about', () => {
+	it('turns it into the waiting window, and goes on when the save works (a link)', async () => {
+		navigate('link', '/files');
+		await settle();
+		expect(labels()).toEqual([m.leave_stay(), m.leave_discard(), m.leave_save()]);
+		const done = pending.save();
+		await settle();
+		expect(labels()).toEqual([m.leave_stay()]);
+		expect(goto).not.toHaveBeenCalled();
+		open();
+		await done;
+		await settle();
+		expect(goto).toHaveBeenCalledExactlyOnceWith(new URL('http://localhost/files'));
+		expect(dialog()).toBeNull();
+	});
+
+	it('does the same for a sign-out, which runs once after the save', async () => {
 		const out = vi.fn();
 		pending.askBeforeLeaving(out);
 		await settle();
-		expect(labels()).toContain(m.leave_save());
-		const button = [
-			...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')
-		].find((b) => b.textContent?.trim() === m.leave_save())!;
 		const done = pending.save();
-		button.click();
 		await settle();
+		expect(labels()).toEqual([m.leave_stay()]);
 		open();
 		await done;
 		await settle();
 		expect(out).toHaveBeenCalledOnce();
+	});
+
+	it('leaves the three buttons alone when the save is the one of "Save and leave"', async () => {
+		navigate('link', '/files');
+		await settle();
+		const button = [
+			...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')
+		].find((b) => b.textContent?.trim() === m.leave_save())!;
+		button.click();
+		await settle();
+		expect(pending.saving).toBe(true);
+		// The button of the save in progress shows its wheel (its label then carries a "Loading" for screen readers).
+		const shown = labels();
+		expect(shown).toHaveLength(3);
+		expect(shown[2]).toContain(m.leave_save());
+		open();
+		await settle();
+		expect(goto).toHaveBeenCalledExactlyOnceWith(new URL('http://localhost/files'));
+	});
+});
+
+describe('"Stay" while the window waits, then a refusal', () => {
+	it('moves no focus later: a refusal the window no longer waits for leaves the next window alone', async () => {
+		gate(1);
+		const { done } = await startSave();
+		navigate('link', '/files');
+		await settle();
+		const message = document.body.appendChild(document.createElement('p'));
+		message.setAttribute('role', 'alert');
+		message.textContent = 'The change was refused';
+		(document.activeElement as HTMLElement).click();
+		await settle();
+		open();
+		await done;
+		await settle();
+		// A later window, closed by Escape, gives the focus back to where it came from.
+		const opener = document.body.appendChild(document.createElement('button'));
+		opener.focus();
+		pending.askBeforeLeaving(() => {});
+		await settle();
+		expect(dialog()).not.toBeNull();
+		document.activeElement?.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+		);
+		await settle();
 		expect(dialog()).toBeNull();
+		expect(document.activeElement).toBe(opener);
 	});
 });
 
