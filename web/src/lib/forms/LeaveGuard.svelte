@@ -193,6 +193,11 @@
 	 */
 	function windowMissing() {
 		if (!open) return;
+		if (waiting) {
+			// A save is running: nothing is dropped and nothing leaves now. The way out goes on, or not, when the save ends, as usual.
+			if (!window.confirm(m.leave_saving_text())) stay();
+			return;
+		}
 		if (window.confirm(m.leave_title())) leaveWithoutSaving();
 		else stay();
 	}
