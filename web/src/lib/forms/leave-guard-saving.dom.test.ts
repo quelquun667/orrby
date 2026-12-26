@@ -485,3 +485,27 @@ describe('a refusal that leaves nothing pending (1.13.1)', () => {
 		expect(goto).toHaveBeenCalledExactlyOnceWith(new URL('http://localhost/files'));
 	});
 });
+
+describe('"Stay" while the window waits, then a new way out before the end of the save', () => {
+	it('holds the new way out again and goes on once, to the new target', async () => {
+		gate(0);
+		const { done } = await startSave();
+		navigate('link', '/files');
+		await settle();
+		(document.activeElement as HTMLElement).click();
+		await settle();
+		expect(dialog()).toBeNull();
+		// "Stay" left no wait open: the second way out is held again, not let through.
+		const cancel = navigate('link', '/admin/users');
+		await settle();
+		expect(cancel).toHaveBeenCalledOnce();
+		expect(dialog()).not.toBeNull();
+		expect(dialog()!.textContent).toContain(m.leave_saving_title());
+		open();
+		await done;
+		await settle();
+		expect(goto).toHaveBeenCalledOnce();
+		expect(String(vi.mocked(goto).mock.calls[0][0])).toContain('/admin/users');
+		expect(dialog()).toBeNull();
+	});
+});
