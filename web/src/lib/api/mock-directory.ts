@@ -427,12 +427,13 @@ export function mockDirectory(context: MockDirectoryContext): DirectoryApi {
 			context.ldapPasswordSet.set(false);
 		},
 
-		entraStatus: () => entraOnly().entraStatus(),
-		entraSync: () => entraOnly().entraSync(),
-		testEntra: (settings, secret) => entraOnly().testEntra(settings, secret),
-		searchEntraGroups: (q) => entraOnly().searchEntraGroups(q),
-		setEntraSecret: (secret) => entraOnly().setEntraSecret(secret),
-		clearEntraSecret: () => entraOnly().clearEntraSecret(),
+		// Async, so that "no Entra ID here" is a rejected call like the server's 404, never a throw out of the call itself.
+		entraStatus: async () => entraOnly().entraStatus(),
+		entraSync: async () => entraOnly().entraSync(),
+		testEntra: async (settings, secret) => entraOnly().testEntra(settings, secret),
+		searchEntraGroups: async (q) => entraOnly().searchEntraGroups(q),
+		setEntraSecret: async (secret) => entraOnly().setEntraSecret(secret),
+		clearEntraSecret: async () => entraOnly().clearEntraSecret(),
 
 		async heldSync() {
 			await context.delay();

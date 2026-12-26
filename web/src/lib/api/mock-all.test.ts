@@ -63,4 +63,18 @@ describe('the demo of every component', () => {
 			'history'
 		]);
 	});
+
+	it('answers a call to Entra ID with a rejected promise, not a throw, when it has no demo data (&addons=all alone)', async () => {
+		const mock = createMockApi({
+			latencyMs: 0,
+			preset: 'ready',
+			demoAddons: 'all',
+			storage: memoryStorage()
+		});
+		// The page calls it without a try: a throw out of the call would break the page.
+		let promise: Promise<unknown> | undefined;
+		expect(() => (promise = mock.directory.entraStatus())).not.toThrow();
+		await expect(promise).rejects.toMatchObject({ status: 404, code: 'addon_not_found' });
+		await expect(mock.directory.entraSync()).rejects.toMatchObject({ status: 404 });
+	});
 });
