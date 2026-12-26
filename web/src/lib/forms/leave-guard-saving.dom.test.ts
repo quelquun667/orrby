@@ -17,16 +17,17 @@ let instance: object | null = null;
 let release: (() => void) | null = null;
 let go: ReturnType<typeof vi.spyOn>;
 let open: () => void;
-let source: { count: number; save: () => Promise<void>; discard: () => void };
+let source: { count: number; save: () => Promise<boolean | void>; discard: () => void };
 
 /** What a page's save does when the gate opens: `left` is what stays pending (0 = all saved). */
-function gate(left: number, effect?: () => void) {
+function gate(left: number, effect?: () => void, answer?: boolean) {
 	let resolve!: () => void;
 	const opened = new Promise<void>((r) => (resolve = r));
 	source.save = vi.fn(async () => {
 		await opened;
 		effect?.();
 		source.count = left;
+		return answer;
 	});
 	open = resolve;
 }
@@ -411,5 +412,73 @@ describe('closing the tab while a save runs', () => {
 		await done;
 		await settle();
 		expect(unloadBlocked()).toBe(false);
+	});
+});
+
+/*
+ * A refusal may empty the list (the page read it again and the change is gone):
+ * the source then says `false`, and the person stays, whatever the count says.
+ */
+describe('a refusal that leaves nothing pending (1.13.1)', () => {
+	const refusalMessage = () => {
+		const message = document.body.appendChild(document.createElement('p'));
+		message.setAttribute('role', 'alert');
+		message.textContent = 'The change was refused';
+		return message;
+	};
+
+	it('a link clicked while the save runs: the person stays, with the message under the focus', async () => {
+		let message: HTMLElement | null = null;
+		gate(0, () => (message = refusalMessage()), false);
+		const { done } = await startSave();
+		navigate('link', '/files');
+		await settle();
+		open();
+		expect(await done).toBe(false);
+		await settle();
+		expect(pending.count).toBe(0);
+		expect(goto).not.toHaveBeenCalled();
+		expect(dialog()).toBeNull();
+		expect(document.activeElement).toBe(message);
+	});
+
+	it('"Save and leave": the person stays, with the message under the focus', async () => {
+		let message: HTMLElement | null = null;
+		gate(0, () => (message = refusalMessage()), false);
+		navigate('link', '/files');
+		await settle();
+		[...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+			.find((b) => b.textContent?.trim() === m.leave_save())!
+			.click();
+		await settle();
+		open();
+		await settle();
+		expect(pending.count).toBe(0);
+		expect(goto).not.toHaveBeenCalled();
+		expect(dialog()).toBeNull();
+		expect(document.activeElement).toBe(message);
+	});
+
+	it('signing out waits for the save and never runs after a refusal that emptied the list', async () => {
+		gate(0, undefined, false);
+		const { done } = await startSave();
+		const action = vi.fn();
+		pending.askBeforeLeaving(action);
+		await settle();
+		open();
+		await done;
+		await settle();
+		expect(action).not.toHaveBeenCalled();
+	});
+
+	it('a source that says nothing (or true) with nothing left goes on, as before', async () => {
+		gate(0, undefined, true);
+		const { done } = await startSave();
+		navigate('link', '/files');
+		await settle();
+		open();
+		await done;
+		await settle();
+		expect(goto).toHaveBeenCalledExactlyOnceWith(new URL('http://localhost/files'));
 	});
 });

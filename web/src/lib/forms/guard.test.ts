@@ -128,8 +128,14 @@ describe('afterWait', () => {
 		expect(afterWait({ pendingLeft: 2, signedIn: true })).toBe('stay');
 	});
 
+	it('stays after a refusal even when the refusal left nothing pending', () => {
+		expect(afterWait({ pendingLeft: 0, signedIn: true, saved: false })).toBe('stay');
+		expect(afterWait({ pendingLeft: 0, signedIn: true, saved: true })).toBe('leave');
+	});
+
 	it('drops the held way out when the session expired: the sign-in screen wins', () => {
 		expect(afterWait({ pendingLeft: 0, signedIn: false })).toBe('drop');
 		expect(afterWait({ pendingLeft: 1, signedIn: false })).toBe('drop');
+		expect(afterWait({ pendingLeft: 0, signedIn: false, saved: false })).toBe('drop');
 	});
 });

@@ -10,8 +10,14 @@ import { afterSave } from './guard.ts';
 export interface PendingSource {
 	/** The number of changes not saved yet. */
 	readonly count: number;
-	/** Applies the changes. Whatever fails stays pending, so `count` tells how it went. */
-	save(): Promise<void>;
+	/**
+	 * Applies the changes. Whatever fails stays pending, so `count` tells how it
+	 * went; a refusal may also empty the list (the page read it again and the
+	 * change is gone), so a source that can be refused says `false` then: the
+	 * person must see the message, whatever `count` says. Nothing (or `true`)
+	 * means the save was not refused.
+	 */
+	save(): Promise<boolean | void>;
 	/** Drops every change. */
 	discard(): void;
 	/**
@@ -42,7 +48,7 @@ class PendingChanges {
 	leaving = false;
 	/** An action that leaves the page (signing out), waiting for the person's answer. */
 	#waiting = $state.raw<LeaveAction | null>(null);
-	/** The save that runs now, so that a way out can wait for its end (#156). */
+	/** The save that runs now, so that a way out can wait for its end (#156). True when it all went through. */
 	#running: Promise<boolean> | null = null;
 
 	get waiting(): LeaveAction | null {
@@ -70,19 +76,25 @@ class PendingChanges {
 		};
 	}
 
-	/** Saves. Returns true when nothing is left pending afterwards. */
+	/**
+	 * Saves. Returns true when the source did not refuse and nothing is left
+	 * pending afterwards. Nothing to save is saved; a save already running is not
+	 * ours to answer for (false).
+	 */
 	async save(): Promise<boolean> {
 		const source = this.#source;
-		if (!source || this.saving) return false;
+		if (!source) return true;
+		if (this.saving) return false;
 		this.saving = true;
 		const run = (async () => {
+			let refused: boolean;
 			try {
-				await source.save();
+				refused = (await source.save()) === false;
 			} finally {
 				this.saving = false;
 				this.askingPerson = false;
 			}
-			return afterSave(source.count) === 'leave';
+			return !refused && afterSave(source.count) === 'leave';
 		})();
 		this.#running = run;
 		try {
@@ -94,7 +106,8 @@ class PendingChanges {
 
 	/**
 	 * Resolves when the save that runs now ends (at once when none runs):
-	 * true when nothing is left pending. A save that threw counts as not done.
+	 * true when the source did not refuse and nothing is left pending. A save
+	 * that threw counts as not done.
 	 */
 	whenSaved(): Promise<boolean> {
 		return (this.#running ?? Promise.resolve(false)).catch(() => false);

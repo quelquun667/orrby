@@ -104,7 +104,7 @@
 		return m.groups_error_failed();
 	}
 
-	async function save() {
+	async function save(): Promise<boolean> {
 		const next: Record<string, string> = {};
 		let done = 0;
 		for (const step of steps) {
@@ -132,6 +132,8 @@
 		void sidebarSpaces.refresh().catch(() => {});
 		if (Object.keys(next).length === 0) toast.success(m.admin_save_done());
 		else toast.error(m.admin_save_partial({ done, failed: Object.keys(next).length }));
+		// A refused change may leave nothing pending (a group that could not be deleted is read again): the person still sees why.
+		return Object.keys(next).length === 0;
 	}
 
 	function discard() {

@@ -128,4 +128,31 @@ describe('a way out while a save runs (#156)', () => {
 		await done;
 		expect(pending.saving).toBe(false);
 	});
+
+	it('a source that says false has refused: save and whenSaved are false even with nothing left pending', async () => {
+		const refused = source(1);
+		refused.save = async () => {
+			refused.left = 0;
+			return false;
+		};
+		unregister = pending.register(refused);
+		const done = pending.save();
+		const ended = pending.whenSaved();
+		expect(await ended).toBe(false);
+		expect(await done).toBe(false);
+		expect(pending.count).toBe(0);
+	});
+
+	it('a source that says true, or nothing, with nothing left is saved', async () => {
+		const answered = source(1);
+		answered.save = async () => {
+			answered.left = 0;
+			return true;
+		};
+		unregister = pending.register(answered);
+		expect(await pending.save()).toBe(true);
+		unregister();
+		unregister = pending.register(source(1));
+		expect(await pending.save()).toBe(true);
+	});
 });

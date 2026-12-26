@@ -23,19 +23,21 @@ export function createPendingGroup(): PendingGroup {
 		get count() {
 			return sources.reduce((sum, item) => sum + item.count, 0);
 		},
-		async save() {
+		async save(): Promise<boolean> {
 			let first: unknown;
 			let failed = false;
+			let refused = false;
 			for (const item of [...sources]) {
 				if (item.count <= 0) continue;
 				try {
-					await item.save();
+					if ((await item.save()) === false) refused = true;
 				} catch (error) {
 					if (!failed) first = error;
 					failed = true;
 				}
 			}
 			if (failed) throw first;
+			return !refused;
 		},
 		discard() {
 			for (const item of sources) item.discard();

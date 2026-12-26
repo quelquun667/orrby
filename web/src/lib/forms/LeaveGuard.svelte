@@ -119,35 +119,47 @@
 		if (waiting) return;
 		waiting = true;
 		const mine = ++waitNumber;
-		void pending.whenSaved().then(() => {
-			if (mine === waitNumber) void endWait(true);
+		void pending.whenSaved().then((saved) => {
+			if (mine === waitNumber) void endWait(saved);
 		});
 	}
 
-	/** The save a way out waited for has ended. */
-	async function endWait(fromWait: boolean) {
+	/**
+	 * The save a way out waited for has ended. `saved` is its answer: false when
+	 * the page refused, even if the refusal left nothing on the list.
+	 */
+	async function endWait(saved: boolean) {
 		waiting = false;
-		const outcome = afterWait({ pendingLeft: pending.count, signedIn: session.user !== null });
+		const outcome = afterWait({
+			pendingLeft: pending.count,
+			signedIn: session.user !== null,
+			saved
+		});
 		if (outcome === 'leave') {
 			await goOn();
 			return;
 		}
 		// What failed stays pending, with its message on the page: the person stays and sees it.
-		focusRefusal = fromWait && outcome === 'stay';
+		focusRefusal = outcome === 'stay';
 		stay();
 	}
 
 	async function saveAndLeave() {
 		ownSave = true;
+		let saved: boolean;
 		try {
-			await pending.save();
+			saved = await pending.save();
 		} finally {
 			ownSave = false;
 		}
-		await endWait(false);
+		await endWait(saved);
 	}
 
-	/** Where the focus goes when the window closes on a refusal: its message, else the "Save" bar. */
+	/**
+	 * Where the focus goes when the window closes on a refusal: the message the
+	 * page that saved marked as its refusal (`data-save-refusal`), never an alert
+	 * of the layout (the Entra ID secret banner); else the "Save" button of the bar.
+	 */
 	function closeFocus(event: Event) {
 		if (!focusRefusal) return;
 		focusRefusal = false;
@@ -177,6 +189,7 @@
 	 * The window's code could not be fetched while a way out is held back. The
 	 * person must not be stuck on the page: the browser's own question stands in
 	 * for the window, with the same title. OK leaves without saving, Cancel stays.
+	 * While a save runs the question only says so: OK waits, Cancel stays.
 	 */
 	function windowMissing() {
 		if (!open) return;

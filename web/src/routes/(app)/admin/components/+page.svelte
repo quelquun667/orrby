@@ -139,12 +139,12 @@
 	 * Save. When exactly one component was added, its "Settings" link takes the
 	 * focus: the card moved to Added, and the Save bar that had it is gone.
 	 */
-	async function save() {
+	async function save(): Promise<boolean> {
 		const adding = Object.keys(editor.choices).filter(
 			(id) => editor.choices[id]?.action === 'add'
 		);
-		await editor.save();
-		if (adding.length !== 1) return;
+		const saved = await editor.save();
+		if (adding.length !== 1) return saved;
 		const [id] = adding;
 		await tick();
 		if (
@@ -153,6 +153,7 @@
 		) {
 			cardTarget(id)?.focus();
 		}
+		return saved;
 	}
 
 	$effect(() =>

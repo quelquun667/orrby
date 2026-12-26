@@ -84,7 +84,7 @@
 		delete failures[conflict.id];
 	}
 
-	async function save() {
+	async function save(): Promise<boolean | void> {
 		const next: Record<number, string> = {};
 		const left = { ...decisions };
 		let done = 0;
@@ -108,6 +108,8 @@
 		await load();
 		if (Object.keys(next).length === 0) toast.success(m.directory_saved());
 		else toast.error(m.admin_save_partial({ done, failed: Object.keys(next).length }));
+		// A refused decision may leave nothing pending (a name that changed meanwhile): the person still sees why.
+		return Object.keys(next).length === 0;
 	}
 	function discard() {
 		decisions = {};

@@ -46,14 +46,18 @@ export function shouldWarnOnUnload(pending: number, saving = false): boolean {
 
 /**
  * When the save a way out waited for ends: on to the target when nothing is
- * left pending; stay when something is (a refusal, shown on the page); drop it
+ * left pending and the save was not refused; stay when something is, or when
+ * it was refused (shown on the page, even if the refusal emptied the list); drop it
  * when the session expired meanwhile, because the sign-in screen wins.
  */
 export function afterWait(input: {
 	pendingLeft: number;
 	signedIn: boolean;
+	/** What the save said (`pending.whenSaved`): false when it was refused, even if the refusal emptied the list. */
+	saved?: boolean;
 }): 'leave' | 'stay' | 'drop' {
 	if (!input.signedIn) return 'drop';
+	if (input.saved === false) return 'stay';
 	return afterSave(input.pendingLeft);
 }
 
