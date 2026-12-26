@@ -1,7 +1,7 @@
 <script lang="ts" module>
 	import type { AddonId, AdminAddon } from '#lib/api/types.ts';
 	import type { EditorAction, EditorScope } from '#lib/addons/addon-editor.svelte.ts';
-	import { isAdded } from '#lib/addons/model.ts';
+	import { countChanges, isAdded } from '#lib/addons/model.ts';
 
 	/**
 	 * What the page of a component holds and sends: its own id only, so a
@@ -51,7 +51,7 @@
 	import AddonSectionsNav from '#lib/components/admin/AddonSectionsNav.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
-	import { detailOf } from '#lib/forms/changed-fields.ts';
+	import { barOf } from '#lib/forms/changed-fields.ts';
 	import { pending } from '#lib/forms/pending.svelte.ts';
 	import SaveBar from '#lib/forms/SaveBar.svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -153,14 +153,21 @@
 		if (editor.failure && editor.failure.kind !== 'cancelled') banner?.focus();
 	});
 
+	// The bar says the same in its number and in its names: one name per setting changed, and the list.
+	const bar = $derived(
+		barOf(editor.total, editor.settings[id], {
+			choices: countChanges(editor.choices),
+			list: editor.access[id] ? m.addon_page_section_access() : null
+		})
+	);
+
 	$effect(() =>
 		pending.register({
 			get count() {
-				return editor.total;
+				return bar.count;
 			},
 			get detail() {
-				// The labels of the settings changed (detailOf: names only, never a value).
-				return detailOf([editor.settings[id]]);
+				return bar.detail;
 			},
 			save: () => editor.save(),
 			discard: () => editor.discard()

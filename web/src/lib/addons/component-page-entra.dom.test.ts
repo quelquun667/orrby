@@ -125,6 +125,31 @@ describe('the page of Entra ID with its form', () => {
 		);
 	});
 
+	it('says the same in its number and its names: one setting, then two', async () => {
+		await openEntra();
+		const status = () =>
+			document
+				.querySelector<HTMLElement>('[data-slot="save-bar"] [role="status"]')!
+				.textContent!.trim();
+		typeInto('entra-intervalMinutes', '45');
+		await settle(2);
+		expect(status()).toBe(
+			m.addon_form_savebar_detail({ count: 1, detail: m.addon_entra_interval_label() })
+		);
+		buttonNamed(m.addon_directory_secret_replace())!.click();
+		await settle(2);
+		typeInto('entra-secret', 'not-a-real-secret-4f1c');
+		await settle(2);
+		// Two settings named, so two: never "1 modification" over two names.
+		expect(status()).toBe(
+			m.addon_form_savebar_detail({
+				count: 2,
+				detail: `${m.addon_entra_secret_label()}, ${m.addon_entra_interval_label()}`
+			})
+		);
+		expect(pending.count).toBe(2);
+	});
+
 	it('leaves out a field with no label', () => {
 		expect(detailOf([{ body: {}, changed: [{ label: '', before: null }] } as never])).toBe('');
 		const change = {

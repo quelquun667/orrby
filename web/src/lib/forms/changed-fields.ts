@@ -40,17 +40,41 @@ export function changedText(field: ChangedField): string {
 }
 
 /**
- * The names of the settings changed, for the save bar: only labels, each once,
- * never a value. `null` entries (a form with nothing changed) are skipped.
+ * The labels of the settings changed, each once, in order, never a value.
+ * `null` entries (a form with nothing changed) and fields with no label are skipped.
  */
-export function detailOf(changes: readonly (SettingsChange | null | undefined)[]): string {
+export function labelsOf(changes: readonly (SettingsChange | null | undefined)[]): string[] {
 	const labels: string[] = [];
 	for (const change of changes) {
 		for (const field of change?.changed ?? []) {
 			if (field.label !== '' && !labels.includes(field.label)) labels.push(field.label);
 		}
 	}
-	return labels.join(', ');
+	return labels;
+}
+
+/** The names of the settings changed, for the save bar: only labels, each once, never a value. */
+export function detailOf(changes: readonly (SettingsChange | null | undefined)[]): string {
+	return labelsOf(changes).join(', ');
+}
+
+/**
+ * What the save bar of a page says, so that its number and its names agree:
+ * when the settings changed have names, the count is the number of names (one
+ * per setting, plus `list`, the title of the access list, when that changed
+ * too) and `detail` joins them; otherwise, or when an add, a removal or an
+ * erase is pending, no names are given and the count is `total`, the number
+ * of changes the page holds.
+ */
+export function barOf(
+	total: number,
+	settings: SettingsChange | null | undefined,
+	others: { choices: number; list: string | null }
+): { count: number; detail: string } {
+	const labels = labelsOf([settings]);
+	if (labels.length === 0 || others.choices > 0) return { count: total, detail: '' };
+	const names = others.list ? [...labels, others.list] : labels;
+	return { count: names.length, detail: names.join(', ') };
 }
 
 /** The class that borders a changed field in the accent colour. */

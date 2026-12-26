@@ -220,6 +220,36 @@ describe('saving from the page of a component', () => {
 	});
 });
 
+describe('the save bar of the page of a component', () => {
+	const status = () =>
+		document
+			.querySelector<HTMLElement>('[data-slot="save-bar"] [role="status"]')!
+			.textContent!.trim();
+
+	it('counts the settings it names, and the list as one more name', async () => {
+		await setup();
+		await open('history');
+		await editRetention('45');
+		expect(pending.count).toBe(1);
+		await chooseList();
+		expect(pending.count).toBe(2);
+		expect(pending.detail).toContain(m.addon_page_section_access());
+		// As many names as the number says.
+		expect(pending.detail.split(', ')).toHaveLength(2);
+		expect(status()).toContain(pending.detail);
+	});
+
+	it('without a name to give (an add and its list), says the number only', async () => {
+		await setup();
+		await open('videopreviews');
+		await click(root().querySelector<HTMLButtonElement>('button[data-addon-action]'));
+		await chooseList();
+		expect(pending.count).toBe(2);
+		expect(document.querySelector('[data-save-bar-detail]')).toBeNull();
+		expect(status()).toContain(m.pending_count({ count: 2 }));
+	});
+});
+
 describe('a save running locks the page of a component', () => {
 	/** A call of the mock that stays open until the test lets it go. */
 	function hold<T>(spy: ReturnType<typeof vi.fn>, answer: () => Promise<T>): () => void {
