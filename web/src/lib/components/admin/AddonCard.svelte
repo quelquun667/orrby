@@ -1,32 +1,18 @@
 <script lang="ts">
-	import ArrowLeftRightIcon from '@lucide/svelte/icons/arrow-left-right';
-	import CalendarDaysIcon from '@lucide/svelte/icons/calendar-days';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
-	import CloudIcon from '@lucide/svelte/icons/cloud';
 	import CopyIcon from '@lucide/svelte/icons/copy';
-	import FileClockIcon from '@lucide/svelte/icons/file-clock';
-	import FilmIcon from '@lucide/svelte/icons/film';
-	import FolderLockIcon from '@lucide/svelte/icons/folder-lock';
-	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 	import HourglassIcon from '@lucide/svelte/icons/hourglass';
 	import InfoIcon from '@lucide/svelte/icons/info';
-	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
-	import ListChecksIcon from '@lucide/svelte/icons/list-checks';
-	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import PuzzleIcon from '@lucide/svelte/icons/puzzle';
-	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
-	import SmartphoneIcon from '@lucide/svelte/icons/smartphone';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
-	import UsersIcon from '@lucide/svelte/icons/users';
 	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
 	import { copyText } from '#lib/clipboard.ts';
 	import type { AdminAddon } from '#lib/api/types.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
-	import { categoryKey, categoryOf, type SearchHit } from '#lib/addons/catalog.ts';
+	import { categoryKey, categoryOf, iconOf, type SearchHit } from '#lib/addons/catalog.ts';
 	import { highlightParts } from '#lib/addons/highlight.ts';
 	import { isAdded, TOOLS_COMMAND, type CardStatus } from '#lib/addons/model.ts';
 	import { textOf } from '#lib/addons/text.ts';
@@ -42,7 +28,10 @@
 	 * not. Its settings, access and removal live on its page. A component in
 	 * error shows the reason the server gave; one waiting for the Tools
 	 * service shows the command that starts it, with a copy button.
-	 * On a phone the link of an added component covers the whole card.
+	 * A component that is not added has its page one click away too: its name
+	 * is a link (the card is not clickable as a whole, the "Add" button stays
+	 * apart). On a phone the link of an added component covers the whole card,
+	 * except what must stay clickable (the copy button, the error text).
 	 */
 	let {
 		addon,
@@ -80,31 +69,13 @@
 		secret?: { kind: 'soon' | 'expired'; date: string } | null;
 	} = $props();
 
-	const ICONS = {
-		notes: NotebookPenIcon,
-		calendar: CalendarDaysIcon,
-		reminders: ListChecksIcon,
-		caldav: RefreshCwIcon,
-		history: FileClockIcon,
-		devices: SmartphoneIcon,
-		webdav: HardDriveIcon,
-		sso: KeyRoundIcon,
-		entra: CloudIcon,
-		ldap: UsersIcon,
-		ntfsimport: FolderLockIcon,
-		videopreviews: FilmIcon,
-		convert: ArrowLeftRightIcon
-	} as const;
-
 	const name = $derived(textOf(addon.nameKey, addon.id));
 	const description = $derived(textOf(addon.descriptionKey, ''));
 	const category = $derived.by(() => {
 		const value = categoryOf(addon.id);
 		return value === null ? '' : textOf(categoryKey(value), '');
 	});
-	const Icon = $derived(
-		Object.hasOwn(ICONS, addon.id) ? ICONS[addon.id as keyof typeof ICONS] : PuzzleIcon
-	);
+	const Icon = $derived(iconOf(addon.id));
 	const changing = $derived(status === 'will_add');
 	const added = $derived(isAdded(addon));
 	const nameParts = $derived(hit?.by === 'name' ? highlightParts(name, query) : null);
@@ -199,9 +170,20 @@
 		</span>
 		<div class="min-w-0 flex-1">
 			<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-				<h3 class="leading-tight font-bold" data-addon-name>
-					{#if nameParts}{@render marked(nameParts)}{:else}{name}{/if}
-				</h3>
+				<h4 class="leading-tight font-bold" data-addon-name>
+					{#if added}
+						{#if nameParts}{@render marked(nameParts)}{:else}{name}{/if}
+					{:else}
+						<!-- Not added: the name leads to the page (its access list before the add, "Erase the data" once removed). -->
+						<a
+							href={resolve('/(app)/admin/components/[id]', { id: addon.id })}
+							data-addon-link
+							class="rounded-sm hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+						>
+							{#if nameParts}{@render marked(nameParts)}{:else}{name}{/if}
+						</a>
+					{/if}
+				</h4>
 				{#if badge}
 					<span
 						class={cn(
@@ -239,7 +221,7 @@
 	{#if status === 'error'}
 		<div
 			role="alert"
-			class="flex flex-col gap-1.5 rounded-md border border-destructive/40 bg-destructive-soft p-3 text-sm"
+			class="relative z-10 flex flex-col gap-1.5 rounded-md border border-destructive/40 bg-destructive-soft p-3 text-sm"
 		>
 			<p class="flex items-center gap-2 font-semibold text-destructive">
 				<CircleAlertIcon class="size-4 shrink-0" aria-hidden="true" />
@@ -279,7 +261,7 @@
 				>
 					{TOOLS_COMMAND}
 				</code>
-				<Button variant="secondary" size="sm" onclick={copyCommand}>
+				<Button variant="secondary" size="sm" class="relative z-10" onclick={copyCommand}>
 					{#if copied}
 						<CheckIcon aria-hidden="true" />
 					{:else}
@@ -329,6 +311,7 @@
 				href={resolve('/(app)/admin/components/[id]', { id: addon.id })}
 				aria-label={m.addons_catalog_settings_named({ name })}
 				data-addon-settings
+				data-addon-link
 				class="inline-flex min-h-9 items-center gap-1 rounded-md bg-secondary px-3 text-sm font-semibold text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:bg-transparent max-md:px-0 max-md:after:absolute max-md:after:inset-0 max-md:after:rounded-lg max-md:focus-visible:ring-0 max-md:after:focus-visible:ring-2 max-md:after:focus-visible:ring-ring"
 			>
 				<span class="max-md:sr-only">{m.addons_catalog_settings()}</span>

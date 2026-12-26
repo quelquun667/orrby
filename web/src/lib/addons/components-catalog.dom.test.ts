@@ -307,7 +307,9 @@ describe('the compact card', () => {
 			m.addons_catalog_settings_named({ name: m.addon_calendar_name() })
 		);
 		expect(card('calendar')!.querySelector('button')).toBeNull();
-		expect(settingsLink('convert')).toBeNull();
+		// Not added: the name leads to the page (1.13.0, #153); it is not a "Settings" link.
+		expect(settingsLink('convert')!.getAttribute('href')).toBe('/admin/components/convert');
+		expect(settingsLink('convert')!.hasAttribute('data-addon-settings')).toBe(false);
 		expect(addButton('convert').getAttribute('aria-label')).toBe(
 			m.addons_action_add_named({ name: m.addon_convert_name() })
 		);
@@ -325,8 +327,9 @@ describe('the compact card', () => {
 			expect(links[0].querySelector('svg')!.getAttribute('aria-hidden')).toBe('true');
 			expect(links[0].querySelector('span')!.className).toContain('max-md:sr-only');
 		}
-		// An available card is not a link: its button stays (no button inside a link).
-		expect(card('convert')!.querySelectorAll('a')).toHaveLength(0);
+		// An available card is not clickable as a whole: its name is a link (not stretched), its button stays beside it.
+		expect(card('convert')!.querySelectorAll('a')).toHaveLength(1);
+		expect(settingsLink('convert')!.className).not.toContain('after:absolute');
 		expect(card('convert')!.querySelectorAll('button')).toHaveLength(1);
 	});
 
@@ -467,5 +470,166 @@ describe('Entra ID', () => {
 		session.user = { id: 2, username: 'alex', isAdmin: false } as User;
 		await open(list(ENTRA_ADDED));
 		expect(read).not.toHaveBeenCalled();
+	});
+});
+
+describe('the way to a component that is not added (A1 = B1)', () => {
+	it.each([
+		['an available one', list(), 'videopreviews', 'available'],
+		[
+			'a removed one',
+			list({ videopreviews: { state: 'removed', addedAt: null } }),
+			'videopreviews',
+			'removed'
+		]
+	])(
+		'%s has a link to its page on its name, and Add is not inside it',
+		async (_name, response, id, state) => {
+			await open(response);
+			const row = card(id)!;
+			expect(row.dataset.status).toBe(state);
+			const links = row.querySelectorAll('a');
+			expect(links).toHaveLength(1);
+			const link = links[0];
+			expect(link.getAttribute('href')).toBe(`/admin/components/${id}`);
+			// The name of the link is the name of the component, and it is the card's title.
+			expect(link.getAttribute('aria-label')).toBeNull();
+			expect(link.textContent!.replace(/\s+/g, ' ').trim()).toBe(
+				m.addon_videopreviews_name()
+			);
+			expect(link.closest('[data-addon-name]')).not.toBeNull();
+			// Never a button inside a link: Add stays beside it.
+			expect(link.querySelector('button')).toBeNull();
+			expect(addButton(id).closest('a')).toBeNull();
+		}
+	);
+
+	it('keeps one link on an added card, which is not the name', async () => {
+		await open();
+		expect(card('notes')!.querySelectorAll('a')).toHaveLength(1);
+		expect(card('notes')!.querySelector('[data-addon-name] a')).toBeNull();
+	});
+
+	it('marks the words found inside the name link', async () => {
+		await open();
+		search('Convert');
+		expect(card('convert')!.querySelector('a mark')).not.toBeNull();
+	});
+
+	it('takes the focus back on the name link of an available card', async () => {
+		rememberOpened('videopreviews');
+		await open();
+		expect(document.activeElement).toBe(settingsLink('videopreviews'));
+		expect(document.activeElement!.tagName).toBe('A');
+	});
+});
+
+describe('the focus goes to the link of the card, never to the first control (B2)', () => {
+	it('is the link, not "Copy", on a card waiting for the Tools service', async () => {
+		rememberOpened('videopreviews');
+		await open(
+			list({
+				videopreviews: {
+					state: 'waiting_tools',
+					needsTools: true,
+					addedAt: '2026-12-01T10:00:00Z'
+				}
+			})
+		);
+		const row = card('videopreviews')!;
+		expect(row.dataset.status).toBe('waiting_tools');
+		// The trap: the first control of the card, in the document order, is "Copy".
+		expect(row.querySelector('a[href], button:not([disabled])')!.tagName).toBe('BUTTON');
+		expect(document.activeElement).toBe(row.querySelector('a[data-addon-link]'));
+	});
+
+	it('is the Settings link after a save that added one component, on a card that waits for Tools', async () => {
+		await openMock();
+		await click(addButton('videopreviews'));
+		await pending.save();
+		await settle();
+		const row = card('videopreviews')!;
+		expect(document.activeElement).toBe(row.querySelector('a[data-addon-link]'));
+	});
+});
+
+describe('on a phone, the stretched link leaves what must stay clickable (B3)', () => {
+	it('lifts the "Copy" button and the error text above it', async () => {
+		await open(
+			list({
+				videopreviews: {
+					state: 'waiting_tools',
+					needsTools: true,
+					addedAt: '2026-12-01T10:00:00Z'
+				},
+				convert: { state: 'error', lastError: 'boom', addedAt: '2026-12-01T10:00:00Z' }
+			})
+		);
+		const copy = card('videopreviews')!.querySelector('button')!;
+		const alert = card('convert')!.querySelector('[role="alert"]')!;
+		const stretched = card('convert')!.querySelector('a')!;
+		expect(stretched.className).toContain('max-md:after:absolute');
+		for (const node of [copy, alert]) {
+			expect(node.className).toContain('relative');
+			expect(node.className).toContain('z-10');
+		}
+	});
+});
+
+describe('the headings go down one level at a time (B4)', () => {
+	it('is h2 for the page, h3 for the groups, h4 for each card', async () => {
+		await open();
+		const levels = [...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].map((h) =>
+			Number(h.tagName[1])
+		);
+		expect(levels.slice(0, 3)).toEqual([2, 3, 4]);
+		expect(levels.filter((level) => level === 3)).toHaveLength(2);
+		expect(levels.filter((level) => level === 4)).toHaveLength(13);
+		levels.forEach((level, index) => {
+			if (index > 0) expect(level - levels[index - 1]).toBeLessThanOrEqual(1);
+		});
+		for (const name of document.querySelectorAll('[data-addon-name]')) {
+			expect(name.tagName).toBe('H4');
+		}
+	});
+});
+
+describe('the chip of an empty category (B9)', () => {
+	it('is greyed for a search that finds nothing there, and the chip pressed stays free', async () => {
+		await open();
+		search('zzzzzz');
+		expect(chip('personal').disabled).toBe(true);
+		expect(chip('tools').disabled).toBe(true);
+		expect(chip('all').disabled).toBe(false);
+	});
+
+	it('stays free when it is the one pressed', async () => {
+		await open();
+		await click(chip('tools'));
+		search('zzzzzz');
+		expect(chip('tools').disabled).toBe(false);
+		expect(chip('personal').disabled).toBe(true);
+	});
+});
+
+describe('the demo of all the components, without the Entra ID demo (captures 1)', () => {
+	it('opens, with the 13 cards, when Entra ID is added but has no data', async () => {
+		let saved: string | null = null;
+		const all = createMockApi({
+			latencyMs: 0,
+			preset: 'ready',
+			demoAddons: 'all',
+			storage: { getItem: () => saved, setItem: (_key, value) => (saved = value) }
+		});
+		vi.spyOn(api, 'adminAddons').mockImplementation(() => all.adminAddons());
+		const status = vi
+			.spyOn(api.directory, 'entraStatus')
+			.mockImplementation(() => all.directory.entraStatus());
+		instance = mount(Page, { target: document.body });
+		await settle();
+		expect(status).toHaveBeenCalled();
+		expect(cards()).toHaveLength(13);
+		expect(card('entra')!.dataset.status).toBe('running');
+		expect(card('entra')!.querySelector('[data-secret-warning]')).toBeNull();
 	});
 });

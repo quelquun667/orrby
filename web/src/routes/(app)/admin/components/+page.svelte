@@ -119,10 +119,10 @@
 			: null
 	);
 
-	/** The way to a card's own page, or its Add button when it is not added. */
+	/** The link of a card (its name or "Settings"), never the first control that comes: that can be "Copy". */
 	function cardTarget(id: string): HTMLElement | null {
 		return document.querySelector<HTMLElement>(
-			`[data-addon="${CSS.escape(id)}"] :is(a[href], button:not([disabled]))`
+			`[data-addon="${CSS.escape(id)}"] [data-addon-link]`
 		);
 	}
 

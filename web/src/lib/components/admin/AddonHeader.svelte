@@ -9,28 +9,14 @@
 </script>
 
 <script lang="ts">
-	import BellIcon from '@lucide/svelte/icons/bell';
-	import CalendarDaysIcon from '@lucide/svelte/icons/calendar-days';
 	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import CloudIcon from '@lucide/svelte/icons/cloud';
-	import FilmIcon from '@lucide/svelte/icons/film';
-	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
-	import HistoryIcon from '@lucide/svelte/icons/history';
-	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
-	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
-	import PuzzleIcon from '@lucide/svelte/icons/puzzle';
-	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
-	import RepeatIcon from '@lucide/svelte/icons/repeat';
-	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
-	import SmartphoneIcon from '@lucide/svelte/icons/smartphone';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
-	import UsersIcon from '@lucide/svelte/icons/users';
-	import { onMount, type Component } from 'svelte';
+	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { api, type EntraStatus } from '#lib/api/index.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
-	import { categoryKey, categoryOf } from '#lib/addons/catalog.ts';
+	import { categoryKey, categoryOf, iconOf } from '#lib/addons/catalog.ts';
 	import { idleMemory, type CardStatus } from '#lib/addons/model.ts';
 	import { textOf } from '#lib/addons/text.ts';
 	import { formatBytes } from '#lib/i18n/format.ts';
@@ -56,24 +42,8 @@
 		toolsChecking?: boolean;
 	} = $props();
 
-	const ICONS: Record<string, Component<{ class?: string }>> = {
-		notes: NotebookPenIcon,
-		calendar: CalendarDaysIcon,
-		reminders: BellIcon,
-		caldav: RefreshCwIcon,
-		history: HistoryIcon,
-		devices: SmartphoneIcon,
-		webdav: HardDriveIcon,
-		sso: KeyRoundIcon,
-		entra: CloudIcon,
-		ldap: UsersIcon,
-		ntfsimport: ShieldCheckIcon,
-		videopreviews: FilmIcon,
-		convert: RepeatIcon
-	};
-
 	const locale = getLocale();
-	const Icon = $derived(ICONS[addon.id] ?? PuzzleIcon);
+	const Icon = $derived(iconOf(addon.id));
 	const name = $derived(textOf(addon.nameKey, addon.id));
 	const description = $derived(textOf(addon.descriptionKey, ''));
 	const category = $derived(categoryOf(addon.id));
@@ -169,7 +139,11 @@
 	</span>
 	<div class="min-w-0 flex-1">
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-			<h2 id="addon-page-title" tabindex="-1" class="text-xl leading-tight font-bold">
+			<h2
+				id="addon-page-title"
+				tabindex="-1"
+				class="text-xl leading-tight font-bold outline-none"
+			>
 				{name}
 			</h2>
 			<span

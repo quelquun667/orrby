@@ -1,3 +1,18 @@
+import ArrowLeftRightIcon from '@lucide/svelte/icons/arrow-left-right';
+import CalendarDaysIcon from '@lucide/svelte/icons/calendar-days';
+import CloudIcon from '@lucide/svelte/icons/cloud';
+import FilmIcon from '@lucide/svelte/icons/film';
+import FolderLockIcon from '@lucide/svelte/icons/folder-lock';
+import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
+import HistoryIcon from '@lucide/svelte/icons/history';
+import KeyRoundIcon from '@lucide/svelte/icons/key-round';
+import ListChecksIcon from '@lucide/svelte/icons/list-checks';
+import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
+import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
+import SmartphoneIcon from '@lucide/svelte/icons/smartphone';
+import UsersIcon from '@lucide/svelte/icons/users';
+import PuzzleIcon from '@lucide/svelte/icons/puzzle';
+import type { Component } from 'svelte';
 import type { AddonId, AdminAddon } from '#lib/api/types.ts';
 import { textOf } from './text.ts';
 
@@ -32,6 +47,28 @@ export const CATEGORY: Readonly<Record<AddonId, Category>> = {
 	videopreviews: 'tools',
 	convert: 'tools'
 };
+
+/** The icon of each component: the one table the card and the page header both read. */
+export const ICONS: Readonly<Record<AddonId, Component<{ class?: string }>>> = {
+	notes: NotebookPenIcon,
+	calendar: CalendarDaysIcon,
+	reminders: ListChecksIcon,
+	caldav: RefreshCwIcon,
+	history: HistoryIcon,
+	devices: SmartphoneIcon,
+	webdav: HardDriveIcon,
+	sso: KeyRoundIcon,
+	entra: CloudIcon,
+	ldap: UsersIcon,
+	ntfsimport: FolderLockIcon,
+	videopreviews: FilmIcon,
+	convert: ArrowLeftRightIcon
+};
+
+/** The icon of a component; a puzzle piece for one this version does not know. */
+export function iconOf(id: string): Component<{ class?: string }> {
+	return Object.hasOwn(ICONS, id) ? ICONS[id as AddonId] : PuzzleIcon;
+}
 
 /** The category of a component, null for one this version does not know. */
 export function categoryOf(id: AddonId): Category | null {
