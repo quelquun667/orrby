@@ -93,16 +93,25 @@ func (s shortStorage) Put(ctx context.Context, key string, r io.Reader) (int64, 
 	return n - 1, err
 }
 
-// downDeletes fails every Delete like S3 that does not answer, after delay.
+// downDeletes fails every Delete like S3 that does not answer. With hold
+// set, each Delete first waits until hold is closed, like S3 retrying for
+// minutes; with returned set, it sends there as it returns, so a test can
+// wait for a delete that runs behind a request instead of sleeping.
 type downDeletes struct {
 	storage.Storage
-	delay   atomic.Int64 // nanoseconds
-	deletes atomic.Int32
+	deletes  atomic.Int32
+	hold     chan struct{}
+	returned chan struct{} // buffered
 }
 
 func (d *downDeletes) Delete(context.Context, string) error {
 	d.deletes.Add(1)
-	time.Sleep(time.Duration(d.delay.Load()))
+	if d.hold != nil {
+		<-d.hold
+	}
+	if d.returned != nil {
+		d.returned <- struct{}{}
+	}
 	return &storage.S3Error{Op: "delete", Reason: storage.S3ReasonRefused, Detail: "connection refused"}
 }
 
@@ -363,9 +372,15 @@ func TestWatchProgress(t *testing.T) {
 }
 
 // TestEmptyTrashDoesNotWaitForTheStorage (decision 3a): S3 does not answer
-// while the trash is emptied. The answer comes at once, the objects are
-// queued with their nodes' delete, the cleanup stops at the first failure,
-// and deletes them once S3 is back.
+// while the trash is emptied. The answer comes while the storage still
+// holds the delete, the objects are queued with their nodes' delete, the
+// cleanup stops at the first failure, and deletes them once S3 is back.
+//
+// The storage holds its delete until the test lets it go, rather than for a
+// fixed time: with a delay of 2 s and a limit of 1.8 s for the answer, a slow
+// runner under -race once took 1.84 s without waiting for the storage. A
+// request that waited would never answer here; 30 s is only the bound after
+// which the test gives up.
 func TestEmptyTrashDoesNotWaitForTheStorage(t *testing.T) {
 	t.Parallel()
 	u := newUploadEnv(t)
@@ -375,13 +390,16 @@ func TestEmptyTrashDoesNotWaitForTheStorage(t *testing.T) {
 		keys = append(keys, u.addFile("n"+string(rune('1'+i)), u.alexSpace, "", name, "content"))
 	}
 	u.exec(`UPDATE nodes SET deleted_at = ?, trash_batch = 'b1' WHERE NOT is_dir`, u.clock.Add(-time.Hour).Unix())
-	down := &downDeletes{Storage: working}
-	down.delay.Store(int64(2 * time.Second))
+	down := &downDeletes{Storage: working, hold: make(chan struct{}), returned: make(chan struct{}, 8)}
 	u.srv.storage = down
-	start := time.Now()
-	wantStatus(t, u.do(http.MethodDelete, "/api/v1/trash", nil, withCookie(u.alexC)), http.StatusNoContent)
-	if d := time.Since(start); d > 1800*time.Millisecond {
-		t.Errorf("emptying the trash waited %v for the storage", d)
+	answered := make(chan *httptest.ResponseRecorder, 1)
+	go func() { answered <- u.do(http.MethodDelete, "/api/v1/trash", nil, withCookie(u.alexC)) }()
+	select {
+	case rec := <-answered:
+		wantStatus(t, rec, http.StatusNoContent)
+	case <-time.After(30 * time.Second):
+		close(down.hold)
+		t.Fatal("emptying the trash waits for the storage")
 	}
 	if n := u.nodeCount(); n != 0 {
 		t.Fatalf("%d file nodes left", n)
@@ -389,8 +407,12 @@ func TestEmptyTrashDoesNotWaitForTheStorage(t *testing.T) {
 	if n := u.count(`SELECT count(*) FROM pending_blob_deletes`); n != 3 {
 		t.Fatalf("%d pending deletes, want 3", n)
 	}
-	time.Sleep(1200 * time.Millisecond) // the background delete fails
-	down.delay.Store(0)
+	close(down.hold) // S3 answers at last, with a failure
+	select {
+	case <-down.returned:
+	case <-time.After(30 * time.Second):
+		t.Fatal("no delete was tried behind the answer")
+	}
 	down.deletes.Store(0)
 	u.cleanOnce()
 	if n := down.deletes.Load(); n != 1 {
