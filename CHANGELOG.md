@@ -10,6 +10,14 @@ published.
 
 ## [Unreleased]
 
+### Changed
+
+- `GET /api/v1/admin/addons` and `POST /api/v1/admin/addons/apply` answer `toolsAnswered`: whether the Tools service has answered once since Orrby started.
+
+### Fixed
+
+- Administration > Components no longer says "Checking the Tools service" each time it is opened: once the Tools service has answered, it shows that answer while the next check runs.
+
 ## [1.13.0] - 2026-12-26
 
 A new Components page, and the images on Alpine 3.25. No migration: the schema stays at 44.
