@@ -386,8 +386,8 @@
 
 		{#if addon.state === 'added' && (status === 'running' || status === 'will_configure')}
 			{#if loader}
-				<!-- The form renders its own cards (Settings, Test, Sync): the page does not wrap them in another. -->
-				<div class="mt-5" data-settings-slot>
+				<!-- The form renders its own cards (Settings, Test, Sync): the page stacks them with the spacing of its other sections, and does not wrap them in another. -->
+				<div class="mt-5 flex flex-col gap-5" data-settings-slot>
 					{#await loader() then loaded}
 						<loaded.default
 							addonId={addon.id}
