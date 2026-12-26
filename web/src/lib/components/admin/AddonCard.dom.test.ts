@@ -2,12 +2,13 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AdminAddon } from '#lib/api/types.ts';
 import { overwriteGetLocale } from '#lib/paraglide/runtime.js';
-import AddonCard from './AddonCard.svelte';
+import AddonHeader from './AddonHeader.svelte';
 
 /*
- * The idle cost on a card: the memory is stated only when the component
- * declares a measured figure. A component with none says nothing of its
- * memory, never "about 0 B" (found on the LDAP card, 26/11/2026).
+ * The idle cost of a component, in the header of its page (1.13.0: it left
+ * the compact card): the memory is stated only when the component declares
+ * a measured figure. A component with none says nothing of its memory,
+ * never "about 0 B" (found on the LDAP card, 26/11/2026).
  */
 let instance: object | null = null;
 
@@ -28,16 +29,9 @@ function card(memoryBytes: number, tasks: number): AdminAddon {
 }
 
 function costLine(addon: AdminAddon): string {
-	instance = mount(AddonCard, {
+	instance = mount(AddonHeader, {
 		target: document.body,
-		props: {
-			addon,
-			status: 'running',
-			onadd: () => {},
-			onremove: () => {},
-			onundo: () => {},
-			onerase: () => {}
-		}
+		props: { addon, status: 'running' }
 	});
 	flushSync();
 	const lines = [...document.querySelectorAll('p')].map((p) =>
@@ -53,7 +47,7 @@ afterEach(() => {
 	overwriteGetLocale(() => 'en');
 });
 
-describe('the idle cost of a component card', () => {
+describe('the idle cost in the header of a component page', () => {
 	it('states the measured memory', () => {
 		overwriteGetLocale(() => 'fr');
 		const line = costLine(card(3 * 1024 * 1024, 1));
