@@ -517,6 +517,8 @@ export function adminAddons(
 		toolsAvailable: v02.toolsAvailable,
 		// The demo `checking`: the check never ends, so the page shows it and gives up polling.
 		toolsChecking: v02.demo === 'checking',
+		// The check of the demo `checking` is the first one: no answer yet.
+		toolsAnswered: v02.demo !== 'checking',
 		// As the server decides: the container answers and no added component needs it.
 		toolsUnneeded:
 			v02.toolsAvailable &&

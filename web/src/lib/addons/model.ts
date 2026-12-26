@@ -73,6 +73,7 @@ export const FIELDS_READ = [
 	'addons[].requiredBy',
 	'addons[].state',
 	'addons[].version',
+	'toolsAnswered',
 	'toolsAvailable',
 	'toolsChecking',
 	'toolsUnneeded'

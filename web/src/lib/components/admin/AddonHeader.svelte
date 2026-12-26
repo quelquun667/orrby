@@ -34,12 +34,15 @@
 	let {
 		addon,
 		status,
-		toolsChecking = false
+		toolsChecking = false,
+		toolsAnswered = false
 	}: {
 		addon: AdminAddon;
 		status: CardStatus;
 		/** The server is still checking the Tools service: the state says so instead of "Waiting for Tools". */
 		toolsChecking?: boolean;
+		/** An answer of the Tools service is known: during a later check the state shows it (#160). */
+		toolsAnswered?: boolean;
 	} = $props();
 
 	const locale = getLocale();
@@ -90,7 +93,7 @@
 		}
 	};
 	const badge = $derived(
-		status === 'waiting_tools' && toolsChecking
+		status === 'waiting_tools' && toolsChecking && !toolsAnswered
 			? { label: m.addons_state_checking_tools, tone: 'bg-secondary text-muted-foreground' }
 			: BADGES[status]
 	);

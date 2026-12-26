@@ -215,7 +215,12 @@
 	<p class="sr-only" role="status" data-tools-status>{source.toolsAnnouncement}</p>
 
 	{#if addon && status}
-		<AddonHeader {addon} {status} toolsChecking={list?.toolsChecking ?? false} />
+		<AddonHeader
+			{addon}
+			{status}
+			toolsChecking={list?.toolsChecking ?? false}
+			toolsAnswered={list?.toolsAnswered ?? false}
+		/>
 	{:else}
 		<!-- No component to name (still loading, not read, or an id this version does not have): a title that never repeats the identifier, and the way back. -->
 		<nav aria-label={m.addon_page_breadcrumb()} class="mb-4 hidden md:block" data-breadcrumb>
@@ -353,7 +358,7 @@
 				</p>
 				<p class="text-muted-foreground">{m.addons_error_hint()}</p>
 			</div>
-		{:else if status === 'waiting_tools' && list.toolsChecking}
+		{:else if status === 'waiting_tools' && list.toolsChecking && !list.toolsAnswered}
 			<div
 				data-tools-checking
 				class="mt-5 flex flex-col gap-2 rounded-md border border-border bg-secondary p-3 text-sm"

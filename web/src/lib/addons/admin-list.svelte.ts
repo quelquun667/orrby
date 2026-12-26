@@ -34,6 +34,8 @@ export class AddonsList {
 	#lost: () => boolean;
 	#polls = 0;
 	#wasChecking = false;
+	/** The last answer the page showed (`toolsAvailable`), null before any. */
+	#known: boolean | null = null;
 	/** The session is gone: set once, so the calls still in flight say it only once. */
 	#gone = false;
 
@@ -43,20 +45,28 @@ export class AddonsList {
 		$effect(() => {
 			const list = this.list;
 			if (!list) return;
-			if (list.toolsChecking) {
+			// "Checking..." only before the first answer (#160): during a later
+			// check the page shows the last answer, and says nothing.
+			if (list.toolsChecking && !list.toolsAnswered) {
 				this.#wasChecking = true;
 				this.toolsAnnouncement = m.addons_tools_status_checking();
-			} else if (this.#wasChecking) {
-				this.#wasChecking = false;
-				this.toolsAnnouncement = list.toolsAvailable
+				return;
+			}
+			// The answer is said when it changes, or after "Checking...": never
+			// at the end of each check that finds the same.
+			const available = list.toolsAvailable;
+			if (this.#wasChecking || (this.#known !== null && this.#known !== available)) {
+				this.toolsAnnouncement = available
 					? m.addons_tools_status_ready()
 					: m.addons_tools_status_down();
 			}
+			this.#wasChecking = false;
+			this.#known = available;
 		});
 
 		$effect(() => {
 			if (!shouldPollTools(this.list, this.#polls)) {
-				this.stalled = this.list?.toolsChecking === true;
+				this.stalled = this.list?.toolsChecking === true && !this.list.toolsAnswered;
 				return;
 			}
 			const timer = setTimeout(() => void this.#poll(), TOOLS_POLL_MS);

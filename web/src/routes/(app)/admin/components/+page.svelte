@@ -277,6 +277,7 @@
 									status={cardStatus(addon, editor.choices)}
 									busy={pending.saving}
 									toolsChecking={list?.toolsChecking ?? false}
+									toolsAnswered={list?.toolsAnswered ?? false}
 									toolsStalled={source.stalled}
 									{query}
 									hit={hits.get(addon.id) ?? null}

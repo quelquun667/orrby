@@ -239,6 +239,11 @@ type adminAddonsJSON struct {
 	// ToolsChecking: the Tools service is being checked, so toolsAvailable
 	// is the last answer, which may change (#344).
 	ToolsChecking bool `json:"toolsChecking"`
+	// ToolsAnswered: a check of the Tools service has ended since Orrby
+	// started, so toolsAvailable is a real answer, kept while toolsChecking
+	// says the next check runs (#160). False until the first check ends,
+	// then true until Orrby stops.
+	ToolsAnswered bool `json:"toolsAnswered"`
 	// ToolsUnneeded: the Tools container answers and no added component needs
 	// it, so it keeps running for nothing and the page says how to stop it
 	// (owner's decision, 2026-12-03: Orrby never stops a container itself).
@@ -377,6 +382,9 @@ func (s *Server) adminAddons(ctx context.Context) (adminAddonsJSON, error) {
 func (s *Server) adminAddonsWith(infos []AddonInfo, toolsState func() (available, checking bool)) adminAddonsJSON {
 	out := adminAddonsJSON{Addons: []adminAddonJSON{}}
 	var checking bool
+	// Read before the state: an answer known then is the one toolsState
+	// gives, never a later one that its "available" would not match.
+	out.ToolsAnswered = s.tools.Answered()
 	out.ToolsAvailable, checking = toolsState()
 	slices.SortFunc(infos, func(a, b AddonInfo) int { return cmp.Compare(a.ID, b.ID) })
 	for _, a := range infos {
