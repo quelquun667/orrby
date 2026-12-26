@@ -10,6 +10,10 @@ published.
 
 ## [Unreleased]
 
+### Changed
+
+- The Orrby image and the Tools image are built on Alpine 3.25 (busybox 1.38.0, musl 1.2.6-r7). The Tools image carries ffmpeg 9.1, up from 8.1.4, and one more package (113 instead of 112).
+
 ## [1.12.1] - 2026-12-26
 
 Small fixes found by the real run of 1.12.0. No migration: the schema stays at 44.
