@@ -10,6 +10,10 @@ published.
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-26
+
+Two small fixes of the Components page. No migration: the schema stays at 44.
+
 ### Changed
 
 - `GET /api/v1/admin/addons` and `POST /api/v1/admin/addons/apply` answer `toolsAnswered`: whether the Tools service has answered once since Orrby started.
@@ -1126,7 +1130,8 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.13.0...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.13.1...HEAD
+[1.13.1]: https://github.com/quelquun667/orrby/compare/v1.13.0...v1.13.1
 [1.13.0]: https://github.com/quelquun667/orrby/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/quelquun667/orrby/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/quelquun667/orrby/compare/v1.11.1...v1.12.0
