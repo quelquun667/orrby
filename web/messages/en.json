@@ -5519,17 +5519,6 @@
 	"addon_page_back_named": "Back to components: {name}",
 	"addon_page_breadcrumb": "Breadcrumb",
 	"addon_page_no_settings": "This component has no settings.",
-	"addon_page_people": [
-		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
-			"match": {
-				"countPlural=one": "{count} person can use it",
-				"countPlural=other": "{count} people can use it"
-			}
-		}
-	],
-	"addon_page_people_none": "Nobody can use it",
 	"addon_page_everyone": "Everyone can use it",
 	"addon_page_sections": "Sections",
 	"addon_page_section_add": "Add",
