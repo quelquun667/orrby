@@ -12,7 +12,7 @@ published.
 
 ### Changed
 
-- The Orrby image and the Tools image are built on Alpine 3.25 (busybox 1.38.0, musl 1.2.6-r7). The Tools image carries ffmpeg 9.1, up from 8.1.4, and one more package (113 instead of 112).
+- The Orrby image and the Tools image are built on Alpine 3.25. The Tools image carries ffmpeg 9.1, up from 8.1.4; the largest pictures it converts still fit in its 1 GB of memory.
 
 ## [1.12.1] - 2026-12-26
 
