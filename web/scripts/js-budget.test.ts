@@ -373,9 +373,16 @@ describe.skipIf(!existsSync(join(realClient, '.vite/manifest.json')) || !existsS
 				.map((entry) => entry.file)
 				.filter((file) => file.endsWith('.js'));
 			// A text only that code writes: the queue's task ids, and a message that only the
-			// file picker of `actions.ts` uses. The build must hold each one (a renamed text would
+			// file picker of `actions.ts` uses; then the same for the three split modules. The build must hold each one (a renamed text would
 			// pass for nothing), and not in a file loaded at opening.
-			for (const marker of ['upload-${', 'nothing to upload']) {
+			for (const marker of [
+				'upload-${',
+				'nothing to upload',
+				// The texts of the mount forms, of the backup screens and of the quota forms.
+				'Give this space a name.',
+				'There was not enough room in the folder.',
+				'no limit'
+			]) {
 				const holders = built.filter((file) => realRead(file).toString().includes(marker));
 				expect(holders.length, `${marker} is not in the build any more`).toBeGreaterThan(0);
 				expect(
