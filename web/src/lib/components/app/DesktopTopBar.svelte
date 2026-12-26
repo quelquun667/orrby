@@ -12,7 +12,7 @@
 	import { session } from '#lib/auth/session.svelte.ts';
 	import { Input } from '#lib/components/ui/input/index.ts';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
-	import { pickFiles, pickFilesTo, startCreateFolder } from '#lib/files/actions.ts';
+	import { pickFiles, pickFilesTo, startCreateFolder } from '#lib/files/actions-gate.ts';
 	import { explorer, files } from '#lib/files/explorer.svelte.ts';
 	import { personalRoot, spaces } from '#lib/files/spaces.svelte.ts';
 	import {

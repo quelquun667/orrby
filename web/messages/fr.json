@@ -2509,6 +2509,7 @@
 	"upload_error_unsupported": "{name} n’a pas été envoyé : ce dossier est en lecture seule.",
 	"upload_expand": "Développer",
 	"upload_folder_empty": "Ce dossier est vide : il n’y a rien à envoyer.",
+	"files_action_unavailable": "Cette action n’a pas pu démarrer : une partie de la page ne s’est pas chargée. Vérifiez votre connexion et réessayez.",
 	"upload_folder_flat": "Ce navigateur ne sait pas choisir un dossier : les fichiers choisis sont envoyés seuls, sans leur dossier.",
 	"upload_group_done": [
 		{

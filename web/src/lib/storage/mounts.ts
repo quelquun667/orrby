@@ -1,15 +1,16 @@
 import type {
-	EntryLevel,
 	FieldCode,
 	MountAccess,
 	MountProblem,
 	MountState,
-	Space,
-	SpaceScan,
 	WatchState
 } from '#lib/api/types.ts';
-import { getLocale } from '#lib/i18n/locale.ts';
 import * as m from '#lib/paraglide/messages.js';
+import { formatCount } from './mounts-status.ts';
+
+// What the first screen reads lives in mounts-status.ts; the names stay importable from here.
+export { formatCount, isScanning, sidebarStatus, writeBlock } from './mounts-status.ts';
+export type { WriteBlock } from './mounts-status.ts';
 
 /*
  * What the UI knows about mounted spaces, as pure functions: the texts of
@@ -17,10 +18,6 @@ import * as m from '#lib/paraglide/messages.js';
  * or offline, and the rules of a space's name (the same as the server's:
  * required, 64 characters at most, unique).
  */
-
-/** A count in the person's language: "18 432" or "18,432". */
-export const formatCount = (value: number): string =>
-	new Intl.NumberFormat(getLocale()).format(value);
 
 /** The longest name of a mounted space, in characters. */
 export const MOUNT_NAME_MAX = 64;
@@ -111,46 +108,6 @@ export const WATCH_TODO: Record<WatchState, (() => string) | null> = {
 	unsupported: m.mount_watch_unsupported_todo,
 	off: m.mount_watch_off_todo
 };
-
-/** The scan is still working: the folder can be browsed, the list grows. */
-export const isScanning = (scan: SpaceScan | undefined): boolean =>
-	scan?.state === 'scanning' || scan?.state === 'pending';
-
-/** What keeps a person from changing things in a space; null when nothing does. */
-export type WriteBlock = 'read_only' | 'offline' | 'no_right';
-
-/**
- * Why the person cannot write in this space, for the reason shown where the
- * actions are missing. A personal or shared space only has `no_right`.
- */
-export function writeBlock(
-	space: Pick<Space, 'readOnly' | 'scan'> | null,
-	access: EntryLevel
-): WriteBlock | null {
-	if (space?.scan?.state === 'offline') return 'offline';
-	if (space?.readOnly) return 'read_only';
-	return access === 'write' || access === 'full' ? null : 'no_right';
-}
-
-/** The state of a space in the sidebar: a word and its kind, or null when there is nothing to say. */
-export function sidebarStatus(
-	space: Pick<Space, 'kind' | 'readOnly' | 'scan'>
-): { label: string; kind: 'scanning' | 'offline' | 'problem' | 'read_only' } | null {
-	if (space.kind !== 'mounted' || !space.scan) return null;
-	const { state, files } = space.scan;
-	if (state === 'scanning' || state === 'pending') {
-		return {
-			label: m.mount_side_scanning({ files: formatCount(files) }),
-			kind: 'scanning'
-		};
-	}
-	if (state === 'offline') return { label: m.mount_side_offline(), kind: 'offline' };
-	if (state === 'suspect_empty' || state === 'error') {
-		return { label: m.mount_side_problem(), kind: 'problem' };
-	}
-	if (space.readOnly) return { label: m.mount_side_read_only(), kind: 'read_only' };
-	return null;
-}
 
 export type Level = 'none' | 'read' | 'write';
 

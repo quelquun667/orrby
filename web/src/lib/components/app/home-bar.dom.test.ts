@@ -1,7 +1,7 @@
 import { flushSync, mount, unmount, type Component } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Space } from '#lib/api/types.ts';
-import { pickFilesTo } from '#lib/files/actions.ts';
+import { pickFilesTo } from '#lib/files/actions-gate.ts';
 import { personalRoot, spaces } from '#lib/files/spaces.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
 import { shell } from '#lib/shell/shell.svelte.ts';
@@ -14,8 +14,8 @@ import TooltipHost from './TooltipHost.test-host.svelte';
  * holds (search, theme, Send), what it leaves out (view switch, New), where
  * "Upload" puts the files, and where the search leads.
  */
-vi.mock('#lib/files/actions.ts', async (importOriginal) => ({
-	...(await importOriginal<typeof import('#lib/files/actions.ts')>()),
+vi.mock('#lib/files/actions-gate.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/files/actions-gate.ts')>()),
 	pickFilesTo: vi.fn()
 }));
 

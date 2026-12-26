@@ -1,5 +1,6 @@
 import { canExportProtected, passphraseLength } from '#lib/account/data/rules.ts';
 import * as m from '#lib/paraglide/messages.js';
+import { CONFIRM_MARGIN_MS, confirmationHolds } from './confirm.ts';
 import type {
 	BackupFrequency,
 	BackupRunning,
@@ -86,20 +87,6 @@ export function frameErrorCode(document: Document | null | undefined): string | 
 	} catch {
 		return null;
 	}
-}
-
-/**
- * How long the confirmation must still hold for a download to start without
- * asking: the form or the link reaches the server a moment later, and the
- * session's `until` is by the server's clock.
- */
-export const CONFIRM_MARGIN_MS = 60_000;
-
-/** The session's last confirmation (`MeResponse.confirm.until`) still holds, with the margin, at `now`. Pure. */
-export function confirmationHolds(until: string | null, now: number): boolean {
-	if (!until) return false;
-	const at = Date.parse(until);
-	return Number.isFinite(at) && at - now > CONFIRM_MARGIN_MS;
 }
 
 /** The schedule as the form holds it: the values the fields show, as typed. */
@@ -237,3 +224,6 @@ export function stepLabel(step: string): string {
 			return m.backup_step_other();
 	}
 }
+
+// The client reads these from confirm.ts; the names stay importable from here.
+export { CONFIRM_MARGIN_MS, confirmationHolds };

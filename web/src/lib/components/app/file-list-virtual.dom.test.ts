@@ -22,8 +22,8 @@ vi.mock('$app/state', () => ({
 }));
 
 const moveTo = vi.hoisted(() => vi.fn(async () => null));
-vi.mock('#lib/files/actions.ts', async (original) => ({
-	...(await original<typeof import('#lib/files/actions.ts')>()),
+vi.mock('#lib/files/actions-gate.ts', async (original) => ({
+	...(await original<typeof import('#lib/files/actions-gate.ts')>()),
 	moveTo
 }));
 

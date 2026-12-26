@@ -23,16 +23,20 @@
 	import { watchConfirmReturn } from '#lib/auth/confirm.svelte.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import LeaveGuard from '#lib/forms/LeaveGuard.svelte';
-	import { pickFiles, startCreateFolder, startRename, trashMany } from '#lib/files/actions.ts';
+	// The gestures, not `actions.ts` itself: it is fetched when one is used (actions-gate.ts).
+	import {
+		pickFiles,
+		startCreateFolder,
+		startRename,
+		trashMany
+	} from '#lib/files/actions-gate.ts';
 	// Not the clipboard itself: it comes with the explorer's code (clip-host.ts).
 	import { clipHost } from '#lib/files/clip-host.ts';
 	import { explorer, files } from '#lib/files/explorer.svelte.ts';
 	import { explorerHost } from '#lib/files/explorer-host.svelte.ts';
 	import { EXPLORER_ROUTES, folderHref, spaceHref } from '#lib/files/nav.ts';
 	import { spaces } from '#lib/files/spaces.svelte.ts';
-	import { watchUploads } from '#lib/files/usage.ts';
 	import {
-		err_drop_folder,
 		explorer_reload_failed,
 		nav_admin,
 		nav_home,
@@ -49,8 +53,7 @@
 	import { connection } from '#lib/shell/online.svelte.ts';
 	import { staleVersion } from '#lib/shell/stale.svelte.ts';
 	import { shell } from '#lib/shell/shell.svelte.ts';
-	import { isScanning } from '#lib/storage/mounts.ts';
-	import { uploadQueue } from '#lib/upload/index.ts';
+	import { isScanning } from '#lib/storage/mounts-status.ts';
 	import { timeMachine } from '#lib/history/mode.svelte.ts';
 	import { cn } from '#lib/utils.ts';
 
@@ -95,10 +98,6 @@
 		return () => clearInterval(timer);
 	});
 
-	// Something new arrived in a folder: show it if that folder is on screen, and look at the
-	// bytes used again (the storage gauge). A burst of finished files makes one of each.
-	$effect(() => watchUploads(uploadQueue, explorer, spaces));
-
 	// A component closed to this account (or removed) while its page is open: the menu is read again, and the page is left (#78).
 	$effect(() =>
 		watchClosedAddons({ pathname: () => page.url.pathname, invalidate: () => invalidateAll() })
@@ -136,9 +135,6 @@
 		explorer.onReloadFailed = () => toast.error(explorer_reload_failed());
 		return () => (explorer.onReloadFailed = () => {});
 	});
-
-	// A dropped folder with no file in it has no row in the panel to carry its failure.
-	$effect(() => uploadQueue.onFolderFailed(() => toast.error(err_drop_folder())));
 
 	// What Copy and Cut held goes with the session: the shell is left when it ends.
 	$effect(() => () => clipHost.events?.clear());
@@ -340,6 +336,8 @@
 <Deferred load={() => import('#lib/components/sharing/ShareDialog.svelte')} />
 <Deferred load={() => import('#lib/components/access/PermissionsDialog.svelte')} />
 <Deferred load={() => import('#lib/components/upload/UploadPanel.svelte')} />
+<!-- What the uploads bring to the screen (the folder shown, the storage gauge, a dropped empty folder): it needs the upload queue, so it comes with it. -->
+<Deferred load={() => import('#lib/components/upload/UploadWatch.svelte')} />
 <Deferred load={() => import('#lib/components/preview/Viewer.svelte')} />
 <!-- What the added addons keep on every page (Devices: its connection and the files it receives). -->
 <AddonParts slot="host" />

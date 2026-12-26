@@ -3,7 +3,7 @@ import { toast } from 'svelte-sonner';
 import type { UploadTarget } from '#lib/upload/contract.ts';
 import type { PathItem } from '#lib/api/types.ts';
 import { err_drop_unreadable } from '#lib/paraglide/messages.js';
-import { moveTo, sendFiles } from './actions.ts';
+import { moveTo, sendFiles } from './actions-gate.ts';
 import { files } from './explorer.svelte.ts';
 import { isFileDrag, itemsFromDataTransfer } from './drop.ts';
 import type { FileEntry, MoveTarget } from './model.ts';
