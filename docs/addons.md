@@ -36,7 +36,7 @@ Administrators manage the components in **Administration** > **Components**. It 
 
 ### The catalogue
 
-The catalogue lists the components under two headings, each with its number: **Added** (running, in error, or waiting for the Tools service) and **Available** (never added, erased, or removed with their data kept). A card gives the name, what the component does, its category, its state and, for an added one, a **Settings** button; an available one has an **Add** button. The name of a card opens the component's page.
+The catalogue lists the components under two headings, each with its number: **Added** (running, in error, or waiting for the Tools service) and **Available** (never added, erased, or removed with their data kept). A card gives the name, what the component does, its category, its state and, for an added one, a **Settings** button; an available one has an **Add** button, and its name is a link to its page.
 
 ![Administration, tab Components, in English: a search field and the categories All 13, Personal 4, Files and sharing 3, Accounts and sign-in 4 and Tools 2; six added components, each with its state Running and a Settings button; seven available ones with an Add button, the Directory one greyed with "Not together with Entra ID: remove Entra ID first."](images/components-list.png)
 
@@ -52,7 +52,7 @@ Leaving the page with marks that are not saved opens the dialog "Leave without s
 
 ### A component's page
 
-Each component has a page, `/admin/components/<id>` (`notes`, `entra`, ... as `orrby list` names them): from the name or **Settings** of its card, or by typing its address. A page for an identifier this version does not have says "Component not found" with a link back to the catalogue.
+Each component has a page, `/admin/components/<id>` (`notes`, `entra`, ... as `orrby list` names them): from **Settings** on the card of an added component, from the name of an available one, or by typing its address. A page for an identifier this version does not have says "Component not found" with a link back to the catalogue.
 
 ![The page of Entra ID: the breadcrumb "Components > Entra ID", the name with its state Running, its version, the date it was added and its category, its description and what it costs when idle, the shortcuts Settings, Test, Sync and Remove, then the sections Settings, Test, Synchronization and Remove, each in its own card](images/components-page.png)
 
