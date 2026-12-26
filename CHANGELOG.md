@@ -10,9 +10,14 @@ published.
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-26
+
+A new Components page, and the images on Alpine 3.25. No migration: the schema stays at 44.
+
 ### Changed
 
 - **Administration** > **Components** is a catalogue: a search field (name, description and keywords), categories, and the added components apart from the available ones. Each component has its own page, `/admin/components/<name>`, with its settings, who can use it, and **Remove**, and a **Save** bar that says which settings you changed (never the value of a secret). See [Components](docs/addons.md#what-a-component-is).
+- `GET /api/v1/admin/addons` gives each component a `requiredBy` field: the added components that need it.
 - The Orrby image and the Tools image are built on Alpine 3.25. The Tools image carries ffmpeg 9.1, up from 8.1.4; the largest pictures it converts still fit in its 1 GB of memory.
 
 ## [1.12.1] - 2026-12-26
@@ -1112,7 +1117,8 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.12.1...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.13.0...HEAD
+[1.13.0]: https://github.com/quelquun667/orrby/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/quelquun667/orrby/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/quelquun667/orrby/compare/v1.11.1...v1.12.0
 [1.11.1]: https://github.com/quelquun667/orrby/compare/v1.11.0...v1.11.1
