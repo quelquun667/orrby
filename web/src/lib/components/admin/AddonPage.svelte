@@ -22,6 +22,8 @@
 
 <script lang="ts">
 	import CheckIcon from '@lucide/svelte/icons/check';
+	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
+	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import HourglassIcon from '@lucide/svelte/icons/hourglass';
@@ -100,6 +102,10 @@
 	);
 	const count = $derived(addon && isAdded(addon) ? countFor(addon) : null);
 	const name = $derived(addon ? textOf(addon.nameKey, addon.id) : textOf(`addon_${id}_name`, id));
+	// Without a component to name, never the raw identifier: it goes in the sentence only.
+	const unavailableTitle = $derived(
+		list && !addon ? m.addon_page_unknown_title() : m.addon_page_generic_title()
+	);
 
 	let removeOpen = $state(false);
 	/** The button that opened the dialog. */
@@ -188,7 +194,25 @@
 	{#if addon && status}
 		<AddonHeader {addon} {status} toolsChecking={list?.toolsChecking ?? false} />
 	{:else}
-		<h2 id="addon-page-title" tabindex="-1" class="text-xl font-bold">{name}</h2>
+		<!-- No component to name (still loading, not read, or an id this version does not have): a title that never repeats the identifier, and the way back. -->
+		<nav aria-label={m.addon_page_breadcrumb()} class="mb-4 hidden md:block" data-breadcrumb>
+			<ol class="flex items-center gap-1.5 text-sm">
+				<li>
+					<a
+						href={resolve('/(app)/admin/components')}
+						class="inline-flex items-center gap-1 font-semibold text-primary-ink hover:underline"
+					>
+						<ChevronLeftIcon class="size-4" aria-hidden="true" />
+						{m.addons_title()}
+					</a>
+				</li>
+				<li aria-hidden="true">
+					<ChevronRightIcon class="size-4 text-muted-foreground" />
+				</li>
+				<li aria-current="page" class="text-muted-foreground">{unavailableTitle}</li>
+			</ol>
+		</nav>
+		<h2 id="addon-page-title" tabindex="-1" class="text-xl font-bold">{unavailableTitle}</h2>
 	{/if}
 
 	{#if editor.failure?.kind === 'cancelled'}
@@ -272,7 +296,7 @@
 	{:else if !addon || !status}
 		<!-- An address of a component this version does not have (an old link, a newer server's id). -->
 		<div class="mt-4 flex flex-col items-start gap-3" data-unknown>
-			<p role="alert">{m.addon_page_unknown()}</p>
+			<p role="alert">{m.addon_page_unknown({ id })}</p>
 			<a
 				href={resolve('/(app)/admin/components')}
 				class="font-semibold text-primary-ink underline"

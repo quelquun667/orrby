@@ -111,13 +111,38 @@ describe('the page of a component', () => {
 		await setup();
 		await open('printer');
 		const unknown = document.querySelector<HTMLElement>('[data-unknown]')!;
-		expect(unknown.querySelector('[role="alert"]')!.textContent).toBe(m.addon_page_unknown());
+		expect(unknown.querySelector('[role="alert"]')!.textContent).toBe(
+			m.addon_page_unknown({ id: 'printer' })
+		);
 		const back = unknown.querySelector<HTMLAnchorElement>('a')!;
 		expect(back.textContent?.trim()).toBe(m.addon_page_back());
 		expect(back.getAttribute('href')).toBe('/(app)/admin/components');
 		expect(document.querySelector('[data-sections-nav]')).toBeNull();
 		expect(section('retirer')).toBeNull();
 		expect(document.activeElement?.id).toBe('addon-page-title');
+	});
+
+	it('an id this version does not have: a generic title, the identifier in the sentence only, the way back above', async () => {
+		await setup();
+		await open('printer');
+		const title = document.getElementById('addon-page-title')!;
+		expect(title.textContent?.trim()).toBe(m.addon_page_unknown_title());
+		expect(title.textContent).not.toContain('printer');
+		expect(document.querySelector('[data-unknown]')!.textContent).toContain('printer');
+		const crumb = document.querySelector<HTMLElement>('[data-breadcrumb]')!;
+		expect(crumb.querySelector('a')!.getAttribute('href')).toBe('/(app)/admin/components');
+		expect(crumb.querySelector('[aria-current="page"]')!.textContent?.trim()).toBe(
+			m.addon_page_unknown_title()
+		);
+	});
+
+	it('while the list is read, the title is generic too, never the identifier', async () => {
+		await setup();
+		vi.spyOn(api, 'adminAddons').mockImplementation(() => new Promise(() => {}));
+		await open('printer');
+		const title = document.getElementById('addon-page-title')!;
+		expect(title.textContent?.trim()).toBe(m.addon_page_generic_title());
+		expect(document.querySelector('[data-unknown]')).toBeNull();
 	});
 
 	it('puts the focus on its title once the list is read, and remembers the page', async () => {
