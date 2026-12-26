@@ -7,18 +7,23 @@ import LeaveGuard from '#lib/forms/LeaveGuard.svelte';
 import { pending } from '#lib/forms/pending.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
 import { overwriteGetLocale } from '#lib/paraglide/runtime.js';
-import Page from './+page.svelte';
+import Page from '#lib/components/admin/AddonPage.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), beforeNavigate: vi.fn() }));
 vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
-vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/admin/components') } }));
+vi.mock('$app/state', () => ({
+	page: { url: new URL('http://localhost/admin/components/notes') }
+}));
 
 /*
- * Administration > Components with "Who can use it" (#78), mounted for real
- * over spies on the client. A component with no rule says "Everyone" and
- * "Save" sends nothing for it; the lists are sent BEFORE the adds, so a
- * component added with a list is never open to everyone; leaving with only
- * a list changed asks with three buttons.
+ * "Who can use it" (#78) on the page of a component (Administration >
+ * Components > <name>), mounted for real over spies on the client. A
+ * component with no rule says "Everyone" and "Save" sends nothing for it;
+ * the list is sent BEFORE the add, so a component added with a list is
+ * never open to everyone (the page of a component not added offers its list
+ * once "Add" is chosen); leaving with only a list changed asks with three
+ * buttons. 1.13.0: moved from the catalogue to the page, the same assertions
+ * for one component at a time.
  */
 let instance: object | null = null;
 let guard: object | null = null;
@@ -75,9 +80,16 @@ beforeEach(async () => {
 		id,
 		access: everyone
 	}));
-	instance = mount(Page, { target: document.body });
-	await settle();
+	await openPage('notes');
 });
+
+/** The page of one component, in place of the one open. */
+async function openPage(id: string) {
+	if (instance) void unmount(instance);
+	document.body.innerHTML = '';
+	instance = mount(Page, { target: document.body, props: { id } });
+	await settle();
+}
 
 afterEach(() => {
 	if (guard) void unmount(guard);
@@ -103,17 +115,19 @@ async function chooseList(id: string) {
 }
 
 async function add(id: string) {
-	card(id).querySelector<HTMLButtonElement>('button')!.click();
+	card(id).querySelector<HTMLButtonElement>('button[data-addon-action]')!.click();
 	await settle();
 }
 
-describe('Administration > Components, who can use each component', () => {
-	it('starts every component of the people at Everyone, and the server components have no block', () => {
+describe('the page of a component, who can use it', () => {
+	it('starts every component of the people at Everyone, and the server components have no block', async () => {
 		expect(block('notes')).not.toBeNull();
 		expect(radios('notes').map((r) => r.checked)).toEqual([true, false]);
 		expect(card('notes').textContent).toContain(m.users_filter_all());
+		await openPage('ldap');
 		expect(block('ldap')).toBeNull();
 		// Not added yet: no block before it is being added.
+		await openPage('reminders');
 		expect(card('reminders')).not.toBeNull();
 		expect(block('reminders')).toBeNull();
 	});
@@ -125,19 +139,16 @@ describe('Administration > Components, who can use each component', () => {
 		expect(applyAddons).not.toHaveBeenCalled();
 	});
 
-	it('shows the block on a card being added, and sends its list BEFORE the add', async () => {
+	it('shows the block on the page of a component being added, and sends its list BEFORE the add', async () => {
+		await openPage('reminders');
 		await add('reminders');
 		expect(block('reminders')).not.toBeNull();
 		await chooseList('reminders');
-		await chooseList('notes');
 
 		await pending.save();
 		await settle();
 
-		expect(saveAddonAccess.mock.calls.map((c: unknown[]) => c[0])).toEqual([
-			'notes',
-			'reminders'
-		]);
+		expect(saveAddonAccess.mock.calls.map((c: unknown[]) => c[0])).toEqual(['reminders']);
 		expect(saveAddonAccess).toHaveBeenCalledWith('reminders', {
 			everyone: false,
 			users: [],
@@ -148,7 +159,8 @@ describe('Administration > Components, who can use each component', () => {
 		expect(lastList).toBeLessThan(applyAddons.mock.invocationCallOrder[0]);
 	});
 
-	it('adds nothing when a list is refused: its card says why, and the choices stay', async () => {
+	it('adds nothing when a list is refused: its page says why, and the choices stay', async () => {
+		await openPage('reminders');
 		await add('reminders');
 		await chooseList('reminders');
 		saveAddonAccess.mockRejectedValueOnce(
@@ -196,7 +208,7 @@ describe('Administration > Components, who can use each component', () => {
 		expect(pending.count).toBe(0);
 	});
 
-	it('drops the draft of a card whose component is removed: only the removal is pending', async () => {
+	it('drops the draft of a page whose component is removed: only the removal is pending', async () => {
 		await chooseList('notes');
 		expect(pending.count).toBe(1);
 		const name = m.addon_notes_name();
@@ -217,6 +229,7 @@ describe('Administration > Components, who can use each component', () => {
 	});
 
 	it('cancelling an add drops its list draft: Save sends no list for a component never added (W-1)', async () => {
+		await openPage('reminders');
 		await add('reminders');
 		await chooseList('reminders');
 		expect(pending.count).toBe(2);
@@ -230,7 +243,8 @@ describe('Administration > Components, who can use each component', () => {
 		expect(applyAddons).not.toHaveBeenCalled();
 	});
 
-	it('cancelling an add and adding it again starts from "Everyone", as a card never touched', async () => {
+	it('cancelling an add and adding it again starts from "Everyone", as a page never touched', async () => {
+		await openPage('reminders');
 		await add('reminders');
 		await chooseList('reminders');
 		undo('reminders');
@@ -248,16 +262,15 @@ describe('Administration > Components, who can use each component', () => {
 		expect(session.refreshAddons).toHaveBeenCalledTimes(1);
 	});
 
-	it('reads the menu again when one list went through and a later one was refused (W-2)', async () => {
+	it('reads the menu again when the list went through and the add after it was refused (W-2)', async () => {
+		await openPage('reminders');
 		await add('reminders');
-		await chooseList('notes');
 		await chooseList('reminders');
-		saveAddonAccess
-			.mockImplementationOnce(async (id: string) => ({ id, access: everyone }))
-			.mockRejectedValueOnce(new ApiError(500, 'internal', 'Internal error.'));
+		// Busy: the page does not read the list again, so the menu is read once, for the list.
+		applyAddons.mockRejectedValueOnce(new ApiError(409, 'addon_busy', 'Busy.'));
 		await pending.save();
 		await settle();
-		expect(saveAddonAccess).toHaveBeenCalledTimes(2);
+		expect(saveAddonAccess).toHaveBeenCalledTimes(1);
 		expect(session.refreshAddons).toHaveBeenCalledTimes(1);
 	});
 
@@ -337,10 +350,7 @@ describe('Administration > Components, who can use each component', () => {
 		const adminAddons = api.adminAddons as unknown as ReturnType<typeof vi.spyOn>;
 		adminAddons.mockResolvedValueOnce(unreadable);
 		pending.discard();
-		void unmount(instance!);
-		document.body.innerHTML = '';
-		instance = mount(Page, { target: document.body });
-		await settle();
+		await openPage('notes');
 
 		expect(block('notes')?.hasAttribute('data-unreadable')).toBe(true);
 		expect(card('notes').textContent).toContain(m.addons_access_unreadable());

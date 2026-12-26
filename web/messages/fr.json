@@ -5627,6 +5627,12 @@
 			}
 		}
 	],
+	"addon_page_add_text": "Ajoutez-le, puis appuyez sur « Enregistrer ». Ses entrées de menu et ses écrans apparaissent dès l’enregistrement.",
+	"addon_page_remove_text": "Ses entrées de menu, ses écrans et ses routes disparaissent dès l’enregistrement. Vous choisirez ensuite ce que deviennent ses données : les garder, ou les effacer.",
+	"addon_page_remove_button": "Retirer {name}…",
+	"addon_page_erase_title": "Effacer les données",
+	"addon_page_erase_button": "Effacer les données…",
+	"addon_page_will_erase": "Ses données seront effacées à l’enregistrement.",
 	"addon_form_changed_before": "Modifié : {before} avant. Appliqué à l’enregistrement.",
 	"addon_form_changed": "Modifié",
 	"addon_form_changed_secret": "Modifié. Appliqué à l’enregistrement.",

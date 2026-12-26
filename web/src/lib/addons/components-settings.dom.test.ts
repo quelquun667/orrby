@@ -1,24 +1,27 @@
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError } from '#lib/api/index.ts';
 import { createMockApi } from '#lib/api/mock.ts';
 import type { Api, ApplyAddonsRequest, User } from '#lib/api/types.ts';
 import { session } from '#lib/auth/session.svelte.ts';
 import { pending } from '#lib/forms/pending.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
-import Host from './ComponentsHost.test-host.svelte';
+import Host from './ComponentPageHost.test-host.svelte';
 
 /*
- * The settings of a component on Administration > Components are pending
- * changes of the page, like an add or a remove: the card says "modified",
- * nothing is sent before the page's "Save", leaving asks, a refusal shows on
- * the field and the change stays pending, and a save sends the adds and the
- * removals before the settings. The form's own cases: history-settings-form.
+ * The settings of a component on its page (Administration > Components >
+ * <name>) are pending changes of the page, like a removal or its list: the
+ * page says "modified", nothing is sent before the page's "Save", leaving
+ * asks, a refusal shows on the field and the change stays pending, and a
+ * save sends the list and the removal before the settings. 1.13.0: moved
+ * from the catalogue to the page of the component, the same assertions. The
+ * form's own cases: history-settings-form.
  */
 let instance: object | null = null;
 let mock: Api;
 let calls: string[];
 let saveSettings: ReturnType<typeof vi.fn>;
+let saveAccess: ReturnType<typeof vi.fn>;
 
 function memoryStorage(): Pick<Storage, 'getItem' | 'setItem'> {
 	let saved: string | null = null;
@@ -37,6 +40,14 @@ async function setup() {
 	vi.spyOn(api, 'addonImpact').mockImplementation((id) => mock.addonImpact(id));
 	vi.spyOn(api, 'addonSettings').mockImplementation((id) => mock.addonSettings(id));
 	vi.spyOn(api, 'saveAddonSettings').mockImplementation(saveSettings as never);
+	saveAccess = vi.fn((id: string, request: Parameters<Api['saveAddonAccess']>[1]) => {
+		calls.push('access');
+		return mock.saveAddonAccess(id, request);
+	});
+	vi.spyOn(api, 'saveAddonAccess').mockImplementation(saveAccess as never);
+	vi.spyOn(api, 'previewAddonAccess').mockImplementation((id, request) =>
+		mock.previewAddonAccess(id, request)
+	);
 	vi.spyOn(api, 'applyAddons').mockImplementation((request: ApplyAddonsRequest) => {
 		calls.push('apply');
 		return mock.applyAddons(request);
@@ -52,8 +63,8 @@ async function settle() {
 	}
 }
 
-async function open() {
-	instance = mount(Host, { target: document.body });
+async function open(id = 'history') {
+	instance = mount(Host, { target: document.body, props: { id } });
 	await settle();
 }
 
@@ -86,6 +97,12 @@ function typeInto(input: HTMLInputElement, value: string) {
 	flushSync();
 }
 
+/** "Chosen groups and people" in the component's "Who can use it". */
+async function chooseList(id: string) {
+	card(id).querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click();
+	await settle();
+}
+
 /** Types the retention and lets the page hear it. */
 async function editRetention(value: string) {
 	typeInto(retention(), value);
@@ -101,14 +118,20 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
+// The page loads the form by import() once the list is read; a cold import in the test runner
+// can take longer than a wait, so it is loaded first (as leave-guard.dom.test.ts does).
+beforeAll(async () => {
+	await import('#lib/components/admin/HistorySettingsForm.svelte');
+});
+
 beforeEach(() => {
 	session.addons = [];
 	// Signed in: "Save and leave" goes on only for a session still open.
 	session.user = { id: 1, username: 'alex' } as User;
 });
 
-describe('a setting changed on a card', () => {
-	it('marks the card modified and shows the save bar, and sends nothing yet', async () => {
+describe('a setting changed on the page of a component', () => {
+	it('marks the page modified and shows the save bar, and sends nothing yet', async () => {
 		await setup();
 		await open();
 		expect(card('history').dataset.status).toBe('running');
@@ -135,7 +158,7 @@ describe('a setting changed on a card', () => {
 		expect(saveBar()).toBeNull();
 	});
 
-	it('is sent by the page Save, as the whole object, then the card is clean', async () => {
+	it('is sent by the page Save, as the whole object, then the page is clean', async () => {
 		await setup();
 		await open();
 		await editRetention('45');
@@ -152,17 +175,16 @@ describe('a setting changed on a card', () => {
 		expect((await mock.addonSettings('history')).settings.retentionDays).toBe(45);
 	});
 
-	it('counts with the adds and the removals of the page, in one Save', async () => {
+	it('counts the settings with the access list of the same component, in one Save', async () => {
 		await setup();
 		await open();
 		await editRetention('45');
-		await click(named('notes', m.addons_action_remove_named({ name: m.addon_notes_name() })));
-		await click(dialog()!.querySelector<HTMLButtonElement>('button[type="submit"]'));
+		await chooseList('history');
 		expect(pending.count).toBe(2);
 		await saveBarSave();
 		expect(pending.count).toBe(0);
-		// The structure first, the settings after: the order of the writes.
-		expect(calls).toEqual(['apply', 'settings']);
+		// The list first, the settings after: the order of the writes.
+		expect(calls).toEqual(['access', 'settings']);
 	});
 });
 
@@ -255,7 +277,7 @@ describe('what the server refuses', () => {
 		expect(failure()).toBeNull();
 	});
 
-	it('409 (not added any more) says so on the card, and the change stays pending', async () => {
+	it('409 (not added any more) says so on the page, and the change stays pending', async () => {
 		await setup();
 		await open();
 		await editRetention('45');
@@ -292,13 +314,12 @@ describe('what the server refuses', () => {
 		expect(pending.count).toBe(1);
 	});
 
-	it('a failed apply sends no setting: both stay pending', async () => {
+	it('a refused list sends no setting: both stay pending', async () => {
 		await setup();
 		await open();
 		await editRetention('45');
-		await click(named('notes', m.addons_action_remove_named({ name: m.addon_notes_name() })));
-		await click(dialog()!.querySelector<HTMLButtonElement>('button[type="submit"]'));
-		vi.spyOn(api, 'applyAddons').mockRejectedValue(new ApiError(409, 'addon_busy', 'busy'));
+		await chooseList('history');
+		saveAccess.mockRejectedValue(new ApiError(409, 'addon_busy', 'busy'));
 		await saveBarSave();
 		expect(saveSettings).not.toHaveBeenCalled();
 		expect(pending.count).toBe(2);
@@ -306,7 +327,7 @@ describe('what the server refuses', () => {
 });
 
 describe('settings and the adds and removals of the same save', () => {
-	it('a component to add has no form: its settings cannot be changed before it is added', async () => {
+	it('the page of a component to add has no form: its settings cannot be changed before it is added', async () => {
 		await setup();
 		await mock.applyAddons({
 			changes: [
