@@ -141,13 +141,15 @@
 			: textOf(key, key);
 </script>
 
+<!-- 1.13.0: a card of its own on the page of the component, with its anchor (`#synchronisation`). -->
 <section
-	class="flex flex-col gap-3 border-t border-border pt-4"
+	id="synchronisation"
+	class="flex scroll-mt-4 flex-col gap-3 rounded-lg border border-border bg-card p-4 md:p-6"
 	aria-labelledby="directory-sync-title"
 	data-sync
 >
 	<div class="flex flex-wrap items-center justify-between gap-3">
-		<h5 id="directory-sync-title" class="font-semibold">{m.addon_ldap_sync_title()}</h5>
+		<h3 id="directory-sync-title" class="text-lg font-semibold">{m.addon_ldap_sync_title()}</h3>
 		<Button
 			type="button"
 			variant="secondary"

@@ -5563,5 +5563,6 @@
 				"countPlural=other": "{count} unsaved changes: {detail}"
 			}
 		}
-	]
+	],
+	"addon_form_test_hint": "Tries the settings as typed, without saving anything."
 }

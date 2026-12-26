@@ -126,14 +126,22 @@ describe('the settings form of the version history', () => {
 		typeInto(retention(), '90');
 		expect(last()).toEqual({
 			body: { retentionDays: 90, unquotedMaxBytes: null },
-			errors: {}
+			errors: {},
+			changed: [{ label: m.addon_history_settings_retention_label(), before: '30' }]
 		});
 		defaultSwitch().click();
 		await settle();
 		typeInto(cap()!, '120');
 		expect(last()).toEqual({
 			body: { retentionDays: 90, unquotedMaxBytes: 120_000_000_000 },
-			errors: {}
+			errors: {},
+			changed: [
+				{ label: m.addon_history_settings_retention_label(), before: '30' },
+				{
+					label: m.addon_history_settings_cap_title(),
+					before: m.addon_history_settings_cap_default()
+				}
+			]
 		});
 	});
 
@@ -143,7 +151,8 @@ describe('the settings form of the version history', () => {
 		await settle();
 		expect(last()).toEqual({
 			body: { retentionDays: 30, unquotedMaxBytes: null },
-			errors: {}
+			errors: {},
+			changed: [{ label: m.addon_history_settings_cap_title(), before: '5' }]
 		});
 		defaultSwitch().click();
 		await settle();
@@ -156,7 +165,8 @@ describe('the settings form of the version history', () => {
 		typeInto(retention(), '0');
 		expect(last()).toEqual({
 			body: null,
-			errors: { retentionDays: 'addon_history_settings_retention_range' }
+			errors: { retentionDays: 'addon_history_settings_retention_range' },
+			changed: [{ label: m.addon_history_settings_retention_label(), before: '30' }]
 		});
 		// Nothing is shown before the page asks for it (its Save); typing keeps it quiet.
 		expect(document.body.textContent).not.toContain(m.addon_history_settings_retention_range());

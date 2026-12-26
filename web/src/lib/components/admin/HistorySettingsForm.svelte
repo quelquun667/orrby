@@ -10,6 +10,7 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
 	import Switch from '#lib/components/ui/switch/switch.svelte';
+	import ChangedNote from '#lib/components/admin/ChangedNote.svelte';
 	import {
 		bodyOf,
 		changed,
@@ -19,9 +20,12 @@
 		type SettingsDraft,
 		type SettingsErrors
 	} from '#lib/history/settings.ts';
+	import { CHANGED_BORDER, plainField, type ChangedField } from '#lib/forms/changed-fields.ts';
 	import * as m from '#lib/paraglide/messages.js';
 
 	/*
+	 * 1.13.0: one card, "Settings", with its anchor (`#reglages`).
+	 *
 	 * The settings of the version history, shown under its card on
 	 * Administration > Components while it is added: how long old versions
 	 * are kept, and the cap of the spaces without a quota. It loads them
@@ -85,6 +89,29 @@
 		untrack(() => void load());
 	});
 
+	/** The fields that differ from what is stored, with what they held before. */
+	const changes = $derived.by((): Record<string, ChangedField> => {
+		if (saved === null) return {};
+		const was = draftOf(saved);
+		const found: Record<string, ChangedField> = {};
+		if (draft.retentionDays.trim() !== was.retentionDays)
+			found.retentionDays = plainField(
+				m.addon_history_settings_retention_label(),
+				was.retentionDays
+			);
+		if (
+			draft.capDefault !== was.capDefault ||
+			(!draft.capDefault && draft.capGb.trim().replace(',', '.') !== was.capGb)
+		)
+			found.unquotedMaxBytes = plainField(
+				m.addon_history_settings_cap_title(),
+				was.capDefault ? m.addon_history_settings_cap_default() : was.capGb
+			);
+		return found;
+	});
+	const changedFields = $derived(Object.values(changes));
+	const marked = (key: string) => (changes[key] ? CHANGED_BORDER : undefined);
+
 	/** What the page keeps while the draft differs from what is stored. */
 	$effect(() => {
 		if (saved === null) return;
@@ -93,7 +120,8 @@
 					const found = validate(draft);
 					return {
 						body: Object.keys(found).length > 0 ? null : { ...bodyOf(draft) },
-						errors: { ...found }
+						errors: { ...found },
+						changed: changedFields.map((f) => ({ ...f }))
 					};
 				})()
 			: null;
@@ -118,11 +146,14 @@
 </script>
 
 <section
-	class="flex flex-col gap-4 rounded-md border border-border p-3"
+	id="reglages"
+	class="flex scroll-mt-4 flex-col gap-4 rounded-lg border border-border bg-card p-4 md:p-6"
 	aria-labelledby="history-settings-title"
 	data-settings="history"
 >
-	<h4 id="history-settings-title" class="font-semibold">{m.addon_history_settings_title()}</h4>
+	<h3 id="history-settings-title" class="text-lg font-semibold">
+		{m.addon_page_section_settings()}
+	</h3>
 
 	{#if status === 'loading'}
 		<Skeleton class="h-24 w-full" aria-busy="true" />
@@ -144,8 +175,10 @@
 					inputmode="numeric"
 					autocomplete="off"
 					class="max-w-48"
+					inputClass={marked('retentionDays')}
 					oninput={() => edit('retentionDays')}
 				/>
+				<ChangedNote field={changes.retentionDays} name="retentionDays" />
 
 				<div class="flex flex-col gap-2">
 					<p id="history-cap-title" class="text-base font-semibold">
@@ -173,6 +206,7 @@
 							inputmode="decimal"
 							autocomplete="off"
 							class="max-w-48"
+							inputClass={marked('unquotedMaxBytes')}
 							oninput={() => edit('unquotedMaxBytes')}
 						/>
 					{:else if errors.unquotedMaxBytes}
@@ -180,6 +214,7 @@
 							{problem(errors.unquotedMaxBytes)}
 						</p>
 					{/if}
+					<ChangedNote field={changes.unquotedMaxBytes} name="unquotedMaxBytes" />
 				</div>
 			</fieldset>
 			{#if note}

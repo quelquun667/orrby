@@ -5641,5 +5641,6 @@
 				"countPlural=other": "{count} modifications non enregistrées : {detail}"
 			}
 		}
-	]
+	],
+	"addon_form_test_hint": "Essaie les réglages saisis, sans rien enregistrer."
 }
