@@ -4,7 +4,7 @@ Lightweight self-hosted cloud: what most people use in Nextcloud, for a fraction
 
 https://github.com/user-attachments/assets/65468474-8a11-4220-a125-022d77e51f47
 
-**v1.12.1**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); 1.12.1 fixes the version history after a reset of the vault, the test objects an S3 check left in a versioned bucket, `orrby backup check` in a log file, and the **Change storage** card with encrypted files. [What changed](CHANGELOG.md) · [Upgrade from 1.12.0](docs/upgrade.md#from-1120-to-1121)
+**v1.13.0**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); 1.13.0 redoes **Administration** > **Components** as a catalogue with a page for each component, and builds the images on Alpine 3.25 (ffmpeg 9.1 in the Tools image). [What changed](CHANGELOG.md) · [Upgrade from 1.12.1](docs/upgrade.md#from-1121-to-1130)
 
 ## What it does
 
