@@ -411,13 +411,14 @@
 			<section
 				id="acces"
 				aria-labelledby="acces-title"
-				class="access-card mt-5 rounded-lg border border-border bg-card p-5"
+				class="mt-5 rounded-lg border border-border bg-card p-5"
 			>
 				<h3 id="acces-title" tabindex="-1" class="text-lg font-bold">
 					{m.addon_page_section_access()}
 				</h3>
 				<div class="mt-3">
 					<AddonAccessBlock
+						bare
 						{addon}
 						draft={editor.access[addon.id] ?? null}
 						kept={editor.kept[addon.id] ?? null}
@@ -459,19 +460,3 @@
 	oncloseautofocus={focusBack}
 />
 <SaveBar />
-
-<style>
-	/* The section's title names the list: the block's own frame and legend would say it twice. */
-	.access-card :global(fieldset[data-access]) {
-		border: 0;
-		padding: 0;
-	}
-	.access-card :global(fieldset[data-access] > legend) {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
-	}
-</style>

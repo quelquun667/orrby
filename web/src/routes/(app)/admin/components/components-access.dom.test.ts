@@ -132,6 +132,35 @@ describe('the page of a component, who can use it', () => {
 		expect(block('reminders')).toBeNull();
 	});
 
+	it('shows the "Modified" badge of the list in view, with no second frame or title', async () => {
+		const field = block('notes')!;
+		const title = field.querySelector<HTMLElement>('[data-access-title]')!;
+		// The section's title names the list: the block's own frame and title are gone from view.
+		expect(field.classList.contains('border')).toBe(false);
+		expect(title.classList.contains('sr-only')).toBe(true);
+		expect(field.querySelector('[data-access-changed]')).toBeNull();
+		await chooseList('notes');
+		const badge = block('notes')!.querySelector<HTMLElement>('[data-access-changed]')!;
+		expect(badge.textContent?.trim()).toBe(m.admin_badge_changed());
+		expect(badge.closest('.sr-only')).toBeNull();
+		// Mounted elsewhere, the block keeps its frame and its title in view.
+		const { default: AccessHost } =
+			await import('#lib/components/admin/AddonAccessHost.test-host.svelte');
+		const target = document.createElement('div');
+		document.body.append(target);
+		const other = mount(AccessHost, {
+			target,
+			props: { addon: addon('reminders', { state: 'added' }) }
+		});
+		flushSync();
+		const plain = target.querySelector<HTMLElement>('[data-access]')!;
+		expect(plain.classList.contains('border')).toBe(true);
+		expect(plain.querySelector('[data-access-title]')!.classList.contains('sr-only')).toBe(
+			false
+		);
+		void unmount(other);
+	});
+
 	it('sends no PUT when Save changes nothing', async () => {
 		await pending.save();
 		await settle();

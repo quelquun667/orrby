@@ -38,7 +38,8 @@
 		kept = null,
 		onreload,
 		refusal = null,
-		disabled = false
+		disabled = false,
+		bare = false
 	}: {
 		addon: AdminAddon;
 		/** What the page holds for this card: null when it equals what is stored. */
@@ -53,6 +54,12 @@
 		refusal?: string | null;
 		/** A save is running. */
 		disabled?: boolean;
+		/**
+		 * Inside a section whose title already names the list (the page of a
+		 * component): no frame, and the legend's title for screen readers only.
+		 * The "Modified" badge stays in view.
+		 */
+		bare?: boolean;
 	} = $props();
 
 	// A rule that could not be read is shown as such; the editing parts below need one.
@@ -147,11 +154,11 @@
 
 {#if addon.access === null}
 	<fieldset
-		class="grid gap-2 rounded-md border border-border p-3"
+		class={['grid gap-2', !bare && 'rounded-md border border-border p-3']}
 		data-access={addon.id}
 		data-unreadable
 	>
-		<legend class="px-1 font-semibold">{m.addons_access_title()}</legend>
+		<legend class={bare ? 'sr-only' : 'px-1 font-semibold'}>{m.addons_access_title()}</legend>
 		<p role="alert" class="flex items-start gap-2 text-sm">
 			<CircleAlertIcon class="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
 			<span>{m.addons_access_unreadable()}</span>
@@ -166,15 +173,20 @@
 	</fieldset>
 {:else}
 	<fieldset
-		class="grid gap-3 rounded-md border border-border p-3"
+		class={['grid gap-3', !bare && 'rounded-md border border-border p-3']}
 		data-access={addon.id}
 		aria-describedby="access-help-{addon.id}"
 		{disabled}
 	>
-		<legend class="px-1 font-semibold">
-			{m.addons_access_title()}
+		<legend class={bare ? 'p-0' : 'px-1 font-semibold'}>
+			<span class={bare ? 'sr-only' : undefined} data-access-title>
+				{m.addons_access_title()}
+			</span>
 			{#if draft}
-				<span class="rounded ms-1 bg-warning-soft px-1.5 text-xs font-normal">
+				<span
+					class={['rounded bg-warning-soft px-1.5 text-xs font-normal', !bare && 'ms-1']}
+					data-access-changed
+				>
 					{m.admin_badge_changed()}
 				</span>
 			{/if}
