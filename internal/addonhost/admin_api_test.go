@@ -525,3 +525,63 @@ func TestAdminAddonWaitingForTools(t *testing.T) {
 		t.Fatalf("states: %s", rec.Body)
 	}
 }
+
+// requiredBy (1.13.0): an added component names the added components that
+// need it, by the rule of the removal's impact: Requires, or RequiresAny
+// while no other of its list runs. Never null; [] for one not added.
+func TestAdminAddonsRequiredBy(t *testing.T) {
+	e := newAdminEnv(t, &fake{id: "calendar"}, &fake{id: "reminders"},
+		anyFake{fake: &fake{id: "caldav"}, any: []string{"calendar", "reminders"}},
+		&fake{id: "sso"}, &fake{id: "entra", requires: []string{"sso"}})
+	read := func(rec *httptest.ResponseRecorder) map[string][]string {
+		t.Helper()
+		e.want(rec, http.StatusOK)
+		if strings.Contains(rec.Body.String(), `"requiredBy":null`) {
+			t.Fatalf("a null requiredBy: %s", rec.Body)
+		}
+		var body struct {
+			Addons []struct {
+				ID         string   `json:"id"`
+				RequiredBy []string `json:"requiredBy"`
+			} `json:"addons"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode %s: %v", rec.Body, err)
+		}
+		out := map[string][]string{}
+		for _, a := range body.Addons {
+			if a.RequiredBy == nil {
+				t.Fatalf("%s: no requiredBy in %s", a.ID, rec.Body)
+			}
+			out[a.ID] = a.RequiredBy
+		}
+		return out
+	}
+	list := func() map[string][]string {
+		return read(e.do(http.MethodGet, "/api/v1/admin/addons", "", e.admin))
+	}
+	check := func(step string, got map[string][]string, want map[string][]string) {
+		t.Helper()
+		for _, id := range []string{"calendar", "reminders", "caldav", "sso", "entra"} {
+			if !slices.Equal(got[id], want[id]) {
+				t.Errorf("%s: %s requiredBy %q, want %q", step, id, got[id], want[id])
+			}
+		}
+	}
+	none := []string{}
+	check("never added", list(), map[string][]string{"calendar": none, "reminders": none, "caldav": none, "sso": none, "entra": none})
+
+	// Calendar alone: CalDAV needs it. SSO with Entra ID: Entra ID needs it. The apply answers the same.
+	applied := read(e.apply(e.admin, `{"changes":[{"id":"calendar","action":"add"},{"id":"caldav","action":"add"},{"id":"sso","action":"add"},{"id":"entra","action":"add"}]}`))
+	want := map[string][]string{"calendar": {"caldav"}, "reminders": none, "caldav": none, "sso": {"entra"}, "entra": none}
+	check("calendar alone (apply)", applied, want)
+	check("calendar alone", list(), want)
+
+	// Calendar and Reminders: CalDAV keeps the other one, so neither is needed.
+	e.want(e.apply(e.admin, `{"changes":[{"id":"reminders","action":"add"}]}`), http.StatusOK)
+	check("calendar and reminders", list(), map[string][]string{"calendar": none, "reminders": none, "caldav": none, "sso": {"entra"}, "entra": none})
+
+	// Reminders removed with its data kept: it is not added, and Calendar is needed again.
+	e.want(e.apply(e.admin, `{"changes":[{"id":"reminders","action":"remove","data":"keep"}]}`), http.StatusOK)
+	check("reminders removed", list(), want)
+}

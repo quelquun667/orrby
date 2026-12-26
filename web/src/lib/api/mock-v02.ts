@@ -394,6 +394,32 @@ export function meAddons(v02: V02State): AddedAddon[] {
 	}));
 }
 
+/** What a component needs to run, as its Go manifest says (Requires, RequiresAny). */
+const NEEDS: Partial<Record<AddonId, { requires?: AddonId[]; requiresAny?: AddonId[] }>> = {
+	caldav: { requiresAny: ['calendar', 'reminders'] },
+	entra: { requires: ['sso'] }
+};
+
+/**
+ * `requiredBy`, as the server decides it: for an added component, the
+ * added ones whose Requires holds it, or whose RequiresAny holds it while no
+ * other of that list is added.
+ */
+function requiredByIn(v02: V02State, catalog: readonly { id: AddonId }[], id: AddonId): AddonId[] {
+	const added = (other: AddonId) =>
+		v02.addons.some((row) => row.id === other && row.state !== 'removed');
+	if (!added(id)) return [];
+	return catalog
+		.filter(({ id: other }) => {
+			if (other === id || !added(other)) return false;
+			const needs = NEEDS[other];
+			if (needs?.requires?.includes(id)) return true;
+			const any = needs?.requiresAny ?? [];
+			return any.includes(id) && !any.some((o) => o !== id && added(o));
+		})
+		.map((a) => a.id);
+}
+
 /** GET /admin/addons. */
 export function adminAddons(
 	v02: V02State,
@@ -417,7 +443,8 @@ export function adminAddons(
 				needsTools: addon.needsTools,
 				addedAt: row?.addedAt ?? null,
 				audience: SERVER_ADDONS.includes(addon.id) ? 'server' : 'people',
-				access: addonAccessOf(v02, addon.id, dir)
+				access: addonAccessOf(v02, addon.id, dir),
+				requiredBy: requiredByIn(v02, catalog, addon.id)
 			};
 		}),
 		toolsAvailable: v02.toolsAvailable,

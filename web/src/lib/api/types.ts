@@ -2828,6 +2828,14 @@ export interface AdminAddon {
 	audience: AddonAudience;
 	/** 1.7.0: who can use it; null when `audience` is `server`. */
 	access: AddonAccess | null;
+	/**
+	 * 1.13.0: for an added component, the ids of the added components that
+	 * need it (removing it puts them in error), by the rule of the removal's
+	 * impact; `[]` when none and for a component not added. The server always
+	 * sends it (never null); optional here so that a list written before 1.13.0
+	 * still reads: read it through `requiredByOf`.
+	 */
+	requiredBy?: AddonId[];
 }
 
 /**

@@ -70,6 +70,7 @@ export const FIELDS_READ = [
 	'addons[].lastError',
 	'addons[].nameKey',
 	'addons[].needsTools',
+	'addons[].requiredBy',
 	'addons[].state',
 	'addons[].version',
 	'toolsAvailable',
@@ -102,6 +103,11 @@ export const STATES_HANDLED: readonly (AddonState | null)[] = [
  */
 export function idleMemory(cost: Pick<AdminAddon['idleCost'], 'memoryBytes'>): number | null {
 	return cost.memoryBytes > 0 ? cost.memoryBytes : null;
+}
+
+/** The ids of the added components that need this one (`requiredBy`), [] when none. */
+export function requiredByOf(addon: Pick<AdminAddon, 'requiredBy'>): AddonId[] {
+	return addon.requiredBy ?? [];
 }
 
 /** Added: running, in error, or waiting for Tools. Anything else is listed under "Available". */

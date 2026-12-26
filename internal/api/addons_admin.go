@@ -119,6 +119,9 @@ type AddonInfo struct {
 	// ForServer: its manifest marks it ForServer, so it has no "Who can
 	// use it" (#78).
 	ForServer bool
+	// RequiredBy lists, for an added addon, the added addons that need it
+	// (the rule of the removal's impact); nil otherwise.
+	RequiredBy []string
 }
 
 // AddonChangeFailed is the error of an ApplyChanges that stopped on a
@@ -217,6 +220,10 @@ type adminAddonJSON struct {
 	// Access is who can use it (fillAddonAccess), null for a component
 	// that serves the server.
 	Access *addonAccessJSON `json:"access"`
+	// RequiredBy lists the ids of the added components that need this one,
+	// for an added one: removing it puts them in error. Never null: [] when
+	// none, and for a component not added.
+	RequiredBy []string `json:"requiredBy"`
 }
 
 // addonIdleCostJSON is AddonIdleCost.
@@ -263,6 +270,10 @@ func adminAddonOf(a AddonInfo, toolsAvailable bool) adminAddonJSON {
 		IdleCost:   addonIdleCostJSON{MemoryBytes: a.MemoryBytes, Tasks: a.Tasks},
 		NeedsTools: a.NeedsTools,
 		Audience:   audiencePeople,
+		RequiredBy: []string{},
+	}
+	if a.Stored == "added" && len(a.RequiredBy) > 0 {
+		out.RequiredBy = slices.Clone(a.RequiredBy)
 	}
 	if a.ForServer {
 		out.Audience = audienceServer
