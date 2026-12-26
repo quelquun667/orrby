@@ -7,11 +7,11 @@
 #   tools/sources.sh <packages.txt> <output folder>
 #
 # packages.txt is /usr/share/orrby-tools/packages.txt of the image (the output
-# of `apk list --installed`). It is meant to run in alpine:3.24 (busybox
+# of `apk list --installed`). It is meant to run in alpine:3.25 (busybox
 # wget, ash, sha512sum), as the release workflow does:
 #
 #   docker run --rm -v "$PWD/tools:/tools:ro" -v "$list:/in/packages.txt:ro" \
-#     -v "$out:/out" alpine:3.24 sh /tools/sources.sh /in/packages.txt /out
+#     -v "$out:/out" alpine:3.25 sh /tools/sources.sh /in/packages.txt /out
 #
 # It stops with an error if the aports recipe is not at the installed version
 # (the repository moved on since the image was built): publishing the sources
@@ -21,14 +21,14 @@ set -eu
 
 list="${1:?usage: sources.sh <packages.txt> <output folder>}"
 out="${2:?usage: sources.sh <packages.txt> <output folder>}"
-branch="${ALPINE_BRANCH:-3.24-stable}"
+branch="${ALPINE_BRANCH:-3.25-stable}"
 aports="https://gitlab.alpinelinux.org/alpine/aports/-/raw/$branch"
 # Alpine's own mirror of aports on GitHub, when its GitLab refuses the
 # request: on 2026-12-03 it refused every request from GitHub's hosted runners
 # (the release workflow), while it answered elsewhere. Both serve the same
 # files; the version and checksum checks below hold for either.
 aports_mirror="https://raw.githubusercontent.com/alpinelinux/aports/$branch"
-# Alpine's copy of every upstream archive, by release: "v3.24", not "3.24".
+# Alpine's copy of every upstream archive, by release: "v3.25", not "3.25".
 distfiles="https://distfiles.alpinelinux.org/distfiles/v${branch%-stable}"
 
 mkdir -p "$out"

@@ -6,7 +6,7 @@ This image runs ffmpeg for Orrby (video posters and probes). It holds:
 - orrby-tools, Orrby's own small server (AGPL-3.0-only, licenses/AGPL-3.0.txt),
   built from the Orrby repository at the tag of this image;
 - ffmpeg, ffprobe and the Alpine Linux packages they depend on, installed
-  unchanged from the Alpine 3.24 repositories. The list, with the exact version
+  unchanged from the Alpine 3.25 repositories. The list, with the exact version
   and the license of each package, is packages.txt next to this file.
 
 The ffmpeg package of Alpine is built with --enable-gpl and --enable-version3

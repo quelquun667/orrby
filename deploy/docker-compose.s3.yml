@@ -39,11 +39,11 @@ services:
     image: orrby-minio:RELEASE.2025-10-15T17-29-55Z
     build:
       dockerfile_inline: |
-        FROM golang:1.27-alpine3.24 AS build
+        FROM golang:1.27-alpine3.25 AS build
         ENV CGO_ENABLED=0 GOFLAGS=-mod=mod
         RUN go install -trimpath -ldflags="-s -w" github.com/minio/minio@RELEASE.2025-10-15T17-29-55Z \
          && go install -trimpath -ldflags="-s -w" github.com/minio/mc@RELEASE.2025-08-13T08-35-41Z
-        FROM alpine:3.24
+        FROM alpine:3.25
         RUN apk add --no-cache ca-certificates \
          && adduser -S -D -H -u 1001 minio && mkdir /data && chown minio /data
         COPY --from=build /go/bin/minio /go/bin/mc /usr/local/bin/
