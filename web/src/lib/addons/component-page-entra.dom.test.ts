@@ -1,5 +1,6 @@
 import { mount, unmount } from 'svelte';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { page } from '$app/state';
 import { api } from '#lib/api/index.ts';
 import { createMockApi } from '#lib/api/mock.ts';
 import type { Api, User } from '#lib/api/types.ts';
@@ -123,6 +124,67 @@ describe('the page of Entra ID with its form', () => {
 		expect(document.querySelector('[data-changed="secret"]')?.textContent?.trim()).toBe(
 			m.addon_form_changed_secret()
 		);
+	});
+
+	describe('arriving by an address with an anchor', () => {
+		const original = Element.prototype.scrollIntoView;
+		let scrolled: Element[] = [];
+		beforeEach(() => {
+			scrolled = [];
+			Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
+				scrolled.push(this);
+			});
+		});
+		afterEach(() => {
+			Element.prototype.scrollIntoView = original;
+			page.url = new URL('http://localhost/');
+		});
+
+		it('scrolls to the section once its form is loaded, and focuses its title', async () => {
+			page.url = new URL('http://localhost/admin/components/entra#synchronisation');
+			await openEntra();
+			const title = titleOf('synchronisation');
+			expect(document.activeElement).toBe(title);
+			expect(scrolled).toContain(title);
+		});
+
+		it('an anchor this page has no section for: the focus goes to the page title', async () => {
+			page.url = new URL('http://localhost/admin/components/entra#nowhere');
+			await openEntra();
+			expect(document.activeElement?.id).toBe('addon-page-title');
+			expect(scrolled).toHaveLength(0);
+		});
+
+		it('without an anchor: the page title, nothing scrolled', async () => {
+			await openEntra();
+			expect(document.activeElement?.id).toBe('addon-page-title');
+			expect(scrolled).toHaveLength(0);
+		});
+	});
+
+	it('says the same in its number and its names: one setting, then two', async () => {
+		await openEntra();
+		const status = () =>
+			document
+				.querySelector<HTMLElement>('[data-slot="save-bar"] [role="status"]')!
+				.textContent!.trim();
+		typeInto('entra-intervalMinutes', '45');
+		await settle(2);
+		expect(status()).toBe(
+			m.addon_form_savebar_detail({ count: 1, detail: m.addon_entra_interval_label() })
+		);
+		buttonNamed(m.addon_directory_secret_replace())!.click();
+		await settle(2);
+		typeInto('entra-secret', 'not-a-real-secret-4f1c');
+		await settle(2);
+		// Two settings named, so two: never "1 modification" over two names.
+		expect(status()).toBe(
+			m.addon_form_savebar_detail({
+				count: 2,
+				detail: `${m.addon_entra_secret_label()}, ${m.addon_entra_interval_label()}`
+			})
+		);
+		expect(pending.count).toBe(2);
 	});
 
 	it('leaves out a field with no label', () => {

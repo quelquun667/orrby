@@ -5512,8 +5512,11 @@
 	"addons_catalog_secret_badge": "Secret to renew",
 	"addons_catalog_secret_soon": "The client secret expires on {date}.",
 	"addons_catalog_secret_expired": "The client secret expired on {date}.",
-	"addon_page_unknown": "This component does not exist in this version of Orrby.",
+	"addon_page_unknown": "The component “{id}” does not exist in this version of Orrby.",
+	"addon_page_unknown_title": "Component not found",
+	"addon_page_generic_title": "Component",
 	"addon_page_back": "Back to components",
+	"addon_page_back_named": "Back to components: {name}",
 	"addon_page_breadcrumb": "Breadcrumb",
 	"addon_page_no_settings": "This component has no settings.",
 	"addon_page_people": [

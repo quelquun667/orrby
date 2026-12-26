@@ -1,4 +1,5 @@
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
+import { SvelteMap } from 'svelte/reactivity';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { componentPageId, tabCurrent } from '#lib/admin/tabs.ts';
 import { api } from '#lib/api/index.ts';
@@ -10,12 +11,19 @@ import AdminLayout from './+layout.svelte';
 import ComponentPage from './components/[id]/+page.svelte';
 import appLayout from '../+layout.svelte?raw';
 
-const nav = vi.hoisted(() => ({
-	page: {
-		url: new URL('http://localhost/admin/components'),
-		params: {} as Record<string, string>
-	}
-}));
+const nav = vi.hoisted(() => {
+	// The page state, reactive like SvelteKit's: `at()` after mounting moves the layout to another page.
+	const state = { path: '/admin/components', read: (): string => '' };
+	return {
+		state,
+		page: {
+			get url() {
+				return new URL(`http://localhost${state.read()}`);
+			},
+			params: {} as Record<string, string>
+		}
+	};
+});
 vi.mock('$app/state', () => ({ page: nav.page }));
 vi.mock('$app/paths', () => ({ resolve: (path: string) => path.replace('/(app)', '') }));
 
@@ -28,8 +36,11 @@ vi.mock('$app/paths', () => ({ resolve: (path: string) => path.replace('/(app)',
 const mounted: object[] = [];
 let scrolled: Element[] = [];
 
+const here = new SvelteMap<string, string>([['path', '/admin/components']]);
+nav.state.read = () => here.get('path') ?? '';
+
 function at(path: string, params: Record<string, string> = {}) {
-	nav.page.url = new URL(`http://localhost${path}`);
+	here.set('path', path);
 	nav.page.params = params;
 }
 
@@ -84,6 +95,19 @@ describe('the current tab', () => {
 		expect(current()).toEqual([m.admin_tab_users()]);
 	});
 
+	it('is scrolled into view again at each change of page, not only once mounted', async () => {
+		at('/admin/components', { id: '' });
+		openLayout();
+		expect(scrolled).toEqual([tab(m.admin_tab_components())]);
+		at('/admin/users');
+		flushSync();
+		await Promise.resolve();
+		flushSync();
+		expect(current()).toEqual([m.admin_tab_users()]);
+		expect(scrolled.at(-1)).toBe(tab(m.admin_tab_users()));
+		expect(scrolled).toHaveLength(2);
+	});
+
 	it('is scrolled into view once mounted (the tabs scroll on a phone)', () => {
 		at('/admin/components/notes', { id: 'notes' });
 		openLayout();
@@ -133,9 +157,25 @@ describe('the page of a component on a phone', () => {
 		const link = bar.querySelector('a')!;
 		expect(link.getAttribute('href')).toBe('/admin/components');
 		expect(link.textContent?.trim()).toBe(m.addon_entra_name());
-		expect(link.getAttribute('aria-label')).toBe(m.addon_page_back());
+		// The accessible name holds the visible text (WCAG 2.5.3) and says where the link leads.
+		expect(link.getAttribute('aria-label')).toBe(
+			m.addon_page_back_named({ name: m.addon_entra_name() })
+		);
+		expect(link.getAttribute('aria-label')).toContain(link.textContent!.trim());
 		expect(document.querySelector('h2[tabindex="-1"]')?.textContent?.trim()).toBe(
 			m.addon_entra_name()
+		);
+	});
+
+	it('an id this version does not have: the bar says "Components", not the identifier', () => {
+		at('/admin/components/printer', { id: 'printer' });
+		mounted.push(mount(ComponentPage, { target: document.body }));
+		flushSync();
+		const link = document.querySelector<HTMLAnchorElement>('[data-phone-back] a')!;
+		expect(link.textContent?.trim()).toBe(m.addons_title());
+		expect(link.textContent).not.toContain('printer');
+		expect(link.getAttribute('aria-label')).toBe(
+			m.addon_page_back_named({ name: m.addons_title() })
 		);
 	});
 

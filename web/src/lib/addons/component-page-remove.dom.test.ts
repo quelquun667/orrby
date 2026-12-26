@@ -510,6 +510,31 @@ describe('Remove and erase on the page of a component', () => {
 			expect(eraseButton('videopreviews')).toBeNull();
 		});
 
+		it('a save running locks "Erase the data": a choice made then would vanish unsent', async () => {
+			await removedNotes();
+			// "Add" is chosen, so the erase is still offered: the add is what is sent.
+			await click(cardButton('notes'));
+			expect(card('notes')!.dataset.status).toBe('will_add');
+			expect(eraseButton('notes')!.disabled).toBe(false);
+			let release: () => void = () => {};
+			apply.mockImplementationOnce(
+				(request: ApplyAddonsRequest) =>
+					new Promise((resolve) => {
+						release = () => resolve(mock.applyAddons(request));
+					})
+			);
+			await save();
+			expect(apply).toHaveBeenCalledTimes(1);
+			expect(eraseButton('notes')!.disabled).toBe(true);
+			// A click anyway (an old focus, a script): no dialog, nothing chosen.
+			await click(eraseButton('notes'));
+			expect(dialog()).toBeNull();
+			release();
+			await settle();
+			expect(card('notes')!.dataset.status).toBe('running');
+			expect(pending.count).toBe(0);
+		});
+
 		it('the same dialog, erase only: the counts, the id typed, nothing sent before Save', async () => {
 			await removedNotes();
 			await openErase();

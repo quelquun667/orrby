@@ -30,8 +30,8 @@ function memoryStorage(): Pick<Storage, 'getItem' | 'setItem'> {
 	return { getItem: () => saved, setItem: (_key, value) => (saved = value) };
 }
 
-async function setup() {
-	mock = createMockApi({ latencyMs: 0, preset: 'ready', storage: memoryStorage() });
+async function setup(extra: { demoEntra?: 'ready' } = {}) {
+	mock = createMockApi({ latencyMs: 0, preset: 'ready', storage: memoryStorage(), ...extra });
 	calls = [];
 	saveSettings = vi.fn((id: string, body: Record<string, unknown>) => {
 		calls.push('settings');
@@ -205,6 +205,130 @@ describe('saving from the page of a component', () => {
 			m.addon_history_settings_retention_range()
 		);
 		expect(pending.count).toBe(1);
+	});
+
+	it('a 409 addon_one_directory of the add is read as its own kind, on the page, and the add stays pending', async () => {
+		await setup();
+		await open('videopreviews');
+		await click(root().querySelector<HTMLButtonElement>('button[data-addon-action]'));
+		apply.mockRejectedValueOnce(new ApiError(409, 'addon_one_directory', 'no'));
+		await pending.save();
+		await settle();
+		const banner = document.querySelector('[data-failure="one_directory"]');
+		expect(banner?.textContent).toContain(m.addon_one_directory());
+		expect(pending.count).toBe(1);
+	});
+});
+
+describe('the save bar of the page of a component', () => {
+	const status = () =>
+		document
+			.querySelector<HTMLElement>('[data-slot="save-bar"] [role="status"]')!
+			.textContent!.trim();
+
+	it('counts the settings it names, and the list as one more name', async () => {
+		await setup();
+		await open('history');
+		await editRetention('45');
+		expect(pending.count).toBe(1);
+		await chooseList();
+		expect(pending.count).toBe(2);
+		expect(pending.detail).toContain(m.addon_page_section_access());
+		// As many names as the number says.
+		expect(pending.detail.split(', ')).toHaveLength(2);
+		expect(status()).toContain(pending.detail);
+	});
+
+	it('without a name to give (an add and its list), says the number only', async () => {
+		await setup();
+		await open('videopreviews');
+		await click(root().querySelector<HTMLButtonElement>('button[data-addon-action]'));
+		await chooseList();
+		expect(pending.count).toBe(2);
+		expect(document.querySelector('[data-save-bar-detail]')).toBeNull();
+		expect(status()).toContain(m.pending_count({ count: 2 }));
+	});
+});
+
+describe('a save running locks the page of a component', () => {
+	/** A call of the mock that stays open until the test lets it go. */
+	function hold<T>(spy: ReturnType<typeof vi.fn>, answer: () => Promise<T>): () => void {
+		let release: () => void = () => {};
+		spy.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					release = () => resolve(answer());
+				})
+		);
+		return () => release();
+	}
+
+	it('"Add" and "Undo" cannot be pressed: an Undo would hide an add already sent', async () => {
+		await setup();
+		await open('videopreviews');
+		const button = () => root().querySelector<HTMLButtonElement>('button[data-addon-action]')!;
+		await click(button());
+		expect(button().disabled).toBe(false);
+		const release = hold(apply, () =>
+			mock.applyAddons({ changes: [{ id: 'videopreviews', action: 'add' }] })
+		);
+		const saving = pending.save();
+		await settle();
+		expect(button().disabled).toBe(true);
+		release();
+		await saving;
+		await settle();
+	});
+
+	it('the settings form cannot be edited', async () => {
+		await setup();
+		await open('history');
+		await editRetention('45');
+		const field = () => document.querySelector<HTMLInputElement>('#history-retention')!;
+		expect(field().matches(':disabled')).toBe(false);
+		const release = hold(saveSettings, () =>
+			mock.saveAddonSettings('history', { retentionDays: 45 })
+		);
+		const saving = pending.save();
+		await settle();
+		expect(field().matches(':disabled')).toBe(true);
+		release();
+		await saving;
+		await settle();
+		expect(field().matches(':disabled')).toBe(false);
+	});
+
+	it('the list of who can use it cannot be changed', async () => {
+		await setup();
+		await open('notes');
+		await chooseList();
+		const radios = () => [
+			...document.querySelectorAll<HTMLInputElement>('#acces input[type="radio"]')
+		];
+		expect(radios().every((r) => !r.matches(':disabled'))).toBe(true);
+		const release = hold(saveAccess, () =>
+			mock.saveAddonAccess('notes', { everyone: false, users: [], groups: [] } as never)
+		);
+		const saving = pending.save();
+		await settle();
+		expect(radios().length).toBeGreaterThan(0);
+		expect(radios().every((r) => r.matches(':disabled'))).toBe(true);
+		release();
+		await saving;
+		await settle();
+	});
+});
+
+describe('"Add" greyed by the other directory, on the page of a component', () => {
+	it('AD/LDAP with Entra ID added: the button is disabled and says why', async () => {
+		await setup({ demoEntra: 'ready' });
+		await open('ldap');
+		const button = root().querySelector<HTMLButtonElement>('button[data-addon-action]')!;
+		expect(button.disabled).toBe(true);
+		expect(button.getAttribute('aria-describedby')).toBe('addon-page-blocked');
+		expect(document.getElementById('addon-page-blocked')?.textContent).toContain(
+			m.addons_catalog_not_with_entra()
+		);
 	});
 });
 
