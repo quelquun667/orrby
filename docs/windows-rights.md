@@ -108,7 +108,7 @@ The file names the people and groups of the share and how your folders are organ
 ## Read the preview
 
 1. In **Administration** > **Components**, click **Add** on **Import Windows rights**, then **Save**.
-2. Under its card: **File of the script**, choose the file; **Space**, choose the space; click **Preview**.
+2. On its page (**Settings** on its card): **File of the script**, choose the file; **Space**, choose the space; click **Preview**.
 
 ![The preview: six folders to set by hand, then each folder with what it gets](images/windows-rights-preview.png)
 
