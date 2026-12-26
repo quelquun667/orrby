@@ -9,7 +9,7 @@ import {
 	spyClient,
 	type as typeInto
 } from '#lib/directory/entra-testkit.ts';
-import { detailOf } from '#lib/forms/changed-fields.ts';
+import { barOf, detailOf } from '#lib/forms/changed-fields.ts';
 import * as m from '#lib/paraglide/messages.js';
 import { overwriteGetLocale } from '#lib/paraglide/runtime.js';
 import { pending, type PendingSource } from './pending.svelte.ts';
@@ -97,6 +97,31 @@ describe('what the detail holds', () => {
 			])
 		).toBe('Cloud, Secret client, Intervalle');
 		expect(detailOf([])).toBe('');
+	});
+
+	it('counts the names it shows, and shows none while an add or a removal waits', () => {
+		const change: SettingsChange = {
+			body: {},
+			errors: {},
+			changed: [
+				{ label: 'Cloud', before: 'Mondial' },
+				{ label: 'Intervalle', before: '60' }
+			]
+		};
+		expect(barOf(5, change, { choices: 0, list: null })).toEqual({
+			count: 2,
+			detail: 'Cloud, Intervalle'
+		});
+		expect(barOf(5, change, { choices: 0, list: 'Qui peut l’utiliser' })).toEqual({
+			count: 3,
+			detail: 'Cloud, Intervalle, Qui peut l’utiliser'
+		});
+		// An add or a removal has no name of its own: the bar falls back to the editor's count.
+		expect(barOf(3, change, { choices: 1, list: null })).toEqual({ count: 3, detail: '' });
+		expect(barOf(4, null, { choices: 0, list: 'Qui peut l’utiliser' })).toEqual({
+			count: 4,
+			detail: ''
+		});
 	});
 
 	it('never carries the value of a secret, nor what a field held, from a real form to the bar', async () => {
