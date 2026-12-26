@@ -5594,6 +5594,7 @@
 	"addon_page_unknown_title": "Composant introuvable",
 	"addon_page_generic_title": "Composant",
 	"addon_page_back": "Retour aux composants",
+	"addon_page_back_named": "Retour aux composants : {name}",
 	"addon_page_breadcrumb": "Fil d’Ariane",
 	"addon_page_no_settings": "Ce composant n’a pas de réglages.",
 	"addon_page_people": [

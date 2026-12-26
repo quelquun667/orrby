@@ -133,9 +133,25 @@ describe('the page of a component on a phone', () => {
 		const link = bar.querySelector('a')!;
 		expect(link.getAttribute('href')).toBe('/admin/components');
 		expect(link.textContent?.trim()).toBe(m.addon_entra_name());
-		expect(link.getAttribute('aria-label')).toBe(m.addon_page_back());
+		// The accessible name holds the visible text (WCAG 2.5.3) and says where the link leads.
+		expect(link.getAttribute('aria-label')).toBe(
+			m.addon_page_back_named({ name: m.addon_entra_name() })
+		);
+		expect(link.getAttribute('aria-label')).toContain(link.textContent!.trim());
 		expect(document.querySelector('h2[tabindex="-1"]')?.textContent?.trim()).toBe(
 			m.addon_entra_name()
+		);
+	});
+
+	it('an id this version does not have: the bar says "Components", not the identifier', () => {
+		at('/admin/components/printer', { id: 'printer' });
+		mounted.push(mount(ComponentPage, { target: document.body }));
+		flushSync();
+		const link = document.querySelector<HTMLAnchorElement>('[data-phone-back] a')!;
+		expect(link.textContent?.trim()).toBe(m.addons_title());
+		expect(link.textContent).not.toContain('printer');
+		expect(link.getAttribute('aria-label')).toBe(
+			m.addon_page_back_named({ name: m.addons_title() })
 		);
 	});
 

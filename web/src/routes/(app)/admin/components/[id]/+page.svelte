@@ -15,17 +15,19 @@
 	 * not history.back(): an address opened directly goes back too).
 	 */
 	const id = $derived(page.params.id ?? '');
+	// What the bar shows, and what its link is named after (WCAG 2.5.3: the name holds the visible text); an id this version does not have is shown as "Components", never as the raw identifier.
+	const label = $derived(textOf(`addon_${id}_name`, m.addons_title()));
 </script>
 
 {#key id}
 	<nav class="-mt-1 mb-3 md:hidden" data-phone-back>
 		<a
 			href={resolve('/(app)/admin/components')}
-			aria-label={m.addon_page_back()}
+			aria-label={m.addon_page_back_named({ name: label })}
 			class="inline-flex h-11 items-center gap-1 rounded-md pr-3 text-lg font-bold hover:bg-accent"
 		>
 			<ChevronLeftIcon class="size-5" aria-hidden="true" />
-			{textOf(`addon_${id}_name`, id)}
+			{label}
 		</a>
 	</nav>
 	<AddonPage {id} />

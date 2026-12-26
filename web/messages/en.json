@@ -5516,6 +5516,7 @@
 	"addon_page_unknown_title": "Component not found",
 	"addon_page_generic_title": "Component",
 	"addon_page_back": "Back to components",
+	"addon_page_back_named": "Back to components: {name}",
 	"addon_page_breadcrumb": "Breadcrumb",
 	"addon_page_no_settings": "This component has no settings.",
 	"addon_page_people": [
