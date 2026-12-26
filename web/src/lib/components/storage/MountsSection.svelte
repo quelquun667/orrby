@@ -210,12 +210,12 @@
 	{:else}
 		<ul class="flex flex-col gap-3" aria-label={m.admin_mounts_list()}>
 			{#each mounts as stored (stored.id)}
-				{@const mount = effectiveMount(stored, pending)}
-				{@const removed = stored.id in pending.removes}
-				{@const changed = stored.id in pending.edits}
-				{@const rescan = pending.rescans[stored.id]}
-				{@const watchTodo = WATCH_TODO[stored.scan.watch]}
-				{@const skipped = skippedText(stored.scan.skipped)}
+				{const mount = $derived(effectiveMount(stored, pending))}
+				{const removed = $derived(stored.id in pending.removes)}
+				{const changed = $derived(stored.id in pending.edits)}
+				{const rescan = $derived(pending.rescans[stored.id])}
+				{const watchTodo = $derived(WATCH_TODO[stored.scan.watch])}
+				{const skipped = $derived(skippedText(stored.scan.skipped))}
 				<li
 					class={cn(
 						'rounded-lg border p-4',

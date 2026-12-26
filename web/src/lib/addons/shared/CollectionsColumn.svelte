@@ -163,7 +163,7 @@
 </script>
 
 {#snippet row(item: ColumnItem)}
-	{@const own = item.owner === null}
+	{const own = $derived(item.owner === null)}
 	<li class="flex items-center gap-1" data-collection={item.id}>
 		<input
 			id="collection-{kind}-{item.id}"

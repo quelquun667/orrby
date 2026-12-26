@@ -95,7 +95,7 @@
 			<TemplateSwitch {draft} wide />
 			<ul class="m-0 flex list-none flex-col p-0">
 				{#each draft.layout.blocks as block (block.id)}
-					{@const name = BLOCK_TEXT[block.id].name()}
+					{const name = $derived(BLOCK_TEXT[block.id].name())}
 					<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 					<li
 						class="flex items-center gap-1 border-b py-2 last:border-b-0"

@@ -112,7 +112,7 @@
 	</div>
 	<div role="group" aria-label={m.addons_catalog_categories_label()} class="flex flex-wrap gap-2">
 		{#each ['all', ...CATEGORIES] as const as value (value)}
-			{@const count = counts[value]}
+			{const count = $derived(counts[value])}
 			<button
 				type="button"
 				aria-pressed={category === value}

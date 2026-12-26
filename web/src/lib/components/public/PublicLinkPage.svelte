@@ -338,7 +338,7 @@
 							class="flex flex-wrap items-center gap-0.5 text-sm text-muted-foreground"
 						>
 							{#each listing.path as crumb, index (crumb.id)}
-								{@const last = index === listing.path.length - 1}
+								{const last = $derived(index === listing.path.length - 1)}
 								<li class="flex items-center gap-0.5">
 									{#if last}
 										<span

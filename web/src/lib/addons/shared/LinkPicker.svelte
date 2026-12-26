@@ -122,7 +122,7 @@
 				<nav aria-label={m.notes_link_picker_path()} class="min-w-0">
 					<ol class="flex flex-wrap items-center gap-0.5 text-sm text-muted-foreground">
 						{#each [{ id: null as string | null, name: rootName }, ...picker.path] as crumb, index (index)}
-							{@const last = index === picker.path.length}
+							{const last = $derived(index === picker.path.length)}
 							<li class="flex items-center gap-0.5">
 								{#if last}
 									<span

@@ -131,8 +131,8 @@
 	</div>
 	<ul class="flex flex-col divide-y">
 		{#each users as u (u.id)}
-			{@const d = draftOf(u)}
-			{@const invalid = drafts.has(u.id) && settingsOf(d) === null}
+			{const d = $derived(draftOf(u))}
+			{const invalid = $derived(drafts.has(u.id) && settingsOf(d) === null)}
 			<li class="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:gap-3">
 				<div class="min-w-0 sm:w-44">
 					<p class="truncate text-sm font-medium">{u.username}</p>

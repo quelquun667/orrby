@@ -277,8 +277,8 @@
 					></span>
 				{/if}
 				{#each slots as slot (slot.device.id)}
-					{@const device = slot.device}
-					{@const status = statusOf(device, slot.mine)}
+					{const device = $derived(slot.device)}
+					{const status = $derived(statusOf(device, slot.mine))}
 					<div class="slot" style:left="{slot.x}px" style:top="{slot.y}px">
 						<div
 							class="ctr"

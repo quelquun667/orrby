@@ -219,7 +219,7 @@
 			{#if entries > 0}
 				<ul class="flex flex-wrap gap-2" aria-label={m.addons_access_choice_chosen()}>
 					{#each current.groups as group (group.id)}
-						{@const name = m.access_group({ name: group.name })}
+						{const name = $derived(m.access_group({ name: group.name }))}
 						<li
 							class="flex items-center gap-1 rounded-full border border-border bg-secondary py-0.5 ps-3 pe-1 text-sm"
 							data-entry="group"

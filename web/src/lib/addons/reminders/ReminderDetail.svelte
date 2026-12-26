@@ -294,7 +294,7 @@
 				{:else}
 					<ul class="grid gap-1" data-slot="reminder-links">
 						{#each links as l (l.linkId)}
-							{@const Icon = l.isDir ? FolderIcon : FileIcon}
+							{const Icon = $derived(l.isDir ? FolderIcon : FileIcon)}
 							<li
 								class="flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm"
 							>

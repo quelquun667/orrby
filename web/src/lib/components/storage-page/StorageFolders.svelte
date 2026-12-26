@@ -79,7 +79,7 @@
 	<nav aria-label={m.stp_crumb_label()} class="min-w-0 flex-1">
 		<ol class="m-0 flex list-none flex-wrap items-center gap-0.5 p-0 text-sm">
 			{#each trail as crumb, index (crumb.id ?? 'root')}
-				{@const last = index === trail.length - 1}
+				{const last = $derived(index === trail.length - 1)}
 				<li class="flex min-w-0 items-center gap-0.5">
 					{#if index > 0}
 						<ChevronRightIcon class="size-4 text-muted-foreground" aria-hidden="true" />
@@ -154,7 +154,7 @@
 	{:else}
 		<ul aria-label={m.stp_folders_title()} class="m-0 flex list-none flex-col gap-0.5 p-0">
 			{#each rows as item (item.id)}
-				{@const entry = fromNode(item)}
+				{const entry = $derived(fromNode(item))}
 				<li
 					class="group flex min-h-12 items-center gap-1 rounded-md hover:bg-accent"
 					data-item-id={item.id}

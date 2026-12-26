@@ -564,7 +564,7 @@
 				class="grid h-8 grid-cols-[minmax(0,1fr)_100px_120px] items-center gap-x-4 px-2.5 text-sm font-medium text-muted-foreground"
 			>
 				{#each COLUMNS as column (column.key)}
-					{@const on = files.sort.key === column.key}
+					{const on = $derived(files.sort.key === column.key)}
 					<div
 						role="columnheader"
 						aria-sort={on

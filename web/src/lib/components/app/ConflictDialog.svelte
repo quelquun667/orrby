@@ -66,7 +66,7 @@
 		onCloseAutoFocus={restoreFocus}
 	>
 		{#if question}
-			{@const { conflict, remaining, kind } = question}
+			{const { conflict, remaining, kind } = $derived(question)}
 			<Dialog.Header>
 				<Dialog.Title class="break-all">
 					{m.conflict_title({ name: conflict.incoming.name })}

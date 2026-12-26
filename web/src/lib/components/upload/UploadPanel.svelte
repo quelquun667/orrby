@@ -405,7 +405,7 @@
 {/snippet}
 
 {#snippet iconButton(text: string, onclick: () => void, icon: typeof XIcon)}
-	{@const Icon = icon}
+	{const Icon = $derived(icon)}
 	<Button
 		variant="ghost"
 		size="icon"
@@ -419,9 +419,10 @@
 {/snippet}
 
 {#snippet row(task: UploadTask)}
-	{@const failed = task.status === 'failed'}
-	{@const open =
-		task.status === 'queued' || task.status === 'running' || task.status === 'paused'}
+	{const failed = $derived(task.status === 'failed')}
+	{const open = $derived(
+		task.status === 'queued' || task.status === 'running' || task.status === 'paused'
+	)}
 	<li class="flex items-start gap-3 px-4 py-3" data-status={task.status}>
 		<span
 			aria-hidden="true"
@@ -459,7 +460,7 @@
 		<div class="-me-1 flex shrink-0 items-center">
 			{#if task.status === 'running' || task.status === 'queued' || task.status === 'paused'}
 				<!-- One button for both: it keeps the focus when Pause becomes Resume. -->
-				{@const paused = task.status === 'paused'}
+				{const paused = $derived(task.status === 'paused')}
 				{@render iconButton(
 					label(paused ? upload_resume() : upload_pause(), task),
 					() => (paused ? uploads.resume(task.id) : uploads.pause(task.id)),
@@ -493,10 +494,10 @@
 {/snippet}
 
 {#snippet taskRow(task: Task)}
-	{@const actions = taskActions(task)}
-	{@const retryable = actions.retry && task.kind !== 'account.import'}
-	{@const failed = task.state === 'failed'}
-	{@const moving = task.state === 'queued' || task.state === 'running'}
+	{const actions = $derived(taskActions(task))}
+	{const retryable = $derived(actions.retry && task.kind !== 'account.import')}
+	{const failed = $derived(task.state === 'failed')}
+	{const moving = $derived(task.state === 'queued' || task.state === 'running')}
 	<li class="flex items-start gap-3 px-4 py-3" data-status={task.state} data-task={task.id}>
 		<span
 			aria-hidden="true"

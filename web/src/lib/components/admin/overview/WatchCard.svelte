@@ -59,7 +59,7 @@
 	{:else}
 		<ul class="mt-3 flex flex-col gap-3">
 			{#each overview.watch as e (e.kind + e.id)}
-				{@const alert = e.state === 'alert'}
+				{const alert = $derived(e.state === 'alert')}
 				<li
 					class={cn(
 						'flex gap-3 rounded-lg p-3',
@@ -95,8 +95,8 @@
 				</li>
 			{/each}
 			{#each findings as finding (finding.id)}
-				{@const words = checkupText(finding)}
-				{@const problem = finding.status === 'problem'}
+				{const words = $derived(checkupText(finding))}
+				{const problem = $derived(finding.status === 'problem')}
 				<li
 					class={cn(
 						'flex gap-3 rounded-lg p-3',

@@ -279,8 +279,8 @@
 				aria-describedby={mountsError ? 'mounts-error' : undefined}
 			>
 				{#each mountList.items as mount (mount.path)}
-					{@const choice = form.mounts.find((item) => item.path === mount.path)}
-					{@const blocked = mount.problem !== undefined}
+					{const choice = $derived(form.mounts.find((item) => item.path === mount.path))}
+					{const blocked = $derived(mount.problem !== undefined)}
 					<li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2">
 						<label
 							class={[

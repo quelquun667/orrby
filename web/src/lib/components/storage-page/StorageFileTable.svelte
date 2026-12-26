@@ -62,8 +62,8 @@
 	</thead>
 	<tbody>
 		{#each shown as file (file.id)}
-			{@const entry = fromNode(file)}
-			{@const space = { id: file.spaceId, kind: file.spaceKind }}
+			{const entry = $derived(fromNode(file))}
+			{const space = $derived({ id: file.spaceId, kind: file.spaceKind })}
 			<tr class="group h-14 hover:bg-accent md:h-12" data-file-id={file.id}>
 				<th scope="row" class="min-w-0 rounded-s-md px-2.5 text-start font-normal">
 					<span class="flex min-w-0 items-center gap-3">

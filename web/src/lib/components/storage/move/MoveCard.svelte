@@ -134,7 +134,7 @@
 			<fieldset class="flex flex-col gap-2">
 				<legend class="mb-1 font-semibold">{m.move_target_label()}</legend>
 				{#each targets as target (target.id)}
-					{@const locked = localLocked && target.id === 'local'}
+					{const locked = $derived(localLocked && target.id === 'local')}
 					<label class="flex items-center gap-2" class:text-muted-foreground={locked}>
 						<input
 							type="radio"

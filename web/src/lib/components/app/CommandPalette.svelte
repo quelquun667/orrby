@@ -332,7 +332,7 @@
 							{group.label}
 						</div>
 						{#each group.rows as row (row.key)}
-							{@const index = indexOf.get(row.key) ?? 0}
+							{const index = $derived(indexOf.get(row.key) ?? 0)}
 							<!-- The focus stays in the field: a pointer press must not take it. -->
 							<div
 								id={optionId(index)}
@@ -349,7 +349,7 @@
 								{#if row.fileKind}
 									<FileIcon kind={row.fileKind} class="size-9" />
 								{:else if row.icon}
-									{@const Icon = row.icon}
+									{const Icon = $derived(row.icon)}
 									<span
 										aria-hidden="true"
 										class={cn(

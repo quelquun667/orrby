@@ -325,7 +325,7 @@
 				</div>
 				<ul class="flex flex-col divide-y">
 					{#each events as event (event.id)}
-						{@const when = eventWhen(event.at, locale)}
+						{const when = $derived(eventWhen(event.at, locale))}
 						<li
 							class="flex flex-col gap-1 px-4 py-3 text-sm md:grid md:grid-cols-[9.5rem_8rem_minmax(0,1fr)_9rem_8.5rem] md:items-baseline md:gap-3 md:py-2"
 						>

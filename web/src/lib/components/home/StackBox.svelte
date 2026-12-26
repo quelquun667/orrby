@@ -251,8 +251,8 @@
 					<div class="f f-top" style:transform="translateZ({BASE}px)"></div>
 				</div>
 				{#each stack.layers as layer, i (layer.id)}
-					{@const h = layer.height}
-					{@const c = colorOf(layer.id)}
+					{const h = $derived(layer.height)}
+					{const c = $derived(colorOf(layer.id))}
 					<div
 						class={cn(
 							'slab',
@@ -300,7 +300,7 @@
 					</div>
 				{/each}
 				{#if stack.glassHeight !== null}
-					{@const g = stack.glassHeight}
+					{const g = $derived(stack.glassHeight)}
 					<div
 						class={cn('slab glass', active === FREE && 'on')}
 						style:transform="translateZ({BASE}px)"

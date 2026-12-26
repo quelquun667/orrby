@@ -215,7 +215,7 @@
 	{:else}
 		<ul class="flex flex-col gap-3" aria-label={m.directory_title()}>
 			{#each open as c (c.id)}
-				{@const decision = decisions[c.id]}
+				{const decision = $derived(decisions[c.id])}
 				<li
 					class="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
 					data-conflict={c.id}
@@ -312,7 +312,7 @@
 <Dialog.Root bind:open={dialogOpen}>
 	<Dialog.Content onOpenAutoFocus={focusFirstControl}>
 		{#if asking}
-			{@const c = asking.conflict}
+			{const c = $derived(asking.conflict)}
 			<form class="grid gap-4" onsubmit={confirm}>
 				<Dialog.Header>
 					<Dialog.Title>

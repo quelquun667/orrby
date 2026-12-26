@@ -69,8 +69,8 @@
 	{/if}
 	<ul class="m-0 flex list-none flex-col gap-3 p-0">
 		{#each store.groups as group (groupKey(group))}
-			{@const picked = store.pickedIn(group)}
-			{@const first = group.copies[0]}
+			{const picked = $derived(store.pickedIn(group))}
+			{const first = $derived(group.copies[0])}
 			<li class="rounded-lg border bg-card" data-group={groupKey(group)}>
 				<div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-2.5">
 					<CopyIcon class="size-4 text-muted-foreground" aria-hidden="true" />
@@ -88,8 +88,10 @@
 				</div>
 				<ul class="m-0 flex list-none flex-col p-0">
 					{#each group.copies as copy (copy.id)}
-						{@const entry = fromNode(copy)}
-						{@const allowed = mayTrash(copy) && canPick(group, picked, copy.id)}
+						{const entry = $derived(fromNode(copy))}
+						{const allowed = $derived(
+							mayTrash(copy) && canPick(group, picked, copy.id)
+						)}
 						<li
 							class="flex items-center gap-3 px-3 py-2 not-last:border-b"
 							data-copy={copy.id}

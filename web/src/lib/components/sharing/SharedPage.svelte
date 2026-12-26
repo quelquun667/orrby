@@ -169,7 +169,7 @@
 </svelte:head>
 
 {#snippet iconButton(icon: Component, label: string, onclick: () => void, disabled = false)}
-	{@const Icon = icon}
+	{const Icon = $derived(icon)}
 	<Tooltip.Root>
 		<Tooltip.Trigger>
 			{#snippet child({ props })}
@@ -201,8 +201,8 @@
 {/snippet}
 
 {#snippet row(link: ShareLink)}
-	{@const Icon = link.item?.isDir ? FolderIcon : FileIcon}
-	{@const hint = stateHint(link.state)}
+	{const Icon = $derived(link.item?.isDir ? FolderIcon : FileIcon)}
+	{const hint = $derived(stateHint(link.state))}
 	<li
 		class={cn(
 			'flex flex-col gap-3 rounded-lg border border-border bg-card p-4 sm:flex-row sm:items-center',

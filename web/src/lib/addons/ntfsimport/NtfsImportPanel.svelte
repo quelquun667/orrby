@@ -279,7 +279,9 @@
 			{#each preview.folders as folder (folder.path)}
 				<!-- A locked folder (a Deny the import cannot write) has no entry
 				     and no inheritance, whatever the folder did under Windows. -->
-				{@const locked = folder.found && preview.manual.some((f) => f.path === folder.path)}
+				{const locked = $derived(
+					folder.found && preview.manual.some((f) => f.path === folder.path)
+				)}
 				<li class="rounded-md border p-3 text-sm" data-path={folder.path}>
 					<p class="font-medium break-all">
 						{folder.path === '' ? '/' : folder.path}
