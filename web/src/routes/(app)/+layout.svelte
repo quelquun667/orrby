@@ -3,7 +3,7 @@
 	import { toast } from 'svelte-sonner';
 	import { afterNavigate, goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { componentPageId } from '#lib/admin/tabs.ts';
+	import { componentPageId } from '#lib/admin/component-path.ts';
 	import { page } from '$app/state';
 	import AddressBanner from '#lib/components/app/AddressBanner.svelte';
 	import AddMenu from '#lib/components/app/AddMenu.svelte';
