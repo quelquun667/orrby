@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # 1. Frontend: build the SvelteKit app into static files.
-FROM --platform=$BUILDPLATFORM node:24-alpine3.24 AS web
+FROM --platform=$BUILDPLATFORM node:24-alpine3.25 AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json web/.npmrc ./
 RUN npm ci
@@ -9,7 +9,7 @@ COPY web/ ./
 RUN npm run build
 
 # 2. Backend: a static binary that embeds the frontend.
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine3.24 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine3.25 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -38,9 +38,9 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 #   alpine-release
 # lib/apk/db is kept: it lists these packages with their licenses, so a
 # scanner (trivy, syft) still reads the image's packages.
-FROM --platform=$BUILDPLATFORM alpine:3.24 AS rootfs
+FROM --platform=$BUILDPLATFORM alpine:3.25 AS rootfs
 ARG TARGETARCH
-ARG ALPINE_MIRROR=https://dl-cdn.alpinelinux.org/alpine/v3.24
+ARG ALPINE_MIRROR=https://dl-cdn.alpinelinux.org/alpine/v3.25
 RUN set -eu; \
     case "$TARGETARCH" in amd64) arch=x86_64;; arm64) arch=aarch64;; *) echo "unsupported architecture $TARGETARCH" >&2; exit 1;; esac; \
     apk add --root /layer --initdb --no-scripts --no-cache --arch "$arch" \
