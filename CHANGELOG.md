@@ -10,11 +10,16 @@ published.
 
 ## [Unreleased]
 
+## [1.13.2] - 2026-12-27
+
+One change: the home page and most other pages load less JavaScript. No migration: the schema stays at 44.
+
 ### Changed
 
-- The first screen loads about 15 KiB less JavaScript (gzip): the upload queue and the file actions (move, conflicts, the viewer) are fetched by the first gesture that needs them. When their code cannot be fetched, the gesture says so and does nothing.
+- The home page loads about 15 KiB less JavaScript (gzip) before it is drawn, and most other pages 8 to 14 KiB less: the upload queue and the file actions (move, conflicts, the viewer) are fetched just after the page is drawn, or by the first gesture that needs them. When their code cannot be fetched, the gesture says so and does nothing. The file pages (My files, Recent, Favorites, the spaces) still load them with the page, about 3 KiB more than in 1.13.1 ([#166](https://github.com/quelquun667/orrby/issues/166)).
+- The CalDAV page now describes a known defect of series written in UTC by a device or a file ([#135](https://github.com/quelquun667/orrby/issues/135)), to be fixed in 1.14.0.
 
-## [1.13.1] - 2026-12-26
+## [1.13.1] - 2026-12-27
 
 Two small fixes: leaving a page while it saves, and the Tools service on the Components page. No migration: the schema stays at 44.
 
@@ -1134,7 +1139,8 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.13.1...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.13.2...HEAD
+[1.13.2]: https://github.com/quelquun667/orrby/compare/v1.13.1...v1.13.2
 [1.13.1]: https://github.com/quelquun667/orrby/compare/v1.13.0...v1.13.1
 [1.13.0]: https://github.com/quelquun667/orrby/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/quelquun667/orrby/compare/v1.12.0...v1.12.1
