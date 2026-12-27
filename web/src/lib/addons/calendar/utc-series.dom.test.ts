@@ -1,0 +1,266 @@
+import { flushSync, mount, unmount } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Api } from '#lib/api/types.ts';
+import * as m from '#lib/paraglide/messages.js';
+import { contract } from '#lib/test/utc-contract.ts';
+import EventDialogHost from './EventDialogHost.test-host.svelte';
+import type { CalendarFiles } from './files-port.ts';
+import { calendarStubs } from './mock.ts';
+import type { CalendarApi, CalendarEvent } from './types';
+
+vi.mock('svelte-sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+/*
+ * A repeating series a device wrote on UTC's clock (#135): the box shows the
+ * browser's clock (Paris here), sends the UTC values back exactly when no
+ * time field changed, and the browser's zone when one did.
+ */
+
+const files: CalendarFiles = { api: {} as Api, open: async () => {} };
+const now = () => new Date('2026-11-20T10:00:00Z');
+
+beforeEach(() => {
+	const real = Intl.DateTimeFormat.prototype.resolvedOptions;
+	vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+		this: Intl.DateTimeFormat
+	) {
+		return { ...real.call(this), timeZone: 'Europe/Paris' };
+	});
+});
+
+let mounted: object[] = [];
+afterEach(() => {
+	for (const c of mounted) void unmount(c);
+	mounted = [];
+	document.body.innerHTML = '';
+	vi.restoreAllMocks();
+});
+
+async function settle() {
+	for (let i = 0; i < 6; i++) {
+		await Promise.resolve();
+		flushSync();
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	}
+}
+
+const base: CalendarEvent = {
+	id: '7',
+	occurrence: null,
+	title: 'Arrosage',
+	place: '',
+	description: '',
+	colour: 'teal',
+	calendarId: 'c1',
+	level: 'owner',
+	allDay: false,
+	start: { date: '2027-01-04', time: '23:30' },
+	end: { date: '2027-01-05', time: '00:30' },
+	tz: 'UTC',
+	startAt: '2027-01-04T23:30:00.000Z',
+	endAt: '2027-01-05T00:30:00.000Z',
+	repeat: 'weekly',
+	until: '2027-03-01',
+	rule: {
+		freq: 'weekly',
+		interval: 1,
+		days: ['MO'],
+		monthly: null,
+		until: '2027-03-01',
+		count: null
+	},
+	moved: false,
+	exceptions: 0,
+	created: '2026-12-01T00:00:00.000Z',
+	updated: '2026-12-01T00:00:00.000Z'
+};
+
+function fakeApi(event: CalendarEvent, master: CalendarEvent = event) {
+	return {
+		occurrences: vi.fn(async () => ({ occurrences: [], more: false })),
+		linkedEvents: vi.fn(async () => ({ events: [] })),
+		createEvent: vi.fn<CalendarApi['createEvent']>(async () => event),
+		getEvent: vi.fn(async (_id: string, occurrence?: string | null) =>
+			occurrence ? event : master
+		),
+		updateEvent: vi.fn<CalendarApi['updateEvent']>(async () => event),
+		deleteEvent: vi.fn(async () => {}),
+		eventLinks: vi.fn(async () => ({ links: [] })),
+		linkEvent: vi.fn(async () => {}),
+		unlinkEvent: vi.fn(async () => {}),
+		searchEvents: vi.fn(async () => ({ events: [] })),
+		...calendarStubs()
+	} satisfies CalendarApi;
+}
+
+async function open(api: ReturnType<typeof fakeApi>, occurrence: string | null = null) {
+	mounted.push(
+		mount(EventDialogHost, {
+			target: document.body,
+			props: { api, files, target: { kind: 'edit', id: '7', occurrence }, now }
+		})
+	);
+	document.getElementById('opener')!.click();
+	await settle();
+	return document.querySelector<HTMLElement>('[role="dialog"][data-state="open"]')!;
+}
+
+const value = (dialog: HTMLElement, id: string) =>
+	dialog.querySelector<HTMLInputElement>(`#${id}`)!.value;
+
+async function type(dialog: HTMLElement, id: string, text: string) {
+	const input = dialog.querySelector<HTMLInputElement>(`#${id}`)!;
+	input.value = text;
+	input.dispatchEvent(new Event('input', { bubbles: true }));
+	input.dispatchEvent(new Event('change', { bubbles: true }));
+	await settle();
+}
+
+async function save(dialog: HTMLElement) {
+	dialog.querySelector<HTMLFormElement>('form')!.requestSubmit();
+	await settle();
+}
+
+describe('the box of a series written in UTC', () => {
+	it('shows the dates and times of the browser, the last day and the days of the week', async () => {
+		const dialog = await open(fakeApi(base));
+		// Monday 23:30Z to Tuesday 00:30Z is Tuesday 00:30 to 01:30 in Paris.
+		expect(value(dialog, 'event-start-date')).toBe('2027-01-05');
+		expect(value(dialog, 'event-start-time')).toBe('00:30');
+		expect(value(dialog, 'event-end-date')).toBe('2027-01-05');
+		expect(value(dialog, 'event-end-time')).toBe('01:30');
+		// The last Monday, 1 March at 23:30Z, is Tuesday 2 March.
+		expect(value(dialog, 'event-until')).toBe('2027-03-02');
+	});
+
+	it('reads a daily series made at 23:30Z one hour later in winter and two in summer', async () => {
+		const daily = (day: string): CalendarEvent => ({
+			...base,
+			repeat: 'daily',
+			rule: { freq: 'daily', interval: 1, days: [], monthly: null, until: null, count: null },
+			until: null,
+			start: { date: day, time: '23:30' },
+			end: { date: day, time: '23:45' }
+		});
+		const winter = await open(fakeApi(daily('2027-01-05')));
+		expect([value(winter, 'event-start-date'), value(winter, 'event-start-time')]).toEqual([
+			'2027-01-06',
+			'00:30'
+		]);
+		await unmount(mounted.pop()!);
+		document.body.innerHTML = '';
+		const summer = await open(fakeApi(daily('2027-07-05')));
+		expect([value(summer, 'event-start-date'), value(summer, 'event-start-time')]).toEqual([
+			'2027-07-06',
+			'01:30'
+		]);
+	});
+
+	it('takes the season of the first occurrence when an occurrence of another season is opened', async () => {
+		const occurrence: CalendarEvent = {
+			...base,
+			occurrence: '2027-02-08T23:30',
+			start: { date: '2027-02-08', time: '23:30' },
+			end: { date: '2027-02-09', time: '00:30' }
+		};
+		const dialog = await open(fakeApi(occurrence, base), '2027-02-08T23:30');
+		expect(value(dialog, 'event-start-date')).toBe('2027-02-09');
+		expect(value(dialog, 'event-start-time')).toBe('00:30');
+	});
+
+	it('says where the series comes from, and what changing a time does', async () => {
+		const dialog = await open(fakeApi(base));
+		expect(dialog.querySelector('[data-slot="event-zone"]')?.textContent).toBe(
+			m.device_series_utc_edit()
+		);
+	});
+
+	it('says only where a series of a calendar shared to read comes from', async () => {
+		const dialog = await open(fakeApi({ ...base, level: 'read' }));
+		expect(dialog.querySelector('[data-slot="event-zone"]')?.textContent).toBe(
+			m.device_series_utc()
+		);
+	});
+
+	it('sends back exactly what it received when nothing changes', async () => {
+		const api = fakeApi(base);
+		const dialog = await open(api);
+		await save(dialog);
+		const sent = api.updateEvent.mock.calls[0][1];
+		contract('calendar', 'untouched', sent);
+		expect(sent).toMatchObject({
+			tz: 'UTC',
+			start: { date: '2027-01-04', time: '23:30' },
+			end: { date: '2027-01-05', time: '00:30' },
+			rule: base.rule
+		});
+	});
+
+	it('sends back exactly what it received when only the title changes', async () => {
+		const api = fakeApi(base);
+		const dialog = await open(api);
+		await type(dialog, 'event-title', 'Arrosage du soir');
+		await save(dialog);
+		expect(api.updateEvent).toHaveBeenCalledTimes(1);
+		const sent = api.updateEvent.mock.calls[0][1];
+		contract('calendar', 'title_only', sent);
+		expect(sent).toMatchObject({
+			title: 'Arrosage du soir',
+			tz: 'UTC',
+			start: { date: '2027-01-04', time: '23:30' },
+			end: { date: '2027-01-05', time: '00:30' },
+			rule: base.rule
+		});
+	});
+
+	it('sends the shown values and the zone of the browser when the time changes', async () => {
+		const api = fakeApi(base);
+		const dialog = await open(api);
+		await type(dialog, 'event-start-time', '07:00');
+		await type(dialog, 'event-end-time', '08:00');
+		await save(dialog);
+		contract('calendar', 'time_changed', api.updateEvent.mock.calls[0][1]);
+		expect(api.updateEvent.mock.calls[0][1]).toMatchObject({
+			tz: 'Europe/Paris',
+			start: { date: '2027-01-05', time: '07:00' },
+			end: { date: '2027-01-05', time: '08:00' },
+			rule: { freq: 'weekly', days: ['TU'], until: '2027-03-02' }
+		});
+	});
+
+	it('moves to the zone of the browser when only its last day changes', async () => {
+		const api = fakeApi(base);
+		const dialog = await open(api);
+		await type(dialog, 'event-until', '2027-04-06');
+		await save(dialog);
+		expect(api.updateEvent.mock.calls[0][1]).toMatchObject({
+			tz: 'Europe/Paris',
+			start: { date: '2027-01-05', time: '00:30' },
+			rule: { days: ['TU'], until: '2027-04-06' }
+		});
+	});
+
+	it('leaves an event alone in UTC as it is: its times, no series note, its zone', async () => {
+		const alone: CalendarEvent = {
+			...base,
+			repeat: 'none',
+			rule: null,
+			until: null,
+			start: { date: '2027-01-04', time: '23:30' },
+			end: { date: '2027-01-05', time: '00:30' }
+		};
+		const api = fakeApi(alone);
+		const dialog = await open(api);
+		expect(value(dialog, 'event-start-date')).toBe('2027-01-04');
+		expect(value(dialog, 'event-start-time')).toBe('23:30');
+		expect(dialog.querySelector('[data-slot="event-zone"]')?.textContent).not.toBe(
+			m.device_series_utc_edit()
+		);
+		await save(dialog);
+		expect(api.updateEvent.mock.calls[0][1]).toMatchObject({
+			tz: 'UTC',
+			start: { date: '2027-01-04', time: '23:30' },
+			end: { date: '2027-01-05', time: '00:30' }
+		});
+	});
+});

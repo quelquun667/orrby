@@ -1,0 +1,27 @@
+{
+	"title": "Arrosage du soir",
+	"place": "",
+	"description": "",
+	"colour": "teal",
+	"allDay": false,
+	"tz": "UTC",
+	"homeTz": "Europe/Paris",
+	"start": {
+		"date": "2027-01-04",
+		"time": "23:30"
+	},
+	"end": {
+		"date": "2027-01-05",
+		"time": "00:30"
+	},
+	"rule": {
+		"freq": "weekly",
+		"interval": 1,
+		"days": [
+			"MO"
+		],
+		"monthly": null,
+		"until": "2027-03-01",
+		"count": null
+	}
+}
