@@ -177,3 +177,37 @@ describe('the detail of a reminder written in UTC', () => {
 		});
 	});
 });
+
+describe('a reminder written in UTC whose days do not read on the browser clock', () => {
+	const firstFriday: Reminder = {
+		...series,
+		due: { date: '2027-01-01', time: '23:30', tz: 'UTC' },
+		repeat: 'monthly',
+		rule: {
+			freq: 'monthly',
+			interval: 1,
+			days: [],
+			monthly: { nth: 1, weekday: 'FR' },
+			until: null,
+			count: null
+		}
+	};
+
+	it('shows the browser clock, says it repeats on UTC time and stays on UTC when its time changes', async () => {
+		const update = await open(firstFriday);
+		expect([input('edit-date').value, input('edit-time').value]).toEqual([
+			'2027-01-02',
+			'00:30'
+		]);
+		expect(document.querySelector('[data-slot="reminder-zone"]')?.textContent).toBe(
+			m.device_series_utc()
+		);
+		await type('edit-time', '00:45');
+		await save();
+		contract('reminders', 'first_friday_time', update.mock.calls[0][1]);
+		expect(update.mock.calls[0][1]).toMatchObject({
+			due: { date: '2027-01-01', time: '23:45', tz: 'UTC' },
+			rule: firstFriday.rule
+		});
+	});
+});

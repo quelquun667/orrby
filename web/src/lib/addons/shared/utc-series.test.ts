@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { RepeatRule } from './repeat';
-import { isUTCSeries, localRule, localUntil, shiftWall, viewKey, viewOffset } from './utc-series';
+import {
+	convertible,
+	isUTCSeries,
+	localRule,
+	localUntil,
+	shiftWall,
+	viewKey,
+	viewOffset
+} from './utc-series';
 
 /*
  * A series a device wrote on UTC's clock reads on the browser's (#135): the
@@ -96,5 +104,26 @@ describe('the clock of a series written in UTC', () => {
 		expect(
 			viewKey({ allDay: true, start: '2027-01-05 00:30', end: '2027-01-05 01:30', rule })
 		).not.toBe(key);
+	});
+});
+
+describe('convertible', () => {
+	const late = { date: '2027-01-01', time: '23:30' };
+	const morning = { date: '2027-01-15', time: '10:00' };
+	it('says the days of a daily or weekly repeat read on the browser clock across midnight', () => {
+		expect(convertible('daily', false, late, 60)).toBe(true);
+		expect(convertible('weekly', false, late, 60)).toBe(true);
+	});
+	it('says those of a monthly, yearly or foreign repeat do not, across midnight', () => {
+		expect(convertible('monthly', false, late, 60)).toBe(false);
+		expect(convertible('yearly', false, late, 60)).toBe(false);
+		expect(convertible('weekly', true, late, 60)).toBe(false);
+		expect(convertible('monthly', false, { date: '2027-01-01', time: '00:30' }, -60)).toBe(
+			false
+		);
+	});
+	it('says any repeat reads so when its first moment stays on the same day', () => {
+		expect(convertible('monthly', false, morning, 60)).toBe(true);
+		expect(convertible('yearly', true, morning, 60)).toBe(true);
 	});
 });

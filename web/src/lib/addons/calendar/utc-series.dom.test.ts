@@ -305,3 +305,104 @@ describe('the exceptions of a series written in UTC', () => {
 		expect(warning(dialog)).toBe(m.calendar_exceptions_warning({ count: 2 }));
 	});
 });
+
+describe('a series written in UTC whose days do not read on the browser clock', () => {
+	// The first Friday at 23:30Z is a Saturday at 00:30 in Paris, but the first
+	// Friday is not a rank of Saturday: the series stays on UTC's clock.
+	const firstFriday: CalendarEvent = {
+		...base,
+		repeat: 'monthly',
+		until: null,
+		start: { date: '2027-01-01', time: '23:30' },
+		end: { date: '2027-01-02', time: '00:30' },
+		rule: {
+			freq: 'monthly',
+			interval: 1,
+			days: [],
+			monthly: { nth: 1, weekday: 'FR' },
+			until: null,
+			count: null
+		}
+	};
+	const note = (dialog: HTMLElement) =>
+		dialog.querySelector('[data-slot="event-zone"]')?.textContent ?? null;
+
+	it('shows the browser clock and says it repeats on UTC time', async () => {
+		const dialog = await open(fakeApi(firstFriday));
+		expect([value(dialog, 'event-start-date'), value(dialog, 'event-start-time')]).toEqual([
+			'2027-01-02',
+			'00:30'
+		]);
+		expect(note(dialog)).toBe(m.device_series_utc());
+	});
+
+	it('stays on UTC when only its time changes, its rule as the device wrote it', async () => {
+		const api = fakeApi(firstFriday);
+		const dialog = await open(api);
+		await type(dialog, 'event-start-time', '00:45');
+		await type(dialog, 'event-end-time', '01:45');
+		await save(dialog);
+		const sent = api.updateEvent.mock.calls[0][1];
+		contract('calendar', 'first_friday_time', sent);
+		expect(sent).toMatchObject({
+			tz: 'UTC',
+			start: { date: '2027-01-01', time: '23:45' },
+			end: { date: '2027-01-02', time: '00:45' },
+			rule: firstFriday.rule
+		});
+	});
+
+	it('moves to the browser clock when its repeat is made again', async () => {
+		const api = fakeApi(firstFriday);
+		const dialog = await open(api);
+		await type(dialog, 'event-interval', '2');
+		await save(dialog);
+		expect(api.updateEvent.mock.calls[0][1]).toMatchObject({
+			tz: 'Europe/Paris',
+			start: { date: '2027-01-02', time: '00:30' },
+			rule: { freq: 'monthly', interval: 2 }
+		});
+	});
+
+	it('keeps the rule of a device as it is and stays on UTC when its time changes', async () => {
+		const foreign: CalendarEvent = {
+			...firstFriday,
+			rule: null,
+			ruleForeign: 'FREQ=MONTHLY;BYDAY=FR;BYSETPOS=1'
+		};
+		const api = fakeApi(foreign);
+		const dialog = await open(api);
+		expect(value(dialog, 'event-start-time')).toBe('00:30');
+		expect(note(dialog)).toBe(m.device_series_utc());
+		await type(dialog, 'event-start-time', '00:45');
+		await type(dialog, 'event-end-time', '01:45');
+		await save(dialog);
+		const sent = api.updateEvent.mock.calls[0][1];
+		contract('calendar', 'foreign_time', sent);
+		expect(sent).toMatchObject({ tz: 'UTC', start: { date: '2027-01-01', time: '23:45' } });
+		expect(sent).not.toHaveProperty('rule');
+	});
+
+	it('moves a monthly series on the 15th that does not cross midnight to the browser clock', async () => {
+		const fifteenth: CalendarEvent = {
+			...firstFriday,
+			start: { date: '2027-01-15', time: '10:00' },
+			end: { date: '2027-01-15', time: '11:00' },
+			rule: { ...firstFriday.rule!, monthly: { day: 15, clamp: false } }
+		};
+		const api = fakeApi(fifteenth);
+		const dialog = await open(api);
+		expect(value(dialog, 'event-start-time')).toBe('11:00');
+		expect(note(dialog)).toBe(m.device_series_utc_edit());
+		await type(dialog, 'event-start-time', '12:00');
+		await type(dialog, 'event-end-time', '13:00');
+		await save(dialog);
+		const sent = api.updateEvent.mock.calls[0][1];
+		contract('calendar', 'monthly_15_time', sent);
+		expect(sent).toMatchObject({
+			tz: 'Europe/Paris',
+			start: { date: '2027-01-15', time: '12:00' },
+			rule: { freq: 'monthly', monthly: { day: 15 } }
+		});
+	});
+});

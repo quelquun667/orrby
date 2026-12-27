@@ -116,6 +116,56 @@ export function localRule(rule: RepeatRule, first: Wall, off: number): RepeatRul
 }
 
 /**
+ * Whether the days of a series on UTC's clock read exactly on the browser's
+ * clock: always when its first moment falls on the same day there; else only
+ * a daily repeat, or a weekly one by days. A monthly or yearly one does not
+ * (the first Friday at 23:30Z is not a rank of Saturday, and the 31st has no
+ * day after it), nor a rule only the device understands: such a series stays
+ * on UTC's clock when its time, date or end changes, and moves to the
+ * browser's only when its repeat is made again in the form (#135).
+ */
+export function convertible(
+	freq: string | null,
+	foreign: boolean,
+	first: Wall,
+	off: number
+): boolean {
+	if (shiftWall(first, off).date === first.date) return true;
+	return !foreign && (freq === 'daily' || freq === 'weekly');
+}
+
+/** Days from the UTC date of a wall clock of the browser to its own date. */
+export function dayShift(local: Wall, off: number): number {
+	return daysBetween(shiftWall(local, -off).date, local.date);
+}
+
+/** How a repeat comes back (how often, which days), not how it ends. */
+export function repeatShape(r: RepeatRule | null | undefined): string {
+	return r ? JSON.stringify([r.freq, r.interval, r.days, r.monthly]) : 'none';
+}
+
+/**
+ * A rule of a series that stays on UTC's clock, as the form left it: its own
+ * days, and its end as the form set it, the last day back on UTC's clock
+ * (that of the occurrence at `time` on the browser's clock that day).
+ */
+export function utcRuleBack(
+	stored: RepeatRule,
+	shownUntil: string | null,
+	edited: RepeatRule,
+	time: string,
+	off: number
+): RepeatRule {
+	const until =
+		edited.until === shownUntil
+			? stored.until
+			: edited.until === null
+				? null
+				: shiftWall({ date: edited.until, time }, -off).date;
+	return { ...stored, until, count: edited.count };
+}
+
+/**
  * What the fields hold, to tell whether a person changed a time (the date, the
  * hour, the end, the whole-day box, the repeat or its last day). Compared as
  * they were shown, never as the UTC values behind them.

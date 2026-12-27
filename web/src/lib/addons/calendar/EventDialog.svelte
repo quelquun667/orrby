@@ -18,10 +18,14 @@
 	import RepeatEditor from '../shared/RepeatEditor.svelte';
 	import { checkRule, ruleFromRepeat, ruleInput, type RepeatRule } from '../shared/repeat.ts';
 	import {
+		convertible,
+		dayShift,
 		isUTCSeries,
 		localRule,
 		localUntil,
+		repeatShape,
 		shiftWall,
+		utcRuleBack,
 		viewKey,
 		viewOffset
 	} from '../shared/utc-series.ts';
@@ -99,6 +103,11 @@
 	let display = $state.raw<CalendarEvent | null>(null);
 	/** The offset of that clock from UTC in minutes; null: the event is not such a series. */
 	let utcOff = $state<number | null>(null);
+	/**
+	 * Such a series whose days do not read exactly on the browser's clock
+	 * (`convertible`): it stays on UTC's clock unless its repeat is made again.
+	 */
+	let keepUTC = $state(false);
 	/** The time fields as they were shown, to tell whether a time changed. */
 	let shownKey = '';
 	let title = $state('');
@@ -148,7 +157,7 @@
 	const zoneNote = $derived(
 		editing
 			? utcOff !== null
-				? utcSeriesNote(readOnly)
+				? utcSeriesNote(readOnly || keepUTC)
 				: otherZoneNote(shown?.tz, browserZone())
 			: null
 	);
@@ -173,13 +182,15 @@
 	function utcView(
 		e: CalendarEvent,
 		master: CalendarEvent
-	): { display: CalendarEvent; off: number } | null {
+	): { display: CalendarEvent; off: number; keep: boolean } | null {
 		if (!isUTCSeries(e.tz, e.repeat !== 'none' || !!e.ruleForeign, !e.allDay)) return null;
 		const first = master.start;
 		const off = viewOffset(browserZone(), first);
 		const rule = e.rule ? localRule(e.rule, first, off) : e.rule;
+		const freq = e.rule?.freq ?? (e.repeat === 'none' ? null : e.repeat);
 		return {
 			off,
+			keep: !convertible(freq, !!e.ruleForeign, first, off),
 			display: {
 				...e,
 				start: shiftWall(e.start, off),
@@ -202,11 +213,12 @@
 	function fill(
 		e: CalendarEvent | null,
 		day: string,
-		view: { display: CalendarEvent; off: number } | null = null
+		view: { display: CalendarEvent; off: number; keep: boolean } | null = null
 	) {
 		shown = e;
 		display = view?.display ?? e;
 		utcOff = view?.off ?? null;
+		keepUTC = view?.keep ?? false;
 		const d = view?.display ?? e;
 		const times = d ?? defaultTimes(day, now());
 		title = e?.title ?? linkTo?.name.slice(0, 300) ?? '';
@@ -360,13 +372,40 @@
 			start = shown.start;
 			end = shown.end;
 		}
-		const moved = utcSeries && !asRead;
+		const storedRule = shown
+			? shown.rule !== undefined
+				? shown.rule
+				: ruleFromRepeat(shown.repeat, shown.until, shown.start.date)
+			: null;
+		const shownRule = display
+			? display.rule !== undefined
+				? display.rule
+				: ruleFromRepeat(display.repeat, display.until, display.start.date)
+			: null;
+		// A series whose days do not read on the browser's clock stays on UTC's when
+		// only its time, date or end changes: the new values go back on UTC's clock,
+		// its rule as the device wrote it. Its repeat made again, or its start moved
+		// to the other side of midnight, it moves to the browser's clock (#135).
+		const staysUTC =
+			utcSeries &&
+			!asRead &&
+			keepUTC &&
+			utcOff !== null &&
+			!allDay &&
+			!replaceRule &&
+			repeatShape(rule) === repeatShape(shownRule) &&
+			dayShift(start, utcOff) === dayShift(display!.start, utcOff);
+		if (staysUTC && utcOff !== null) {
+			start = shiftWall(start, -utcOff);
+			end = shiftWall(end, -utcOff);
+		}
+		const moved = utcSeries && !asRead && !staysUTC;
 		const sentRule =
 			asRead && shown
-				? shown.rule !== undefined
-					? shown.rule
-					: ruleFromRepeat(shown.repeat, shown.until, shown.start.date)
-				: rule;
+				? storedRule
+				: staysUTC && storedRule && rule && utcOff !== null
+					? utcRuleBack(storedRule, shownRule?.until ?? null, rule, startTime, utcOff)
+					: rule;
 		const fields = {
 			// An event without a title on the device stays so until one is typed.
 			...(untitled && title.trim() === '' ? {} : { title }),

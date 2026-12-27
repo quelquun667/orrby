@@ -78,3 +78,26 @@ func TestWebPayloadsOfAUTCSeries(t *testing.T) {
 		})
 	}
 }
+
+// TestWebPayloadOfAUTCSeriesThatStaysInUTC (#135): the first Friday at
+// 23:30Z, whose days do not read on the browser's clock, stays in UTC when
+// the web changes its time alone: its due date in UTC, its RRULE byte for
+// byte, and the columns agree with the text.
+func TestWebPayloadOfAUTCSeriesThatStaysInUTC(t *testing.T) {
+	e := parisEnv(t)
+	e.mustPut(alex, "p.ics", seriesText("web-utc@example.com", "DTSTART:20270101T233000Z\r\nDUE:20270101T233000Z\r\n",
+		"RRULE:FREQ=MONTHLY;BYDAY=1FR\r\n", ""))
+	j := e.jsonOf(alex, "p.ics")
+	e.must(alex, http.MethodPatch, "/reminders/"+j.ID, webPayload(t, "first_friday_time"), http.StatusOK, nil)
+	after, _ := e.get(alex, "p.ics")
+	text := string(after.Data)
+	for _, line := range []string{"DUE:20270101T234500Z", "DTSTART:20270101T234500Z", "RRULE:FREQ=MONTHLY;BYDAY=1FR\r\n"} {
+		if !strings.Contains(text, line) {
+			t.Errorf("no %q in\n%s", line, text)
+		}
+	}
+	if strings.Contains(text, "TZID") {
+		t.Errorf("the series left UTC:\n%s", text)
+	}
+	assertConsistent(t, e.db, alex)
+}

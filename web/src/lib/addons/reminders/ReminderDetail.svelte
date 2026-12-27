@@ -11,9 +11,13 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import LinkPicker from '../shared/LinkPicker.svelte';
 	import {
+		convertible,
+		dayShift,
 		isUTCSeries,
 		localRule,
+		repeatShape,
 		shiftWall,
+		utcRuleBack,
 		viewKey,
 		viewOffset
 	} from '../shared/utc-series.ts';
@@ -64,6 +68,10 @@
 	let listId = $state('');
 	/** The offset of the browser's clock from UTC for a series a device wrote on UTC's clock (#135); null: it is not one. */
 	let utcOff = $state<number | null>(null);
+	/** Such a series whose days do not read exactly on the browser's clock: it stays on UTC's unless its repeat is made again. */
+	let keepUTC = $state(false);
+	/** The repeat as it was shown. */
+	let shownRule: RepeatRule | null = null;
 	/** The date, time and repeat as they were shown, to tell whether one changed. */
 	let shownKey = '';
 	/** A reminder of a list shared to read: nothing in it changes. */
@@ -81,7 +89,7 @@
 	 */
 	const zoneNote = $derived(
 		utcOff !== null
-			? utcSeriesNote(readOnly)
+			? utcSeriesNote(readOnly || keepUTC)
 			: current?.due &&
 				  time !== '' &&
 				  date === current.due.date &&
@@ -117,6 +125,16 @@
 					? localRule(r.rule, first, utcOff)
 					: r.rule
 				: ruleFromRepeat(r.repeat, null, date);
+		keepUTC =
+			first !== null &&
+			utcOff !== null &&
+			!convertible(
+				r.rule?.freq ?? (r.repeat === 'none' ? null : r.repeat),
+				!!r.ruleForeign,
+				first,
+				utcOff
+			);
+		shownRule = rule;
 		replaceRule = false;
 		shownKey = timeKey();
 	}
@@ -159,17 +177,34 @@
 		// A series on UTC's clock whose date, time and repeat were not touched goes back as it
 		// came, on UTC; if one changed it moves to the browser's clock (#135).
 		const asRead = utcOff !== null && !replaceRule && timeKey() === shownKey;
+		// A series whose days do not read on the browser's clock stays on UTC's when only
+		// its date, time or end changes; its repeat made again, or its time moved to the
+		// other side of midnight, it moves to the browser's clock (#135).
+		const staysUTC =
+			utcOff !== null &&
+			!asRead &&
+			keepUTC &&
+			hasDate &&
+			time !== '' &&
+			!replaceRule &&
+			repeatShape(rule) === repeatShape(shownRule) &&
+			dayShift({ date, time }, utcOff) ===
+				dayShift(shiftWall(current?.due as { date: string; time: string }, utcOff), utcOff);
+		const back = staysUTC && utcOff !== null ? shiftWall({ date, time }, -utcOff) : null;
 		// An empty time is a date without a time (time null).
 		const due =
 			asRead && current?.due
 				? { ...current.due }
-				: hasDate
-					? { date, time: time || null, tz: current?.due?.tz ?? browserZone() }
-					: null;
+				: back
+					? { ...back, tz: 'UTC' }
+					: hasDate
+						? { date, time: time || null, tz: current?.due?.tz ?? browserZone() }
+						: null;
 		// The zone of the reminder is kept unless the date changes: then it is the browser's.
 		if (
 			due &&
 			!asRead &&
+			!back &&
 			(utcOff !== null || due.date !== current?.due?.date || due.time !== current?.due?.time)
 		) {
 			due.tz = browserZone();
@@ -178,14 +213,23 @@
 		const ruleFields =
 			current?.ruleForeign != null && !replaceRule
 				? {}
-				: asRead && current
+				: back && current?.rule && rule && utcOff !== null
 					? ruleInput(
-							current.rule !== undefined
-								? current.rule
-								: ruleFromRepeat(current.repeat, null, current.due?.date ?? date),
+							utcRuleBack(current.rule, shownRule?.until ?? null, rule, time, utcOff),
 							false
 						)
-					: ruleInput(hasDate ? rule : null, replaceRule);
+					: asRead && current
+						? ruleInput(
+								current.rule !== undefined
+									? current.rule
+									: ruleFromRepeat(
+											current.repeat,
+											null,
+											current.due?.date ?? date
+										),
+								false
+							)
+						: ruleInput(hasDate ? rule : null, replaceRule);
 		// A reminder without a title on the device stays so until one is typed.
 		const titleField = current?.untitled === true && title.trim() === '' ? {} : { title };
 		const move = listId && listId !== current?.listId ? { listId } : {};

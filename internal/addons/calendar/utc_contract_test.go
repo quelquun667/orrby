@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/quelquun667/orrby/internal/addon"
 )
@@ -164,6 +165,62 @@ func TestWebPayloadsKeepTheExceptionsOfAUTCSeries(t *testing.T) {
 			}
 			if !slices.Contains(now, "2027-01-12T06:00:00.000Z") || slices.Contains(now, "2027-01-18T20:00:00.000Z") {
 				t.Errorf("the occurrences are not those of the new time: %v", now)
+			}
+		})
+	}
+}
+
+// TestWebPayloadsOfAUTCSeriesThatStaysInUTC (#135): a series in UTC whose
+// days do not read on the browser's clock (the first Friday at 23:30Z, a rule
+// of a device across midnight) stays in UTC when the web changes its time
+// alone: its new start in UTC, its RRULE byte for byte. A monthly series on
+// the 15th that does not cross midnight moves to the browser's zone.
+func TestWebPayloadsOfAUTCSeriesThatStaysInUTC(t *testing.T) {
+	for _, c := range []struct {
+		name, when string
+		lines      []string
+		stays      bool
+	}{
+		{"first_friday_time", "DTSTART:20270101T233000Z\r\nDTEND:20270102T003000Z\r\nRRULE:FREQ=MONTHLY;BYDAY=1FR\r\n",
+			[]string{"DTSTART:20270101T234500Z", "DTEND:20270102T004500Z", "RRULE:FREQ=MONTHLY;BYDAY=1FR\r\n"}, true},
+		{"foreign_time", "DTSTART:20270101T233000Z\r\nDTEND:20270102T003000Z\r\nRRULE:FREQ=MONTHLY;BYDAY=FR;BYSETPOS=1\r\n",
+			[]string{"DTSTART:20270101T234500Z", "RRULE:FREQ=MONTHLY;BYDAY=FR;BYSETPOS=1\r\n"}, true},
+		{"monthly_15_time", "DTSTART:20270115T100000Z\r\nDTEND:20270115T110000Z\r\nRRULE:FREQ=MONTHLY;BYMONTHDAY=15\r\n",
+			[]string{"DTSTART;TZID=Europe/Paris:20270115T120000", "BYMONTHDAY=15"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newImportEnv(t)
+			if _, err := e.db.ExecContext(t.Context(), `UPDATE a_calendar_calendars SET home_tz = 'Europe/Paris'
+				WHERE owner_id = ? AND legacy = 1`, int64(alex)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.put("serie.ics", eventText("web-utc@example.com", c.when, "", ""), addon.SyncPut{}); err != nil {
+				t.Fatal(err)
+			}
+			target := "/events/" + e.idOf("serie.ics")
+			e.must(alex, http.MethodPatch, target, webPayload(t, c.name), http.StatusOK, nil)
+			e.must(alex, http.MethodGet, target, "", http.StatusOK, nil)
+			after := e.textAt("serie.ics")
+			for _, line := range c.lines {
+				if !strings.Contains(after, line) {
+					t.Errorf("no %q in\n%s", line, after)
+				}
+			}
+			if c.stays == strings.Contains(after, "TZID") {
+				t.Errorf("stays in UTC = %v, text:\n%s", c.stays, after)
+			}
+			got := e.window(alex, "2027-01-01T00:00:00Z", "2027-04-01T00:00:00Z")
+			if len(got) != 3 {
+				t.Fatalf("%d occurrences in three months, want 3", len(got))
+			}
+			for _, o := range got {
+				at, err := time.Parse(time.RFC3339, o.StartAt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if c.stays && (at.Weekday() != time.Friday || at.Day() > 7 || at.Format("15:04") != "23:45") {
+					t.Errorf("an occurrence off the first Friday at 23:45Z: %s", o.StartAt)
+				}
 			}
 		})
 	}
