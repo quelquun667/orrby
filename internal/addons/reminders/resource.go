@@ -828,7 +828,12 @@ func mergeTodo(res *calobj.Resource, before, after derived, now time.Time, advan
 	// A reminder due at a UTC time given a rule: Orrby never makes a series
 	// written in UTC (its times would follow UTC's clock, #135), so its due
 	// date and its start move to the TZID of its zone, at the same instant.
-	zoned := before.due != nil && after.due != nil && after.rule != nil && !repeatsText(m) && dueUTC(m) && after.tz != "UTC"
+	// So does a series written in UTC that keeps repeating but is given
+	// another zone (the web sends the browser's): it leaves UTC's clock, as
+	// the calendar's does (toZone); with "UTC" it stays as written.
+	added := after.rule != nil && !repeatsText(m)
+	kept := repeatsText(m) && (after.rule != nil || after.ruleForeign != "" || before.rule == nil && before.ruleForeign == "")
+	zoned := before.due != nil && after.due != nil && (added || kept) && dueUTC(m) && after.tz != "UTC"
 	switch {
 	case after.due == nil && before.due != nil:
 		removeProps(m, "DUE", "DTSTART", "RRULE", "RDATE", "EXRULE", "EXDATE")
@@ -869,8 +874,10 @@ func mergeTodo(res *calobj.Resource, before, after derived, now time.Time, advan
 	}
 	// A rule is written again when the due date gains or loses its time:
 	// its UNTIL takes the type of the due date (RFC 5545).
+	// A series that leaves UTC's clock (zoned) writes its UNTIL again: the
+	// last day it names is now a day of its zone.
 	if after.due != nil && (!sameRule(before.rule, after.rule, after.start) || before.ruleForeign != after.ruleForeign ||
-		after.dateOnly != before.dateOnly && after.rule != nil) {
+		after.dateOnly != before.dateOnly && after.rule != nil || zoned && after.rule != nil && after.rule.Until != (Civil{})) {
 		loc := after.loc
 		if l, ok := loadZone(after.tz); ok {
 			loc = l
