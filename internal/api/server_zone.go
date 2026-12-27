@@ -20,25 +20,46 @@ import (
 // by internal/app at every start, after the migrations and before the
 // background tasks and the HTTP server: the lines logged before it are in
 // the machine's zone.
+//
+// A server installed before the setting (the key missing, setup_done
+// there) notes the value serverzone.ForExistingInstall gives, once: it
+// keeps the time it had. A server not yet installed notes nothing; the
+// setup writes FollowMachine.
 func ApplyServerZone(ctx context.Context, database *sql.DB, logger *slog.Logger) error {
-	return applyServerZone(ctx, database, logger, serverzone.ThisMachine(time.Now()))
+	tz, tzSet := serverzone.TZ()
+	return applyServerZone(ctx, database, logger, zoneEnv{machine: serverzone.ThisMachine(time.Now()), tzSet: tzSet, tz: tz})
 }
 
-// applyServerZone is ApplyServerZone with the machine's zone m given.
-func applyServerZone(ctx context.Context, database *sql.DB, logger *slog.Logger, m serverzone.Machine) error {
+// zoneEnv is what a start reads of the machine: its zone and TZ.
+type zoneEnv struct {
+	machine serverzone.Machine
+	tzSet   bool
+	tz      string
+}
+
+// applyServerZone is ApplyServerZone with the machine given.
+func applyServerZone(ctx context.Context, database *sql.DB, logger *slog.Logger, env zoneEnv) error {
 	q := store.New(database)
-	var st serverzone.Stored
+	st := serverzone.Stored{TZSet: env.tzSet, TZ: env.tz}
 	var err error
 	if st.Value, st.HasValue, err = storedSetting(ctx, q, serverzone.SettingKey); err != nil {
 		return fmt.Errorf("read the server's time zone: %w", err)
 	}
-	b := serverzone.AtStart(st, m)
+	if st.Installed, err = isSetupDone(ctx, q); err != nil {
+		return fmt.Errorf("read the server's time zone: %w", err)
+	}
+	b := serverzone.AtStart(st, env.machine)
+	if b.Noted {
+		if err := q.SetSetting(ctx, store.SetSettingParams{Key: serverzone.SettingKey, Value: b.Value}); err != nil {
+			return fmt.Errorf("note the server's time zone: %w", err)
+		}
+	}
 	serverzone.Set(b.Loc)
 	if b.Refused != "" {
 		logger.Warn("server time zone: the stored zone is not one this version accepts, so Orrby follows the machine's zone",
-			"stored", b.Refused, "machine", m.Label)
+			"stored", b.Refused, "machine", env.machine.Label)
 	}
-	logger.Info("server time zone", "value", b.Value, "label", b.Label, "source", b.Source)
+	logger.Info("server time zone", "value", b.Value, "label", b.Label, "source", b.Source, "noted", b.Noted)
 	return nil
 }
 

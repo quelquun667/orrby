@@ -3,6 +3,7 @@ package api
 import (
 	"bufio"
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"log/slog"
 	"testing"
@@ -64,14 +65,150 @@ func machineAt(t *testing.T, src serverzone.Sources) serverzone.Machine {
 	return serverzone.MachineOf(src, time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC))
 }
 
+// envAt is a start's view of a machine whose sources are src.
+func envAt(t *testing.T, src serverzone.Sources) zoneEnv {
+	t.Helper()
+	return zoneEnv{machine: machineAt(t, src), tzSet: src.TZSet, tz: src.TZ}
+}
+
+// storedZone is the key server_time_zone, and whether it is there.
+func storedZone(t *testing.T, database *sql.DB) (string, bool) {
+	t.Helper()
+	var v string
+	err := database.QueryRow(`SELECT value FROM settings WHERE key = ?`, serverzone.SettingKey).Scan(&v)
+	if err == sql.ErrNoRows {
+		return "", false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v, true
+}
+
+// startOnce runs a start's applyServerZone and returns its Info line.
+func startOnce(t *testing.T, database *sql.DB, env zoneEnv) map[string]any {
+	t.Helper()
+	logger, buf := zoneLogs()
+	if err := applyServerZone(t.Context(), database, logger, env); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	return oneLine(t, buf, startZoneMsg, "INFO")
+}
+
+// binaryInParis is a binary on a system whose /etc/localtime links to Paris.
+func binaryInParis(t *testing.T) zoneEnv {
+	t.Helper()
+	paris, err := time.LoadLocation("Europe/Paris")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return zoneEnv{machine: serverzone.Machine{Name: "Europe/Paris", Label: "Europe/Paris", Source: serverzone.SourceLink, Loc: paris}}
+}
+
 const startZoneMsg = "server time zone"
+
+// A server installed before the setting (setup_done there, the key
+// missing: a database the 1.14.0 wrote) notes, at its first start, the
+// value that keeps the time it had; once: a later start reads it, whatever
+// TZ says then. A server not yet installed notes nothing.
+func TestServerZoneNotedOnce(t *testing.T) {
+	resetZone(t)
+	tokyo := envAt(t, serverzone.Sources{TZSet: true, TZ: "Asia/Tokyo"})
+	for _, c := range []struct {
+		name      string
+		installed bool
+		env       zoneEnv
+		want      string // the key after the first start, "" for none
+		wantZone  string
+		laterZone string // the zone of a second start under TZ=Asia/Tokyo
+	}{
+		{"docker without a mount", true, envAt(t, serverzone.Sources{}), "UTC", "UTC", "UTC"},
+		{"TZ=Europe/Paris", true, envAt(t, serverzone.Sources{TZSet: true, TZ: "Europe/Paris"}), "Europe/Paris", "Europe/Paris", "Europe/Paris"},
+		{"a binary in Paris", true, binaryInParis(t), "machine", "Europe/Paris", "Asia/Tokyo"},
+		{"TZ not a zone", true, envAt(t, serverzone.Sources{TZSet: true, TZ: "Mars/Base"}), "UTC", "UTC", "UTC"},
+		{"not installed", false, envAt(t, serverzone.Sources{TZSet: true, TZ: "Europe/Paris"}), "", "Europe/Paris", "Asia/Tokyo"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			database := migratedDB(t)
+			if c.installed {
+				if _, err := database.Exec(`INSERT INTO settings (key, value) VALUES ('setup_done', 'true')`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			line := startOnce(t, database, c.env)
+			got, ok := storedZone(t, database)
+			if got != c.want || ok != (c.want != "") {
+				t.Errorf("key %q (there %v), want %q", got, ok, c.want)
+			}
+			if z := serverzone.Current().String(); z != c.wantZone {
+				t.Errorf("zone in effect %q, want %q", z, c.wantZone)
+			}
+			if line["noted"] != (c.want != "") {
+				t.Errorf("start line %v, want noted %v", line, c.want != "")
+			}
+			// Noted once: the second start reads the key, notes nothing.
+			line = startOnce(t, database, tokyo)
+			if again, _ := storedZone(t, database); again != got {
+				t.Errorf("second start: key %q, want %q", again, got)
+			}
+			if z := serverzone.Current().String(); z != c.laterZone || line["noted"] != false {
+				t.Errorf("second start: zone %q, line %v; want %q, not noted", z, line, c.laterZone)
+			}
+		})
+	}
+}
+
+// A new installation notes "machine" at the end of the setup; a start
+// before the setup notes nothing, a start after it keeps "machine" even on
+// Docker without a mount.
+func TestSetupNotesTheMachineZone(t *testing.T) {
+	resetZone(t)
+	e := newEnv(t)
+	if line := startOnce(t, e.db, envAt(t, serverzone.Sources{})); line["noted"] != false {
+		t.Errorf("start before the setup: %v", line)
+	}
+	if v, ok := storedZone(t, e.db); ok {
+		t.Fatalf("before the setup: key %q", v)
+	}
+	e.setupAdmin()
+	if v, _ := storedZone(t, e.db); v != serverzone.FollowMachine {
+		t.Fatalf("after the setup: key %q, want machine", v)
+	}
+	if line := startOnce(t, e.db, envAt(t, serverzone.Sources{})); line["noted"] != false || line["value"] != "machine" {
+		t.Errorf("start after the setup: %v", line)
+	}
+	if v, _ := storedZone(t, e.db); v != serverzone.FollowMachine {
+		t.Errorf("after a start: key %q, want machine", v)
+	}
+}
+
+// A database the 1.14.0 wrote: setup done by the 1.14.0's own route, so
+// every key it writes, without server_time_zone (no 1.14.0 database is
+// kept in testdata, so the setup of this version minus the key). Its first
+// start notes the value; a restore by the setup reaches the same start, as
+// Orrby restarts and runs ApplyServerZone on the restored database.
+func TestServerZoneOfA1140Database(t *testing.T) {
+	resetZone(t)
+	e := newEnv(t)
+	e.setupAdmin()
+	if _, err := e.db.Exec(`DELETE FROM settings WHERE key = ?`, serverzone.SettingKey); err != nil {
+		t.Fatal(err)
+	}
+	line := startOnce(t, e.db, envAt(t, serverzone.Sources{TZSet: true, TZ: "America/New_York"}))
+	if v, _ := storedZone(t, e.db); v != "America/New_York" || line["noted"] != true || line["source"] != "setting" {
+		t.Errorf("key %q, line %v; want America/New_York noted", v, line)
+	}
+	if z := serverzone.Current().String(); z != "America/New_York" {
+		t.Errorf("zone in effect %q", z)
+	}
+}
 
 // At start, the stored zone is put in effect and logged once at Info; a
 // name this version refuses runs as the machine's zone, with a Warn, and
 // the start goes on.
 func TestApplyServerZoneAtStart(t *testing.T) {
 	resetZone(t)
-	paris := machineAt(t, serverzone.Sources{TZSet: true, TZ: "Europe/Paris"})
+	paris := envAt(t, serverzone.Sources{TZSet: true, TZ: "Europe/Paris"})
 	for _, c := range []struct {
 		name, stored                 string
 		has                          bool

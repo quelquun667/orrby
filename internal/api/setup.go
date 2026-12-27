@@ -17,6 +17,7 @@ import (
 	"github.com/quelquun667/orrby/internal/db/store"
 	"github.com/quelquun667/orrby/internal/filecrypt"
 	"github.com/quelquun667/orrby/internal/secrets"
+	"github.com/quelquun667/orrby/internal/serverzone"
 	"github.com/quelquun667/orrby/internal/setup"
 	"github.com/quelquun667/orrby/internal/storage"
 )
@@ -450,6 +451,8 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 			"audience":          req.Audience,
 			settingStorageMode:  req.Storage.Mode,
 			storage.SettingKind: req.Storage.Backend,
+			// A new installation follows the machine's zone (#168).
+			serverzone.SettingKey: serverzone.FollowMachine,
 		}
 		if req.Storage.Backend == storage.KindS3 {
 			maps.Copy(settings, s3Settings(s3cfg))
