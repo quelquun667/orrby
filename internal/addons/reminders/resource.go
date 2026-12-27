@@ -89,9 +89,10 @@ func zoneOf(tzid string, year int, cal *ical.Component, zones *ical.Zones, home 
 }
 
 // timeOf reads a DATE or DATE-TIME property on its own wall clock: a date
-// at dateOnlyClock in home, a UTC time on home's clock, a TZID in its zone,
-// a floating time in home.
-func timeOf(p ical.Prop, cal *ical.Component, zones *ical.Zones, home *time.Location) (c Civil, loc *time.Location, zone string, floating bool, err error) {
+// at dateOnlyClock in home, a UTC time on home's clock (on UTC's in a
+// series written in UTC, utcSeries), a TZID in its zone, a floating time
+// in home.
+func timeOf(p ical.Prop, cal *ical.Component, zones *ical.Zones, home *time.Location, utcSeries bool) (c Civil, loc *time.Location, zone string, floating bool, err error) {
 	d, err := ical.ParseDateTime(p)
 	if err != nil {
 		return Civil{}, nil, "", false, invalidData()
@@ -103,6 +104,10 @@ func timeOf(p ical.Prop, cal *ical.Component, zones *ical.Zones, home *time.Loca
 	switch {
 	case d.DateOnly:
 		c.Hour, c.Minute = dateOnlyClock[0], dateOnlyClock[1]
+	case d.UTC && utcSeries:
+		// RFC 5545 (3.3.5, 3.8.5.3): a series whose start is a UTC time
+		// repeats on UTC's clock, the same UTC time all year (#135).
+		loc = time.UTC
 	case d.UTC:
 		c = civilOf(time.Date(d.Year, d.Month, d.Day, d.Hour, d.Minute, d.Second, 0, time.UTC).In(home))
 	case d.TZID != "":
@@ -148,6 +153,12 @@ func utcDayShift(start Civil, loc *time.Location) int {
 	u := Instant(start, loc).UTC()
 	return int(time.Date(start.Year, start.Month, start.Day, 0, 0, 0, 0, time.UTC).
 		Sub(time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)) / (24 * time.Hour))
+}
+
+// repeatsText reports a component that repeats by its text: an RRULE, an
+// RDATE or an EXRULE, whether Orrby understands it or not.
+func repeatsText(m *ical.Component) bool {
+	return m.Has("RRULE") || m.Has("RDATE") || m.Has("EXRULE")
 }
 
 // dueUTC reports a to-do whose due date (DUE, else DTSTART) is a UTC time.
@@ -292,8 +303,10 @@ func foreignOf(m *ical.Component) string {
 
 // deriveTodo reads the columns of a reminder from its text. home is the
 // zone of floating times, dates and UTC times (the collection's, unless
-// the calendar names its own in X-WR-TIMEZONE). A date out of 1900 to 2999
-// or a value it cannot read is a *calobj.Refusal. Pure.
+// the calendar names its own in X-WR-TIMEZONE); a series written in UTC
+// (its due date a UTC time, and an RRULE, RDATE or EXRULE) is read on UTC's
+// clock instead, tz "UTC", as RFC 5545 says (#135). A date out of 1900 to
+// 2999 or a value it cannot read is a *calobj.Refusal. Pure.
 func deriveTodo(res *calobj.Resource, home *time.Location) (derived, error) {
 	m := res.Master
 	if loc, ok := loadZone(res.Cal.Text("X-WR-TIMEZONE")); ok {
@@ -322,8 +335,9 @@ func deriveTodo(res *calobj.Resource, home *time.Location) (derived, error) {
 	}
 	dueP, hasDue := m.Get("DUE")
 	startP, hasStart := m.Get("DTSTART")
+	utcSeries := dueUTC(m) && repeatsText(m)
 	if hasStart {
-		if _, _, _, _, err := timeOf(startP, res.Cal, zones, home); err != nil {
+		if _, _, _, _, err := timeOf(startP, res.Cal, zones, home, utcSeries); err != nil {
 			return derived{}, err
 		}
 	}
@@ -333,7 +347,7 @@ func deriveTodo(res *calobj.Resource, home *time.Location) (derived, error) {
 		if !hasDue {
 			p, d.dueProp, d.shape.DueFrom = startP, "DTSTART", "DTSTART"
 		}
-		c, loc, zone, floating, err := timeOf(p, res.Cal, zones, home)
+		c, loc, zone, floating, err := timeOf(p, res.Cal, zones, home, utcSeries)
 		if err != nil {
 			return derived{}, err
 		}
