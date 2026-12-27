@@ -149,15 +149,17 @@ func TestServerBackupLoopFollowsZone(t *testing.T) {
 	t.Cleanup(func() { serverzone.Set(nil) })
 	serverzone.Set(newYork)
 	b := newBackupEnv(t)
-	var clock atomic.Int64
-	set := func(s string) { clock.Store(utcAt(t, s).UnixNano()) }
-	b.srv.now = func() time.Time { return time.Unix(0, clock.Load()).UTC() }
-	set("2026-12-04 06:00") // 01:00 in New York
-
+	// Saved and run at the env's clock (today), where the admin confirmed:
+	// the last successful backup is then after the clock below, no
+	// catch-up.
 	sched := onSchedule()
 	sched["time"] = "02:00"
 	wantStatus(t, b.schedule(sched), 200)
 	wantStatus(t, b.runNow(), 202)
+	var clock atomic.Int64
+	set := func(s string) { clock.Store(utcAt(t, s).UnixNano()) }
+	set("2026-12-04 06:00") // 01:00 in New York
+	b.srv.now = func() time.Time { return time.Unix(0, clock.Load()).UTC() }
 	ctx := context.Background()
 	timer := b.srv.backupLoopStart(ctx, b.srv.now())
 	runs := b.fake.writes
