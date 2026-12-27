@@ -130,27 +130,73 @@ func backupPeriod(s backupSchedule) time.Duration {
 }
 
 // nextBackupAt is the first start of s strictly after after, at its time in
-// loc (the server's time zone), on its weekday when weekly. A time a change
-// of clock skips (spring) runs at the time Go normalizes it to; one it
-// repeats (autumn) runs once. The zero time for an invalid s. Pure.
+// loc (the server's time zone), on its weekday when weekly. On the days the
+// clock changes, the start of a day is backupStartAt: a time the clock
+// skips (spring) runs once, just after the jump, shifted by its length;
+// one it repeats (autumn) runs once, the first time. The zero time for an
+// invalid s. Pure.
 func nextBackupAt(s backupSchedule, after time.Time, loc *time.Location) time.Time {
 	hour, minute, ok := backupClock(s.Time)
 	if !ok || validateBackupSchedule(s) != nil {
 		return time.Time{}
 	}
-	local := after.In(loc)
-	for d := 0; d <= 8; d++ {
-		day := local.AddDate(0, 0, d)
-		at := time.Date(day.Year(), day.Month(), day.Day(), hour, minute, 0, 0, loc)
-		if !at.After(after) {
+	y, m, d := after.In(loc).Date()
+	for i := 0; i <= 8; i++ {
+		// A calendar day, in UTC so that no change of clock moves it.
+		day := time.Date(y, m, d+i, 0, 0, 0, 0, time.UTC)
+		if s.Frequency == backupWeekly && int(day.Weekday()) != s.Weekday {
 			continue
 		}
-		if s.Frequency == backupWeekly && int(at.Weekday()) != s.Weekday {
-			continue
+		if at := backupStartAt(day.Year(), day.Month(), day.Day(), hour, minute, loc); at.After(after) {
+			return at
 		}
-		return at
 	}
 	return time.Time{}
+}
+
+// backupStartAt is when the automatic backup set at hour:minute starts on
+// the day y-m-d in loc, with the same rule in every zone, as cron does: the
+// first instant loc's clock reads hour:minute (a time a change of clock
+// repeats, in autumn, runs at its first one); for a time the clock skips,
+// in spring, the instant just after the jump, shifted by its length (02:30
+// skipped from 02:00 to 03:00 runs at 03:30), never before the time set.
+// It reads loc's offsets itself: what time.Date picks there depends on
+// the sign of the offset (Paris and New York differ). Pure.
+func backupStartAt(y int, m time.Month, d, hour, minute int, loc *time.Location) time.Time {
+	wall := time.Date(y, m, d, hour, minute, 0, 0, time.UTC)
+	var first, skipped, prevCand time.Time
+	prevEnded := false
+	// Offsets run from -12:00 to +14:00: an instant whose clock reads wall
+	// lies less than 15 hours from it. Walk loc's periods over that span.
+	for at := wall.Add(-15 * time.Hour); at.Before(wall.Add(15 * time.Hour)); {
+		local := at.In(loc)
+		_, offset := local.Zone()
+		start, end := local.ZoneBounds()
+		cand := wall.Add(-time.Duration(offset) * time.Second)
+		inPeriod := (start.IsZero() || !cand.Before(start)) && (end.IsZero() || cand.Before(end))
+		if inPeriod && (first.IsZero() || cand.Before(first)) {
+			first = cand
+		}
+		// wall comes after the end of the period before and before the
+		// start of this one: the jump between them skips it. At the
+		// offset before the jump, it lands just after it, shifted by
+		// the jump's length.
+		if prevEnded && cand.Before(start) && skipped.IsZero() {
+			skipped = prevCand
+		}
+		if end.IsZero() {
+			break
+		}
+		prevCand, prevEnded = cand, !cand.Before(end)
+		at = end
+	}
+	switch {
+	case !first.IsZero():
+		return first.In(loc)
+	case !skipped.IsZero():
+		return skipped.In(loc)
+	}
+	return time.Date(y, m, d, hour, minute, 0, 0, loc)
 }
 
 // backupCatchUp reports whether an automatic backup must run soon after the

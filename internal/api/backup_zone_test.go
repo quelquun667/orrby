@@ -212,7 +212,12 @@ func TestServerBackupLoopFollowsZone(t *testing.T) {
 // is the second one (CET); in New York, the skipped 02:30 of 08/03 is 01:30
 // EST and the repeated 01:30 of 01/11 is the first one (EDT).
 func TestBackupTimerClockChanges(t *testing.T) {
-	paris, newYork := loadZone(t, "Europe/Paris"), loadZone(t, "America/New_York")
+	// One rule in every zone, as cron: a time the clock skips runs once,
+	// just after the jump, shifted by its length (never before the time
+	// set); a time it repeats runs once, the first time. time.Date alone
+	// picks by the sign of the offset (New York's skipped 02:30 at 01:30
+	// EST, Paris's repeated 02:30 the second time).
+	paris, newYork, sydney := loadZone(t, "Europe/Paris"), loadZone(t, "America/New_York"), loadZone(t, "Australia/Sydney")
 	cases := []struct {
 		name     string
 		loc      *time.Location
@@ -220,24 +225,37 @@ func TestBackupTimerClockChanges(t *testing.T) {
 		from, to string
 		want     []string
 	}{
-		// 29/03/2026: Paris goes from 02:00 CET to 03:00 CEST (01:00 UTC).
+		// 29/03/2026: Paris goes from 02:00 CET to 03:00 CEST (01:00 UTC):
+		// 02:30 runs at 03:30 CEST.
 		{"Paris spring 02:30", paris, "02:30", "2026-03-28 12:00", "2026-03-30 12:00",
 			[]string{"2026-03-29 01:30:00", "2026-03-30 00:30:00"}},
 		{"Paris spring 01:30", paris, "01:30", "2026-03-28 12:00", "2026-03-30 12:00",
 			[]string{"2026-03-29 00:30:00", "2026-03-29 23:30:00"}},
 		// 25/10/2026: Paris goes from 03:00 CEST back to 02:00 CET (01:00
-		// UTC): 02:30 is at 00:30 UTC and again at 01:30 UTC.
+		// UTC): 02:30 is at 00:30 UTC and again at 01:30 UTC; it runs at
+		// the first.
 		{"Paris autumn 02:30", paris, "02:30", "2026-10-24 12:00", "2026-10-26 12:00",
-			[]string{"2026-10-25 01:30:00", "2026-10-26 01:30:00"}},
+			[]string{"2026-10-25 00:30:00", "2026-10-26 01:30:00"}},
 		{"Paris autumn 01:30", paris, "01:30", "2026-10-24 12:00", "2026-10-26 12:00",
 			[]string{"2026-10-24 23:30:00", "2026-10-26 00:30:00"}},
-		// 08/03/2026: New York goes from 02:00 EST to 03:00 EDT (07:00 UTC).
+		// 08/03/2026: New York goes from 02:00 EST to 03:00 EDT (07:00
+		// UTC): 02:30 runs at 03:30 EDT, not at 01:30 EST.
 		{"New York spring 02:30", newYork, "02:30", "2026-03-07 12:00", "2026-03-09 12:00",
-			[]string{"2026-03-08 06:30:00", "2026-03-09 06:30:00"}},
+			[]string{"2026-03-08 07:30:00", "2026-03-09 06:30:00"}},
 		// 01/11/2026: New York goes from 02:00 EDT back to 01:00 EST (06:00
-		// UTC): 01:30 is at 05:30 UTC and again at 06:30 UTC.
+		// UTC): 01:30 is at 05:30 UTC and again at 06:30 UTC; it runs at
+		// the first.
 		{"New York autumn 01:30", newYork, "01:30", "2026-10-31 12:00", "2026-11-02 12:00",
 			[]string{"2026-11-01 05:30:00", "2026-11-02 06:30:00"}},
+		// Southern hemisphere. 04/10/2026: Sydney goes from 02:00 AEST to
+		// 03:00 AEDT (16:00 UTC the day before): 02:30 runs at 03:30 AEDT.
+		{"Sydney spring 02:30", sydney, "02:30", "2026-10-03 12:00", "2026-10-05 12:00",
+			[]string{"2026-10-03 16:30:00", "2026-10-04 15:30:00"}},
+		// 05/04/2026: Sydney goes from 03:00 AEDT back to 02:00 AEST (16:00
+		// UTC the day before): 02:30 is at 15:30 UTC and again at 16:30
+		// UTC; it runs at the first (time.Date picks the second).
+		{"Sydney autumn 02:30", sydney, "02:30", "2026-04-04 06:00", "2026-04-06 06:00",
+			[]string{"2026-04-04 15:30:00", "2026-04-05 16:30:00"}},
 	}
 	for _, c := range cases {
 		daily := backupSchedule{Enabled: true, Frequency: backupDaily, Time: c.at, Keep: 7}
