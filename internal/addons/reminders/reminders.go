@@ -73,6 +73,7 @@ func (a *Addon) Manifest() addon.Manifest {
 			{Name: "a_reminders_lists"},
 			{Name: "a_reminders_removed"},
 			{Name: "a_reminders_views"},
+			{Name: "a_reminders_utc_reread_done"},
 		},
 		Menu: []addon.MenuEntry{
 			{ID: "reminders", LabelKey: "addon_reminders_menu", Path: "/a/reminders", Icon: "bell"},
@@ -100,8 +101,12 @@ func (a *Addon) Migrations() fs.FS {
 	return sub
 }
 
-// Start keeps the Host; Reminders has no background task.
-func (a *Addon) Start(_ context.Context, h addon.Host) error {
+// Start reads again the series written in UTC once (rereadUTC), then
+// keeps the Host; Reminders has no background task.
+func (a *Addon) Start(ctx context.Context, h addon.Host) error {
+	if err := rereadUTC(ctx, h); err != nil {
+		return err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.host = h

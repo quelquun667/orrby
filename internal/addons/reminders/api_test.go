@@ -114,7 +114,9 @@ func TestTablesAreExactlyTheManifest(t *testing.T) {
 			t.Errorf("table %s of the manifest is missing", tb.Name)
 		}
 	}
-	if len(m.Tables) != 8 { // 1.9.0: a_reminders_lists, a_reminders_removed, a_reminders_views (M1)
+	// 1.9.0: a_reminders_lists, a_reminders_removed, a_reminders_views (M1);
+	// 1.14.0: a_reminders_utc_reread_done (#135).
+	if len(m.Tables) != 9 {
 		t.Errorf("manifest lists %d tables", len(m.Tables))
 	}
 }
