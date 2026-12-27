@@ -274,3 +274,39 @@ func TestWebWritesOfAUTCSeries(t *testing.T) {
 			"start_at": "1799105400000", "repeat": "none"})
 	})
 }
+
+// TestWhenOfAUTCSeries (#135): the line of a series written in UTC, in the
+// details of a linked file and in the search, is its start on the
+// calendar's clock, as before; an event alone in UTC keeps its line.
+func TestWhenOfAUTCSeries(t *testing.T) {
+	e := parisEnv(t)
+	if _, err := e.put("arrosage.ics", eventText("utc-season@example.com", utcDaily, "", ""), addon.SyncPut{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.put("once.ics", eventText("once@example.com", "DTSTART:20270704T233000Z\r\nDTEND:20270705T003000Z\r\n",
+		"SUMMARY:Unique\r\n", ""), addon.SyncPut{}); err != nil {
+		t.Fatal(err)
+	}
+	series, once := e.idOf("arrosage.ics"), e.idOf("once.ics")
+	linked, err := e.a.LinkedObjects(t.Context(), alex, []string{series, once})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := linked[series].Detail; got != "2027-01-05 00:30" {
+		t.Errorf("linked series: %q, want 2027-01-05 00:30", got)
+	}
+	if got := linked[once].Detail; got != "2027-07-05 01:30" {
+		t.Errorf("linked event alone: %q, want 2027-07-05 01:30", got)
+	}
+	hits, err := e.a.Search(t.Context(), alex, "Arrosage", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, x := range hits {
+		got = append(got, x.ObjectID+" "+x.Snippet)
+	}
+	if !slices.Contains(got, series+" 2027-01-05 00:30") {
+		t.Errorf("search: %q, want %s 2027-01-05 00:30", got, series)
+	}
+}
