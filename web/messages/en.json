@@ -5565,5 +5565,14 @@
 			}
 		}
 	],
-	"addon_form_test_hint": "Tries the settings as typed, without saving anything."
+	"addon_form_test_hint": "Tries the settings as typed, without saving anything.",
+	"serverzone_title": "Server time",
+	"serverzone_intro": "The server writes its logs and runs the automatic backup at the time of this zone.",
+	"serverzone_field": "Server time zone",
+	"serverzone_machine": "Like the machine ({zone})",
+	"serverzone_help": "This changes the time of the logs and of the automatic backup. Calendar and Reminders do not change: each person sees them at the time of their own browser.",
+	"serverzone_none": "No time zone matches.",
+	"serverzone_saved": "Server time saved.",
+	"serverzone_save_failed": "The server time could not be saved. Try again.",
+	"serverzone_load_failed": "The server time could not be read."
 }

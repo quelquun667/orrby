@@ -5643,5 +5643,14 @@
 			}
 		}
 	],
-	"addon_form_test_hint": "Essaie les réglages saisis, sans rien enregistrer."
+	"addon_form_test_hint": "Essaie les réglages saisis, sans rien enregistrer.",
+	"serverzone_title": "Heure du serveur",
+	"serverzone_intro": "Le serveur écrit ses journaux et lance la sauvegarde automatique à l’heure de ce fuseau.",
+	"serverzone_field": "Fuseau horaire du serveur",
+	"serverzone_machine": "Comme la machine ({zone})",
+	"serverzone_help": "Cela change l’heure des journaux et celle de la sauvegarde automatique. Le Calendrier et les Rappels ne changent pas : chaque personne les voit à l’heure de son navigateur.",
+	"serverzone_none": "Aucun fuseau ne correspond.",
+	"serverzone_saved": "Heure du serveur enregistrée.",
+	"serverzone_save_failed": "L’heure du serveur n’a pas pu être enregistrée. Réessayez.",
+	"serverzone_load_failed": "L’heure du serveur n’a pas pu être lue."
 }

@@ -22,6 +22,7 @@
 	import { session } from '#lib/auth/session.svelte.ts';
 	import InstallChoice from '#lib/components/admin/InstallChoice.svelte';
 	import Switch from '#lib/components/ui/switch/switch.svelte';
+	import type { PendingGroup } from '#lib/forms/pending-group.svelte.ts';
 	import { pending } from '#lib/forms/pending.svelte.ts';
 	import { formatExactDate } from '#lib/i18n/format.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
@@ -37,8 +38,14 @@
 	 */
 	let {
 		updates: initial,
+		group,
 		onexpired
-	}: { updates: AdminUpdates; onexpired: () => void | Promise<void> } = $props();
+	}: {
+		updates: AdminUpdates;
+		/** The About page shares one group between its sections, so the Save bar knows one source. */
+		group?: PendingGroup;
+		onexpired: () => void | Promise<void>;
+	} = $props();
 
 	let updates = $state.raw(untrack(() => initial));
 	let draft = $state(untrack(() => initial.enabled));
@@ -50,8 +57,8 @@
 	const locale = getLocale();
 	const count = $derived(draft !== updates.enabled ? 1 : 0);
 
-	$effect(() =>
-		pending.register({
+	$effect(() => {
+		const source = {
 			get count() {
 				return count;
 			},
@@ -59,8 +66,9 @@
 			discard: () => {
 				draft = updates.enabled;
 			}
-		})
-	);
+		};
+		return group ? group.add(source) : pending.register(source);
+	});
 
 	// The banner and the menu dot follow what this page reads.
 	$effect(() => {
