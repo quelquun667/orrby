@@ -152,6 +152,9 @@ func TestMergeReadsBack(t *testing.T) {
 			if !keepsExceptions(before.series(), after.series()) {
 				after.xs = nil
 			}
+			// As save does: a series written in UTC that no longer is one is
+			// asked on the collection's clock (#135).
+			after = offUTC(parse(t, b).Master, after, paris)
 			res, err := mergeEvent(parse(t, b), before, after, paris, mergeNow)
 			if err != nil {
 				t.Fatalf("%s, %s: %v", name, what, err)

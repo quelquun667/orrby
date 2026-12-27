@@ -14,7 +14,7 @@ import (
 
 // utcWebEnv is an environment whose calendar is on Paris' clock, holding a
 // series a device wrote in UTC: daily at 23:30Z (00:30 in Paris, from the
-// 5th), the occurrence of the UTC day 5 cancelled (VALUE=DATE) and that of
+// 5th; read on UTC's clock since #135), the occurrence of the UTC day 5 cancelled (VALUE=DATE) and that of
 // the UTC day 6 moved on its own (RECURRENCE-ID of VALUE=DATE).
 func utcWebEnv(t *testing.T) (*env, string) {
 	t.Helper()
@@ -54,17 +54,17 @@ func (e *env) shown() []string {
 // sent back to the device keeps each exception on its occurrence.
 func TestWebEditsOfAUTCSeries(t *testing.T) {
 	const (
-		// The UTC day 5 is the occurrence of 00:30 on the 6th in Paris, the
-		// UTC day 6 that of the 7th.
-		first = "2027-01-05 00:30 Arrosage"
+		// The series repeats on UTC's clock (#135): the UTC day 5 is the
+		// occurrence of 23:30 on the 5th, the UTC day 6 that of the 6th.
+		first = "2027-01-04 23:30 Arrosage"
 	)
 	t.Run("an occurrence changed again is the same RECURRENCE-ID", func(t *testing.T) {
 		e, a := utcWebEnv(t)
-		if got := e.shown(); !slices.Equal(got, []string{first, "2027-01-07 09:00 Arrosage tardif",
-			"2027-01-08 00:30 Arrosage", "2027-01-09 00:30 Arrosage", "2027-01-10 00:30 Arrosage"}) {
+		if got := e.shown(); !slices.Equal(got, []string{first, "2027-01-07 08:00 Arrosage tardif",
+			"2027-01-07 23:30 Arrosage", "2027-01-08 23:30 Arrosage", "2027-01-09 23:30 Arrosage"}) {
 			t.Fatalf("the device's text shows %q", got)
 		}
-		e.must(alex, http.MethodPatch, a+"?occurrence="+url.QueryEscape("2027-01-07T00:30"), `{"title":"Arrosage encore"}`,
+		e.must(alex, http.MethodPatch, a+"?occurrence="+url.QueryEscape("2027-01-06T23:30"), `{"title":"Arrosage encore"}`,
 			http.StatusOK, nil)
 		text := e.textAt("arrosage.ics")
 		if n := strings.Count(text, "RECURRENCE-ID"); n != 1 || !strings.Contains(text, "RECURRENCE-ID;VALUE=DATE:20270106") ||
@@ -74,13 +74,13 @@ func TestWebEditsOfAUTCSeries(t *testing.T) {
 	})
 	t.Run("an occurrence deleted keeps the device's exception", func(t *testing.T) {
 		e, a := utcWebEnv(t)
-		e.must(alex, http.MethodDelete, a+"?occurrence="+url.QueryEscape("2027-01-08T00:30"), "", http.StatusNoContent, nil)
+		e.must(alex, http.MethodDelete, a+"?occurrence="+url.QueryEscape("2027-01-07T23:30"), "", http.StatusNoContent, nil)
 		text := e.textAt("arrosage.ics")
 		if !strings.Contains(text, "EXDATE;VALUE=DATE:20270105") || !strings.Contains(text, "RECURRENCE-ID;VALUE=DATE:20270106") {
 			t.Errorf("the device's exceptions are gone:\n%s", text)
 		}
-		if got := e.shown(); !slices.Equal(got, []string{first, "2027-01-07 09:00 Arrosage tardif",
-			"2027-01-09 00:30 Arrosage", "2027-01-10 00:30 Arrosage"}) {
+		if got := e.shown(); !slices.Equal(got, []string{first, "2027-01-07 08:00 Arrosage tardif",
+			"2027-01-08 23:30 Arrosage", "2027-01-09 23:30 Arrosage"}) {
 			t.Errorf("shown %q", got)
 		}
 	})
@@ -95,14 +95,15 @@ func TestWebEditsOfAUTCSeries(t *testing.T) {
 	})
 	t.Run("a new zone keeps each exception on its occurrence", func(t *testing.T) {
 		e, a := utcWebEnv(t)
-		// The wall clock stays 00:30: the series now follows New York's, and
-		// its exceptions are written again in the new zone (rekey).
+		// The wall clock stays 23:30 (UTC's, #135): the series now follows
+		// New York's, and its exceptions are written again in the new zone
+		// (rekey).
 		e.must(alex, http.MethodPatch, a, `{"tz":"America/New_York"}`, http.StatusOK, nil)
 		text := e.textAt("arrosage.ics")
-		// The UTC day 5 and 6 named the occurrences of the 6th and the 7th at
-		// 00:30: they are those of New York's clock now.
-		for _, want := range []string{"EXDATE;TZID=America/New_York:20270106T003000",
-			"RECURRENCE-ID;TZID=America/New_York:20270107T003000"} {
+		// The UTC day 5 and 6 named the occurrences of the 5th and the 6th at
+		// 23:30: they are those of New York's clock now.
+		for _, want := range []string{"EXDATE;TZID=America/New_York:20270105T233000",
+			"RECURRENCE-ID;TZID=America/New_York:20270106T233000"} {
 			if !strings.Contains(text, want) {
 				t.Fatalf("no %q in\n%s", want, text)
 			}
@@ -111,8 +112,8 @@ func TestWebEditsOfAUTCSeries(t *testing.T) {
 		for _, o := range e.window(alex, "2027-01-01T00:00:00Z", "2027-01-20T00:00:00Z") {
 			days = append(days, o.Start.Date+" "+o.Title)
 		}
-		want := []string{"2027-01-05 Arrosage", "2027-01-07 Arrosage tardif", "2027-01-08 Arrosage", "2027-01-09 Arrosage",
-			"2027-01-10 Arrosage"}
+		want := []string{"2027-01-04 Arrosage", "2027-01-07 Arrosage tardif", "2027-01-07 Arrosage", "2027-01-08 Arrosage",
+			"2027-01-09 Arrosage"}
 		if !slices.Equal(days, want) {
 			t.Errorf("shown %q, want %q\n%s", days, want, text)
 		}

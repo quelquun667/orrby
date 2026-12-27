@@ -379,6 +379,13 @@ func applyImport(ctx context.Context, tx *sql.Tx, h addon.Host, c cal, file *imp
 	}
 	var room int64
 	for _, it := range file.items {
+		// A file of 1.13 holds the exceptions Orrby wrote on its old
+		// reading of a series in UTC: moved as the pass moves them
+		// (#135), without a new LAST-MODIFIED, so that the same file
+		// imported again changes nothing.
+		if moved, _ := realign(it.res, home, time.Time{}); moved > 0 {
+			it.body = it.res.Encode()
+		}
 		d, err := deriveEvent(it.res, home)
 		if err != nil {
 			var ref *calobj.Refusal
