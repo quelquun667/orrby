@@ -669,6 +669,13 @@ func save(ctx context.Context, tx *sql.Tx, h addon.Host, e *event, c cal, cur st
 		return writeItem(ctx, tx, h, c, e, after, writeOpts{ceilings: true, homeTZ: homeTZ})
 	}
 	after = offUTC(cur.res.Master, after, home)
+	// A series written in UTC that leaves UTC's clock keeps the moment of
+	// its UNTIL: the last day is the one that moment falls on in the new
+	// zone, as the text will be read back.
+	if day, _, ok := keptUntil(cur.res, cur.d, after, home); ok {
+		after.rule.Until = day
+		after.until = day
+	}
 	res, err := merge(cur.res, cur.d, after, home, now)
 	if err != nil {
 		return event{}, err
@@ -719,6 +726,41 @@ func offUTC(m *ical.Component, after derived, home *time.Location) derived {
 	}
 	after.xs = xs
 	return after
+}
+
+// keptUntil is, for a series written in UTC that leaves UTC's clock (a
+// repeat in another zone than UTC), the last day its UNTIL names read in the
+// new zone (day) and the UNTIL as written (raw), when the change keeps that
+// UNTIL: the day sent is the one the series had on UTC's clock, or the one
+// its UNTIL falls on in the new zone (what the web shows). The UNTIL then
+// stays the same moment, in UTC with its Z (RFC 5545, 3.3.10), so that the
+// occurrences are the same: its day on UTC's clock would be the end of
+// another day in the new zone. Any other day is the end of that day in the
+// new zone.
+func keptUntil(res *calobj.Resource, before, after derived, home *time.Location) (day recur.Civil, raw string, ok bool) {
+	m := res.Master
+	repeats := after.series().repeats() || after.foreign != ""
+	if !startsUTC(m) || !repeatsText(m) || !repeats || after.f.allDay || after.f.tz == "UTC" ||
+		!before.hasRule || !after.hasRule || before.rule.Until == (recur.Civil{}) || after.rule.Until == (recur.Civil{}) {
+		return recur.Civil{}, "", false
+	}
+	rules := m.All("RRULE")
+	if len(rules) != 1 {
+		return recur.Civil{}, "", false
+	}
+	for _, part := range strings.Split(rules[0].Value, ";") {
+		if k, v, cut := strings.Cut(part, "="); cut && strings.EqualFold(strings.TrimSpace(k), "UNTIL") {
+			raw = strings.TrimSpace(v)
+		}
+	}
+	if d, err := ical.ParseDateTime(ical.Prop{Name: "UNTIL", Value: raw}); err != nil || !d.UTC {
+		return recur.Civil{}, "", false
+	}
+	day, err := newZoneReader(res.Cal, m, home).untilDay(after.f.times)(raw)
+	if err != nil || after.rule.Until != before.rule.Until && after.rule.Until != day {
+		return recur.Civil{}, "", false
+	}
+	return day, raw, true
 }
 
 // sameExceptions compares two lists of exceptions in order of key.
