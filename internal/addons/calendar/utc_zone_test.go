@@ -115,3 +115,25 @@ func TestUTCSeriesMadeWholeDays(t *testing.T) {
 		t.Errorf("exceptions left: %q", keys)
 	}
 }
+
+// TestWhenOfAUTCRepeatWithoutText (#135): a repeating event written in UTC
+// whose text is not kept (ical NULL, a row only written by hand: a browser
+// set to UTC wrote such rows before the text was kept) shows on the clock of
+// its author, as its row says, not on its calendar's.
+func TestWhenOfAUTCRepeatWithoutText(t *testing.T) {
+	e := parisEnv(t)
+	if _, err := e.put("s.ics", eventText("s@example.com", utcDaily, "SUMMARY:Arrosage\r\n", ""), addon.SyncPut{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.ExecContext(t.Context(), `UPDATE a_calendar_events SET ical = NULL WHERE href = 's.ics'`); err != nil {
+		t.Fatal(err)
+	}
+	id := e.idOf("s.ics")
+	linked, err := e.a.LinkedObjects(t.Context(), alex, []string{id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := linked[id].Detail; got != "2027-01-04 23:30" {
+		t.Errorf("series in UTC without text: %q, want 2027-01-04 23:30 (its author's clock)", got)
+	}
+}
