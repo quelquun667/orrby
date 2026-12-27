@@ -183,6 +183,28 @@ export function createMockRemindersApi(options: MockOptions = {}): RemindersApi 
 		phone.kept = ['alarms'];
 		phone.truncated = ['title'];
 		rows.push(phone);
+		// `?mockUtcSeries` (dev only): a series a device wrote on UTC's clock, Monday at 23:30Z (#135).
+		if (
+			typeof location !== 'undefined' &&
+			new URLSearchParams(location.search).has('mockUtcSeries')
+		) {
+			let n = 0;
+			while (new Date(`${day(n)}T00:00:00Z`).getUTCDay() !== 1) n++;
+			rows.push(
+				make({
+					title: 'Sortir les poubelles du soir',
+					due: { date: day(n), time: '23:30', tz: 'UTC' },
+					rule: {
+						freq: 'weekly',
+						interval: 1,
+						days: ['MO'],
+						monthly: null,
+						until: null,
+						count: null
+					}
+				})
+			);
+		}
 		const nameless = make({ due: { date: day(1), time: '08:30', tz: 'UTC' } });
 		nameless.untitled = true;
 		rows.push(nameless);

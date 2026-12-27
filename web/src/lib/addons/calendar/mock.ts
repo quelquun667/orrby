@@ -158,6 +158,36 @@ export function createMockCalendarApi(options: MockOptions = {}): CalendarApi {
 					calendar
 				)
 			);
+		// `?mockUtcSeries` (dev only): a series a device wrote on UTC's clock, Monday at 23:30Z (#135).
+		if (
+			typeof location !== 'undefined' &&
+			new URLSearchParams(location.search).has('mockUtcSeries')
+		) {
+			const monday = (() => {
+				let n = 0;
+				while (new Date(`${day(n)}T00:00:00Z`).getUTCDay() !== 1) n++;
+				return n;
+			})();
+			const series = make(
+				{
+					title: 'Arrosage du jardin',
+					tz: 'UTC',
+					start: { date: day(monday), time: '23:30' },
+					end: { date: day(monday + 1), time: '00:30' }
+				},
+				'c1'
+			);
+			series.repeat = 'weekly';
+			series.rule = {
+				freq: 'weekly',
+				interval: 1,
+				days: ['MO'],
+				monthly: null,
+				until: null,
+				count: null
+			};
+			events.push(series);
+		}
 		store.seedShare('c2', [
 			{ kind: 'group', id: 1, level: 'read' },
 			{ kind: 'user', id: 3, level: 'edit' }
