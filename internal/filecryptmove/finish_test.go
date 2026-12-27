@@ -293,6 +293,14 @@ func TestPassEndAbortsStale(t *testing.T) {
 		t.Fatalf("aborted at the start: %d", n)
 	}
 	v.run(in("on"))
+	// The end writes the state first and aborts the unfinished uploads
+	// after it (still under the freeze, finish.go): the row says on before
+	// the call is made, so wait for the call instead of reading the count
+	// in the moment between the two.
+	deadline := time.Now().Add(limit())
+	for v.s3.staleAborts.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(2 * time.Millisecond)
+	}
 	if n := v.s3.staleAborts.Load(); n != 1 {
 		t.Fatalf("AbortStale called %d times, want 1", n)
 	}
