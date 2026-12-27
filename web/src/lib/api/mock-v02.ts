@@ -250,6 +250,19 @@ export function emptyV02(
 						addedAt: new Date(nowMs - 3 * DAY_MS).toISOString()
 					}))
 				: []),
+			// `&addons=all&mockUtcSeries` (dev only, #135): Reminders too, for the series a device wrote on UTC's clock.
+			...(demo === 'all' &&
+			typeof location !== 'undefined' &&
+			new URLSearchParams(location.search).has('mockUtcSeries')
+				? [
+						{
+							id: 'reminders' as const,
+							state: 'added' as const,
+							lastError: null,
+							addedAt: new Date(nowMs - 3 * DAY_MS).toISOString()
+						}
+					]
+				: []),
 			// `&mockEntra=` (dev only): single sign-on and Entra ID are added, the AD/LDAP directory is not.
 			...(demo === 'entra'
 				? DIRECTORY_CATALOG.filter((addon) => addon.id !== 'ldap').map((addon) => ({
