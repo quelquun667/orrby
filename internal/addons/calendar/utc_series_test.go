@@ -176,7 +176,7 @@ func TestDeriveEventAsLegacy(t *testing.T) {
 		for _, x := range d.xs {
 			k := fmt.Sprint(x.occurrence, " ", x.cancelled, " ", c.tz)
 			if !x.cancelled {
-				k = fmt.Sprint(x.occurrence, " ", x.cancelled, " ", x.fields.tz, " ", x.fields.start)
+				k = fmt.Sprint(x.occurrence, " ", x.cancelled, " ", x.tz, " ", x.start)
 			}
 			keys = append(keys, k)
 		}

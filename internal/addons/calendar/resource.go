@@ -735,7 +735,7 @@ func (z *zoneReader) writeTimes(res *calobj.Resource, c *ical.Component, b, a ti
 		f = form{loc: z.home}
 	case !sd.DateOnly && sd.TZID != "" && z.sameZone(sd.TZID, sd.Year, a.tz):
 		f = form{tzid: sd.TZID, loc: a.zone()}
-	case !sd.DateOnly && sd.UTC && !(z.toZone && c == res.Master) && a.tz == utcOn:
+	case !sd.DateOnly && sd.UTC && (!z.toZone || c != res.Master) && a.tz == utcOn:
 		// A UTC time on the clock it is read on stays UTC: the collection's
 		// for an event alone, UTC's for a series written in UTC (#135), not
 		// TZID=UTC.
