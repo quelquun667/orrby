@@ -433,6 +433,171 @@ describe('a series written in UTC whose end alone changes', () => {
 	});
 });
 
+describe('a summer occurrence of a series written in UTC', () => {
+	// A year of Mondays at 23:30Z from 4 January: 00:30 on Tuesdays in Paris in
+	// winter, 01:30 in summer, as the grid shows. Opened on the occurrence of
+	// 28 June, the box shows its own time, 01:30, not the winter one; what it
+	// sends puts no occurrence where the form did not show it.
+	const series: CalendarEvent = {
+		...base,
+		until: '2027-12-27',
+		rule: { ...base.rule!, until: '2027-12-27' },
+		exceptions: 3
+	};
+	const key = '2027-06-28T23:30';
+	const summer: CalendarEvent = {
+		...series,
+		occurrence: key,
+		start: { date: '2027-06-28', time: '23:30' },
+		end: { date: '2027-06-29', time: '00:30' },
+		startAt: '2027-06-28T23:30:00.000Z',
+		endAt: '2027-06-29T00:30:00.000Z'
+	};
+	const warning = (dialog: HTMLElement) =>
+		dialog.querySelector('[data-slot="exceptions-warning"]')?.textContent?.trim() ?? null;
+	const scopeAll = async (dialog: HTMLElement) => {
+		dialog.querySelector<HTMLInputElement>('input[name="event-scope"][value="all"]')!.click();
+		await settle();
+	};
+	async function openSummer() {
+		const api = fakeApi(summer, series);
+		return { api, dialog: await open(api, key) };
+	}
+
+	it('shows the time of the occurrence in its own season, the repeat in that of the series', async () => {
+		const { dialog } = await openSummer();
+		expect([
+			value(dialog, 'event-start-date'),
+			value(dialog, 'event-start-time'),
+			value(dialog, 'event-end-date'),
+			value(dialog, 'event-end-time'),
+			value(dialog, 'event-until')
+		]).toEqual(['2027-06-29', '01:30', '2027-06-29', '02:30', '2027-12-28']);
+	});
+
+	it('this one, nothing changed: sends its moment back as it came', async () => {
+		const { api, dialog } = await openSummer();
+		await save(dialog);
+		const [, sent, occurrence] = api.updateEvent.mock.calls[0];
+		expect(occurrence).toBe(key);
+		contract('calendar', 'summer_one_untouched', sent);
+		expect(sent).toMatchObject({
+			tz: 'UTC',
+			start: { date: '2027-06-28', time: '23:30' },
+			end: { date: '2027-06-29', time: '00:30' }
+		});
+	});
+
+	it('this one, its title only: keeps its moment', async () => {
+		const { api, dialog } = await openSummer();
+		await type(dialog, 'event-title', 'Arrosage long');
+		await save(dialog);
+		const [, sent, occurrence] = api.updateEvent.mock.calls[0];
+		expect(occurrence).toBe(key);
+		contract('calendar', 'summer_one_title', sent);
+		expect(sent).toMatchObject({
+			title: 'Arrosage long',
+			tz: 'UTC',
+			start: { date: '2027-06-28', time: '23:30' },
+			end: { date: '2027-06-29', time: '00:30' }
+		});
+	});
+
+	it('this one, its time: at the time typed, on the browser clock', async () => {
+		const { api, dialog } = await openSummer();
+		await type(dialog, 'event-start-time', '02:00');
+		await type(dialog, 'event-end-time', '03:00');
+		await save(dialog);
+		const [, sent, occurrence] = api.updateEvent.mock.calls[0];
+		expect(occurrence).toBe(key);
+		contract('calendar', 'summer_one_time', sent);
+		expect(sent).toMatchObject({
+			tz: 'Europe/Paris',
+			start: { date: '2027-06-29', time: '02:00' },
+			end: { date: '2027-06-29', time: '03:00' }
+		});
+	});
+
+	it('this one, its end only: its start stays the same moment, the end back on UTC in summer', async () => {
+		const { api, dialog } = await openSummer();
+		await type(dialog, 'event-end-time', '03:00');
+		await save(dialog);
+		const [, sent, occurrence] = api.updateEvent.mock.calls[0];
+		expect(occurrence).toBe(key);
+		contract('calendar', 'summer_one_end', sent);
+		expect(sent).toMatchObject({
+			tz: 'UTC',
+			start: { date: '2027-06-28', time: '23:30' },
+			end: { date: '2027-06-29', time: '01:00' }
+		});
+	});
+
+	it('all, its title only: the series stays on UTC, its times as they were', async () => {
+		const { api, dialog } = await openSummer();
+		await scopeAll(dialog);
+		await type(dialog, 'event-title', 'Arrosage long');
+		await save(dialog);
+		const [, sent, occurrence] = api.updateEvent.mock.calls[0];
+		expect(occurrence).toBeUndefined();
+		contract('calendar', 'summer_all_title', sent);
+		expect(sent).toMatchObject({
+			tz: 'UTC',
+			start: { date: '2027-01-04', time: '23:30' },
+			end: { date: '2027-01-05', time: '00:30' },
+			rule: series.rule
+		});
+	});
+
+	it('all, its start time: the series moves to the browser clock at the time typed, with the warning', async () => {
+		const { api, dialog } = await openSummer();
+		await scopeAll(dialog);
+		await type(dialog, 'event-start-time', '02:30');
+		await type(dialog, 'event-end-time', '03:30');
+		expect(warning(dialog)).toBe(m.calendar_exceptions_warning({ count: 3 }));
+		await save(dialog);
+		const sent = api.updateEvent.mock.calls[0][1];
+		contract('calendar', 'summer_all_time', sent);
+		// 02:30 on the summer Tuesday, so 02:30 on the first one, 5 January.
+		expect(sent).toMatchObject({
+			tz: 'Europe/Paris',
+			start: { date: '2027-01-05', time: '02:30' },
+			end: { date: '2027-01-05', time: '03:30' },
+			rule: { days: ['TU'], until: '2027-12-28' }
+		});
+	});
+
+	it('all, its end only: the series stays on UTC, its start the same moment', async () => {
+		const { api, dialog } = await openSummer();
+		await scopeAll(dialog);
+		await type(dialog, 'event-end-time', '03:00');
+		expect(warning(dialog)).toBeNull();
+		await save(dialog);
+		const sent = api.updateEvent.mock.calls[0][1];
+		contract('calendar', 'summer_all_end', sent);
+		expect(sent).toMatchObject({
+			tz: 'UTC',
+			start: { date: '2027-01-04', time: '23:30' },
+			end: { date: '2027-01-05', time: '01:00' },
+			rule: series.rule
+		});
+	});
+
+	it('all, its last day only: back on UTC with the season of the series, not of the occurrence', async () => {
+		const { api, dialog } = await openSummer();
+		await scopeAll(dialog);
+		await type(dialog, 'event-until', '2028-01-11');
+		await save(dialog);
+		const sent = api.updateEvent.mock.calls[0][1];
+		contract('calendar', 'summer_all_last_day', sent);
+		// Tuesday 11 January 2028 at 00:30 in Paris is Monday 10 January at 23:30Z.
+		expect(sent).toMatchObject({
+			tz: 'UTC',
+			start: { date: '2027-01-04', time: '23:30' },
+			rule: { days: ['MO'], until: '2028-01-10' }
+		});
+	});
+});
+
 describe('a series written in UTC whose days do not read on the browser clock', () => {
 	// The first Friday at 23:30Z is a Saturday at 00:30 in Paris, but the first
 	// Friday is not a rank of Saturday: the series stays on UTC's clock.

@@ -105,6 +105,12 @@
 	/** The offset of that clock from UTC in minutes; null: the event is not such a series. */
 	let utcOff = $state<number | null>(null);
 	/**
+	 * The offset at the moment the box shows: the occurrence opened, in its own
+	 * season; the series' first moment when the series itself is opened. Its
+	 * repeat and last day read with `utcOff`, its times with this one.
+	 */
+	let shownOff = $state<number | null>(null);
+	/**
 	 * Such a series whose days do not read exactly on the browser's clock
 	 * (`convertible`): it stays on UTC's clock unless its repeat is made again.
 	 */
@@ -179,25 +185,32 @@
 		return may.find((c) => c.id === last)?.id ?? defaultOf(may)?.id ?? may[0]?.id ?? '';
 	}
 
-	/** A series on UTC's clock, on the browser's: `master` is the series' first occurrence. */
+	/**
+	 * A series on UTC's clock, on the browser's: `master` is the series' first
+	 * occurrence. Its repeat reads in the season of that first occurrence, the
+	 * times shown in the season of the occurrence opened: a summer occurrence
+	 * shows the summer time the grid shows.
+	 */
 	function utcView(
 		e: CalendarEvent,
 		master: CalendarEvent
-	): { display: CalendarEvent; off: number; keep: boolean } | null {
+	): { display: CalendarEvent; off: number; at: number; keep: boolean } | null {
 		if (!isUTCSeries(e.tz, e.repeat !== 'none' || !!e.ruleForeign, !e.allDay)) return null;
 		// A browser on UTC reads the series as it is: nothing moves, nothing to say.
 		if (isUTCZone(browserZone())) return null;
 		const first = master.start;
 		const off = viewOffset(browserZone(), first);
+		const at = viewOffset(browserZone(), e.start);
 		const rule = e.rule ? localRule(e.rule, first, off) : e.rule;
 		const freq = e.rule?.freq ?? (e.repeat === 'none' ? null : e.repeat);
 		return {
 			off,
+			at,
 			keep: !convertible(freq, !!e.ruleForeign, first, off),
 			display: {
 				...e,
-				start: shiftWall(e.start, off),
-				end: shiftWall(e.end, off),
+				start: shiftWall(e.start, at),
+				end: shiftWall(e.end, at),
 				until: localUntil(e.until, first, off),
 				...(rule !== undefined ? { rule } : {})
 			}
@@ -216,11 +229,12 @@
 	function fill(
 		e: CalendarEvent | null,
 		day: string,
-		view: { display: CalendarEvent; off: number; keep: boolean } | null = null
+		view: { display: CalendarEvent; off: number; at: number; keep: boolean } | null = null
 	) {
 		shown = e;
 		display = view?.display ?? e;
 		utcOff = view?.off ?? null;
+		shownOff = view?.at ?? null;
 		keepUTC = view?.keep ?? false;
 		const d = view?.display ?? e;
 		const times = d ?? defaultTimes(day, now());
@@ -267,7 +281,8 @@
 		phase = 'loading';
 		api.getEvent(t.id, t.occurrence).then(
 			async (e) => {
-				// A series on UTC's clock reads on the browser's, in the season of its first occurrence.
+				// A series on UTC's clock reads on the browser's: its repeat in the season of its
+				// first occurrence, the occurrence opened in its own.
 				const utc = isUTCSeries(e.tz, e.repeat !== 'none' || !!e.ruleForeign, !e.allDay);
 				const master =
 					utc && e.occurrence !== null ? await api.getEvent(t.id).catch(() => e) : e;
@@ -369,7 +384,8 @@
 		let end: WallClock = { date: endDate, time: allDay ? '00:00' : endTime };
 		// A series on UTC's clock whose time fields were not touched goes back exactly as it
 		// came, on UTC; one whose time or repeat changed moves to the browser's clock (#135).
-		const utcSeries = utcOff !== null && shown !== null && display !== null;
+		const utcSeries =
+			utcOff !== null && shownOff !== null && shown !== null && display !== null;
 		const asRead = utcSeries && timeKey() === shownKey;
 		if (asRead && shown) {
 			start = shown.start;
@@ -406,21 +422,29 @@
 			(utcSeries &&
 				!asRead &&
 				keepUTC &&
-				utcOff !== null &&
+				shownOff !== null &&
 				!allDay &&
 				!replaceRule &&
 				repeatShape(rule) === repeatShape(shownRule) &&
-				dayShift(start, utcOff) === dayShift(display!.start, utcOff));
-		if (staysUTC && utcOff !== null) {
-			start = shiftWall(start, -utcOff);
-			end = shiftWall(end, -utcOff);
+				dayShift(start, shownOff) === dayShift(display!.start, shownOff));
+		// The times go back on UTC's clock in the season they were shown in.
+		if (staysUTC && shownOff !== null) {
+			start = shiftWall(start, -shownOff);
+			end = shiftWall(end, -shownOff);
 		}
 		const moved = utcSeries && !asRead && !staysUTC;
 		const sentRule =
 			asRead && shown
 				? storedRule
 				: staysUTC && storedRule && rule && utcOff !== null
-					? utcRuleBack(storedRule, shownRule?.until ?? null, rule, startTime, utcOff)
+					? // The last day reads in the season of the first occurrence: so does its time.
+						utcRuleBack(
+							storedRule,
+							shownRule?.until ?? null,
+							rule,
+							shiftWall(start, utcOff).time,
+							utcOff
+						)
 					: rule;
 		const fields = {
 			// An event without a title on the device stays so until one is typed.
@@ -462,9 +486,12 @@
 				if (oneOfMany && shown) {
 					// "All" from one occurrence: the series moves by what it moved.
 					const series = await api.getEvent(target.id);
-					// On the browser's clock when the series moves there: both sides read alike.
+					// On the browser's clock when the series moves there, both sides in the season
+					// of the occurrence shown: the series takes the time the form shows.
 					const first =
-						moved && utcOff !== null ? shiftWall(series.start, utcOff) : series.start;
+						moved && shownOff !== null
+							? shiftWall(series.start, shownOff)
+							: series.start;
 					({ start, end } = moveSeries(first, (moved ? display : shown)!.start, {
 						start,
 						end
