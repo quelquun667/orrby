@@ -1,0 +1,27 @@
+{
+	"title": "Arrosage",
+	"place": "",
+	"description": "",
+	"colour": "teal",
+	"allDay": false,
+	"tz": "UTC",
+	"homeTz": "UTC",
+	"start": {
+		"date": "2027-01-04",
+		"time": "07:00"
+	},
+	"end": {
+		"date": "2027-01-04",
+		"time": "08:00"
+	},
+	"rule": {
+		"freq": "weekly",
+		"interval": 1,
+		"days": [
+			"MO"
+		],
+		"monthly": null,
+		"until": "2027-03-01",
+		"count": null
+	}
+}

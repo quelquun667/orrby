@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -60,7 +61,7 @@ func (a *Addon) Manifest() addon.Manifest {
 		ID:             ID,
 		NameKey:        "addon_reminders_name",
 		DescriptionKey: "addon_reminders_description",
-		Version:        "0.3.0",
+		Version:        "0.4.0",
 		// Shares (1.9.0): its objects are shared through the core.
 		Capabilities: []string{addon.CapShares},
 		Tables: []addon.Table{
@@ -72,6 +73,7 @@ func (a *Addon) Manifest() addon.Manifest {
 			{Name: "a_reminders_lists"},
 			{Name: "a_reminders_removed"},
 			{Name: "a_reminders_views"},
+			{Name: "a_reminders_utc_reread_done"},
 		},
 		Menu: []addon.MenuEntry{
 			{ID: "reminders", LabelKey: "addon_reminders_menu", Path: "/a/reminders", Icon: "bell"},
@@ -99,8 +101,12 @@ func (a *Addon) Migrations() fs.FS {
 	return sub
 }
 
-// Start keeps the Host; Reminders has no background task.
-func (a *Addon) Start(_ context.Context, h addon.Host) error {
+// Start reads again the series written in UTC once (rereadUTC), then
+// keeps the Host; Reminders has no background task.
+func (a *Addon) Start(ctx context.Context, h addon.Host) error {
+	if err := rereadUTC(ctx, h); err != nil {
+		return err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.host = h
@@ -142,8 +148,9 @@ func idsJSON(objectIDs []string) string {
 
 // LinkedObjects returns, among objectIDs, the reminders viewer sees: those
 // of a list viewer has a level on (None: left out, as for a reminder that
-// does not exist). The detail is its due date on the author's wall clock,
-// or "done"; Mine is true for those of viewer's own lists.
+// does not exist). The detail is its due date on the author's wall clock
+// (a series written in UTC, tz "UTC", on the clock of its list, #135), or
+// "done"; Mine is true for those of viewer's own lists.
 func (a *Addon) LinkedObjects(ctx context.Context, viewer addon.UserID, objectIDs []string) (map[string]addon.LinkedObject, error) {
 	h, err := a.h()
 	if err != nil {
@@ -154,7 +161,8 @@ func (a *Addon) LinkedObjects(ctx context.Context, viewer addon.UserID, objectID
 		return out, nil
 	}
 	rows, err := h.DB().QueryContext(ctx, `
-		SELECT r.id, r.title, coalesce(r.due_local, ''), r.done_at IS NOT NULL, r.list_id, l.owner_id
+		SELECT r.id, r.title, coalesce(r.due_local, ''), r.tz, coalesce(r.due_at, 0), l.home_tz,
+		       r.done_at IS NOT NULL, r.list_id, l.owner_id, r.repeat <> 'none' OR r.rule_foreign <> ''
 		FROM a_reminders_reminders r JOIN a_reminders_lists l ON l.id = r.list_id
 		WHERE r.id IN (SELECT value FROM json_each(?))`, idsJSON(objectIDs))
 	if err != nil {
@@ -170,14 +178,17 @@ func (a *Addon) LinkedObjects(ctx context.Context, viewer addon.UserID, objectID
 	owners := map[string]addon.UserID{}
 	for rows.Next() {
 		var f found
-		var due string
-		var done bool
-		var listID, owner int64
-		if err := rows.Scan(&f.id, &f.title, &due, &done, &listID, &owner); err != nil {
+		var due, tz, homeTZ string
+		var done, series bool
+		var dueAt, listID, owner int64
+		if err := rows.Scan(&f.id, &f.title, &due, &tz, &dueAt, &homeTZ, &done, &listID, &owner, &series); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
 		f.detail = strings.Replace(due, "T", " ", 1)
+		if home := (list{homeTZ: homeTZ}).home(); series && tz == "UTC" && len(due) == len("2006-01-02T15:04") && dueAt != 0 {
+			f.detail = time.UnixMilli(dueAt).In(home).Format("2006-01-02 15:04")
+		}
 		if done {
 			f.detail = "✓"
 		}

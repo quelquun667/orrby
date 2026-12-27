@@ -1,6 +1,54 @@
 # Upgrade and roll back
 
-Last checked: 2026-12-27, with Docker Compose and the `deploy/docker-compose.yml` of `main` at a67e2d5 (identical to the one of 1.13.1): the published image of 1.13.1 (schema 44) updated to an image of 1.13.2 built from `main` (same schema), on a server on the local disk, put back to 1.13.1 with the image alone and updated again. The published image was pulled and the 1.13.2 one was built locally, so there was no `docker compose pull` of 1.13.2. The trial used the project name `rel1132a` (volume `rel1132a_data`, where yours is `orrby_data`), the container name `rel1132a-orrby` and the port 18940 in place of `orrby` and 8080. "Without Docker" was not run on these images. The sections "From X to Y" below keep the date and the trial of their own update: they were not run again.
+Last checked: 2026-12-27, with Docker Compose and the `deploy/docker-compose.yml` of `main` (identical to the one of 1.13.2): the published image of 1.13.2 (schema 44) updated to an image of 1.14.0 built from the branch of the release (same core schema, the Calendar and the Reminders from schema 5 to 6), on a server on the local disk, put back to 1.13.2 with the image alone (it starts, but keeps the Calendar and the Reminders in error) and then with the copy of the database taken before the update, and updated again. The published image was pulled and the 1.14.0 one was built locally, so there was no `docker compose pull` of 1.14.0. The trial used the project name `rel1140a` (volume `rel1140a_data`, where yours is `orrby_data`), the container name `rel1140a-orrby` and the port 18960 in place of `orrby` and 8080. "Without Docker" was not run on these images. The sections "From X to Y" below keep the date and the trial of their own update: they were not run again.
+
+## From 1.13.2 to 1.14.0
+
+Last checked: 2026-12-27, on the images: the published `ghcr.io/quelquun667/orrby:1.13.2` and an image built from the branch of the release for 1.14.0 (Alpine 3.25.1, BusyBox 1.38.0), with Docker Compose (amd64), changing only the image. On a 1.13.2 server set up for oneself and family on the local disk, with an administrator, Alex, the Calendar, the Reminders and CalDAV, and 3 files for Alex. The Calendar held a daily series written in UTC by a device (`DTSTART:20270104T233000Z`, 200 times, with a device `EXDATE:20270630T233000Z`), a weekly one, a monthly one (the first Friday), a series with `TZID=Europe/Paris` and a single event, and, written from the web in a browser on Paris time, an occurrence of the daily series deleted (3 July) and another moved (10 July); the Reminders held a daily series in UTC, a weekly one with `TZID` and a weekly one due in the summer. `up -d` took 0.6 s and `/healthz` answered 198 ms later.
+
+This version reads again the repeating series that a device wrote in UTC ([What changed](../CHANGELOG.md), [CalDAV](caldav.md#time-zones)). **The schema of the core stays at 44**, and **the Calendar and the Reminders migrate** from 0.3.0 to 0.4.0 (their schema goes from 5 to 6: one empty table each, then the series are read again). So **Orrby copies the database first**, and an older version no longer reads the Calendar and the Reminders: going back needs that copy (see the end of this section).
+
+1. Back up first ([Back up and restore](backup-restore.md)) and note that you run 1.13.2.
+2. The Compose file has not changed (`deploy/docker-compose.yml` is identical in `v1.13.2` and the release): keep yours and your `docker-compose.override.yml`.
+3. Set `ORRBY_IMAGE_TAG=1.14.0`, then `docker compose pull` and `docker compose up -d` (with `--profile outils` when you run the Tools container: its image did not change, 1.14.0 only re-tags it).
+4. Read the log:
+
+   ```sh
+   docker logs orrby | grep -E 'copying|copied|database ready|UTC series|addon started|listening'
+   ```
+
+   You should see, in this order: `database ready` with `schema_version` 44; `database copied before the addons migrate` with `"backup":"/data/backups/orrby-before-component-update-<date>.db"` and `"addons":["reminders","calendar"]` (925,696 bytes in the trial); `reminders: UTC series read again` with `reminders` (the series read) and `left` (the ones left as they were); `calendar: UTC series read again` with `events`, `moved` (the exceptions moved to the right day) and `left`; `addon started` for the Reminders and the Calendar with `version` 0.4.0 (CalDAV stays 0.1.0); `the update of the addons finished: the copy taken before it is kept`; then `orrby listening` with `version` 1.14.0. In the trial: `reminders=2 left=0` and `events=3 moved=2 left=0`, no `copying` line (the core did not migrate), and no `WARN` or `ERROR`.
+5. **How long it takes.** The pass runs at start, before Orrby answers, `/healthz` included. In the trial the whole start, from `database ready` to `orrby listening`, took 164 ms, so `/healthz` was never seen silent: a pass over a few series is about 10 ms. A database with many series takes longer (see [CalDAV](caldav.md#time-zones)). Memory at rest was 22.8 to 24.3 MiB a minute after the start. A second start of the same image took 0.4 s, `/healthz` answered 198 ms later, and the log had no `read again` line and no new copy: the pass runs once.
+6. **What changes in your data**, in the trial, compared with the values taken on 1.13.2 before the update: of the 8 objects (5 events, 3 reminders), only the daily series of the Calendar changed in CalDAV (its ETag went from `.9` to `.10`): its `EXDATE` written from the web and its `RECURRENCE-ID` went from `T223000Z` to `T233000Z` (the right moment of the series), with a new `DTSTAMP` and `LAST-MODIFIED`. The 7 other objects kept the same text and the same ETag; the reminders kept their text and had only their due dates recalculated (the daily series due 2027-01-04 at 23:30 UTC; the weekly one due in the summer 2027-07-06 at 22:30 UTC). The 3 files kept the same SHA-256.
+7. **What you can see.** In 1.13.2 the daily series, written at 23:30 UTC, showed at 00:30 in Paris all year, and the day the device had deleted (1 July) was shown. In 1.14.0 the series is at 01:30 all summer (23:30 UTC), 1 July is gone as the device meant, the occurrence deleted from the web (3 July) is still gone, and the one moved (10 July) is at its place at 08:00 (06:00 UTC).
+8. **Tried in a browser on the real binary** (Chromium in French on Paris time, as Alex), on the daily series in UTC: **Save** without changing anything left the text as it was (its ETag counter went up by one, `.10` to `.11`); changing **only the title** kept the `Z`; changing **only the end day** (one day later) kept the `Z` and every occurrence; changing **the start time** made it a series with `TZID=Europe/Paris` (with its `VTIMEZONE`), and the occurrences deleted or moved on their own went, no confirmation box came up, but the form announces it under the fields before you save (tried on a weekly series with one occurrence changed on its own: "The change made on 1 date will be lost", in French). On the monthly series (the first Friday): changing the start time from 00:30 to 00:45 (no midnight crossed) kept it in UTC (`DTSTART:20270101T234500Z`) and its rule `FREQ=MONTHLY;BYDAY=1FR` did not change. On a reminder in UTC: its detail showed the same note, and changing its time made it a series in your zone (`TZID=Europe/Paris`), its `EXDATE` gone.
+9. **The API** and the paths behind a reverse proxy do not change. Nothing else changes for your accounts, links or tokens.
+
+To go back to 1.13.2, **the image alone is not enough**, and **the copy is needed**. Checked on 2026-12-27:
+
+- **With the image alone** (`ORRBY_IMAGE_TAG=1.13.2`, then `docker compose up -d`): 1.13.2 starts (`/healthz` 276 ms after `up -d`, `database ready` with `schema_version` 44 because the core did not change), but it keeps the two components in error: `addon in error: Orrby goes on without it` with `schema version 6 is newer than this build's 5` for the Reminders and the Calendar (`"step":"migrations"`), and for CalDAV `none of calendar, reminders is running`. Their API answers `503` with `addon_in_error`, CalDAV answers `503`, and the Calendar and Reminders pages of the web show the page of a server that does not answer. Administration, Components says why. The files and the rest of Orrby worked (3 of 3 SHA-256). Nothing was lost: put 1.14.0 back, or put the copy back as below.
+- **With the copy**, as in [Roll back](#roll-back) below (project `rel1140a`, volume `rel1140a_data`; yours: `orrby_data`). The copy is the one of the log, `orrby-before-component-update-<date>.db`, since the core did not migrate:
+
+  ```sh
+  docker compose --profile outils stop
+  docker run --rm -v orrby_data:/data alpine:3.25 ls -l /data/backups
+  COPY=orrby-before-component-update-20261227T161034Z.db
+  docker run --rm -e COPY=$COPY -v orrby_data:/data alpine:3.25 sh -c '
+    mkdir -p /data/before-rollback &&
+    cp /data/orrby.db* /data/before-rollback/ &&
+    cp /data/backups/$COPY /data/orrby.db &&
+    rm -f /data/orrby.db-wal /data/orrby.db-shm &&
+    chown 1000:1000 /data/orrby.db &&
+    chmod 600 /data/orrby.db'
+  export ORRBY_IMAGE_TAG=1.13.2
+  docker compose up -d
+  ```
+
+  1.13.2 then started with `database ready` (`schema_version` 44), the two usual warnings of a copy put back (`orphan sweep held` and `calendar sync: the database is older than the storage (a copy put back): a new sync generation, devices load their calendars again`, see [Roll back](#roll-back)), `addon started` for the Reminders and the Calendar with `version` 0.3.0, and answered `/healthz` 157 ms after `up -d`. The values were those of before the update: the text of the 8 objects, the occurrences from June to August 2027 (65, 50 and 6), the 3 reminders and the 3 files (SHA-256) were identical; only the first part of every ETag changed (the new sync generation), so the devices load their calendars again.
+- **Updating again** took the same path: the pass read the same series again (`reminders=2 left=0`, `events=3 moved=2 left=0`), took a new copy (`orrby-before-component-update-<new date>.db`, 925,696 bytes), logged `orphan sweep held` (the marker of the storage, see [Roll back](#roll-back)) and gave the same values as the first update, the occurrences included; only the `DTSTAMP` and `LAST-MODIFIED` of the daily series carried the new date.
+
+What was done in the Calendar and the Reminders since the update is lost with the copy.
+
 
 ## From 1.13.1 to 1.13.2
 

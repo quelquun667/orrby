@@ -363,12 +363,22 @@ func startsUTC(c *ical.Component) bool {
 	return err == nil && d.UTC
 }
 
+// repeatsText reports a component that repeats by its text: an RRULE, an
+// RDATE or an EXRULE. A series whose DTSTART is a UTC time and that
+// repeats so (startsUTC) repeats on UTC's clock (RFC 5545, 3.3.5 and
+// 3.8.5.3): the same UTC time all year.
+func repeatsText(c *ical.Component) bool {
+	return c.Has("RRULE") || c.Has("RDATE") || c.Has("EXRULE")
+}
+
 // dateKey is the occurrence a DATE (EXDATE, RECURRENCE-ID) names on a
 // series with a time that starts at start on loc's clock: the occurrence of
 // that day, at the time of the series (#74). On a series written in UTC
 // (utc), the day is UTC's, as the device counts it, while the series is
 // read on loc's clock: 23:30Z on 4 January is 00:30 on the 5th in Paris,
-// so there the DATE 20270104 names the occurrence of the 5th.
+// so there the DATE 20270104 names the occurrence of the 5th. Since #135
+// such a series with a rule is read on UTC's clock (loc is UTC): the shift
+// is nil, the DATE names the UTC day's occurrence as before.
 func dateKey(d ical.DateTime, start recur.Civil, loc *time.Location, utc bool) recur.Civil {
 	c := recur.Civil{Year: d.Year, Month: d.Month, Day: d.Day, Hour: start.Hour, Minute: start.Minute}
 	if utc {

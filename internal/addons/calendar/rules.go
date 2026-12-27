@@ -317,3 +317,69 @@ func keepsExceptions(old, updated series) bool {
 	return old.start == updated.start && old.allDay == updated.allDay && old.repeat == updated.repeat &&
 		sameRule(old.pattern(), updated.pattern())
 }
+
+// keptKeys is keepsExceptions on two derived events, with what the keys of
+// the exceptions move by. A series on UTC's clock moved to another zone at
+// the same moment of its start (#135: the web sends the browser's zone when
+// a time field other than the start changes, the end or the last day) keeps
+// them too: its occurrences are the same ones, read on the new clock with
+// the offset of its first moment, so each key moves by that offset (shift),
+// and the days of a weekly repeat by the days its start moved. A repeat
+// whose days do not move so (monthly, yearly, or a device's rule) when the
+// start changes day loses them, as any other start does; so does a series
+// whose start moment changes.
+func keptKeys(before, after derived) (shift time.Duration, ok bool) {
+	if keepsExceptions(before.series(), after.series()) {
+		return 0, true
+	}
+	b, a := before.f.times, after.f.times
+	if b.tz != "UTC" || a.tz == "UTC" || b.allDay || a.allDay ||
+		!recur.Instant(b.start, b.zone()).Equal(recur.Instant(a.start, a.zone())) {
+		return 0, false
+	}
+	old, upd := before.series(), after.series()
+	if old.repeat != upd.repeat || before.foreign != after.foreign {
+		return 0, false
+	}
+	day := func(c recur.Civil) time.Time { return time.Date(c.Year, c.Month, c.Day, 0, 0, 0, 0, time.UTC) }
+	by := int(day(a.start).Sub(day(b.start)) / (24 * time.Hour))
+	p := old.pattern()
+	if by != 0 {
+		if before.foreign != "" || p.Freq != recur.Daily && p.Freq != recur.Weekly {
+			return 0, false
+		}
+		days := make([]time.Weekday, len(p.Days))
+		for i, d := range p.Days {
+			days[i] = time.Weekday(((int(d)+by)%7 + 7) % 7)
+		}
+		from := func(d time.Weekday) int { return (int(d) - int(p.WeekStart) + 7) % 7 }
+		slices.SortFunc(days, func(x, y time.Weekday) int { return from(x) - from(y) })
+		p.Days = days
+	}
+	if !sameRule(p, upd.pattern()) {
+		return 0, false
+	}
+	return naive(a.start).Sub(naive(b.start)), true
+}
+
+// movedKey is the key of an occurrence moved by shift on the wall clock.
+func movedKey(key string, shift time.Duration) string {
+	c, err := recur.ParseStored(key)
+	if shift == 0 || err != nil {
+		return key
+	}
+	return civilOf(naive(c).Add(shift)).String()
+}
+
+// movedKeys is xs keyed again by shift (keptKeys).
+func movedKeys(xs []exception, shift time.Duration) []exception {
+	if shift == 0 {
+		return xs
+	}
+	out := make([]exception, len(xs))
+	for i, x := range xs {
+		x.occurrence = movedKey(x.occurrence, shift)
+		out[i] = x
+	}
+	return out
+}

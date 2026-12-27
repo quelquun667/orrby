@@ -24,11 +24,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/quelquun667/orrby/internal/addon"
 	"github.com/quelquun667/orrby/internal/addon/dataport"
+	"github.com/quelquun667/orrby/internal/addon/recur"
 )
 
 // ID is the Calendar addon's id: its routes are under
@@ -64,7 +66,7 @@ func (a *Addon) Manifest() addon.Manifest {
 		ID:             ID,
 		NameKey:        "addon_calendar_name",
 		DescriptionKey: "addon_calendar_description",
-		Version:        "0.3.0",
+		Version:        "0.4.0",
 		// Shares (1.9.0): its objects are shared through the core.
 		Capabilities: []string{addon.CapShares},
 		Tables: []addon.Table{
@@ -76,6 +78,9 @@ func (a *Addon) Manifest() addon.Manifest {
 			{Name: "a_calendar_calendars"},
 			{Name: "a_calendar_removed"},
 			{Name: "a_calendar_views"},
+			// 1.14.0: one row once the series written in UTC are read
+			// again (#135).
+			{Name: "a_calendar_utc_reread_done"},
 		},
 		Menu: []addon.MenuEntry{
 			{ID: "calendar", LabelKey: "addon_calendar_menu", Path: "/a/calendar", Icon: "calendar-days"},
@@ -103,8 +108,12 @@ func (a *Addon) Migrations() fs.FS {
 	return sub
 }
 
-// Start keeps the Host; Calendar has no background task.
-func (a *Addon) Start(_ context.Context, h addon.Host) error {
+// Start reads again the series written in UTC once (rereadUTC), then
+// keeps the Host; Calendar has no background task.
+func (a *Addon) Start(ctx context.Context, h addon.Host) error {
+	if err := rereadUTC(ctx, h); err != nil {
+		return err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.host = h
@@ -153,12 +162,21 @@ func idsJSON(ids []int64) string {
 }
 
 // when is the start of an event as a line: "2026-11-20 09:00", or the day
-// alone for an event over whole days.
+// alone for an event over whole days. A series written in UTC, whose
+// columns are on UTC's clock (#135), is shown on its calendar's, as the
+// web shows it; an event alone whose zone is UTC keeps its author's wall
+// clock, as in 1.13.
 func (e event) when() string {
 	if e.allDay {
 		return e.start.Date()
 	}
-	return e.start.Date() + " " + e.start.Clock()
+	c := e.start
+	if e.kept && e.tz == "UTC" {
+		if e.repeat != recur.Once || e.foreign != "" {
+			c = wallOf(recur.Instant(c, time.UTC).In(e.readZone()))
+		}
+	}
+	return c.Date() + " " + c.Clock()
 }
 
 // LinkedObjects returns, among objectIDs, the events of the calendars

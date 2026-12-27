@@ -1,0 +1,17 @@
+{
+	"title": "Arrosage",
+	"place": "",
+	"description": "",
+	"colour": "teal",
+	"allDay": false,
+	"tz": "Europe/Paris",
+	"homeTz": "Europe/Paris",
+	"start": {
+		"date": "2027-06-29",
+		"time": "02:00"
+	},
+	"end": {
+		"date": "2027-06-29",
+		"time": "03:00"
+	}
+}

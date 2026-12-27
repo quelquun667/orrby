@@ -767,9 +767,31 @@ func change(ctx context.Context, tx *sql.Tx, h addon.Host, l list, rem reminder,
 	if err != nil {
 		return reminder{}, err
 	}
+	// A series written in UTC that stops repeating is a reminder due at an
+	// instant, read on the clock of its list (as a device's PUT is): its
+	// due date moves there, at the same instant; its text keeps its Z.
+	unrepeated := after.rule == nil && after.ruleForeign == "" && after.due != nil && !after.dateOnly &&
+		after.tz == "UTC" && dueUTC(res.Master) && repeatsText(res.Master)
+	if unrepeated {
+		at := Instant(*after.due, time.UTC)
+		c := civilOf(at.In(l.home()))
+		after.due, after.start, after.loc, after.tz = &c, c, l.home(), l.home().String()
+		after.aDay, after.aMonth = c.Day, int(c.Month)
+	}
+	// A series written in UTC that leaves UTC's clock keeps the moment of
+	// its UNTIL: the last day is the one that moment falls on in the new
+	// zone, as the text will be read back.
+	if day, _, ok := keptUntil(res.Master, before, after); ok {
+		r := *after.rule
+		r.Until = day
+		after.rule = &r
+	}
 	merged := mergeTodo(res, before, after, now, advanced).Encode()
 	if p.loc != nil {
 		home = p.loc
+	}
+	if unrepeated {
+		home = l.home()
 	}
 	res2, err := calobj.Parse(ctx, merged, kind)
 	if err != nil {

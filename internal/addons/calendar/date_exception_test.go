@@ -127,22 +127,24 @@ func TestDateOnlyExceptionOnAUTCSeries(t *testing.T) {
 	for _, c := range []struct {
 		name, home, when, lines, extra string
 		imported                       bool
-		want                           []string // the starts shown, "date time title"
+		// want: the starts shown, "date time title", on UTC's clock: the
+		// series repeats there (RFC 5545, 3.3.5 and 3.8.5.3; #135).
+		want []string
 	}{
 		{"exdate of the 4th", "Europe/Paris", paris, "EXDATE;VALUE=DATE:20270104\r\n", "", false,
-			[]string{"2027-01-06 00:30 Arrosage", "2027-01-07 00:30 Arrosage", "2027-01-08 00:30 Arrosage"}},
+			[]string{"2027-01-05 23:30 Arrosage", "2027-01-06 23:30 Arrosage", "2027-01-07 23:30 Arrosage"}},
 		{"exdate of the 5th", "Europe/Paris", paris, "EXDATE;VALUE=DATE:20270105\r\n", "", false,
-			[]string{"2027-01-05 00:30 Arrosage", "2027-01-07 00:30 Arrosage", "2027-01-08 00:30 Arrosage"}},
+			[]string{"2027-01-04 23:30 Arrosage", "2027-01-06 23:30 Arrosage", "2027-01-07 23:30 Arrosage"}},
 		{"recurrence-id moved", "Europe/Paris", paris, "", moved, false,
-			[]string{"2027-01-05 09:00 Arrosage tardif", "2027-01-06 00:30 Arrosage", "2027-01-07 00:30 Arrosage",
-				"2027-01-08 00:30 Arrosage"}},
+			[]string{"2027-01-05 08:00 Arrosage tardif", "2027-01-05 23:30 Arrosage", "2027-01-06 23:30 Arrosage",
+				"2027-01-07 23:30 Arrosage"}},
 		{"west of utc", "America/Los_Angeles", la, "EXDATE;VALUE=DATE:20270105\r\n", "", false,
-			[]string{"2027-01-05 21:30 Arrosage", "2027-01-06 21:30 Arrosage"}},
+			[]string{"2027-01-06 05:30 Arrosage", "2027-01-07 05:30 Arrosage"}},
 		{"imported exdate", "Europe/Paris", paris, "EXDATE;VALUE=DATE:20270105\r\n", "", true,
-			[]string{"2027-01-05 00:30 Arrosage", "2027-01-07 00:30 Arrosage", "2027-01-08 00:30 Arrosage"}},
+			[]string{"2027-01-04 23:30 Arrosage", "2027-01-06 23:30 Arrosage", "2027-01-07 23:30 Arrosage"}},
 		{"imported recurrence-id", "Europe/Paris", paris, "", moved, true,
-			[]string{"2027-01-05 09:00 Arrosage tardif", "2027-01-06 00:30 Arrosage", "2027-01-07 00:30 Arrosage",
-				"2027-01-08 00:30 Arrosage"}},
+			[]string{"2027-01-05 08:00 Arrosage tardif", "2027-01-05 23:30 Arrosage", "2027-01-06 23:30 Arrosage",
+				"2027-01-07 23:30 Arrosage"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := newImportEnv(t)

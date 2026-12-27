@@ -1,0 +1,21 @@
+{
+	"title": "Sortir les poubelles",
+	"note": "",
+	"due": {
+		"date": "2027-01-01",
+		"time": "23:45",
+		"tz": "UTC"
+	},
+	"homeTz": "Europe/Paris",
+	"rule": {
+		"freq": "monthly",
+		"interval": 1,
+		"days": [],
+		"monthly": {
+			"nth": 1,
+			"weekday": "FR"
+		},
+		"until": null,
+		"count": null
+	}
+}

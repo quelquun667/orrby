@@ -1,0 +1,20 @@
+{
+	"title": "Poubelles",
+	"note": "",
+	"due": {
+		"date": "2027-01-04",
+		"time": "23:30",
+		"tz": "UTC"
+	},
+	"homeTz": "Europe/Paris",
+	"rule": {
+		"freq": "weekly",
+		"interval": 1,
+		"days": [
+			"MO"
+		],
+		"monthly": null,
+		"until": "2027-03-01",
+		"count": null
+	}
+}

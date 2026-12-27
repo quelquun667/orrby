@@ -16,6 +16,7 @@ import (
 
 	"github.com/quelquun667/orrby/internal/addon"
 	"github.com/quelquun667/orrby/internal/addon/calobj"
+	"github.com/quelquun667/orrby/internal/addon/ical"
 	"github.com/quelquun667/orrby/internal/addon/recur"
 	"github.com/quelquun667/orrby/internal/addonshare"
 )
@@ -667,6 +668,14 @@ func save(ctx context.Context, tx *sql.Tx, h addon.Host, e *event, c cal, cur st
 		after.updated = msOf(now)
 		return writeItem(ctx, tx, h, c, e, after, writeOpts{ceilings: true, homeTZ: homeTZ})
 	}
+	after = offUTC(cur.res.Master, after, home)
+	// A series written in UTC that leaves UTC's clock keeps the moment of
+	// its UNTIL: the last day is the one that moment falls on in the new
+	// zone, as the text will be read back.
+	if day, _, ok := keptUntil(cur.res, cur.d, after, home); ok {
+		after.rule.Until = day
+		after.until = day
+	}
 	res, err := merge(cur.res, cur.d, after, home, now)
 	if err != nil {
 		return event{}, err
@@ -685,6 +694,86 @@ func save(ctx context.Context, tx *sql.Tx, h addon.Host, e *event, c cal, cur st
 		return event{}, errors.New("calendar: merge diverged")
 	}
 	return writeItem(ctx, tx, h, c, e, d, writeOpts{text: text, ceilings: true, homeTZ: homeTZ})
+}
+
+// offUTC is after, asked of a series written in UTC (m, read on UTC's
+// clock, #135) that no longer is one (no repeat, another zone): its UTC
+// times are moved to home's clock, the same moments, since its text keeps
+// them in UTC and reads them there; the main start when it no longer
+// repeats, else the occurrences changed on their own.
+func offUTC(m *ical.Component, after derived, home *time.Location) derived {
+	repeats := after.series().repeats() || after.foreign != ""
+	if !startsUTC(m) || !repeatsText(m) || repeats && !after.f.allDay && after.f.tz == "UTC" {
+		return after
+	}
+	on := func(t times) times {
+		if t.allDay || t.tz != "UTC" {
+			return t
+		}
+		start, end := t.moments()
+		return times{start: wallOf(start.In(home)), end: wallOf(end.In(home)), tz: home.String()}
+	}
+	if !repeats {
+		after.f.times = on(after.f.times)
+		return after
+	}
+	xs := make([]exception, len(after.xs))
+	for i, x := range after.xs {
+		if !x.cancelled {
+			x.times = on(x.times)
+		}
+		xs[i] = x
+	}
+	after.xs = xs
+	return after
+}
+
+// keptUntil is, for a series written in UTC that leaves UTC's clock (a
+// repeat in another zone than UTC), the last day its UNTIL names read in the
+// new zone (day) and the UNTIL as written (raw), when the change keeps that
+// UNTIL: the day sent is the one the series had on UTC's clock, or the one
+// its UNTIL falls on in the new zone (what the web shows). The UNTIL then
+// stays the same moment, in UTC with its Z (RFC 5545, 3.3.10), so that the
+// occurrences are the same: its day on UTC's clock would be the end of
+// another day in the new zone. When the moment of the start changes, the
+// moment is not kept (raw is empty): the last day is the one the form
+// showed (the UNTIL read with the old start time, in the new zone) and the
+// UNTIL is the end of that day in the new zone. Any other day is the end of
+// that day in the new zone.
+func keptUntil(res *calobj.Resource, before, after derived, home *time.Location) (day recur.Civil, raw string, ok bool) {
+	m := res.Master
+	repeats := after.series().repeats() || after.foreign != ""
+	if !startsUTC(m) || !repeatsText(m) || !repeats || after.f.allDay || after.f.tz == "UTC" ||
+		!before.hasRule || !after.hasRule || before.rule.Until == (recur.Civil{}) || after.rule.Until == (recur.Civil{}) {
+		return recur.Civil{}, "", false
+	}
+	rules := m.All("RRULE")
+	if len(rules) != 1 {
+		return recur.Civil{}, "", false
+	}
+	for _, part := range strings.Split(rules[0].Value, ";") {
+		if k, v, cut := strings.Cut(part, "="); cut && strings.EqualFold(strings.TrimSpace(k), "UNTIL") {
+			raw = strings.TrimSpace(v)
+		}
+	}
+	if d, err := ical.ParseDateTime(ical.Prop{Name: "UNTIL", Value: raw}); err != nil || !d.UTC {
+		return recur.Civil{}, "", false
+	}
+	// The form showed the day of the old start's clock in the new zone: when
+	// the moment of the start changes, the day is read with that clock.
+	t := after.f.times
+	moved := recur.Instant(before.f.start, before.f.zone()) != recur.Instant(t.start, t.zone())
+	if moved {
+		t.start = wallOf(recur.Instant(before.f.start, before.f.zone()).In(t.zone()))
+	}
+	day, err := newZoneReader(res.Cal, m, home).untilDay(t)(raw)
+	if err != nil || after.rule.Until != before.rule.Until && after.rule.Until != day {
+		return recur.Civil{}, "", false
+	}
+	if moved {
+		raw = ""
+	}
+	return day, raw, true
 }
 
 // sameExceptions compares two lists of exceptions in order of key.
@@ -891,8 +980,12 @@ func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		if err := applyRule(&after, &in, cur.d); err != nil {
 			return err
 		}
-		if !keepsExceptions(cur.d.series(), after.series()) {
+		if shift, ok := keptKeys(cur.d, after); !ok {
 			after.xs, after.sameXs = nil, false
+		} else if shift != 0 {
+			// A series on UTC's clock moved to the browser's at the same
+			// moments: its exceptions stay, keyed on the new clock.
+			after.xs, after.sameXs = movedKeys(after.xs, shift), false
 		}
 		saved, err := save(ctx, tx, h, &e, ec, cur, after, in.homeTZ(ec, caller.ID))
 		if err != nil {

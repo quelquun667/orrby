@@ -1,0 +1,27 @@
+{
+	"title": "Arrosage",
+	"place": "",
+	"description": "",
+	"colour": "teal",
+	"allDay": false,
+	"tz": "Europe/Paris",
+	"homeTz": "Europe/Paris",
+	"start": {
+		"date": "2027-01-05",
+		"time": "02:30"
+	},
+	"end": {
+		"date": "2027-01-05",
+		"time": "03:30"
+	},
+	"rule": {
+		"freq": "weekly",
+		"interval": 1,
+		"days": [
+			"TU"
+		],
+		"monthly": null,
+		"until": "2027-12-28",
+		"count": null
+	}
+}

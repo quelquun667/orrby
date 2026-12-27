@@ -87,6 +87,8 @@ export function createMockCalendarApi(options: MockOptions = {}): CalendarApi {
 		]
 	);
 	const events: CalendarEvent[] = [];
+	/** Occurrences of a series shown apart from it (the summer one of `?mockUtcSeries`). */
+	const occurrences: CalendarEvent[] = [];
 	let nextId = 500;
 	const day = (offset: number) => {
 		const d = new Date(now().getTime() + offset * 86400000);
@@ -158,6 +160,48 @@ export function createMockCalendarApi(options: MockOptions = {}): CalendarApi {
 					calendar
 				)
 			);
+		// `?mockUtcSeries` (dev only): a series a device wrote on UTC's clock, Monday at 23:30Z (#135).
+		if (
+			typeof location !== 'undefined' &&
+			new URLSearchParams(location.search).has('mockUtcSeries')
+		) {
+			const monday = (() => {
+				let n = 0;
+				while (new Date(`${day(n)}T00:00:00Z`).getUTCDay() !== 1) n++;
+				return n;
+			})();
+			const series = make(
+				{
+					title: 'Arrosage du jardin',
+					tz: 'UTC',
+					start: { date: day(monday), time: '23:30' },
+					end: { date: day(monday + 1), time: '00:30' }
+				},
+				'c1'
+			);
+			series.repeat = 'weekly';
+			series.rule = {
+				freq: 'weekly',
+				interval: 1,
+				days: ['MO'],
+				monthly: null,
+				until: null,
+				count: null
+			};
+			events.push(series);
+			// One of its summer occurrences, two hours after UTC in Paris (01:30), not one.
+			let summer = monday;
+			while (!/-06-(2[2-8])$/.test(day(summer))) summer += 7;
+			const at = (n: number, time: string) => ({ date: day(n), time });
+			occurrences.push({
+				...series,
+				occurrence: `${day(summer)}T23:30`,
+				start: at(summer, '23:30'),
+				end: at(summer + 1, '00:30'),
+				startAt: `${day(summer)}T23:30:00.000Z`,
+				endAt: `${day(summer + 1)}T00:30:00.000Z`
+			});
+		}
 		store.seedShare('c2', [
 			{ kind: 'group', id: 1, level: 'read' },
 			{ kind: 'user', id: 3, level: 'edit' }
@@ -168,7 +212,7 @@ export function createMockCalendarApi(options: MockOptions = {}): CalendarApi {
 		async occurrences(from, to, calendars) {
 			const infos = store.list();
 			const wanted = calendars ?? infos.filter((i) => !i.hidden).map((i) => i.id);
-			const list = events
+			const list = [...events, ...occurrences]
 				.filter((e) => wanted.includes(e.calendarId) && e.startAt >= from && e.startAt < to)
 				.map((e) => ({ ...e, level: levelOf(e.calendarId) }))
 				.sort((a, b) => a.startAt.localeCompare(b.startAt));
@@ -185,8 +229,12 @@ export function createMockCalendarApi(options: MockOptions = {}): CalendarApi {
 			events.push(made);
 			return made;
 		},
-		async getEvent(id) {
-			return find(id);
+		async getEvent(id, occurrence) {
+			return (
+				(occurrence &&
+					occurrences.find((o) => o.id === id && o.occurrence === occurrence)) ||
+				find(id)
+			);
 		},
 		async updateEvent(id, input) {
 			const found = find(id);

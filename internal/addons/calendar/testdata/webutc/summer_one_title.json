@@ -1,0 +1,17 @@
+{
+	"title": "Arrosage long",
+	"place": "",
+	"description": "",
+	"colour": "teal",
+	"allDay": false,
+	"tz": "UTC",
+	"homeTz": "Europe/Paris",
+	"start": {
+		"date": "2027-06-28",
+		"time": "23:30"
+	},
+	"end": {
+		"date": "2027-06-29",
+		"time": "00:30"
+	}
+}

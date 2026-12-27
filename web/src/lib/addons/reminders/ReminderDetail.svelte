@@ -10,7 +10,19 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as m from '#lib/paraglide/messages.js';
 	import LinkPicker from '../shared/LinkPicker.svelte';
-	import { otherZoneNote } from '../shared/zone.ts';
+	import {
+		convertible,
+		dayShift,
+		isUTCSeries,
+		isUTCZone,
+		localRule,
+		repeatShape,
+		shiftWall,
+		utcRuleBack,
+		viewKey,
+		viewOffset
+	} from '../shared/utc-series.ts';
+	import { otherZoneNote, utcSeriesNote } from '../shared/zone.ts';
 	import { errorMessage } from './errors.ts';
 	import type { RemindersFiles } from './files-port.ts';
 	import ReminderForm from './ReminderForm.svelte';
@@ -55,6 +67,14 @@
 	let replaceRule = $state(false);
 	let ruleInvalid = $state(false);
 	let listId = $state('');
+	/** The offset of the browser's clock from UTC for a series a device wrote on UTC's clock (#135); null: it is not one. */
+	let utcOff = $state<number | null>(null);
+	/** Such a series whose days do not read exactly on the browser's clock: it stays on UTC's unless its repeat is made again. */
+	let keepUTC = $state(false);
+	/** The repeat as it was shown. */
+	let shownRule: RepeatRule | null = null;
+	/** The date, time and repeat as they were shown, to tell whether one changed. */
+	let shownKey = '';
 	/** A reminder of a list shared to read: nothing in it changes. */
 	const readOnly = $derived(current?.level === 'read');
 	const ownerOnly = $derived(current?.level === 'owner');
@@ -69,13 +89,16 @@
 	 * it is not the browser's. A date alone has no hour to place in a zone.
 	 */
 	const zoneNote = $derived(
-		current?.due &&
-			time !== '' &&
-			date === current.due.date &&
-			(time || null) === current.due.time
-			? otherZoneNote(current.due.tz, browserZone())
-			: null
+		utcOff !== null
+			? utcSeriesNote(readOnly || keepUTC)
+			: current?.due &&
+				  time !== '' &&
+				  date === current.due.date &&
+				  (time || null) === current.due.time
+				? otherZoneNote(current.due.tz, browserZone())
+				: null
 	);
+	const timeKey = () => viewKey({ allDay: hasDate, start: `${date} ${time}`, rule });
 	let busy = $state(false);
 	let links = $state.raw<ReminderLink[]>([]);
 	let picking = $state(false);
@@ -87,10 +110,36 @@
 		note = r.note ?? '';
 		hasDate = r.due !== null;
 		const due = r.due ?? defaultDue(now());
-		date = due.date;
-		time = due.time ?? '';
-		rule = r.rule !== undefined ? r.rule : ruleFromRepeat(r.repeat, null, due.date);
+		// A series on UTC's clock reads on the browser's (#135); the moment shown is the next one.
+		const first =
+			due.time !== null && r.due !== null ? { date: due.date, time: due.time } : null;
+		utcOff =
+			first &&
+			isUTCSeries(r.due?.tz, r.repeat !== 'none' || !!r.ruleForeign) &&
+			!isUTCZone(browserZone())
+				? viewOffset(browserZone(), first)
+				: null;
+		const local = first && utcOff !== null ? shiftWall(first, utcOff) : null;
+		date = local?.date ?? due.date;
+		time = local?.time ?? due.time ?? '';
+		rule =
+			r.rule !== undefined
+				? r.rule && first && utcOff !== null
+					? localRule(r.rule, first, utcOff)
+					: r.rule
+				: ruleFromRepeat(r.repeat, null, date);
+		keepUTC =
+			first !== null &&
+			utcOff !== null &&
+			!convertible(
+				r.rule?.freq ?? (r.repeat === 'none' ? null : r.repeat),
+				!!r.ruleForeign,
+				first,
+				utcOff
+			);
+		shownRule = rule;
 		replaceRule = false;
+		shownKey = timeKey();
 	}
 
 	async function loadLinks() {
@@ -128,19 +177,81 @@
 
 	function save(event: SubmitEvent) {
 		event.preventDefault();
+		// A series on UTC's clock whose date, time and repeat were not touched goes back as it
+		// came, on UTC; if one changed it moves to the browser's clock (#135).
+		const asRead = utcOff !== null && !replaceRule && timeKey() === shownKey;
+		// A series whose days do not read on the browser's clock stays on UTC's when only
+		// its date, time or end changes; its repeat made again, or its time moved to the
+		// other side of midnight, it moves to the browser's clock (#135).
+		const shownDue =
+			utcOff !== null && current?.due?.time
+				? shiftWall({ date: current.due.date, time: current.due.time }, utcOff)
+				: null;
+		// Only the end of its repeat changed (its last day or its count): no
+		// occurrence moves, so any series stays on UTC's clock. On the browser's
+		// clock, a summer occurrence would move by an hour the form never showed (#135).
+		const endOnly =
+			shownDue !== null &&
+			!asRead &&
+			hasDate &&
+			!replaceRule &&
+			date === shownDue.date &&
+			time === shownDue.time &&
+			repeatShape(rule) === repeatShape(shownRule);
+		const staysUTC =
+			endOnly ||
+			(utcOff !== null &&
+				!asRead &&
+				keepUTC &&
+				hasDate &&
+				time !== '' &&
+				!replaceRule &&
+				repeatShape(rule) === repeatShape(shownRule) &&
+				dayShift({ date, time }, utcOff) ===
+					dayShift(
+						shiftWall(current?.due as { date: string; time: string }, utcOff),
+						utcOff
+					));
+		const back = staysUTC && utcOff !== null ? shiftWall({ date, time }, -utcOff) : null;
 		// An empty time is a date without a time (time null).
-		const due = hasDate
-			? { date, time: time || null, tz: current?.due?.tz ?? browserZone() }
-			: null;
+		const due =
+			asRead && current?.due
+				? { ...current.due }
+				: back
+					? { ...back, tz: 'UTC' }
+					: hasDate
+						? { date, time: time || null, tz: current?.due?.tz ?? browserZone() }
+						: null;
 		// The zone of the reminder is kept unless the date changes: then it is the browser's.
-		if (due && (due.date !== current?.due?.date || due.time !== current?.due?.time)) {
+		if (
+			due &&
+			!asRead &&
+			!back &&
+			(utcOff !== null || due.date !== current?.due?.date || due.time !== current?.due?.time)
+		) {
 			due.tz = browserZone();
 		}
 		// A rule only the device understands is left alone until replaced.
 		const ruleFields =
 			current?.ruleForeign != null && !replaceRule
 				? {}
-				: ruleInput(hasDate ? rule : null, replaceRule);
+				: back && current?.rule && rule && utcOff !== null
+					? ruleInput(
+							utcRuleBack(current.rule, shownRule?.until ?? null, rule, time, utcOff),
+							false
+						)
+					: asRead && current
+						? ruleInput(
+								current.rule !== undefined
+									? current.rule
+									: ruleFromRepeat(
+											current.repeat,
+											null,
+											current.due?.date ?? date
+										),
+								false
+							)
+						: ruleInput(hasDate ? rule : null, replaceRule);
 		// A reminder without a title on the device stays so until one is typed.
 		const titleField = current?.untitled === true && title.trim() === '' ? {} : { title };
 		const move = listId && listId !== current?.listId ? { listId } : {};

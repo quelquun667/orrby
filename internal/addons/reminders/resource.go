@@ -89,9 +89,10 @@ func zoneOf(tzid string, year int, cal *ical.Component, zones *ical.Zones, home 
 }
 
 // timeOf reads a DATE or DATE-TIME property on its own wall clock: a date
-// at dateOnlyClock in home, a UTC time on home's clock, a TZID in its zone,
-// a floating time in home.
-func timeOf(p ical.Prop, cal *ical.Component, zones *ical.Zones, home *time.Location) (c Civil, loc *time.Location, zone string, floating bool, err error) {
+// at dateOnlyClock in home, a UTC time on home's clock (on UTC's in a
+// series written in UTC, utcSeries), a TZID in its zone, a floating time
+// in home.
+func timeOf(p ical.Prop, cal *ical.Component, zones *ical.Zones, home *time.Location, utcSeries bool) (c Civil, loc *time.Location, zone string, floating bool, err error) {
 	d, err := ical.ParseDateTime(p)
 	if err != nil {
 		return Civil{}, nil, "", false, invalidData()
@@ -103,6 +104,10 @@ func timeOf(p ical.Prop, cal *ical.Component, zones *ical.Zones, home *time.Loca
 	switch {
 	case d.DateOnly:
 		c.Hour, c.Minute = dateOnlyClock[0], dateOnlyClock[1]
+	case d.UTC && utcSeries:
+		// RFC 5545 (3.3.5, 3.8.5.3): a series whose start is a UTC time
+		// repeats on UTC's clock, the same UTC time all year (#135).
+		loc = time.UTC
 	case d.UTC:
 		c = civilOf(time.Date(d.Year, d.Month, d.Day, d.Hour, d.Minute, d.Second, 0, time.UTC).In(home))
 	case d.TZID != "":
@@ -148,6 +153,12 @@ func utcDayShift(start Civil, loc *time.Location) int {
 	u := Instant(start, loc).UTC()
 	return int(time.Date(start.Year, start.Month, start.Day, 0, 0, 0, 0, time.UTC).
 		Sub(time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)) / (24 * time.Hour))
+}
+
+// repeatsText reports a component that repeats by its text: an RRULE, an
+// RDATE or an EXRULE, whether Orrby understands it or not.
+func repeatsText(m *ical.Component) bool {
+	return m.Has("RRULE") || m.Has("RDATE") || m.Has("EXRULE")
 }
 
 // dueUTC reports a to-do whose due date (DUE, else DTSTART) is a UTC time.
@@ -292,8 +303,10 @@ func foreignOf(m *ical.Component) string {
 
 // deriveTodo reads the columns of a reminder from its text. home is the
 // zone of floating times, dates and UTC times (the collection's, unless
-// the calendar names its own in X-WR-TIMEZONE). A date out of 1900 to 2999
-// or a value it cannot read is a *calobj.Refusal. Pure.
+// the calendar names its own in X-WR-TIMEZONE); a series written in UTC
+// (its due date a UTC time, and an RRULE, RDATE or EXRULE) is read on UTC's
+// clock instead, tz "UTC", as RFC 5545 says (#135). A date out of 1900 to
+// 2999 or a value it cannot read is a *calobj.Refusal. Pure.
 func deriveTodo(res *calobj.Resource, home *time.Location) (derived, error) {
 	m := res.Master
 	if loc, ok := loadZone(res.Cal.Text("X-WR-TIMEZONE")); ok {
@@ -322,8 +335,9 @@ func deriveTodo(res *calobj.Resource, home *time.Location) (derived, error) {
 	}
 	dueP, hasDue := m.Get("DUE")
 	startP, hasStart := m.Get("DTSTART")
+	utcSeries := dueUTC(m) && repeatsText(m)
 	if hasStart {
-		if _, _, _, _, err := timeOf(startP, res.Cal, zones, home); err != nil {
+		if _, _, _, _, err := timeOf(startP, res.Cal, zones, home, utcSeries); err != nil {
 			return derived{}, err
 		}
 	}
@@ -333,7 +347,7 @@ func deriveTodo(res *calobj.Resource, home *time.Location) (derived, error) {
 		if !hasDue {
 			p, d.dueProp, d.shape.DueFrom = startP, "DTSTART", "DTSTART"
 		}
-		c, loc, zone, floating, err := timeOf(p, res.Cal, zones, home)
+		c, loc, zone, floating, err := timeOf(p, res.Cal, zones, home, utcSeries)
 		if err != nil {
 			return derived{}, err
 		}
@@ -619,10 +633,10 @@ func ensureZone(res *calobj.Resource, loc *time.Location, year int) {
 }
 
 // writeTime writes c (on loc's clock) into the property name, in its form:
-// a date without a time (dateOnly) as a DATE, a UTC time stays UTC, a
-// floating time floating, a TZID is kept when sameZone; otherwise
-// TZID=<IANA> and its VTIMEZONE (a date given a time included).
-func writeTime(res *calobj.Resource, m *ical.Component, name string, c Civil, loc *time.Location, sameZone, dateOnly bool) {
+// a date without a time (dateOnly) as a DATE, a UTC time stays UTC (unless
+// zoned), a floating time floating, a TZID is kept when sameZone;
+// otherwise TZID=<IANA> and its VTIMEZONE (a date given a time included).
+func writeTime(res *calobj.Resource, m *ical.Component, name string, c Civil, loc *time.Location, sameZone, dateOnly, zoned bool) {
 	i := propIndex(m, name)
 	if i < 0 && dateOnly {
 		m.Props = append(m.Props, ical.Prop{Name: name, Value: ical.Date(c.Year, c.Month, c.Day).Format(),
@@ -647,9 +661,9 @@ func writeTime(res *calobj.Resource, m *ical.Component, name string, c Civil, lo
 		delete(params, "TZID")
 		params["VALUE"] = []string{"DATE"}
 		v = ical.Date(c.Year, c.Month, c.Day)
-	case d.UTC:
+	case d.UTC && !zoned:
 		v = ical.UTC(Instant(c, loc))
-	case !d.DateOnly && d.TZID == "":
+	case !d.DateOnly && d.TZID == "" && !d.UTC:
 		// A floating time stays floating: read in the collection's zone.
 	case d.TZID != "" && sameZone:
 		v.TZID = d.TZID
@@ -674,7 +688,22 @@ func sameType(res *calobj.Resource, m *ical.Component, name string, dateOnly boo
 	if err != nil || d.DateOnly == dateOnly {
 		return
 	}
-	writeTime(res, m, name, Civil{Year: d.Year, Month: d.Month, Day: d.Day}, loc, false, dateOnly)
+	writeTime(res, m, name, Civil{Year: d.Year, Month: d.Month, Day: d.Day}, loc, false, dateOnly, false)
+}
+
+// zoneUTC writes the property name, when it is a UTC time, in loc's TZID
+// at the same instant.
+func zoneUTC(res *calobj.Resource, m *ical.Component, name string, loc *time.Location) {
+	i := propIndex(m, name)
+	if i < 0 {
+		return
+	}
+	d, err := ical.ParseDateTime(m.Props[i])
+	if err != nil || !d.UTC {
+		return
+	}
+	at := time.Date(d.Year, d.Month, d.Day, d.Hour, d.Minute, d.Second, 0, time.UTC)
+	writeTime(res, m, name, civilOf(at.In(loc)), loc, false, false, true)
 }
 
 // shiftTime moves the property name by delta, in its own form.
@@ -754,6 +783,65 @@ func dropBefore(res *calobj.Resource, next Civil, loc, home *time.Location) {
 	}
 }
 
+// leavesUTC reports a series written in UTC (a due date in UTC that
+// repeats, or is given a rule) that the change moves to another zone: the
+// web sends the browser's, which is not "UTC".
+func leavesUTC(m *ical.Component, before, after derived) bool {
+	added := after.rule != nil && !repeatsText(m)
+	kept := repeatsText(m) && (after.rule != nil || after.ruleForeign != "" || before.rule == nil && before.ruleForeign == "")
+	return before.due != nil && after.due != nil && (added || kept) && dueUTC(m) && after.tz != "UTC"
+}
+
+// keptUntil is, for a series written in UTC that leaves UTC's clock, the
+// last day its UNTIL names read in its new zone (day) and the UNTIL as
+// written (raw), when the change keeps that UNTIL: the day sent is the one
+// the series had on UTC's clock, or the one its UNTIL falls on in the new
+// zone (what the web shows). The UNTIL then stays the same moment, in UTC
+// with its Z (RFC 5545, 3.3.10), so that the occurrences are the same: its
+// day on UTC's clock would be the end of another day in the new zone. Any
+// other day is the end of that day in the new zone. When the moment of the
+// start changes, the moment is not kept (raw is empty): the last day is the
+// one the form showed (the UNTIL read with the old start time, in the new
+// zone) and the UNTIL is the end of that day in the new zone.
+func keptUntil(m *ical.Component, before, after derived) (day Civil, raw string, ok bool) {
+	if !leavesUTC(m, before, after) || after.dateOnly || before.rule == nil || after.rule == nil ||
+		after.rule.Until == (Civil{}) || before.rule.Until == (Civil{}) {
+		return Civil{}, "", false
+	}
+	p, found := m.Get("RRULE")
+	if !found {
+		return Civil{}, "", false
+	}
+	for _, part := range strings.Split(p.Value, ";") {
+		if k, v, cut := strings.Cut(part, "="); cut && strings.EqualFold(strings.TrimSpace(k), "UNTIL") {
+			raw = strings.TrimSpace(v)
+		}
+	}
+	if d, err := ical.ParseDateTime(ical.Prop{Name: "UNTIL", Value: raw}); err != nil || !d.UTC {
+		return Civil{}, "", false
+	}
+	loc := after.loc
+	if l, found := loadZone(after.tz); found {
+		loc = l
+	}
+	// The form showed the day of the old start's clock in the new zone: when
+	// the moment of the start changes, the day is read with that clock.
+	start := after.start
+	oldStart := Instant(before.start, before.loc)
+	moved := oldStart != Instant(after.start, loc)
+	if moved {
+		start = civilOf(oldStart.In(loc))
+	}
+	day, err := untilReader(start, loc)(raw)
+	if err != nil || after.rule.Until != before.rule.Until && after.rule.Until != day {
+		return Civil{}, "", false
+	}
+	if moved {
+		raw = ""
+	}
+	return day, raw, true
+}
+
 // untilValueFor is the UNTIL of rule in the form of the due property: a
 // date for a date, the end of the day in UTC otherwise.
 func untilValueFor(m *ical.Component, dueProp string, rule recur.Rule, loc *time.Location) string {
@@ -796,22 +884,34 @@ func mergeTodo(res *calobj.Resource, before, after derived, now time.Time, advan
 	}
 	moved := (before.due == nil) != (after.due == nil) ||
 		after.due != nil && (*after.due != *before.due || after.dateOnly != before.dateOnly || after.tz != before.tz)
+	// A reminder due at a UTC time given a rule: Orrby never makes a series
+	// written in UTC (its times would follow UTC's clock, #135), so its due
+	// date and its start move to the TZID of its zone, at the same instant.
+	// So does a series written in UTC that keeps repeating but is given
+	// another zone (the web sends the browser's): it leaves UTC's clock, as
+	// the calendar's does (toZone); with "UTC" it stays as written.
+	zoned := leavesUTC(m, before, after)
+	// What it keeps of its UNTIL: the same instant (keptUntil).
+	var keptRaw string
+	if day, raw, ok := keptUntil(m, before, after); ok && after.rule.Until == day {
+		keptRaw = raw
+	}
 	switch {
 	case after.due == nil && before.due != nil:
 		removeProps(m, "DUE", "DTSTART", "RRULE", "RDATE", "EXRULE", "EXDATE")
 		dropOverrides(res, func(*ical.Component) bool { return true })
 		changed, timing = true, true
-	case after.due != nil && moved:
+	case after.due != nil && (moved || zoned):
 		loc := after.loc
 		if l, ok := loadZone(after.tz); ok {
 			loc = l
 		}
 		if before.due == nil {
-			writeTime(res, m, "DUE", *after.due, loc, false, after.dateOnly)
+			writeTime(res, m, "DUE", *after.due, loc, false, after.dateOnly, false)
 		} else {
 			target := before.dueProp
 			delta := Instant(*after.due, loc).Sub(Instant(before.start, before.loc))
-			writeTime(res, m, target, *after.due, loc, after.tz == before.tz, after.dateOnly)
+			writeTime(res, m, target, *after.due, loc, after.tz == before.tz, after.dateOnly, zoned)
 			if target == "DUE" {
 				zones := &ical.Zones{}
 				for _, c := range res.Cal.Children {
@@ -821,6 +921,9 @@ func mergeTodo(res *calobj.Resource, before, after derived, now time.Time, advan
 				}
 				shiftTime(m, "DTSTART", delta, res.Cal, zones, before.loc)
 				sameType(res, m, "DTSTART", after.dateOnly, loc)
+				if zoned {
+					zoneUTC(res, m, "DTSTART", loc)
+				}
 			}
 		}
 		if advanced {
@@ -833,8 +936,10 @@ func mergeTodo(res *calobj.Resource, before, after derived, now time.Time, advan
 	}
 	// A rule is written again when the due date gains or loses its time:
 	// its UNTIL takes the type of the due date (RFC 5545).
+	// A series that leaves UTC's clock (zoned) writes its UNTIL again: the
+	// last day it names is now a day of its zone.
 	if after.due != nil && (!sameRule(before.rule, after.rule, after.start) || before.ruleForeign != after.ruleForeign ||
-		after.dateOnly != before.dateOnly && after.rule != nil) {
+		after.dateOnly != before.dateOnly && after.rule != nil || zoned && after.rule != nil && after.rule.Until != (Civil{})) {
 		loc := after.loc
 		if l, ok := loadZone(after.tz); ok {
 			loc = l
@@ -847,7 +952,11 @@ func mergeTodo(res *calobj.Resource, before, after derived, now time.Time, advan
 			removeProps(m, "RRULE", "RDATE", "EXRULE", "EXDATE")
 		} else {
 			rule := recur.Series{Start: after.start, Rule: *after.rule}.Canon()
-			setValue(m, "RRULE", rule.RRULE(untilValueFor(m, dueProp, rule, loc)))
+			until := untilValueFor(m, dueProp, rule, loc)
+			if zoned && keptRaw != "" {
+				until = keptRaw
+			}
+			setValue(m, "RRULE", rule.RRULE(until))
 			removeProps(m, "RDATE", "EXRULE")
 		}
 		if !advanced {
