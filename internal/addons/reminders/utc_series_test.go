@@ -170,3 +170,25 @@ func TestUTCRuleAddedAndRemoved(t *testing.T) {
 	}
 	assertConsistent(t, e.db, alex)
 }
+
+// TestUTCSeriesLinkedDetail (R5, #135): a file linked to a series written
+// in UTC shows its due date on the clock of its list (00:30 in Paris),
+// not on UTC's; a reminder of another zone keeps its own wall clock.
+func TestUTCSeriesLinkedDetail(t *testing.T) {
+	e := parisEnv(t)
+	e.mustPut(alex, "plantes.ics", seriesText("utc-series@example.com", utcDue, "RRULE:FREQ=DAILY\r\n", ""))
+	e.mustPut(alex, "zone.ics", seriesText("tzid-series@example.com",
+		"DTSTART;TZID=America/New_York:20270104T083000\r\nDUE;TZID=America/New_York:20270104T083000\r\n",
+		"RRULE:FREQ=WEEKLY\r\n", ""))
+	utc, ny := e.jsonOf(alex, "plantes.ics").ID, e.jsonOf(alex, "zone.ics").ID
+	objs, err := e.a.LinkedObjects(t.Context(), alex, []string{utc, ny})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := objs[utc].Detail; got != "2027-01-05 00:30" {
+		t.Errorf("UTC series: detail %q, want 2027-01-05 00:30", got)
+	}
+	if got := objs[ny].Detail; got != "2027-01-04 08:30" {
+		t.Errorf("New York series: detail %q, want 2027-01-04 08:30", got)
+	}
+}

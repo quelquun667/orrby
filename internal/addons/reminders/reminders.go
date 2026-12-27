@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -142,8 +143,9 @@ func idsJSON(objectIDs []string) string {
 
 // LinkedObjects returns, among objectIDs, the reminders viewer sees: those
 // of a list viewer has a level on (None: left out, as for a reminder that
-// does not exist). The detail is its due date on the author's wall clock,
-// or "done"; Mine is true for those of viewer's own lists.
+// does not exist). The detail is its due date on the author's wall clock
+// (a series written in UTC, tz "UTC", on the clock of its list, #135), or
+// "done"; Mine is true for those of viewer's own lists.
 func (a *Addon) LinkedObjects(ctx context.Context, viewer addon.UserID, objectIDs []string) (map[string]addon.LinkedObject, error) {
 	h, err := a.h()
 	if err != nil {
@@ -154,7 +156,8 @@ func (a *Addon) LinkedObjects(ctx context.Context, viewer addon.UserID, objectID
 		return out, nil
 	}
 	rows, err := h.DB().QueryContext(ctx, `
-		SELECT r.id, r.title, coalesce(r.due_local, ''), r.done_at IS NOT NULL, r.list_id, l.owner_id
+		SELECT r.id, r.title, coalesce(r.due_local, ''), r.tz, coalesce(r.due_at, 0), l.home_tz,
+		       r.done_at IS NOT NULL, r.list_id, l.owner_id
 		FROM a_reminders_reminders r JOIN a_reminders_lists l ON l.id = r.list_id
 		WHERE r.id IN (SELECT value FROM json_each(?))`, idsJSON(objectIDs))
 	if err != nil {
@@ -170,14 +173,17 @@ func (a *Addon) LinkedObjects(ctx context.Context, viewer addon.UserID, objectID
 	owners := map[string]addon.UserID{}
 	for rows.Next() {
 		var f found
-		var due string
+		var due, tz, homeTZ string
 		var done bool
-		var listID, owner int64
-		if err := rows.Scan(&f.id, &f.title, &due, &done, &listID, &owner); err != nil {
+		var dueAt, listID, owner int64
+		if err := rows.Scan(&f.id, &f.title, &due, &tz, &dueAt, &homeTZ, &done, &listID, &owner); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
 		f.detail = strings.Replace(due, "T", " ", 1)
+		if home := (list{homeTZ: homeTZ}).home(); tz == "UTC" && len(due) == len("2006-01-02T15:04") && dueAt != 0 {
+			f.detail = time.UnixMilli(dueAt).In(home).Format("2006-01-02 15:04")
+		}
 		if done {
 			f.detail = "✓"
 		}
