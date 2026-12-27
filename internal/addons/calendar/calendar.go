@@ -78,6 +78,9 @@ func (a *Addon) Manifest() addon.Manifest {
 			{Name: "a_calendar_calendars"},
 			{Name: "a_calendar_removed"},
 			{Name: "a_calendar_views"},
+			// 1.14.0: one row once the series written in UTC are read
+			// again (#135).
+			{Name: "a_calendar_utc_reread_done"},
 		},
 		Menu: []addon.MenuEntry{
 			{ID: "calendar", LabelKey: "addon_calendar_menu", Path: "/a/calendar", Icon: "calendar-days"},
