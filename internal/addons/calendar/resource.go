@@ -917,13 +917,16 @@ func mergeEvent(res *calobj.Resource, before, after derived, home *time.Location
 	// The form of the DTSTART the keys of the exceptions were read with:
 	// mergeFields may write it again (a new zone is no longer UTC).
 	wasUTC := startsUTC(m)
-	// Orrby never writes a series in UTC (#135): a repeat added to an event
-	// alone written in UTC writes its times in the zone of the form, with
-	// its VTIMEZONE, even when they do not change; so does a series written
-	// in UTC moved to another zone. One that stays reads its UTC times on
-	// UTC's clock.
+	// Orrby never writes a series in UTC on another zone's clock (#135): a
+	// repeat added to an event alone written in UTC writes its times in the
+	// zone of the form, with its VTIMEZONE, even when they do not change; so
+	// does a series written in UTC moved to another zone. One that stays in
+	// UTC reads its UTC times on UTC's clock; so does an event alone given a
+	// repeat in a form whose zone is UTC (a calendar on UTC's clock): its Z
+	// stays, since a TZID=UTC would need a VTIMEZONE (RFC 5545, 3.2.19) that
+	// addZone does not write, and a Z is the same clock.
 	repeats := after.series().repeats() || after.foreign != ""
-	utcSeries := wasUTC && repeatsText(m) && repeats && !after.f.allDay && after.f.tz == "UTC"
+	utcSeries := wasUTC && repeats && !after.f.allDay && after.f.tz == "UTC"
 	z.toZone = wasUTC && repeats && !utcSeries
 	if utcSeries {
 		z.utcOn = "UTC"
