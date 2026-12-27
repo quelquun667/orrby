@@ -63,12 +63,13 @@ describe('pickFolderTo', () => {
 		expect(folders).toEqual([]);
 	});
 
-	it('tells an empty folder instead of doing nothing', () => {
+	it('tells an empty folder instead of doing nothing', async () => {
 		const enqueue = vi.spyOn(uploadQueue, 'enqueue').mockReturnValue([]);
 		const say = vi.spyOn(toast, 'message').mockImplementation(() => '');
 		pickFolderTo({ spaceId: 7, parentId: null });
 		choose([]);
+		// The choice is read once the file actions are fetched (the gate): wait for the words.
+		await vi.waitFor(() => expect(say).toHaveBeenCalledWith(m.upload_folder_empty()));
 		expect(enqueue).not.toHaveBeenCalled();
-		expect(say).toHaveBeenCalledWith(m.upload_folder_empty());
 	});
 });
