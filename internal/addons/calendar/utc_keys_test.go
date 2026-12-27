@@ -25,6 +25,13 @@ func TestKeptKeysOfAUTCSeries(t *testing.T) {
 	monthly := func(day int) recur.Rule {
 		return recur.Rule{Freq: recur.Monthly, Interval: 1, MonthDay: day, WeekStart: time.Monday}
 	}
+	// A rule only a device understands, as written.
+	device := func(tz string, y int, mo time.Month, d, h, mi int, text string) derived {
+		e := at(tz, y, mo, d, h, mi, recur.Rule{})
+		e.rule, e.hasRule, e.foreign = recur.Rule{}, false, text
+		return e
+	}
+	const firstFriday, secondFriday = "FREQ=MONTHLY;BYDAY=FR;BYSETPOS=1", "FREQ=MONTHLY;BYDAY=FR;BYSETPOS=2"
 	// 3 January 2027 is a Sunday: 23:30Z is Monday 00:30 in Paris.
 	for _, c := range []struct {
 		name          string
@@ -50,6 +57,16 @@ func TestKeptKeysOfAUTCSeries(t *testing.T) {
 			at("Europe/Paris", 2027, 1, 4, 0, 30, recur.Rule{Freq: recur.Daily, Interval: 2}), 0, false},
 		{"summer offset", at("UTC", 2027, 7, 4, 23, 30, weekly(time.Sunday)),
 			at("Europe/Paris", 2027, 7, 5, 1, 30, weekly(time.Monday)), 2 * time.Hour, true},
+		// 1 January 2027 is a Friday: 23:30Z is Saturday 00:30 in Paris, and the
+		// first Friday is not a rank of Saturday.
+		{"a device's monthly rule across midnight", device("UTC", 2027, 1, 1, 23, 30, firstFriday),
+			device("Europe/Paris", 2027, 1, 2, 0, 30, firstFriday), 0, false},
+		{"a device's rule on the same day", device("UTC", 2027, 1, 15, 10, 0, firstFriday),
+			device("Europe/Paris", 2027, 1, 15, 11, 0, firstFriday), time.Hour, true},
+		{"a device's rule written again", device("UTC", 2027, 1, 15, 10, 0, firstFriday),
+			device("Europe/Paris", 2027, 1, 15, 11, 0, secondFriday), 0, false},
+		{"another repeat", at("UTC", 2027, 1, 3, 23, 30, weekly(time.Sunday)),
+			at("Europe/Paris", 2027, 1, 4, 0, 30, recur.Rule{Freq: recur.Daily, Interval: 1}), 0, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			shift, ok := keptKeys(c.before, c.after)
