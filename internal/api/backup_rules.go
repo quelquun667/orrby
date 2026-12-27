@@ -163,6 +163,67 @@ func backupCatchUp(s backupSchedule, lastOK, now time.Time) bool {
 	return lastOK.IsZero() || now.Sub(lastOK) > backupPeriod(s)
 }
 
+// backupNextOnZone is the next automatic backup when the server's time
+// zone has just become loc: the next start of s in loc, or old, the start
+// announced before, when old is still to come and comes first. A change of
+// zone never loses the backup already announced (at worst two backups less
+// than a day apart), and the ones after it follow the new zone: "02:00"
+// stays "02:00" in the new zone (owner's decision, 2026-12-27). Pure.
+func backupNextOnZone(s backupSchedule, old, now time.Time, loc *time.Location) time.Time {
+	next := nextBackupAt(s, now, loc)
+	if old.After(now) && (next.IsZero() || old.Before(next)) {
+		return old
+	}
+	return next
+}
+
+// backupTimer is when the automatic backup starts next, as its loop keeps
+// it: next, for the schedule sched, computed in the server's zone zone.
+type backupTimer struct {
+	sched backupSchedule
+	next  time.Time
+	zone  *time.Location
+}
+
+// newBackupTimer is the timer at the loop's start at now, in the server's
+// zone loc: the next start of s, or the catch-up soon after now when it
+// comes first (backupCatchUp). Pure.
+func newBackupTimer(s backupSchedule, lastOK, now time.Time, loc *time.Location) backupTimer {
+	t := backupTimer{sched: s, next: nextBackupAt(s, now, loc), zone: loc}
+	if backupCatchUp(s, lastOK, now) {
+		if catchUp := now.Add(backupCatchUpDelay); t.next.IsZero() || catchUp.Before(t.next) {
+			t.next = catchUp
+		}
+	}
+	return t
+}
+
+// due is the loop's look at the clock at now, with the schedule s and the
+// server's zone loc (serverzone.Current): whether the automatic backup is
+// due. A changed schedule starts again from its next start in loc. A
+// backup due runs whatever the zone, so a change of zone at that very
+// moment does not lose it (started then counts the next one in loc). Else
+// a zone that is not the one next was computed in (another pointer: the
+// zone was Set again) moves next by backupNextOnZone. Pure.
+func (t *backupTimer) due(s backupSchedule, now time.Time, loc *time.Location) bool {
+	if s != t.sched {
+		t.sched, t.next, t.zone = s, nextBackupAt(s, now, loc), loc
+	}
+	if t.sched.Enabled && !t.next.IsZero() && !now.Before(t.next) {
+		return true
+	}
+	if loc != t.zone {
+		t.next, t.zone = backupNextOnZone(t.sched, t.next, now, loc), loc
+	}
+	return false
+}
+
+// started is the timer once the automatic backup started at now: its next
+// start in the server's zone loc.
+func (t *backupTimer) started(now time.Time, loc *time.Location) {
+	t.next, t.zone = nextBackupAt(t.sched, now, loc), loc
+}
+
 // backupArchiveFetchAllowed reports whether a download of a file of the
 // backup folder may go, from the browser's Sec-Fetch-Site: refused only
 // when another site started it ("cross-site"). Orrby's own pages send

@@ -623,20 +623,7 @@ func (s *Server) ServerBackupLoop(ctx context.Context) {
 		tick = backupLoopTick
 	}
 	start := s.now()
-	sched, err := s.backupScheduleOf(ctx)
-	if err != nil && ctx.Err() == nil {
-		s.logger.ErrorContext(ctx, "automatic backup: read its settings", slog.String("error", err.Error()))
-	}
-	lastOK, err := s.backupLastOK(ctx)
-	if err != nil && ctx.Err() == nil {
-		s.logger.ErrorContext(ctx, "automatic backup: read the last one", slog.String("error", err.Error()))
-	}
-	next := nextBackupAt(sched, start, time.Local)
-	if backupCatchUp(sched, lastOK, start) {
-		if catchUp := start.Add(backupCatchUpDelay); next.IsZero() || catchUp.Before(next) {
-			next = catchUp
-		}
-	}
+	timer := s.backupLoopStart(ctx, start)
 	// A copy the last run left failed or stopped starts again soon.
 	s.offsiteCatchUp(ctx, start)
 	t := time.NewTicker(tick)
@@ -647,30 +634,48 @@ func (s *Server) ServerBackupLoop(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		// The off-site copy: an ask kept while something ran, the catch-up,
-		// the hourly retry after a failure (offsiteDue).
-		s.askOffsite(ctx, "")
-		cur, err := s.backupScheduleOf(ctx)
-		if err != nil {
-			continue
-		}
-		now := s.now()
-		if cur != sched {
-			sched, next = cur, nextBackupAt(cur, now, time.Local)
-		}
-		if !sched.Enabled || next.IsZero() || now.Before(next) {
-			continue
-		}
-		// Another backup running: tried again at the next tick. A storage
-		// move before its switch: an hour later (R7).
-		switch err := s.startFolderBackup(true); {
-		case err == nil:
-			next = nextBackupAt(sched, now, time.Local)
-		case errors.Is(err, errStorageMoveRunning):
-			next = now.Add(backupMoveDelay)
-			s.logger.WarnContext(ctx, "automatic backup: a storage move is running, tried again in an hour",
-				slog.Time("next", next))
-		}
+		s.backupLoopStep(ctx, &timer)
+	}
+}
+
+// backupLoopStart is the automatic backup's timer at the loop's start, in
+// the server's time zone (serverzone.Current, never time.Local).
+func (s *Server) backupLoopStart(ctx context.Context, start time.Time) backupTimer {
+	sched, err := s.backupScheduleOf(ctx)
+	if err != nil && ctx.Err() == nil {
+		s.logger.ErrorContext(ctx, "automatic backup: read its settings", slog.String("error", err.Error()))
+	}
+	lastOK, err := s.backupLastOK(ctx)
+	if err != nil && ctx.Err() == nil {
+		s.logger.ErrorContext(ctx, "automatic backup: read the last one", slog.String("error", err.Error()))
+	}
+	return newBackupTimer(sched, lastOK, start, serverzone.Current())
+}
+
+// backupLoopStep is one look at the clock of the automatic backup's loop:
+// the schedule and the server's zone read again (a change of either moves
+// the next start, backupTimer.due), and the backup started when due.
+func (s *Server) backupLoopStep(ctx context.Context, timer *backupTimer) {
+	// The off-site copy: an ask kept while something ran, the catch-up,
+	// the hourly retry after a failure (offsiteDue).
+	s.askOffsite(ctx, "")
+	cur, err := s.backupScheduleOf(ctx)
+	if err != nil {
+		return
+	}
+	now, loc := s.now(), serverzone.Current()
+	if !timer.due(cur, now, loc) {
+		return
+	}
+	// Another backup running: tried again at the next tick. A storage
+	// move before its switch: an hour later (R7).
+	switch err := s.startFolderBackup(true); {
+	case err == nil:
+		timer.started(now, loc)
+	case errors.Is(err, errStorageMoveRunning):
+		timer.next = now.Add(backupMoveDelay)
+		s.logger.WarnContext(ctx, "automatic backup: a storage move is running, tried again in an hour",
+			slog.Time("next", timer.next.In(loc)))
 	}
 }
 
