@@ -10,6 +10,19 @@ published.
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-27
+
+A repeating event or reminder written in UTC by a device now repeats at the same UTC time, as the standard says. The schema stays at 44; the Calendar and the Reminders go from 0.3.0 to 0.4.0 (their schema goes from 5 to 6, with one empty table each).
+
+### Changed
+
+- A series whose start has a `Z` (`DTSTART:20270105T233000Z`) repeats on UTC's clock all year: in a zone with summer time its local time moves by an hour, as on the device that wrote it. Its form in the web shows the times of your browser with a note, saves it unchanged in UTC when you change nothing, and makes it a series in your zone (`TZID`) when you change its time or its repeat. The Reminders unroll such a series from `DUE`.
+- The first start of 1.14.0 reads again, once, the series already stored (the log says `calendar: UTC series read again` and `reminders: UTC series read again`): the occurrences you deleted or moved in the other season are moved to the right day, and what cannot be told for sure is left and logged. 1.13.1 refuses the database once it is updated to 1.14.0: to go back, put back the copy taken before the update ([Upgrade](docs/upgrade.md)).
+
+### Fixed
+
+- In a series written in UTC, an occurrence deleted on a device and an occurrence deleted in Orrby now name the same day, and the repeats no longer show one hour off in the other season ([#135](https://github.com/quelquun667/orrby/issues/135)).
+
 ## [1.13.2] - 2026-12-27
 
 One change: the home page and most other pages load less JavaScript. No migration: the schema stays at 44.
@@ -1139,7 +1152,8 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.13.2...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.14.0...HEAD
+[1.14.0]: https://github.com/quelquun667/orrby/compare/v1.13.2...v1.14.0
 [1.13.2]: https://github.com/quelquun667/orrby/compare/v1.13.1...v1.13.2
 [1.13.1]: https://github.com/quelquun667/orrby/compare/v1.13.0...v1.13.1
 [1.13.0]: https://github.com/quelquun667/orrby/compare/v1.12.1...v1.13.0
