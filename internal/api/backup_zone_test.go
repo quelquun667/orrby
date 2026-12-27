@@ -203,3 +203,46 @@ func TestServerBackupLoopFollowsZone(t *testing.T) {
 	step("2026-12-07 01:59", 3)
 	step("2026-12-07 02:00", 4)
 }
+
+// TestBackupTimerClockChanges: a daily backup at a time a change of clock
+// skips or repeats runs once that day. What Go's time.Date makes of such a
+// time is not promised by its documentation; this test pins it: in Paris,
+// the skipped 02:30 of 29/03 is 03:30 CEST and the repeated 02:30 of 25/10
+// is the second one (CET); in New York, the skipped 02:30 of 08/03 is 01:30
+// EST and the repeated 01:30 of 01/11 is the first one (EDT).
+func TestBackupTimerClockChanges(t *testing.T) {
+	paris, newYork := loadZone(t, "Europe/Paris"), loadZone(t, "America/New_York")
+	cases := []struct {
+		name     string
+		loc      *time.Location
+		at       string
+		from, to string
+		want     []string
+	}{
+		// 29/03/2026: Paris goes from 02:00 CET to 03:00 CEST (01:00 UTC).
+		{"Paris spring 02:30", paris, "02:30", "2026-03-28 12:00", "2026-03-30 12:00",
+			[]string{"2026-03-29 01:30:00", "2026-03-30 00:30:00"}},
+		{"Paris spring 01:30", paris, "01:30", "2026-03-28 12:00", "2026-03-30 12:00",
+			[]string{"2026-03-29 00:30:00", "2026-03-29 23:30:00"}},
+		// 25/10/2026: Paris goes from 03:00 CEST back to 02:00 CET (01:00
+		// UTC): 02:30 is at 00:30 UTC and again at 01:30 UTC.
+		{"Paris autumn 02:30", paris, "02:30", "2026-10-24 12:00", "2026-10-26 12:00",
+			[]string{"2026-10-25 01:30:00", "2026-10-26 01:30:00"}},
+		{"Paris autumn 01:30", paris, "01:30", "2026-10-24 12:00", "2026-10-26 12:00",
+			[]string{"2026-10-24 23:30:00", "2026-10-26 00:30:00"}},
+		// 08/03/2026: New York goes from 02:00 EST to 03:00 EDT (07:00 UTC).
+		{"New York spring 02:30", newYork, "02:30", "2026-03-07 12:00", "2026-03-09 12:00",
+			[]string{"2026-03-08 06:30:00", "2026-03-09 06:30:00"}},
+		// 01/11/2026: New York goes from 02:00 EDT back to 01:00 EST (06:00
+		// UTC): 01:30 is at 05:30 UTC and again at 06:30 UTC.
+		{"New York autumn 01:30", newYork, "01:30", "2026-10-31 12:00", "2026-11-02 12:00",
+			[]string{"2026-11-01 05:30:00", "2026-11-02 06:30:00"}},
+	}
+	for _, c := range cases {
+		daily := backupSchedule{Enabled: true, Frequency: backupDaily, Time: c.at, Keep: 7}
+		got := simulateBackups(daily, utcAt(t, c.from), utcAt(t, c.to), func(time.Time) *time.Location { return c.loc })
+		if strings.Join(got, ",") != strings.Join(c.want, ",") {
+			t.Errorf("%s = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
