@@ -212,3 +212,27 @@ func TestUTCSeriesRereadCut(t *testing.T) {
 	}
 	_ = a.Stop(t.Context())
 }
+
+// TestUTCSeriesRereadSkipsMoved (#135): a reminder whose revision moved
+// after the pass listed it was written since, so read the 1.14 way: the
+// pass leaves it.
+func TestUTCSeriesRereadSkipsMoved(t *testing.T) {
+	var log bytes.Buffer
+	db, h := seededAt5(t, &log)
+	defer func(n int, f func()) { rereadBatch, rereadBatchDone = n, f }(rereadBatch, rereadBatchDone)
+	rereadBatch, rereadBatchDone = 1, func() {
+		_, _ = db.ExecContext(context.Background(), `UPDATE a_reminders_reminders SET revision = 99 WHERE id = 11`)
+	}
+	a := New()
+	if err := a.Start(t.Context(), h); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.Stop(t.Context()) }()
+	e := &env{t: t, a: a, h: h, db: db}
+	if r := e.rowOf("plantes.ics"); r.tz != "UTC" {
+		t.Errorf("plantes.ics not read again: %+v", r)
+	}
+	if r := e.rowOf("coche.ics"); r.tz != "Europe/Paris" || r.due != "2027-07-01T00:30" {
+		t.Errorf("coche.ics, whose revision moved, was written: %+v", r)
+	}
+}
