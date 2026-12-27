@@ -1,11 +1,20 @@
 package calendar
 
 import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/url"
+	"reflect"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/pressly/goose/v3"
 
 	"github.com/quelquun667/orrby/internal/addon"
+	"github.com/quelquun667/orrby/internal/addon/calobj"
 )
 
 // TestMigration00006 (#135): 00006 creates the table of the pass done,
@@ -49,5 +58,290 @@ func TestMigration00006(t *testing.T) {
 	}
 	if n := count(); n != 0 {
 		t.Fatalf("%d rows after Down and Up, want 0", n)
+	}
+}
+
+// Texts of the seed of 1.13.1 (v1140 seed, a67e2d58): an event alone in
+// UTC, a series in TZID, and a series in UTC with no exception of Orrby
+// (plain.ics, added to the seed with the columns 1.13.1 writes for the
+// same DTSTART).
+const (
+	seedOnce = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//Calendar//EN\r\nBEGIN:VEVENT\r\n" +
+		"UID:once@example.com\r\nDTSTAMP:20261101T080000Z\r\nSUMMARY:Arrosage\r\nDTSTART:20270704T233000Z\r\n" +
+		"DTEND:20270705T003000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+	seedZone = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//Calendar//EN\r\nBEGIN:VEVENT\r\n" +
+		"UID:tzid@example.com\r\nDTSTAMP:20261101T080000Z\r\nSUMMARY:Arrosage\r\n" +
+		"DTSTART;TZID=Europe/Paris:20270105T003000\r\nDTEND;TZID=Europe/Paris:20270105T013000\r\n" +
+		"RRULE:FREQ=DAILY;COUNT=200\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+	seedPlain = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//Calendar//EN\r\nBEGIN:VEVENT\r\n" +
+		"UID:plain@example.com\r\nDTSTAMP:20261101T080000Z\r\nSUMMARY:Pluie\r\n" + utcDaily +
+		"END:VEVENT\r\nEND:VCALENDAR\r\n"
+	seedCal = 4254623886776420
+)
+
+// seed1131 writes, in e's database, the rows 1.13.1 wrote (v1140 seed,
+// relevé on a67e2d58 by its PUT, DELETE and PATCH), as a database of 1.13
+// migrated to version 6 holds them: no row of the pass done.
+func seed1131(t *testing.T, e *env) {
+	t.Helper()
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := e.db.ExecContext(t.Context(), q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	exec(`DELETE FROM a_calendar_utc_reread_done`)
+	exec(`DELETE FROM a_calendar_calendars`)
+	exec(`INSERT INTO a_calendar_calendars (id, owner_id, legacy, epoch, seq, floor, home_tz, created_at)
+		VALUES (?, 1, 1, 'bbcd6515', 7, 0, 'Europe/Paris', 1794906000000)`, seedCal)
+	const rule = `{"Freq":"daily","Interval":1,"Days":null,"Nth":0,"NthDay":0,"MonthDay":0,"Clamp":false,` +
+		`"Count":200,"Until":{"Year":0,"Month":0,"Day":0,"Hour":0,"Minute":0},"WeekStart":1}`
+	insert := `INSERT INTO a_calendar_events (id, owner_id, calendar_id, title, title_key, place, description, colour,
+		text_bytes, all_day, start_local, end_local, tz, start_at, end_at, repeat, anchor_day, anchor_month, created_at,
+		updated_at, repeat_until, uid, href, revision, rule, rule_foreign, last_end_at, shape, read_tz, ical)
+		VALUES (?, 1, ?, ?, 'arrosage', '', '', '', ?, 0, ?, ?, 'Europe/Paris', ?, ?, ?, ?, ?, 1794906000000, ?, ?, ?, ?, ?,
+		?, '', ?, '', 'Europe/Paris', ?)`
+	exec(insert, 1364555909117805, seedCal, "Arrosage", 220, "2027-07-05T01:30", "2027-07-05T02:30", 1814743800000,
+		1814747400000, "none", 5, 7, 1794906000000, "", "once@example.com", "once.ics", 5, "", 1814747400000, seedOnce)
+	exec(insert, 2686179770189334, seedCal, "Arrosage", 558, "2027-01-05T00:30", "2027-01-05T01:30", 1799105400000,
+		1799109000000, "daily", 5, 1, 1794906001000, "2027-07-23", "utc-season@example.com", "arrosage.ics", 7, rule,
+		1816299000000, seed1131Series)
+	exec(insert, 8695211077107555, seedCal, "Arrosage", 282, "2027-01-05T00:30", "2027-01-05T01:30", 1799105400000,
+		1799109000000, "daily", 5, 1, 1794906000000, "2027-07-23", "tzid@example.com", "zone.ics", 4, rule,
+		1816299000000, seedZone)
+	exec(insert, 5000000000000001, seedCal, "Pluie", len(seedPlain), "2027-01-05T00:30", "2027-01-05T01:30",
+		1799105400000, 1799109000000, "daily", 5, 1, 1794906000000, "2027-07-23", "plain@example.com", "plain.ics", 6,
+		rule, 1816299000000, seedPlain)
+	exec(`UPDATE a_calendar_events SET title_key = 'pluie' WHERE href = 'plain.ics'`)
+	xs := `INSERT INTO a_calendar_exceptions (event_id, owner_id, calendar_id, occurrence, cancelled, title, place,
+		description, colour, text_bytes, all_day, start_local, end_local, tz, start_at, end_at, updated_at)
+		VALUES (2686179770189334, 1, ?, ?, ?, ?, '', '', ?, 0, 0, ?, ?, ?, ?, ?, ?)`
+	exec(xs, seedCal, "2027-07-03T00:30", 1, "", "teal", "", "", "", nil, nil, 1794906001000)
+	exec(xs, seedCal, "2027-07-10T00:30", 0, "Arrosage déplacé", "", "2027-07-10T08:00", "2027-07-10T09:00",
+		"Europe/Paris", 1815199200000, 1815202800000, 1794906002000)
+}
+
+// restart stops e's addon and starts it again, with ctx; it answers the
+// queries Start ran and what it wrote in the journal.
+func (e *env) restart(ctx context.Context) (int64, string, error) {
+	e.t.Helper()
+	var log bytes.Buffer
+	e.h.Log = &log
+	defer func() { e.h.Log = nil }()
+	if err := e.a.Stop(ctx); err != nil {
+		e.t.Fatal(err)
+	}
+	before := queryCount.Load()
+	err := e.a.Start(ctx, e.h)
+	return queryCount.Load() - before, log.String(), err
+}
+
+// state is every row of the events and exceptions of e.
+func (e *env) state() []map[string]any {
+	e.t.Helper()
+	return append(rowsOf(e.t, e.db, `SELECT * FROM a_calendar_events ORDER BY id`),
+		rowsOf(e.t, e.db, `SELECT * FROM a_calendar_exceptions ORDER BY event_id, occurrence`)...)
+}
+
+// TestUTCSeriesReread (#135, T8 and T10): on the rows of 1.13.1, Start
+// moves the exceptions Orrby keyed on the old reading, writes the text
+// again with a revision one higher, which comes out in sync-collection;
+// a series in UTC without an exception of Orrby has only its columns read
+// again (same ETag, not in sync-collection); a series in TZID and an event
+// alone in UTC do not move; a second Start reads no event.
+func TestUTCSeriesReread(t *testing.T) {
+	e := newImportEnv(t)
+	seed1131(t, e)
+	_, token, err := e.changes("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := map[string][]map[string]any{}
+	for _, href := range []string{"once.ics", "zone.ics"} {
+		before[href] = rowsOf(t, e.db, `SELECT * FROM a_calendar_events WHERE href = '`+href+`'`)
+	}
+	plainETag := calobj.ETag("00000000", "bbcd6515", 6)
+	_, log, err := e.restart(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(log, `level=INFO msg="calendar: UTC series read again" addon=calendar events=2 moved=2 left=0`) ||
+		strings.Contains(log, "WARN") {
+		t.Errorf("journal:\n%s", log)
+	}
+	if n := e.countRows(`SELECT count(*) FROM a_calendar_utc_reread_done`); n != 1 {
+		t.Errorf("%d rows done, want 1", n)
+	}
+	text := e.textAt("arrosage.ics")
+	for _, w := range []string{"EXDATE:20270630T233000Z\r\n", "EXDATE:20270702T233000Z\r\n",
+		"RECURRENCE-ID:20270709T233000Z\r\nDTSTART:20270710T060000Z\r\nDTEND:20270710T070000Z\r\n"} {
+		if !strings.Contains(text, w) {
+			t.Errorf("no %q in\n%s", w, text)
+		}
+	}
+	if strings.Contains(text, "T223000Z") || strings.Contains(text, "SEQUENCE") {
+		t.Errorf("text:\n%s", text)
+	}
+	wantColumns(t, e.columns("arrosage.ics", "tz", "start_local", "end_local", "start_at", "end_at", "anchor_day",
+		"anchor_month", "repeat_until", "revision", "read_tz"), map[string]string{"tz": "UTC",
+		"start_local": "2027-01-04T23:30", "end_local": "2027-01-05T00:30", "start_at": "1799105400000",
+		"end_at": "1799109000000", "anchor_day": "4", "anchor_month": "1", "repeat_until": "2027-07-22", "revision": "8",
+		"read_tz": "Europe/Paris"})
+	if got := e.keys("arrosage.ics"); !slices.Equal(got, []string{"2027-06-30T23:30 1", "2027-07-02T23:30 1",
+		"2027-07-09T23:30 0"}) {
+		t.Errorf("exceptions %q", got)
+	}
+	// T10: plain.ics, read again in its columns only.
+	wantColumns(t, e.columns("plain.ics", "tz", "start_local", "revision", "updated_at", "ical"), map[string]string{
+		"tz": "UTC", "start_local": "2027-01-04T23:30", "revision": "6", "updated_at": "1794906000000", "ical": seedPlain})
+	etags := map[string]string{}
+	if err := e.a.Items(t.Context(), alex, "events", false, func(it addon.SyncItem) error {
+		etags[it.Href] = it.ETag
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if etags["plain.ics"] != plainETag || etags["arrosage.ics"] != calobj.ETag("00000000", "bbcd6515", 8) {
+		t.Errorf("ETags %v", etags)
+	}
+	changed, _, err := e.changes(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(changed, map[string]bool{"arrosage.ics": false}) {
+		t.Errorf("sync-collection after the pass: %v", changed)
+	}
+	for href, rows := range before {
+		if got := rowsOf(t, e.db, `SELECT * FROM a_calendar_events WHERE href = '`+href+`'`); !reflect.DeepEqual(got, rows) {
+			t.Errorf("%s moved:\n%v\nwas\n%v", href, got, rows)
+		}
+	}
+	// A second Start reads no event: one query, the row done.
+	state := e.state()
+	if n, _, err := e.restart(t.Context()); err != nil || n != 1 {
+		t.Errorf("second Start: %d queries, %v", n, err)
+	}
+	if !reflect.DeepEqual(e.state(), state) {
+		t.Error("the second Start changed the rows")
+	}
+}
+
+// TestUTCSeriesRereadCut (#135, T9): a pass cut after its first
+// transaction (rereadBatch 1) leaves no row done; the next Start reaches
+// the state of a pass without a cut.
+func TestUTCSeriesRereadCut(t *testing.T) {
+	whole := newImportEnv(t)
+	seed1131(t, whole)
+	if _, _, err := whole.restart(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	e := newImportEnv(t)
+	seed1131(t, e)
+	defer func(n int, f func()) { rereadBatch, rereadBatchDone = n, f }(rereadBatch, rereadBatchDone)
+	ctx, cancel := context.WithCancel(t.Context())
+	rereadBatch, rereadBatchDone = 1, cancel
+	if _, _, err := e.restart(ctx); err == nil {
+		t.Fatal("Start cut, no error")
+	}
+	if n := e.countRows(`SELECT count(*) FROM a_calendar_utc_reread_done`); n != 0 {
+		t.Errorf("%d rows done after a cut, want 0", n)
+	}
+	if got := e.columns("arrosage.ics", "tz")["tz"]; got != "Europe/Paris" {
+		t.Errorf("arrosage.ics read again before its turn: %s", got)
+	}
+	rereadBatchDone = func() {}
+	if _, _, err := e.restart(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.countRows(`SELECT count(*) FROM a_calendar_utc_reread_done`); n != 1 {
+		t.Errorf("%d rows done, want 1", n)
+	}
+	got, want := e.state(), whole.state()
+	for _, rows := range [][]map[string]any{got, want} {
+		for _, r := range rows {
+			delete(r, "updated_at") // the clock of each environment
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("after a cut:\n%v\nwithout:\n%v", got, want)
+	}
+}
+
+// TestUTCRereadThroughTheRoutes (#135): the rows of 1.13.1, Start, the
+// grid of the summer, an occurrence deleted in the web, a second Start:
+// the series shows at 01:30 in Paris, 1 and 3 July (Paris) gone, and the
+// second Start moves nothing.
+func TestUTCRereadThroughTheRoutes(t *testing.T) {
+	e := newImportEnv(t)
+	seed1131(t, e)
+	if _, _, err := e.restart(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	grid := func(from, to string) []string {
+		var out []string
+		for _, o := range e.window(alex, from, to) {
+			if o.Title == "Arrosage" && o.Repeat == "daily" && o.TZ == "UTC" {
+				at, err := time.Parse(time.RFC3339, o.StartAt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				out = append(out, at.In(paris).Format("01-02 15:04"))
+			}
+		}
+		return out
+	}
+	if got, want := grid("2027-06-29T00:00:00Z", "2027-07-06T00:00:00Z"), []string{"06-29 01:30", "06-30 01:30",
+		"07-02 01:30", "07-04 01:30", "07-05 01:30", "07-06 01:30"}; !slices.Equal(got, want) {
+		t.Errorf("summer: %q, want %q", got, want)
+	}
+	e.must(alex, http.MethodDelete, "/events/"+e.idOf("arrosage.ics")+"?occurrence="+url.QueryEscape("2027-07-04T23:30"),
+		"", http.StatusNoContent, nil)
+	if text := e.textAt("arrosage.ics"); !strings.Contains(text, "EXDATE:20270704T233000Z\r\n") {
+		t.Errorf("no EXDATE of 5 July in\n%s", text)
+	}
+	state := e.state()
+	if n, _, err := e.restart(t.Context()); err != nil || n != 1 {
+		t.Errorf("second Start: %d queries, %v", n, err)
+	}
+	if !reflect.DeepEqual(e.state(), state) {
+		t.Error("the second Start changed the rows")
+	}
+	if got, want := grid("2027-06-29T00:00:00Z", "2027-07-06T00:00:00Z"), []string{"06-29 01:30", "06-30 01:30",
+		"07-02 01:30", "07-04 01:30", "07-06 01:30"}; !slices.Equal(got, want) {
+		t.Errorf("summer after the deletion: %q, want %q", got, want)
+	}
+}
+
+// TestUTCSeriesRereadWarns (#135): an exception the pass cannot move, and
+// a text it cannot read, are left as written with a Warn, once: the row
+// done is written all the same, the next Start reads nothing.
+func TestUTCSeriesRereadWarns(t *testing.T) {
+	e := newImportEnv(t)
+	seed1131(t, e)
+	if _, err := e.db.ExecContext(t.Context(), `UPDATE a_calendar_events SET ical = replace(ical, 'RRULE:FREQ=DAILY;COUNT=200',
+		'RRULE:FREQ=DAILY;COUNT=200'||char(13)||char(10)||'EXDATE:20270702T120000Z') WHERE href = 'plain.ics';
+		UPDATE a_calendar_events SET ical = 'BEGIN:VCALENDAR'||char(13)||char(10)||'RRULE:FREQ=DAILY' WHERE href = 'zone.ics'`); err != nil {
+		t.Fatal(err)
+	}
+	_, log, err := e.restart(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{
+		`level=WARN msg="calendar: an exception of a UTC series was left as written" addon=calendar event=5000000000000001 value=EXDATE:20270702T120000Z`,
+		`level=WARN msg="calendar: a UTC series could not be read again" addon=calendar event=8695211077107555`,
+		`level=INFO msg="calendar: UTC series read again" addon=calendar events=2 moved=2 left=1`,
+	} {
+		if !strings.Contains(log, w) {
+			t.Errorf("no %s in\n%s", w, log)
+		}
+	}
+	if strings.Count(log, "WARN") != 2 {
+		t.Errorf("journal:\n%s", log)
+	}
+	wantColumns(t, e.columns("plain.ics", "tz", "revision"), map[string]string{"tz": "UTC", "revision": "6"})
+	wantColumns(t, e.columns("zone.ics", "tz", "revision"), map[string]string{"tz": "Europe/Paris", "revision": "4"})
+	if n, log, err := e.restart(t.Context()); err != nil || n != 1 || log != "" {
+		t.Errorf("second Start: %d queries, %v\n%s", n, err, log)
 	}
 }

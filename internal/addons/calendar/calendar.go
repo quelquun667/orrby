@@ -108,8 +108,12 @@ func (a *Addon) Migrations() fs.FS {
 	return sub
 }
 
-// Start keeps the Host; Calendar has no background task.
-func (a *Addon) Start(_ context.Context, h addon.Host) error {
+// Start reads again the series written in UTC once (rereadUTC), then
+// keeps the Host; Calendar has no background task.
+func (a *Addon) Start(ctx context.Context, h addon.Host) error {
+	if err := rereadUTC(ctx, h); err != nil {
+		return err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.host = h
