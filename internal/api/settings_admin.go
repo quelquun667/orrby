@@ -74,7 +74,7 @@ func (s *Server) serverZoneSetting(ctx context.Context) (string, error) {
 
 // saveServerZone writes the server's zone value (one Resolve accepts), with
 // its audit entry, puts it in effect at once and logs the change; nothing
-// when it is the setting in effect already.
+// when it is the value stored already.
 func (s *Server) saveServerZone(r *http.Request, value string) error {
 	loc, err := serverzone.Resolve(value, serverzone.ThisMachine(s.now()))
 	if err != nil {
@@ -82,8 +82,14 @@ func (s *Server) saveServerZone(r *http.Request, value string) error {
 	}
 	serverZoneMu.Lock()
 	defer serverZoneMu.Unlock()
+	// "Same value" is the one stored, not the one in effect: a stored name
+	// this version refuses runs as the machine's zone, and a PATCH of
+	// "machine" then rewrites the key.
+	if stored, ok, err := storedSetting(r.Context(), s.q, serverzone.SettingKey); err != nil || (ok && stored == value) {
+		return err
+	}
 	from, err := s.serverZoneSetting(r.Context())
-	if err != nil || from == value {
+	if err != nil {
 		return err
 	}
 	if err := s.setSettingAudited(r, serverzone.SettingKey, value); err != nil { // #277

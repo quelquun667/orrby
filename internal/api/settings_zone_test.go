@@ -204,3 +204,29 @@ func TestAdminSettingsServerZoneRefused(t *testing.T) {
 		t.Errorf("%d change lines, %d audit entries, want none", n, len(e.zoneAudits()))
 	}
 }
+
+// The same value is the one stored, not the one in effect: a stored name this
+// version refuses runs as the machine's zone, and a PATCH of "machine" rewrites
+// the key, with its audit entry. A PATCH of the value stored is still a no-op.
+func TestAdminSettingsServerZoneSameAsStored(t *testing.T) {
+	e, admin, logs := zoneEnvWithLogs(t)
+	if _, err := e.db.ExecContext(t.Context(), `UPDATE settings SET value = 'Mars/Olympus_Mons' WHERE key = ?`, serverzone.SettingKey); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.do(http.MethodPatch, "/api/v1/admin/settings", map[string]any{"timeZone": "machine"}, withCookie(admin))
+	wantStatus(t, rec, http.StatusOK)
+	if v, _ := storedZone(t, e.db); v != "machine" {
+		t.Errorf("key %q, want machine rewritten over the refused name", v)
+	}
+	if a := e.zoneAudits(); len(a) != 1 || a[0]["old"] != "Mars/Olympus_Mons" || a[0]["new"] != "machine" {
+		t.Errorf("audit entries %v, want one Mars/Olympus_Mons -> machine", a)
+	}
+	if n := len(logLines(t, logs.copied(), zoneChangedMsg)); n != 1 {
+		t.Errorf("%d change lines, want 1", n)
+	}
+	// Now the stored value is machine: the same PATCH is a no-op.
+	wantStatus(t, e.do(http.MethodPatch, "/api/v1/admin/settings", map[string]any{"timeZone": "machine"}, withCookie(admin)), http.StatusOK)
+	if a := e.zoneAudits(); len(a) != 1 {
+		t.Errorf("%d audit entries after the same value, want 1", len(a))
+	}
+}
