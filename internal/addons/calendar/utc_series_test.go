@@ -2,7 +2,10 @@ package calendar
 
 import (
 	"fmt"
+	"net/http"
+	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -183,5 +186,35 @@ func TestDeriveEventAsLegacy(t *testing.T) {
 	}
 	if d, err := deriveEvent(res, paris); err != nil || d.f.tz != "UTC" {
 		t.Errorf("deriveEvent reads on %q (%v), want UTC", d.f.tz, err)
+	}
+}
+
+// TestDeleteAnOccurrenceOfAUTCSeries (#135): an occurrence deleted in the
+// web, keyed on UTC's clock, is written as the UTC moment the device
+// repeats (an EXDATE on an occurrence of RFC 5545), in summer as in winter.
+func TestDeleteAnOccurrenceOfAUTCSeries(t *testing.T) {
+	for _, c := range []struct{ key, exdate, gone string }{
+		{"2027-07-02T23:30", "EXDATE:20270702T233000Z", "2027-07-02T23:30:00.000Z UTC 23:30"},
+		{"2027-01-09T23:30", "EXDATE:20270109T233000Z", "2027-01-09T23:30:00.000Z UTC 23:30"},
+	} {
+		e := parisEnv(t)
+		if _, err := e.put("arrosage.ics", eventText("utc-season@example.com", utcDaily, "", ""), addon.SyncPut{}); err != nil {
+			t.Fatal(err)
+		}
+		e.must(alex, http.MethodDelete, "/events/"+e.idOf("arrosage.ics")+"?occurrence="+url.QueryEscape(c.key), "",
+			http.StatusNoContent, nil)
+		if text := e.textAt("arrosage.ics"); !strings.Contains(text, c.exdate+"\r\n") {
+			t.Errorf("%s: no %s in\n%s", c.key, c.exdate, text)
+		}
+		if got := e.keys("arrosage.ics"); !slices.Equal(got, []string{c.key + " 1"}) {
+			t.Errorf("%s: exceptions %q", c.key, got)
+		}
+		day, _ := time.Parse("2006-01-02T15:04", c.key)
+		from, to := day.Add(-24*time.Hour).Format(time.RFC3339), day.Add(24*time.Hour).Format(time.RFC3339)
+		// The window holds the occurrence before (it ends after from) and
+		// the deleted one; the next one starts at to.
+		if got := e.startsAt(from, to, "Arrosage"); slices.Contains(got, c.gone) || len(got) != 1 {
+			t.Errorf("%s: still shown in %q", c.key, got)
+		}
 	}
 }
