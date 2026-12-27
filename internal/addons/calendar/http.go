@@ -762,9 +762,9 @@ func keptUntil(res *calobj.Resource, before, after derived, home *time.Location)
 	// The form showed the day of the old start's clock in the new zone: when
 	// the moment of the start changes, the day is read with that clock.
 	t := after.f.times
-	moved := recur.Instant(before.f.times.start, before.f.times.zone()) != recur.Instant(t.start, t.zone())
+	moved := recur.Instant(before.f.start, before.f.zone()) != recur.Instant(t.start, t.zone())
 	if moved {
-		t.start = wallOf(recur.Instant(before.f.times.start, before.f.times.zone()).In(t.zone()))
+		t.start = wallOf(recur.Instant(before.f.start, before.f.zone()).In(t.zone()))
 	}
 	day, err := newZoneReader(res.Cal, m, home).untilDay(t)(raw)
 	if err != nil || after.rule.Until != before.rule.Until && after.rule.Until != day {
