@@ -164,14 +164,17 @@ func idsJSON(ids []int64) string {
 // when is the start of an event as a line: "2026-11-20 09:00", or the day
 // alone for an event over whole days. A series written in UTC, whose
 // columns are on UTC's clock (#135), is shown on its calendar's, as the
-// web shows it.
+// web shows it; an event alone whose zone is UTC keeps its author's wall
+// clock, as in 1.13.
 func (e event) when() string {
 	if e.allDay {
 		return e.start.Date()
 	}
 	c := e.start
 	if e.kept && e.tz == "UTC" {
-		c = wallOf(recur.Instant(c, time.UTC).In(e.readZone()))
+		if e.repeat != recur.Once || e.foreign != "" {
+			c = wallOf(recur.Instant(c, time.UTC).In(e.readZone()))
+		}
 	}
 	return c.Date() + " " + c.Clock()
 }

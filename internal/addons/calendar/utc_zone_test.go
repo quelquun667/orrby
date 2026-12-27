@@ -43,3 +43,31 @@ func TestUTCCalendarRepeatAdded(t *testing.T) {
 	wantColumns(t, e.columns("once.ics", "tz", "start_local", "end_local", "repeat"), map[string]string{
 		"tz": "UTC", "start_local": "2027-07-04T23:30", "end_local": "2027-07-05T00:30", "repeat": "daily"})
 }
+
+// TestWhenOfAnEventAloneInUTC (#135): only a series written in UTC is shown
+// on its calendar's clock; an event alone whose zone is UTC (a TZID=UTC
+// from Outlook) keeps the line of 1.13, its author's wall clock.
+func TestWhenOfAnEventAloneInUTC(t *testing.T) {
+	e := parisEnv(t)
+	if _, err := e.put("once.ics", eventText("once@example.com",
+		"DTSTART;TZID=UTC:20270704T233000\r\nDTEND;TZID=UTC:20270705T003000\r\n", "", ""), addon.SyncPut{}); err != nil {
+		t.Fatal(err)
+	}
+	wantColumns(t, e.columns("once.ics", "tz", "start_local", "repeat"), map[string]string{
+		"tz": "UTC", "start_local": "2027-07-04T23:30", "repeat": "none"})
+	id := e.idOf("once.ics")
+	linked, err := e.a.LinkedObjects(t.Context(), alex, []string{id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := linked[id].Detail; got != "2027-07-04 23:30" {
+		t.Errorf("linked event alone in UTC: %q, want 2027-07-04 23:30", got)
+	}
+	hits, err := e.a.Search(t.Context(), alex, "Arrosage", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0].Snippet != "2027-07-04 23:30" {
+		t.Errorf("search: %+v, want 2027-07-04 23:30", hits)
+	}
+}

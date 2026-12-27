@@ -71,3 +71,22 @@ func TestUTCSeriesGivenAnotherZone(t *testing.T) {
 		})
 	}
 }
+
+// TestLinkedDetailOfAReminderAloneInUTC (#135): only a series written in
+// UTC is shown on the clock of its list; a reminder alone whose zone is UTC
+// (a TZID=UTC) keeps the line of 1.13, its author's wall clock.
+func TestLinkedDetailOfAReminderAloneInUTC(t *testing.T) {
+	e := parisEnv(t)
+	e.mustPut(alex, "once.ics", seriesText("once@example.com", "DUE;TZID=UTC:20270704T233000\r\n", "", ""))
+	if r := e.rowOf("once.ics"); r.tz != "UTC" || r.due != "2027-07-04T23:30" || r.repeat != "none" {
+		t.Fatalf("columns %+v", r)
+	}
+	id := e.jsonOf(alex, "once.ics").ID
+	objs, err := e.a.LinkedObjects(t.Context(), alex, []string{id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := objs[id].Detail; got != "2027-07-04 23:30" {
+		t.Errorf("reminder alone in UTC: detail %q, want 2027-07-04 23:30", got)
+	}
+}
