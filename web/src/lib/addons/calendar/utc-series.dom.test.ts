@@ -500,6 +500,25 @@ describe('a series written in UTC whose days do not read on the browser clock', 
 		});
 	});
 
+	it('moves to the browser clock when only its time crosses midnight back on UTC', async () => {
+		// Saturday 23:00 in Paris is Saturday 22:00Z: the first Friday on UTC's
+		// clock would fall a day before the Saturday the form shows. The repeat
+		// shown is not touched, so only the day of the start tells it.
+		const api = fakeApi(firstFriday);
+		const dialog = await open(api);
+		await type(dialog, 'event-start-time', '23:00');
+		await type(dialog, 'event-end-time', '23:45');
+		await type(dialog, 'event-end-date', '2027-01-02');
+		await save(dialog);
+		const sent = api.updateEvent.mock.calls[0][1];
+		contract('calendar', 'first_friday_late', sent);
+		expect(sent).toMatchObject({
+			tz: 'Europe/Paris',
+			start: { date: '2027-01-02', time: '23:00' },
+			rule: { freq: 'monthly', monthly: { nth: 1, weekday: 'SA' } }
+		});
+	});
+
 	it('moves to the browser clock when its repeat is made again', async () => {
 		const api = fakeApi(firstFriday);
 		const dialog = await open(api);
