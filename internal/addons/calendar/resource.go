@@ -142,23 +142,29 @@ func derivedOf(e event, xs []exception) derived {
 
 // zoneReader reads the times of one resource: its VTIMEZONEs, the zone of
 // the collection (home) for floating times and whole days, and the worst
-// zone met ("" known, "guessed", "unknown").
+// zone met ("" known, "guessed", "unknown"). utcSeries: the main component
+// is a series written in UTC (startsUTC and repeatsText), whose UTC times
+// are all read on UTC's clock (#135).
 type zoneReader struct {
-	zones ical.Zones
-	vtz   map[string]*ical.Component
-	home  *time.Location
-	guess map[string]*time.Location // MatchZone's answer by TZID, nil: none
-	state string
+	zones     ical.Zones
+	vtz       map[string]*ical.Component
+	home      *time.Location
+	guess     map[string]*time.Location // MatchZone's answer by TZID, nil: none
+	state     string
+	utcSeries bool
 }
 
-func newZoneReader(cal *ical.Component, home *time.Location) *zoneReader {
+// newZoneReader reads the times of cal, whose main component is master
+// (nil: none).
+func newZoneReader(cal, master *ical.Component, home *time.Location) *zoneReader {
 	// A calendar that names its own zone (X-WR-TIMEZONE, as Google writes
 	// it) has its floating times and whole days read there, as the import
 	// of 1.5.0 read them.
 	if loc, ok := recur.LoadZone(cal.Text("X-WR-TIMEZONE")); ok {
 		home = loc
 	}
-	z := &zoneReader{vtz: map[string]*ical.Component{}, home: home, guess: map[string]*time.Location{}}
+	z := &zoneReader{vtz: map[string]*ical.Component{}, home: home, guess: map[string]*time.Location{},
+		utcSeries: master != nil && startsUTC(master) && repeatsText(master)}
 	for _, c := range cal.Children {
 		if c.Name != "VTIMEZONE" {
 			continue
@@ -199,10 +205,14 @@ func (z *zoneReader) note(state string) {
 }
 
 // wall is the wall clock of d, its zone, and whether it floats: a UTC time
-// is read on the collection's clock, a floating one kept as written.
+// of a series written in UTC is read on UTC's clock, as RFC 5545 repeats
+// it (#135); another UTC time (a single event) on the collection's clock,
+// the same moment; a floating one kept as written.
 func (z *zoneReader) wall(d ical.DateTime) (recur.Civil, *time.Location, bool) {
 	c := recur.Civil{Year: d.Year, Month: d.Month, Day: d.Day, Hour: d.Hour, Minute: d.Minute}
 	switch {
+	case d.UTC && z.utcSeries:
+		return c, time.UTC, false
 	case d.UTC:
 		return wallOf(time.Date(d.Year, d.Month, d.Day, d.Hour, d.Minute, d.Second, 0, time.UTC).In(z.home)), z.home, false
 	case d.TZID != "":
@@ -498,7 +508,18 @@ func keptOf(res *calobj.Resource) []string {
 // *calobj.Refusal; more than MaxExceptionsPerEvent exceptions is
 // errTooManyExceptions.
 func deriveEvent(res *calobj.Resource, home *time.Location) (derived, error) {
-	z := newZoneReader(res.Cal, home)
+	return deriveEventAs(res, home, false)
+}
+
+// deriveEventAs is deriveEvent; legacy reads a series written in UTC as
+// 1.13 did, on the collection's clock (home), to find the occurrences
+// Orrby keyed then: only the reading again of the rows of 1.13 and of its
+// exports uses it (#135).
+func deriveEventAs(res *calobj.Resource, home *time.Location, legacy bool) (derived, error) {
+	z := newZoneReader(res.Cal, res.Master, home)
+	if legacy {
+		z.utcSeries = false
+	}
 	d := derived{uid: res.UID, home: home.String()}
 	var err error
 	if d.f, err = z.readFields(res.Master, nil, &d.shape); err != nil {
@@ -875,7 +896,7 @@ func removeOverride(res *calobj.Resource, o *ical.Component) {
 // properties and components). home is the collection's zone, now the
 // moment of the change. res is changed in place and returned.
 func mergeEvent(res *calobj.Resource, before, after derived, home *time.Location, now time.Time) (*calobj.Resource, error) {
-	z := newZoneReader(res.Cal, home)
+	z := newZoneReader(res.Cal, res.Master, home)
 	m := res.Master
 	stamp := ical.UTC(now).Format()
 	floating := before.shape.Floating
