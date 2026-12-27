@@ -16,6 +16,7 @@ import (
 
 	"github.com/quelquun667/orrby/internal/addon"
 	"github.com/quelquun667/orrby/internal/addon/calobj"
+	"github.com/quelquun667/orrby/internal/addon/ical"
 	"github.com/quelquun667/orrby/internal/addon/recur"
 	"github.com/quelquun667/orrby/internal/addonshare"
 )
@@ -667,6 +668,7 @@ func save(ctx context.Context, tx *sql.Tx, h addon.Host, e *event, c cal, cur st
 		after.updated = msOf(now)
 		return writeItem(ctx, tx, h, c, e, after, writeOpts{ceilings: true, homeTZ: homeTZ})
 	}
+	after = offUTC(cur.res.Master, after, home)
 	res, err := merge(cur.res, cur.d, after, home, now)
 	if err != nil {
 		return event{}, err
@@ -685,6 +687,38 @@ func save(ctx context.Context, tx *sql.Tx, h addon.Host, e *event, c cal, cur st
 		return event{}, errors.New("calendar: merge diverged")
 	}
 	return writeItem(ctx, tx, h, c, e, d, writeOpts{text: text, ceilings: true, homeTZ: homeTZ})
+}
+
+// offUTC is after, asked of a series written in UTC (m, read on UTC's
+// clock, #135) that no longer is one (no repeat, another zone): its UTC
+// times are moved to home's clock, the same moments, since its text keeps
+// them in UTC and reads them there; the main start when it no longer
+// repeats, else the occurrences changed on their own.
+func offUTC(m *ical.Component, after derived, home *time.Location) derived {
+	repeats := after.series().repeats() || after.foreign != ""
+	if !startsUTC(m) || !repeatsText(m) || repeats && !after.f.allDay && after.f.tz == "UTC" {
+		return after
+	}
+	on := func(t times) times {
+		if t.allDay || t.tz != "UTC" {
+			return t
+		}
+		start, end := t.moments()
+		return times{start: wallOf(start.In(home)), end: wallOf(end.In(home)), tz: home.String()}
+	}
+	if !repeats {
+		after.f.times = on(after.f.times)
+		return after
+	}
+	xs := make([]exception, len(after.xs))
+	for i, x := range after.xs {
+		if !x.cancelled {
+			x.times = on(x.times)
+		}
+		xs[i] = x
+	}
+	after.xs = xs
+	return after
 }
 
 // sameExceptions compares two lists of exceptions in order of key.

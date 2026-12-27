@@ -152,6 +152,13 @@ type zoneReader struct {
 	guess     map[string]*time.Location // MatchZone's answer by TZID, nil: none
 	state     string
 	utcSeries bool
+	// toZone: writeTimes writes the main start, in UTC, in the zone of the
+	// form: the text that comes out repeats but is no series written in UTC
+	// (a repeat added to an event alone, another zone; #135). utcOn is the
+	// zone that text reads its UTC times on ("": home), UTC's for a series
+	// written in UTC.
+	toZone bool
+	utcOn  string
 }
 
 // newZoneReader reads the times of cal, whose main component is master
@@ -716,6 +723,10 @@ func (z *zoneReader) writeTimes(res *calobj.Resource, c *ical.Component, b, a ti
 	sp, _ := c.Get("DTSTART")
 	sd, _ := ical.ParseDateTime(sp)
 	home := z.home.String()
+	utcOn := home
+	if z.utcOn != "" {
+		utcOn = z.utcOn
+	}
 	var f form
 	switch {
 	case a.allDay:
@@ -724,8 +735,11 @@ func (z *zoneReader) writeTimes(res *calobj.Resource, c *ical.Component, b, a ti
 		f = form{loc: z.home}
 	case !sd.DateOnly && sd.TZID != "" && z.sameZone(sd.TZID, sd.Year, a.tz):
 		f = form{tzid: sd.TZID, loc: a.zone()}
-	case !sd.DateOnly && sd.UTC && a.tz == home:
-		f = form{utc: true, loc: z.home}
+	case !sd.DateOnly && sd.UTC && !(z.toZone && c == res.Master) && a.tz == utcOn:
+		// A UTC time on the clock it is read on stays UTC: the collection's
+		// for an event alone, UTC's for a series written in UTC (#135), not
+		// TZID=UTC.
+		f = form{utc: true, loc: a.zone()}
 	default:
 		f = form{tzid: a.tz, loc: a.zone()}
 		addZone(res, a)
@@ -903,7 +917,23 @@ func mergeEvent(res *calobj.Resource, before, after derived, home *time.Location
 	// The form of the DTSTART the keys of the exceptions were read with:
 	// mergeFields may write it again (a new zone is no longer UTC).
 	wasUTC := startsUTC(m)
+	// Orrby never writes a series in UTC (#135): a repeat added to an event
+	// alone written in UTC writes its times in the zone of the form, with
+	// its VTIMEZONE, even when they do not change; so does a series written
+	// in UTC moved to another zone. One that stays reads its UTC times on
+	// UTC's clock.
+	repeats := after.series().repeats() || after.foreign != ""
+	utcSeries := wasUTC && repeatsText(m) && repeats && !after.f.allDay && after.f.tz == "UTC"
+	z.toZone = wasUTC && repeats && !utcSeries
+	if utcSeries {
+		z.utcOn = "UTC"
+	}
 	changed, timing := z.mergeFields(res, m, before.f, after.f, floating)
+	if z.toZone && !after.f.allDay && before.f.times == after.f.times {
+		z.writeTimes(res, m, before.f.times, after.f.times, floating)
+		changed, timing = true, true
+	}
+	z.toZone = false
 	// A new zone, or whole days, moves what UNTIL and the exceptions name
 	// as moments: they are written again in the new form.
 	moved := before.f.tz != after.f.tz || before.f.allDay != after.f.allDay
@@ -940,7 +970,12 @@ func mergeEvent(res *calobj.Resource, before, after derived, home *time.Location
 			if err != nil {
 				return nil, err
 			}
-			o := z.overrideAt(res, before.f.times, key)
+			// rekey wrote the RECURRENCE-IDs on the clock of after.
+			keyed := before.f.times
+			if moved {
+				keyed = after.f.times
+			}
+			o := z.overrideAt(res, keyed, key)
 			switch {
 			case a.cancelled:
 				if o != nil {
