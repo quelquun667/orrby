@@ -2,19 +2,23 @@ package reminders
 
 import (
 	"bytes"
+	"embed"
 	"net/http"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
 
-// webPayload is a body the web sends (testdata/webutc, written by the web
+// webPayloads are the bodies the web sends (testdata/webutc, written by the web
 // tests of web/src/lib/addons/reminders/utc-series.dom.test.ts).
+//
+//go:embed testdata/webutc/*.json
+var webPayloads embed.FS
+
+// webPayload is one of them, by name.
 func webPayload(t *testing.T, name string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("testdata", "webutc", name+".json"))
+	b, err := webPayloads.ReadFile("testdata/webutc/" + name + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}
