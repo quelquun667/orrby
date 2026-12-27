@@ -27,6 +27,7 @@ import (
 	"github.com/quelquun667/orrby/internal/db/store"
 	"github.com/quelquun667/orrby/internal/secrets"
 	"github.com/quelquun667/orrby/internal/serverbackup"
+	"github.com/quelquun667/orrby/internal/serverzone"
 )
 
 const (
@@ -124,7 +125,7 @@ func (s *Server) backupState(ctx context.Context) (backupStateJSON, error) {
 	if err != nil {
 		return out, err
 	}
-	out.Schedule = backupScheduleJSON{backupSchedule: sched, TimeZone: backupZoneName(time.Local.String(), s.now().In(time.Local))}
+	out.Schedule = backupScheduleJSON{backupSchedule: sched, TimeZone: serverzone.LabelOf(time.Local.String(), s.now().In(time.Local))}
 	if _, err := s.backupPassphrase(ctx); err == nil {
 		out.Schedule.PassphraseSet = true
 	} else if !errors.Is(err, errBackupPassphraseNotSet) && !errors.Is(err, errBackupVaultLocked) {
