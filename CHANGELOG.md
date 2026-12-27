@@ -12,11 +12,11 @@ published.
 
 ## [1.13.2] - 2026-12-27
 
-One change: the first screen loads less JavaScript. No migration: the schema stays at 44.
+One change: the home page and most other pages load less JavaScript. No migration: the schema stays at 44.
 
 ### Changed
 
-- The first screen loads about 15 KiB less JavaScript (gzip): the upload queue and the file actions (move, conflicts, the viewer) are fetched by the first gesture that needs them. When their code cannot be fetched, the gesture says so and does nothing.
+- The home page loads about 15 KiB less JavaScript (gzip) before it is drawn, and most other pages 8 to 14 KiB less: the upload queue and the file actions (move, conflicts, the viewer) are fetched just after the page is drawn, or by the first gesture that needs them. When their code cannot be fetched, the gesture says so and does nothing. The file pages (My files, Recent, Favorites, the spaces) still load them with the page, about 3 KiB more than in 1.13.1 ([#166](https://github.com/quelquun667/orrby/issues/166)).
 - The CalDAV page now describes a known defect of series written in UTC by a device or a file ([#135](https://github.com/quelquun667/orrby/issues/135)), to be fixed in 1.14.0.
 
 ## [1.13.1] - 2026-12-27
