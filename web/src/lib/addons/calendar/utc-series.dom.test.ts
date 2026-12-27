@@ -739,6 +739,51 @@ describe('a series written in UTC whose days do not read on the browser clock', 
 	});
 });
 
+describe('a series written in UTC seen from a zone on UTC time in winter', () => {
+	// In London in January the start reads as the UTC values: only a comparison
+	// of every time field, the end and the last day with it, tells that one
+	// changed. Each change is sent, back on UTC's clock.
+	beforeEach(() => {
+		vi.restoreAllMocks();
+		const real = Intl.DateTimeFormat.prototype.resolvedOptions;
+		vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+			this: Intl.DateTimeFormat
+		) {
+			return { ...real.call(this), timeZone: 'Europe/London' };
+		});
+	});
+
+	it('sends a new end time alone', async () => {
+		const api = fakeApi(base);
+		const dialog = await open(api);
+		expect([value(dialog, 'event-start-date'), value(dialog, 'event-start-time')]).toEqual([
+			'2027-01-04',
+			'23:30'
+		]);
+		await type(dialog, 'event-end-time', '01:15');
+		await save(dialog);
+		expect(api.updateEvent.mock.calls[0][1]).toMatchObject({
+			tz: 'UTC',
+			start: { date: '2027-01-04', time: '23:30' },
+			end: { date: '2027-01-05', time: '01:15' },
+			rule: base.rule
+		});
+	});
+
+	it('sends a new last day alone', async () => {
+		const api = fakeApi(base);
+		const dialog = await open(api);
+		await type(dialog, 'event-until', '2027-04-05');
+		await save(dialog);
+		expect(api.updateEvent.mock.calls[0][1]).toMatchObject({
+			tz: 'UTC',
+			start: { date: '2027-01-04', time: '23:30' },
+			end: { date: '2027-01-05', time: '00:30' },
+			rule: { days: ['MO'], until: '2027-04-05' }
+		});
+	});
+});
+
 describe('a series written in UTC seen from a browser on UTC', () => {
 	beforeEach(() => {
 		vi.restoreAllMocks();
