@@ -619,6 +619,39 @@ describe('a series written in UTC whose days do not read on the browser clock', 
 	const note = (dialog: HTMLElement) =>
 		dialog.querySelector('[data-slot="event-zone"]')?.textContent ?? null;
 
+	it('from a summer occurrence, reads the side of midnight in the season of that occurrence', async () => {
+		// The first Friday of July 2027 at 23:30Z is Saturday 3 July at 01:30 in Paris.
+		const july: CalendarEvent = {
+			...firstFriday,
+			occurrence: '2027-07-02T23:30',
+			start: { date: '2027-07-02', time: '23:30' },
+			end: { date: '2027-07-03', time: '00:30' }
+		};
+		const all = async (time: string) => {
+			const api = fakeApi(july, firstFriday);
+			const dialog = await open(api, '2027-07-02T23:30');
+			expect(value(dialog, 'event-start-time')).toBe('01:30');
+			dialog
+				.querySelector<HTMLInputElement>('input[name="event-scope"][value="all"]')!
+				.click();
+			await settle();
+			await type(dialog, 'event-start-time', time);
+			await save(dialog);
+			const sent = api.updateEvent.mock.calls[0][1];
+			await unmount(mounted.pop()!);
+			document.body.innerHTML = '';
+			return sent;
+		};
+		// 01:45 is 23:45Z on Friday: still the day before in UTC, the series stays there.
+		expect(await all('01:45')).toMatchObject({
+			tz: 'UTC',
+			start: { date: '2027-01-01', time: '23:45' },
+			rule: firstFriday.rule
+		});
+		// 02:30 is 00:30Z on Saturday: across midnight, the series moves to Paris.
+		expect(await all('02:30')).toMatchObject({ tz: 'Europe/Paris' });
+	});
+
 	it('shows the browser clock and says it repeats on UTC time', async () => {
 		const dialog = await open(fakeApi(firstFriday));
 		expect([value(dialog, 'event-start-date'), value(dialog, 'event-start-time')]).toEqual([
