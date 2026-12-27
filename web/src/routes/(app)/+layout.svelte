@@ -327,12 +327,21 @@
 {/if}
 
 <!-- Not needed for the first screen: fetched once it is drawn (see Deferred). -->
-<Deferred load={() => import('#lib/components/app/NameDialog.svelte')} />
+<!-- The rename and move dialogs bring the file actions (the upload queue, the conflict questions): fetched when one opens. -->
+<Deferred
+	load={() => import('#lib/components/app/NameDialog.svelte')}
+	onDemand
+	now={shell.dialog !== null}
+/>
 <Deferred load={() => import('#lib/components/app/ShortcutsDialog.svelte')} />
 <!-- The palette is fetched when it is first opened, not before (see PaletteHost). -->
 <PaletteHost />
 <Deferred load={() => import('#lib/components/app/ConflictDialog.svelte')} />
-<Deferred load={() => import('#lib/components/app/MoveDialog.svelte')} />
+<Deferred
+	load={() => import('#lib/components/app/MoveDialog.svelte')}
+	onDemand
+	now={shell.moving !== null}
+/>
 <Deferred load={() => import('#lib/components/sharing/ShareDialog.svelte')} />
 <Deferred load={() => import('#lib/components/access/PermissionsDialog.svelte')} />
 <Deferred load={() => import('#lib/components/upload/UploadPanel.svelte')} />
