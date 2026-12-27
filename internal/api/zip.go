@@ -26,6 +26,7 @@ import (
 
 	"github.com/quelquun667/orrby/internal/access"
 	"github.com/quelquun667/orrby/internal/db/store"
+	"github.com/quelquun667/orrby/internal/serverzone"
 	"github.com/quelquun667/orrby/internal/storage"
 )
 
@@ -107,7 +108,7 @@ func (s *Server) zipPrepare(w http.ResponseWriter, r *http.Request) {
 	}
 	s.zipTickets.arm(s.now)
 	writeJSON(w, http.StatusOK, zipPlanJSON{
-		Name: zipName(plan, s.now().Format(time.DateOnly)), Files: plan.Files,
+		Name: zipName(plan, s.now().In(serverzone.Current()).Format(time.DateOnly)), Files: plan.Files,
 		Folders: len(plan.Entries) - plan.Files, Bytes: plan.Bytes, Token: token,
 	})
 }
@@ -157,7 +158,7 @@ func (s *Server) streamZip(w http.ResponseWriter, r *http.Request, user store.Us
 	ctx := r.Context()
 	h := w.Header()
 	h.Set("Content-Type", "application/zip")
-	h.Set("Content-Disposition", contentDisposition(zipName(plan, s.now().Format(time.DateOnly))))
+	h.Set("Content-Disposition", contentDisposition(zipName(plan, s.now().In(serverzone.Current()).Format(time.DateOnly))))
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "sandbox")
 	h.Set("Cache-Control", "no-store")

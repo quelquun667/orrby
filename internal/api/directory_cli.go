@@ -20,6 +20,7 @@ import (
 	"github.com/quelquun667/orrby/internal/filecrypt"
 	"github.com/quelquun667/orrby/internal/inflight"
 	"github.com/quelquun667/orrby/internal/secrets"
+	"github.com/quelquun667/orrby/internal/serverzone"
 	"github.com/quelquun667/orrby/internal/storage"
 )
 
@@ -353,7 +354,7 @@ func (s *Server) ExportFilesKey(ctx context.Context, actor string) (string, []by
 		return "", nil, err
 	}
 	now := s.now()
-	_, body := filecrypt.RecoveryFile(key, now)
+	_, body := filecrypt.RecoveryFile(key, now.In(serverzone.Current()))
 	ev := audit.Event{At: now, Action: audit.StorageFilesKeyExported, Details: map[string]any{"keyId": id, "by": "command"},
 		Target: audit.Target{Kind: audit.TargetStorage}}
 	if err := s.withTx(ctx, func(q *store.Queries) error {
