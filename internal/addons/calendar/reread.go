@@ -67,12 +67,28 @@ func rereadUTC(ctx context.Context, h addon.Host) error {
 		last := i+rereadBatch >= len(all)
 		err := inTx(ctx, h, func(tx *sql.Tx) error {
 			for _, c := range batch {
+				// A savepoint for each row: an error of its own undoes
+				// it alone, and the pass goes on (owner's decision,
+				// 2026-12-27).
+				if _, err := tx.ExecContext(ctx, `SAVEPOINT reread_row`); err != nil {
+					return err
+				}
 				r, err := rereadOne(ctx, tx, h, c.id, c.revision)
 				switch {
-				case errors.Is(err, errUnreadable):
-					log.Warn("calendar: a UTC series could not be read again", "event", c.id)
-					continue
+				case err != nil && baseFailure(ctx, err):
+					return err
 				case err != nil:
+					if _, rerr := tx.ExecContext(ctx, `ROLLBACK TO SAVEPOINT reread_row`); rerr != nil {
+						return rerr
+					}
+					if errors.Is(err, errUnreadable) {
+						log.Warn("calendar: a UTC series could not be read again", "event", c.id)
+					} else {
+						log.Warn("calendar: a UTC series could not be written again", "event", c.id, "error", err.Error())
+					}
+					r = reread{}
+				}
+				if _, err := tx.ExecContext(ctx, `RELEASE SAVEPOINT reread_row`); err != nil {
 					return err
 				}
 				if r.read {
@@ -97,6 +113,24 @@ func rereadUTC(ctx context.Context, h addon.Host) error {
 	}
 	log.Info("calendar: UTC series read again", "events", events, "moved", moved, "left", left)
 	return nil
+}
+
+// sqliteConstraint is the primary code of SQLite for a constraint refused
+// (a unique index, a CHECK, a trigger's RAISE).
+const sqliteConstraint = 19
+
+// baseFailure reports an error of the database itself, which stops the
+// pass and fails Start without the row done: the context done, the
+// connection or the transaction gone, an SQLite error other than a
+// constraint refused (disk full, I/O, a base closed). Any other error is
+// the row's own: the row is left as it is, with a Warn.
+func baseFailure(ctx context.Context, err error) bool {
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, sql.ErrConnDone) || errors.Is(err, sql.ErrTxDone) {
+		return true
+	}
+	var coded interface{ Code() int }
+	return errors.As(err, &coded) && coded.Code()&0xff != sqliteConstraint
 }
 
 // errUnreadable is a text rereadOne cannot read: left as it is.
