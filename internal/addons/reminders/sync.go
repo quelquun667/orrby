@@ -719,7 +719,7 @@ func todoMeets(ctx context.Context, text []byte, home *time.Location, rng calobj
 		if !ok {
 			return nil
 		}
-		c, loc, _, _, err := timeOf(p, res.Cal, zonesOf(res), home)
+		c, loc, _, _, err := timeOf(p, res.Cal, zonesOf(res), home, false) // an instant: the clock does not change it
 		if err != nil {
 			return nil
 		}
