@@ -4,6 +4,7 @@ import (
 	"embed"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -88,6 +89,81 @@ func TestWebPayloadsOfAUTCSeries(t *testing.T) {
 			}
 			if got := e.window(alex, "2027-01-01T00:00:00Z", "2027-03-20T00:00:00Z"); len(got) == 0 {
 				t.Error("the series reads back with no occurrence")
+			}
+		})
+	}
+}
+
+// TestWebPayloadsKeepTheExceptionsOfAUTCSeries (#135): the same series with
+// an EXDATE (11 January) and an occurrence moved on its own (18 January, at
+// 20:00Z), sent what the web sends. Its last day alone changed: the start is
+// the same moment, so both stay, written in the browser's zone at the same
+// occurrences, and the occurrences up to the old last day are the same
+// moments. Its time changed: both go (the web warned of 2 lost), as for a
+// series written in a zone.
+func TestWebPayloadsKeepTheExceptionsOfAUTCSeries(t *testing.T) {
+	const when = "DTSTART:20270104T233000Z\r\nDTEND:20270105T003000Z\r\n" +
+		"RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20270301T233000Z\r\n"
+	const moved = "BEGIN:VEVENT\r\nUID:%s\r\nDTSTAMP:20261101T080000Z\r\nRECURRENCE-ID:20270118T233000Z\r\n" +
+		"SUMMARY:Arrosage\r\nDTSTART:20270118T200000Z\r\nDTEND:20270118T210000Z\r\nEND:VEVENT\r\n"
+	starts := func(e *env) []string {
+		var out []string
+		for _, o := range e.window(alex, "2027-01-01T00:00:00Z", "2027-03-03T00:00:00Z") {
+			out = append(out, o.StartAt)
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name       string
+		keeps      bool
+		exceptions int
+		lines      []string
+	}{
+		{"last_day_changed", true, 2, []string{"EXDATE;TZID=Europe/Paris:20270112T003000",
+			"RECURRENCE-ID;TZID=Europe/Paris:20270119T003000", "BYDAY=TU"}},
+		{"time_changed", false, 0, []string{"DTSTART;TZID=Europe/Paris:20270105T070000"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newImportEnv(t)
+			if _, err := e.db.ExecContext(t.Context(), `UPDATE a_calendar_calendars SET home_tz = 'Europe/Paris'
+				WHERE owner_id = ? AND legacy = 1`, int64(alex)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.put("serie.ics", eventText("web-utc@example.com", when, "EXDATE:20270111T233000Z\r\n", moved),
+				addon.SyncPut{}); err != nil {
+				t.Fatal(err)
+			}
+			was := starts(e)
+			if slices.Contains(was, "2027-01-11T23:30:00.000Z") || !slices.Contains(was, "2027-01-18T20:00:00.000Z") {
+				t.Fatalf("the seed reads wrong: %v", was)
+			}
+			target := "/events/" + e.idOf("serie.ics")
+			e.must(alex, http.MethodPatch, target, webPayload(t, c.name), http.StatusOK, nil)
+			var got struct {
+				Exceptions *int `json:"exceptions"`
+			}
+			e.must(alex, http.MethodGet, target, "", http.StatusOK, &got)
+			if got.Exceptions == nil || *got.Exceptions != c.exceptions {
+				t.Errorf("exceptions = %v, want %d", got.Exceptions, c.exceptions)
+			}
+			after := e.textAt("serie.ics")
+			for _, line := range c.lines {
+				if !strings.Contains(after, line) {
+					t.Errorf("no %q in\n%s", line, after)
+				}
+			}
+			now := starts(e)
+			if c.keeps {
+				if !slices.Equal(now, was) {
+					t.Errorf("the occurrences moved:\n%v\nwant\n%v", now, was)
+				}
+				return
+			}
+			if strings.Contains(after, "EXDATE") || strings.Contains(after, "RECURRENCE-ID") {
+				t.Errorf("the exceptions stayed:\n%s", after)
+			}
+			if !slices.Contains(now, "2027-01-12T06:00:00.000Z") || slices.Contains(now, "2027-01-18T20:00:00.000Z") {
+				t.Errorf("the occurrences are not those of the new time: %v", now)
 			}
 		})
 	}

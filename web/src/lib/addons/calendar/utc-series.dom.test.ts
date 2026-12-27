@@ -233,6 +233,7 @@ describe('the box of a series written in UTC', () => {
 		const dialog = await open(api);
 		await type(dialog, 'event-until', '2027-04-06');
 		await save(dialog);
+		contract('calendar', 'last_day_changed', api.updateEvent.mock.calls[0][1]);
 		expect(api.updateEvent.mock.calls[0][1]).toMatchObject({
 			tz: 'Europe/Paris',
 			start: { date: '2027-01-05', time: '00:30' },
@@ -262,5 +263,45 @@ describe('the box of a series written in UTC', () => {
 			start: { date: '2027-01-04', time: '23:30' },
 			end: { date: '2027-01-05', time: '00:30' }
 		});
+	});
+});
+
+describe('the exceptions of a series written in UTC', () => {
+	// The server keeps them when the start stays the same moment, and drops them
+	// when it moves, as for a series written in a zone (keptKeys).
+	const warning = (dialog: HTMLElement) =>
+		dialog.querySelector('[data-slot="exceptions-warning"]')?.textContent?.trim() ?? null;
+
+	it('keeps them when only its last day changes: no warning', async () => {
+		const api = fakeApi({ ...base, exceptions: 2 });
+		const dialog = await open(api);
+		await type(dialog, 'event-until', '2027-04-06');
+		expect(warning(dialog)).toBeNull();
+		await save(dialog);
+		contract('calendar', 'last_day_changed', api.updateEvent.mock.calls[0][1]);
+	});
+
+	it('keeps them when only its end changes: no warning', async () => {
+		const api = fakeApi({ ...base, exceptions: 2 });
+		const dialog = await open(api);
+		await type(dialog, 'event-end-time', '02:00');
+		expect(warning(dialog)).toBeNull();
+	});
+
+	it('warns that they go when its time changes', async () => {
+		const api = fakeApi({ ...base, exceptions: 2 });
+		const dialog = await open(api);
+		await type(dialog, 'event-start-time', '07:00');
+		await type(dialog, 'event-end-time', '08:00');
+		expect(warning(dialog)).toBe(m.calendar_exceptions_warning({ count: 2 }));
+		await save(dialog);
+		contract('calendar', 'time_changed', api.updateEvent.mock.calls[0][1]);
+	});
+
+	it('warns that they go when its date changes', async () => {
+		const api = fakeApi({ ...base, exceptions: 2 });
+		const dialog = await open(api);
+		await type(dialog, 'event-start-date', '2027-01-06');
+		expect(warning(dialog)).toBe(m.calendar_exceptions_warning({ count: 2 }));
 	});
 });

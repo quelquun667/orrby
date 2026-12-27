@@ -953,7 +953,8 @@ func mergeEvent(res *calobj.Resource, before, after derived, home *time.Location
 		setRule(m, after, floating && after.f.tz == z.home.String(), keepRaw)
 		changed, timing = true, true
 	}
-	if !keepsExceptions(before.series(), after.series()) {
+	shift, keeps := keptKeys(before, after)
+	if !keeps {
 		// Another start, all day or rule: the exceptions keyed on the old
 		// starts go, as their rows do.
 		dropped := removeProps(m, "EXDATE")
@@ -966,12 +967,12 @@ func mergeEvent(res *calobj.Resource, before, after derived, home *time.Location
 		}
 	} else {
 		if moved {
-			z.rekey(res, before.f.times, after.f.times, wasUTC)
+			z.rekey(res, before.f.times, after.f.times, wasUTC, shift)
 		}
 		sp, _ := m.Get("DTSTART")
 		mainForm := formOf(sp, after.f.times)
 		was := map[string]exception{}
-		for _, x := range before.xs {
+		for _, x := range movedKeys(before.xs, shift) {
 			was[x.occurrence] = x
 		}
 		for _, a := range after.xs {
@@ -1021,8 +1022,10 @@ func mergeEvent(res *calobj.Resource, before, after derived, home *time.Location
 // before, in the form of the main DTSTART on the clock of after: the same
 // occurrences, keyed on the wall clock of the series. utc is whether the
 // DTSTART was a UTC time before the change: it is the form the keys were
-// read in (dateKey), while the DTSTART now holds the new one.
-func (z *zoneReader) rekey(res *calobj.Resource, before, after times, utc bool) {
+// read in (dateKey), while the DTSTART now holds the new one. shift moves
+// each key on the wall clock (keptKeys): a series on UTC's clock moved to
+// another zone keeps the same occurrences, read on the new clock.
+func (z *zoneReader) rekey(res *calobj.Resource, before, after times, utc bool, shift time.Duration) {
 	m := res.Master
 	sp, _ := m.Get("DTSTART")
 	f := formOf(sp, after)
@@ -1039,7 +1042,7 @@ func (z *zoneReader) rekey(res *calobj.Resource, before, after times, utc bool) 
 		var drop []string
 		for _, dt := range list {
 			var v string
-			v, set, drop = f.value(z.key(dt, before, utc))
+			v, set, drop = f.value(civilOf(naive(z.key(dt, before, utc)).Add(shift)))
 			vals = append(vals, v)
 		}
 		setPropAt(m, i, strings.Join(vals, ","), set, drop)
@@ -1047,7 +1050,7 @@ func (z *zoneReader) rekey(res *calobj.Resource, before, after times, utc bool) 
 	for _, o := range res.Overrides {
 		i := slices.IndexFunc(o.Props, func(p ical.Prop) bool { return p.Name == "RECURRENCE-ID" })
 		if dt, err := ical.ParseDateTime(o.Props[i]); err == nil {
-			v, set, drop := f.value(z.key(dt, before, utc))
+			v, set, drop := f.value(civilOf(naive(z.key(dt, before, utc)).Add(shift)))
 			setPropAt(o, i, v, set, drop)
 		}
 	}

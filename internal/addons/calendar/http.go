@@ -980,8 +980,12 @@ func (a *Addon) updateRoute(w http.ResponseWriter, r *http.Request, h addon.Host
 		if err := applyRule(&after, &in, cur.d); err != nil {
 			return err
 		}
-		if !keepsExceptions(cur.d.series(), after.series()) {
+		if shift, ok := keptKeys(cur.d, after); !ok {
 			after.xs, after.sameXs = nil, false
+		} else if shift != 0 {
+			// A series on UTC's clock moved to the browser's at the same
+			// moments: its exceptions stay, keyed on the new clock.
+			after.xs, after.sameXs = movedKeys(after.xs, shift), false
 		}
 		saved, err := save(ctx, tx, h, &e, ec, cur, after, in.homeTZ(ec, caller.ID))
 		if err != nil {
