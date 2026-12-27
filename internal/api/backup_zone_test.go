@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -244,5 +245,144 @@ func TestBackupTimerClockChanges(t *testing.T) {
 		if strings.Join(got, ",") != strings.Join(c.want, ",") {
 			t.Errorf("%s = %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// plannedString is a next_at as "2006-01-02 15:04" in UTC, "null" for nil.
+func plannedString(p *time.Time) string {
+	if p == nil {
+		return "null"
+	}
+	return p.UTC().Format("2006-01-02 15:04")
+}
+
+func TestBackupPlannedAt(t *testing.T) {
+	paris, helsinki, newYork := loadZone(t, "Europe/Paris"), loadZone(t, "Europe/Helsinki"), loadZone(t, "America/New_York")
+	daily := backupSchedule{Enabled: true, Frequency: backupDaily, Time: "02:00", Keep: 7}
+	other := daily
+	other.Time = "03:00"
+	off := daily
+	off.Enabled = false
+	bad := backupSchedule{Enabled: true, Frequency: "x", Time: "02:00", Keep: 1}
+	now := utcAt(t, "2026-12-03 22:00")
+	timer := func(s backupSchedule, next string, zone *time.Location) *backupTimer {
+		return &backupTimer{sched: s, next: utcAt(t, next), zone: zone}
+	}
+	cases := []struct {
+		name string
+		s    backupSchedule
+		plan *backupTimer
+		loc  *time.Location
+		want string
+	}{
+		{"off", off, timer(off, "2026-12-04 01:00", paris), paris, "null"},
+		{"invalid", bad, nil, paris, "null"},
+		{"before the loop", daily, nil, paris, "2026-12-04 01:00"},
+		{"schedule not seen yet", daily, timer(other, "2026-12-04 02:00", paris), paris, "2026-12-04 01:00"},
+		// The catch-up the loop planned, not the next start of the day.
+		{"loop's next", daily, timer(daily, "2026-12-03 22:05", paris), paris, "2026-12-03 22:05"},
+		{"due", daily, timer(daily, "2026-12-03 21:59", paris), paris, "2026-12-03 22:00"},
+		{"due now", daily, timer(daily, "2026-12-03 22:00", paris), newYork, "2026-12-03 22:00"},
+		// Another zone: Helsinki's 02:00 (00:00 UTC) comes before the
+		// 01:00 UTC announced; New York's (07:00 UTC) does not.
+		{"zone first", daily, timer(daily, "2026-12-04 01:00", paris), helsinki, "2026-12-04 00:00"},
+		{"announced first", daily, timer(daily, "2026-12-04 01:00", paris), newYork, "2026-12-04 01:00"},
+	}
+	for _, c := range cases {
+		got := backupPlannedAt(c.s, c.plan, now, c.loc)
+		if plannedString(got) != c.want {
+			t.Errorf("%s = %s, want %s", c.name, plannedString(got), c.want)
+		}
+		if got != nil && got.Location() != time.UTC {
+			t.Errorf("%s: next_at in %s, not UTC", c.name, got.Location())
+		}
+	}
+}
+
+// TestAdminBackupStateZone: GET /admin/backup's time_zone and next_at in
+// the zone in effect, and ?zone= that shows them in another zone without
+// moving anything. Not parallel: serverzone.Set is global.
+func TestAdminBackupStateZone(t *testing.T) {
+	paris := loadZone(t, "Europe/Paris")
+	t.Cleanup(func() { serverzone.Set(nil) })
+	serverzone.Set(paris)
+	b := newBackupEnv(t)
+	get := func(query string) *httptestRecorder {
+		return b.do(http.MethodGet, "/api/v1/admin/backup"+query, nil, withCookie(b.admin))
+	}
+	// Off: next_at is sent, null.
+	rec := get("")
+	wantStatus(t, rec, http.StatusOK)
+	if !strings.Contains(rec.Body.String(), `"next_at":null`) {
+		t.Errorf("off: no next_at null in %s", rec.Body.String())
+	}
+	sched := onSchedule()
+	sched["time"] = "02:00"
+	wantStatus(t, b.schedule(sched), http.StatusOK)
+	wantStatus(t, b.runNow(), http.StatusAccepted)
+	var clock atomic.Int64
+	set := func(s string) { clock.Store(utcAt(t, s).UnixNano()) }
+	set("2026-12-03 22:00") // 23:00 in Paris
+	b.srv.now = func() time.Time { return time.Unix(0, clock.Load()).UTC() }
+	state := func(query string) (zone, next string) {
+		t.Helper()
+		rec := get(query)
+		wantStatus(t, rec, http.StatusOK)
+		st := decodeJSONBody[backupStateJSON](t, rec)
+		return st.Schedule.TimeZone, plannedString(st.Schedule.NextAt)
+	}
+	check := func(query, wantZone, wantNext string) {
+		t.Helper()
+		if zone, next := state(query); zone != wantZone || next != wantNext {
+			t.Errorf("GET%s: %s, %s; want %s, %s", query, zone, next, wantZone, wantNext)
+		}
+	}
+	check("", "Europe/Paris", "2026-12-04 01:00")
+	ctx := context.Background()
+	timer := b.srv.backupLoopStart(ctx, b.srv.now())
+	check("", "Europe/Paris", "2026-12-04 01:00")
+	check("?zone=Europe/Helsinki", "Europe/Helsinki", "2026-12-04 00:00")
+	check("?zone=America/New_York", "America/New_York", "2026-12-04 01:00")
+	m := serverzone.ThisMachine(b.srv.now())
+	if zone, next := state("?zone=machine"); zone != m.Label || next == "null" {
+		t.Errorf("GET?zone=machine: %s, %s; want %s and a next_at", zone, next, m.Label)
+	}
+	for _, q := range []string{"?zone=", "?zone=Local", "?zone=Mars/Olympus", "?zone=europe/paris", "?zone=/etc/localtime"} {
+		if d := wantError(t, get(q), http.StatusUnprocessableEntity, "validation"); d.Fields["zone"] != "invalid" {
+			t.Errorf("GET%s: fields %v", q, d.Fields)
+		}
+	}
+
+	// Nothing moved: the zone in effect, the loop's timer and what it
+	// published; the 01:00 UTC announced runs, not Helsinki's 00:00 UTC.
+	if serverzone.Current() != paris {
+		t.Fatalf("?zone= set the zone to %s", serverzone.Current())
+	}
+	if p := b.srv.backups.plan.Load(); p == nil || p.zone != paris || !p.next.Equal(utcAt(t, "2026-12-04 01:00")) ||
+		timer.zone != paris || !timer.next.Equal(p.next) {
+		t.Fatalf("?zone= moved the loop: timer %v, published %v", timer, p)
+	}
+	runs := b.fake.writes
+	step := func(at string, want int) {
+		t.Helper()
+		set(at)
+		b.srv.backupLoopStep(ctx, &timer)
+		settle(b.srv)
+		if b.fake.writes-runs != want {
+			t.Fatalf("at %s: %d automatic backups, want %d", at, b.fake.writes-runs, want)
+		}
+	}
+	step("2026-12-04 00:00", 0)
+	step("2026-12-04 01:00", 1)
+	check("", "Europe/Paris", "2026-12-05 01:00")
+
+	// A zone Set that the loop has not seen yet: next_at is what its next
+	// look makes of it (UTC's 02:00 of today comes first).
+	serverzone.Set(time.UTC)
+	check("", "UTC", "2026-12-04 02:00")
+	// The machine's own zone, which Go calls "Local": the machine's label.
+	serverzone.Set(nil)
+	if zone, _ := state(""); zone != m.Label || zone == "Local" {
+		t.Errorf("machine's zone shown as %q, want %q", zone, m.Label)
 	}
 }

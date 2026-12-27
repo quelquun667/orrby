@@ -63,8 +63,13 @@ type backupRunningJSON struct {
 // backupScheduleJSON is the schedule as GET shows it.
 type backupScheduleJSON struct {
 	backupSchedule
-	TimeZone      string `json:"time_zone"`
-	PassphraseSet bool   `json:"passphrase_set"`
+	// TimeZone is the server's zone the time is read in, as the screens
+	// show it (backupZoneLabel).
+	TimeZone string `json:"time_zone"`
+	// NextAt is the next automatic backup, in UTC; null when there is
+	// none (backupPlannedAt).
+	NextAt        *time.Time `json:"next_at"`
+	PassphraseSet bool       `json:"passphrase_set"`
 }
 
 // backupFolderJSON is the backup folder.
@@ -109,8 +114,26 @@ type backupScheduleRequest struct {
 	NoPassphrase bool `json:"no_passphrase"`
 }
 
-// backupState reads everything GET /admin/backup shows.
+// backupState reads everything GET /admin/backup shows, in the server's
+// time zone in effect.
 func (s *Server) backupState(ctx context.Context) (backupStateJSON, error) {
+	return s.backupStateIn(ctx, serverzone.Current())
+}
+
+// backupZoneLabel is the zone loc as the screens show it at now. The
+// machine's own zone, which Go calls "Local" (time.Local, or the zone read
+// from /etc/localtime), shows the machine's label: its name when known,
+// else "CET (UTC+01:00)".
+func backupZoneLabel(loc *time.Location, now time.Time) string {
+	if m := serverzone.ThisMachine(now); loc == time.Local || loc == m.Loc {
+		return m.Label
+	}
+	return serverzone.LabelOf(loc.String(), now.In(loc))
+}
+
+// backupStateIn is backupState with the schedule's time zone and next
+// start read in the zone loc.
+func (s *Server) backupStateIn(ctx context.Context, loc *time.Location) (backupStateJSON, error) {
 	core := s.backupCoreOf()
 	var out backupStateJSON
 	est, err := core.estimate(ctx, s.db)
@@ -125,7 +148,9 @@ func (s *Server) backupState(ctx context.Context) (backupStateJSON, error) {
 	if err != nil {
 		return out, err
 	}
-	out.Schedule = backupScheduleJSON{backupSchedule: sched, TimeZone: serverzone.LabelOf(time.Local.String(), s.now().In(time.Local))}
+	now := s.now()
+	out.Schedule = backupScheduleJSON{backupSchedule: sched, TimeZone: backupZoneLabel(loc, now),
+		NextAt: backupPlannedAt(sched, s.backups.plan.Load(), now, loc)}
 	if _, err := s.backupPassphrase(ctx); err == nil {
 		out.Schedule.PassphraseSet = true
 	} else if !errors.Is(err, errBackupPassphraseNotSet) && !errors.Is(err, errBackupVaultLocked) {
@@ -257,9 +282,21 @@ func readBackupDownloadForm(w http.ResponseWriter, r *http.Request) (backupProte
 	return p, true
 }
 
-// GET /admin/backup
+// GET /admin/backup. ?zone=, "machine" or a zone name as the setting
+// takes it (serverzone.Resolve), shows time_zone and next_at as they would
+// be were the server's zone set to it now, for the confirmation of a
+// change of zone; nothing is saved, the loop's timer is not touched. Any
+// other value, "" included, is 422 validation on fields.zone.
 func (s *Server) adminBackupState(w http.ResponseWriter, r *http.Request) {
-	out, err := s.backupState(r.Context())
+	loc := serverzone.Current()
+	if q := r.URL.Query(); q.Has("zone") {
+		var err error
+		if loc, err = serverzone.Resolve(q.Get("zone"), serverzone.ThisMachine(s.now())); err != nil {
+			writeValidation(w, "This time zone is not one Orrby accepts.", map[string]string{"zone": "invalid"})
+			return
+		}
+	}
+	out, err := s.backupStateIn(r.Context(), loc)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
@@ -649,13 +686,21 @@ func (s *Server) backupLoopStart(ctx context.Context, start time.Time) backupTim
 	if err != nil && ctx.Err() == nil {
 		s.logger.ErrorContext(ctx, "automatic backup: read the last one", slog.String("error", err.Error()))
 	}
-	return newBackupTimer(sched, lastOK, start, serverzone.Current())
+	t := newBackupTimer(sched, lastOK, start, serverzone.Current())
+	s.publishBackupPlan(t)
+	return t
+}
+
+// publishBackupPlan keeps a copy of the loop's timer t for GET's next_at.
+func (s *Server) publishBackupPlan(t backupTimer) {
+	s.backups.plan.Store(&t)
 }
 
 // backupLoopStep is one look at the clock of the automatic backup's loop:
 // the schedule and the server's zone read again (a change of either moves
 // the next start, backupTimer.due), and the backup started when due.
 func (s *Server) backupLoopStep(ctx context.Context, timer *backupTimer) {
+	defer func() { s.publishBackupPlan(*timer) }()
 	// The off-site copy: an ask kept while something ran, the catch-up,
 	// the hourly retry after a failure (offsiteDue).
 	s.askOffsite(ctx, "")

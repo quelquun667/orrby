@@ -224,6 +224,36 @@ func (t *backupTimer) started(now time.Time, loc *time.Location) {
 	t.next, t.zone = nextBackupAt(t.sched, now, loc), loc
 }
 
+// backupPlannedAt is GET /admin/backup's next_at: when the automatic
+// backup of s starts next, in the zone loc, from plan, the loop's timer at
+// its last look at the clock (nil before the loop starts). It is what the
+// loop does at its next look: a schedule it has not seen yet starts from
+// its next start in loc; a backup due runs then (now); a zone it does not
+// use yet moves next by backupNextOnZone, so a zone asked by ?zone= shows
+// where the next backup would be were the zone set now. Nil when s is off
+// or has no start. Pure.
+func backupPlannedAt(s backupSchedule, plan *backupTimer, now time.Time, loc *time.Location) *time.Time {
+	if !s.Enabled {
+		return nil
+	}
+	next := nextBackupAt(s, now, loc)
+	if plan != nil && plan.sched == s {
+		switch {
+		case !plan.next.IsZero() && !now.Before(plan.next):
+			next = now
+		case plan.zone == loc:
+			next = plan.next
+		default:
+			next = backupNextOnZone(s, plan.next, now, loc)
+		}
+	}
+	if next.IsZero() {
+		return nil
+	}
+	next = next.UTC()
+	return &next
+}
+
 // backupArchiveFetchAllowed reports whether a download of a file of the
 // backup folder may go, from the browser's Sec-Fetch-Site: refused only
 // when another site started it ("cross-site"). Orrby's own pages send
