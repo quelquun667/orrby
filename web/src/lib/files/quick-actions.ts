@@ -1,17 +1,27 @@
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
+import { toast } from 'svelte-sonner';
+import {
+	action_undo,
+	favorites_added,
+	favorites_removed,
+	toast_trashed
+} from '#lib/paraglide/messages.js';
 import { viewer } from '#lib/preview/viewer.svelte.ts';
 import { shell } from '#lib/shell/shell.svelte.ts';
+import { fileErrorMessage } from './errors.ts';
 import { explorer, files, isProvisional } from './explorer.svelte.ts';
+import { LEAVE_MS } from './files.svelte.ts';
 import { openFileHref } from './nav.ts';
-import type { FileEntry } from './model.ts';
+import { neighbourAfterRemoval, type FileEntry } from './model.ts';
 
 /*
  * The quick gestures of the explorer: the ones that only move the selection,
  * the address or a piece of state, and that the rows and menus call while they
- * are drawn. They import nothing heavy (no toast, no upload queue, no conflict
- * question), so the file pages keep them at opening; `actions.ts` re-exports
- * them, and the gestures that need more go through `actions-gate.ts`.
+ * are drawn or on a click (star, trash). They import nothing heavy (no upload
+ * queue, no conflict question, no zip), so the file pages keep them at opening
+ * and they act at once; `actions.ts` re-exports them, and the gestures that
+ * need more go through `actions-gate.ts`.
  */
 
 /** How long the "moved to trash" toast waits for an Undo. */
@@ -82,4 +92,59 @@ export function download(id: string): void {
 	link.href = explorer.api.downloadUrl(id);
 	link.download = '';
 	link.click();
+}
+
+/**
+ * Stars the entries, or unstars them when all of them are starred already
+ * (the menu, the details and the selection bar say which).
+ */
+export async function toggleFavorite(entries: readonly FileEntry[]): Promise<void> {
+	if (entries.length === 0) return;
+	const on = !entries.every((entry) => entry.starred);
+	const count = entries.length;
+	try {
+		await explorer.setFavorite(
+			entries.map((entry) => entry.id),
+			on
+		);
+		toast((on ? favorites_added : favorites_removed)({ count }));
+	} catch (error) {
+		toast.error(fileErrorMessage(error));
+	}
+}
+
+/**
+ * The row that left took the focus with it: once it is gone, the next row has
+ * it (the previous one at the end), unless the focus went somewhere else.
+ */
+function focusRowAfterLeave(id: string | null): void {
+	if (id === null || typeof document === 'undefined') return;
+	setTimeout(() => {
+		const active = document.activeElement;
+		if (active && active !== document.body && active.isConnected) return;
+		document.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(id)}"]`)?.focus();
+	}, LEAVE_MS + 50);
+}
+
+/** Delete: the row slides out, a toast offers to put it back. */
+export async function trash(id: string): Promise<void> {
+	shell.sheetOpen = false;
+	const next = neighbourAfterRemoval(
+		files.visible.map((entry) => entry.id),
+		id
+	);
+	try {
+		const undo = await explorer.trash(id);
+		if (!undo) return;
+		focusRowAfterLeave(next);
+		toast(toast_trashed(), {
+			duration: UNDO_MS,
+			action: {
+				label: action_undo(),
+				onClick: () => void undo().catch((error) => toast.error(fileErrorMessage(error)))
+			}
+		});
+	} catch (error) {
+		toast.error(fileErrorMessage(error));
+	}
 }

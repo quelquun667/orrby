@@ -5,7 +5,7 @@
 	import ListChecksIcon from '@lucide/svelte/icons/list-checks';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import UploadIcon from '@lucide/svelte/icons/upload';
-	import { pickFiles, pickFolder, startCreateFolder } from '#lib/files/actions.ts';
+	import { pickFiles, pickFolder, startCreateFolder } from '#lib/files/actions-gate.ts';
 	import { clipboard } from '#lib/files/clipboard.svelte.ts';
 	import { pasteHere } from '#lib/files/copy.ts';
 	import { emptyMenuItems } from '#lib/files/empty-menu.ts';

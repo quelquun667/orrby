@@ -11,7 +11,7 @@ import { resolve } from '$app/paths';
 import type { AddedAddon } from '#lib/api/types.ts';
 import { addonIcon } from '#lib/addons/icons.ts';
 import { commands as addonCommands } from '#lib/addons/registry.ts';
-import { pickFiles, pickFilesTo, startCreateFolder } from '#lib/files/actions.ts';
+import { pickFiles, pickFilesTo, startCreateFolder } from '#lib/files/actions-gate.ts';
 import {
 	action_new_folder,
 	action_send_files,

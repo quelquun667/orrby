@@ -40,7 +40,7 @@ import { conflictPrompt } from './conflict.svelte.ts';
 import type { Answer, Conflict } from './conflicts.ts';
 import { itemsFromFiles } from './drop.ts';
 import { fileErrorMessage } from './errors.ts';
-import { sendFiles } from './actions.ts';
+import { sendFiles } from './actions-gate.ts';
 import { explorer, files } from './explorer.svelte.ts';
 import { spaces } from './spaces.svelte.ts';
 import { moveEntries } from './move.ts';

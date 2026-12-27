@@ -11,13 +11,7 @@ import {
 	conflict_open_trash,
 	err_zip_busy,
 	err_zip_too_many,
-	favorites_added,
-	favorites_removed,
-	toast_coming_soon,
-	toast_trashed,
-	toast_trashed_many,
-	upload_folder_empty,
-	upload_folder_flat
+	toast_trashed_many
 } from '#lib/paraglide/messages.js';
 import { ApiError } from '#lib/api/client.ts';
 import { shell } from '#lib/shell/shell.svelte.ts';
@@ -36,12 +30,11 @@ import { itemsFromFiles } from './drop.ts';
 import { fileErrorMessage, nameMessage } from './errors.ts';
 import { explorer, files } from './explorer.svelte.ts';
 export { holdUploadWatch } from './upload-watch.ts';
-import { LEAVE_MS } from './files.svelte.ts';
 import { spaces } from './spaces.svelte.ts';
-import { isFolder, neighbourAfterRemoval, type FileEntry } from './model.ts';
+import { isFolder } from './model.ts';
 import { validateName } from './names.ts';
 import { moveEntries, type MoveOptions, type MovingEntry } from './move.ts';
-import { UNDO_MS } from './quick-actions.ts';
+import { trash, UNDO_MS } from './quick-actions.ts';
 export {
 	UNDO_MS,
 	download,
@@ -49,66 +42,13 @@ export {
 	pick,
 	showDetails,
 	showInFolder,
-	startMove
+	startMove,
+	toggleFavorite,
+	trash
 } from './quick-actions.ts';
 
 /** How long the "replaced" toast waits for a click on "See the trash". */
 export const REPLACED_MS = 8000;
-
-/**
- * Stars the entries, or unstars them when all of them are starred already
- * (the menu, the details and the selection bar say which).
- */
-export async function toggleFavorite(entries: readonly FileEntry[]): Promise<void> {
-	if (entries.length === 0) return;
-	const on = !entries.every((entry) => entry.starred);
-	const count = entries.length;
-	try {
-		await explorer.setFavorite(
-			entries.map((entry) => entry.id),
-			on
-		);
-		toast((on ? favorites_added : favorites_removed)({ count }));
-	} catch (error) {
-		toast.error(fileErrorMessage(error));
-	}
-}
-
-/**
- * The row that left took the focus with it: once it is gone, the next row has
- * it (the previous one at the end), unless the focus went somewhere else.
- */
-function focusRowAfterLeave(id: string | null): void {
-	if (id === null || typeof document === 'undefined') return;
-	setTimeout(() => {
-		const active = document.activeElement;
-		if (active && active !== document.body && active.isConnected) return;
-		document.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(id)}"]`)?.focus();
-	}, LEAVE_MS + 50);
-}
-
-/** Delete: the row slides out, a toast offers to put it back. */
-export async function trash(id: string): Promise<void> {
-	shell.sheetOpen = false;
-	const next = neighbourAfterRemoval(
-		files.visible.map((entry) => entry.id),
-		id
-	);
-	try {
-		const undo = await explorer.trash(id);
-		if (!undo) return;
-		focusRowAfterLeave(next);
-		toast(toast_trashed(), {
-			duration: UNDO_MS,
-			action: {
-				label: action_undo(),
-				onClick: () => void undo().catch((error) => toast.error(fileErrorMessage(error)))
-			}
-		});
-	} catch (error) {
-		toast.error(fileErrorMessage(error));
-	}
-}
 
 /**
  * Trashes the picked rows. One row is the plain delete; several make one
@@ -414,42 +354,12 @@ export function sendPicked(picked: FileList | File[], target?: UploadTarget | nu
 }
 
 // The gestures of the first screen live in actions-gate.ts (it fetches this file when one is used).
-export { pickFiles, pickFilesTo, startCreateFolder, startRename } from './actions-gate.ts';
-
-/**
- * The browser's folder picker, then the queue: the folder is recreated inside
- * `target` (or the folder on screen) with everything under it, by the same path
- * as a dropped folder, so a name already used is asked about the same way.
- * The picker lists files only: a folder with nothing under it comes back as an
- * empty list, which is told rather than ignored. A browser without a folder
- * picker (some phones) opens a file picker instead: what comes back has no
- * folder in its paths. The files chosen are still sent, and the person is
- * told their folder was not.
- */
-export function pickFolderTo(target?: UploadTarget | null): void {
-	const input = document.createElement('input');
-	input.type = 'file';
-	input.webkitdirectory = true;
-	input.onchange = () => {
-		const picked = itemsFromFiles(input.files ?? []);
-		if (picked.length === 0) {
-			toast.message(upload_folder_empty());
-			return;
-		}
-		if (!picked.some((item) => item.relativePath.includes('/'))) {
-			toast.message(upload_folder_flat());
-		}
-		void sendFiles(picked, target);
-	};
-	input.click();
-}
-
-/** The "Upload a folder" entry of the explorer: the folder on screen. */
-export function pickFolder(): void {
-	pickFolderTo();
-}
-
-/** Actions with no backend yet (settings) only say so. */
-export function comingSoon(): void {
-	toast(toast_coming_soon());
-}
+export {
+	comingSoon,
+	pickFiles,
+	pickFilesTo,
+	pickFolder,
+	pickFolderTo,
+	startCreateFolder,
+	startRename
+} from './actions-gate.ts';
