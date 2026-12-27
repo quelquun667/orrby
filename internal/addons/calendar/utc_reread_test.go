@@ -3,6 +3,7 @@ package calendar
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -194,6 +195,24 @@ func TestUTCSeriesReread(t *testing.T) {
 	// T10: plain.ics, read again in its columns only.
 	wantColumns(t, e.columns("plain.ics", "tz", "start_local", "revision", "updated_at", "ical"), map[string]string{
 		"tz": "UTC", "start_local": "2027-01-04T23:30", "revision": "6", "updated_at": "1794906000000", "ical": seedPlain})
+	// Every column of plain.ics after the pass, written out (a column the
+	// UPDATE of rewriteColumns forgets keeps its 1.13.1 value), and no
+	// exception of its own.
+	wantPlain := map[string]string{
+		"all_day": "0", "anchor_day": "4", "anchor_month": "1", "calendar_id": "4254623886776420", "colour": "",
+		"created_at": "1794906000000", "description": "", "end_at": "1799109000000", "end_local": "2027-01-05T00:30",
+		"href": "plain.ics", "id": "5000000000000001", "last_end_at": "1816302600000", "owner_id": "1", "place": "",
+		"read_tz": "Europe/Paris", "repeat": "daily", "repeat_until": "2027-07-22",
+		"revision": "6", "rule": `{"Freq":"daily","Interval":1,"Days":null,"Nth":0,"NthDay":0,"MonthDay":0,"Clamp":false,` +
+			`"Count":200,"Until":{"Year":0,"Month":0,"Day":0,"Hour":0,"Minute":0},"WeekStart":1}`,
+		"rule_foreign": "", "shape": "", "start_at": "1799105400000", "start_local": "2027-01-04T23:30", "text_bytes": "246",
+		"title": "Pluie", "title_key": "pluie", "tz": "UTC", "uid": "plain@example.com", "updated_at": "1794906000000"}
+	if got := sprintRow(rowsOf(t, e.db, `SELECT * FROM a_calendar_events WHERE href = 'plain.ics'`, "ical")[0]); !reflect.DeepEqual(got, wantPlain) {
+		t.Errorf("plain.ics columns:\n%#v", got)
+	}
+	if n := e.countRows(`SELECT count(*) FROM a_calendar_exceptions WHERE event_id = 5000000000000001`); n != 0 {
+		t.Errorf("plain.ics: %d exceptions, want none", n)
+	}
 	etags := map[string]string{}
 	if err := e.a.Items(t.Context(), alex, "events", false, func(it addon.SyncItem) error {
 		etags[it.Href] = it.ETag
@@ -440,4 +459,13 @@ func TestUTCSeriesRereadKeysOnly(t *testing.T) {
 		t.Errorf("exceptions %q", got)
 	}
 	wantColumns(t, e.columns("plain.ics", "tz", "revision"), map[string]string{"tz": "UTC", "revision": "6"})
+}
+
+// sprintRow is a row of rowsOf, each value as text.
+func sprintRow(r map[string]any) map[string]string {
+	out := map[string]string{}
+	for k, v := range r {
+		out[k] = fmt.Sprint(v)
+	}
+	return out
 }

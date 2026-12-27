@@ -45,6 +45,12 @@ var seed1131 = []struct {
 	{14, "autre.ics", "autre@example.com", "2027-03-10T08:30", "UTC", 1804667400000, "none", 10, 3,
 		"", 1, 1794906000000, 1794906000000,
 		"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//Tasks//EN\r\nBEGIN:VTODO\r\nUID:autre@example.com\r\nDTSTAMP:20261101T080000Z\r\nSUMMARY:Arroser le jardin\r\nDUE:20270310T083000Z\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"},
+	// A series written in UTC whose first occurrence is closed: its next
+	// one, in summer, is due an hour later on UTC's clock than on the
+	// list's (due_at moves).
+	{15, "mensuel.ics", "utc-monthly@example.com", "2027-04-02T00:30", "Europe/Paris", 1806618600000, "monthly", 2, 3,
+		`{"freq":"monthly","interval":1,"monthDay":2,"wkst":1}`, 3, 1794906000000, 1794906000000,
+		"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//Tasks//EN\r\nBEGIN:VTODO\r\nUID:utc-monthly@example.com\r\nDTSTAMP:20261101T080000Z\r\nSUMMARY:Arroser le jardin\r\nDTSTART:20270301T233000Z\r\nDUE:20270301T233000Z\r\nRRULE:FREQ=MONTHLY\r\nEXDATE:20270301T233000Z\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"},
 }
 
 // seededAt5 is a database at version 5 holding seed1131, then migrated to
@@ -107,6 +113,7 @@ func checkReread(t *testing.T, e *env) {
 	}{
 		"plantes.ics": {"2027-01-04T23:30", "UTC", 1799105400000, 4, 1, `{"freq":"daily","interval":1,"count":200,"wkst":1}`},
 		"coche.ics":   {"2027-06-30T22:30", "UTC", 1814394600000, 30, 6, `{"freq":"daily","interval":1,"wkst":1}`},
+		"mensuel.ics": {"2027-04-01T23:30", "UTC", 1806622200000, 1, 3, `{"freq":"monthly","interval":1,"monthDay":1,"wkst":1}`},
 	}
 	for _, s := range seed1131 {
 		r := e.rowOf(s.href)
@@ -155,7 +162,7 @@ func TestUTCSeriesReread(t *testing.T) {
 	if n := doneRows(t, db); n != 1 {
 		t.Errorf("%d rows done, want 1", n)
 	}
-	if !strings.Contains(log.String(), "reminders: UTC series read again") || !strings.Contains(log.String(), "reminders=2 left=0") {
+	if !strings.Contains(log.String(), "reminders: UTC series read again") || !strings.Contains(log.String(), "reminders=3 left=0") {
 		t.Errorf("journal:\n%s", log.String())
 	}
 	if _, _, next, err := e.changes(alex, ""); err != nil || next == "" {
