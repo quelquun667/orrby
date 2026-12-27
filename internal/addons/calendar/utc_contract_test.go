@@ -225,3 +225,22 @@ func TestWebPayloadsOfAUTCSeriesThatStaysInUTC(t *testing.T) {
 		})
 	}
 }
+
+// TestWebPayloadOfABrowserOnUTC (#135): a browser on UTC sends a series in
+// UTC with the zone UTC even when its time changes: its Z stays (no TZID),
+// on its own days.
+func TestWebPayloadOfABrowserOnUTC(t *testing.T) {
+	const when = "DTSTART:20270104T233000Z\r\nDTEND:20270105T003000Z\r\n" +
+		"RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20270301T233000Z\r\n"
+	e := newImportEnv(t)
+	if _, err := e.put("serie.ics", eventText("web-utc@example.com", when, "", ""), addon.SyncPut{}); err != nil {
+		t.Fatal(err)
+	}
+	target := "/events/" + e.idOf("serie.ics")
+	e.must(alex, http.MethodPatch, target, webPayload(t, "browser_utc_time"), http.StatusOK, nil)
+	after := e.textAt("serie.ics")
+	if !strings.Contains(after, "DTSTART:20270104T070000Z") || !strings.Contains(after, "BYDAY=MO") ||
+		strings.Contains(after, "TZID") {
+		t.Errorf("the series left UTC:\n%s", after)
+	}
+}

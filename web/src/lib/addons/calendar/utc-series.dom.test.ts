@@ -406,3 +406,33 @@ describe('a series written in UTC whose days do not read on the browser clock', 
 		});
 	});
 });
+
+describe('a series written in UTC seen from a browser on UTC', () => {
+	beforeEach(() => {
+		vi.restoreAllMocks();
+		const real = Intl.DateTimeFormat.prototype.resolvedOptions;
+		vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+			this: Intl.DateTimeFormat
+		) {
+			return { ...real.call(this), timeZone: 'UTC' };
+		});
+	});
+
+	it('shows its times as they are, says nothing of a move, and stays on UTC', async () => {
+		const api = fakeApi(base);
+		const dialog = await open(api);
+		expect(value(dialog, 'event-start-time')).toBe('23:30');
+		expect(dialog.querySelector('[data-slot="event-zone"]')).toBeNull();
+		await type(dialog, 'event-start-time', '07:00');
+		await type(dialog, 'event-end-time', '08:00');
+		await type(dialog, 'event-end-date', '2027-01-04');
+		await save(dialog);
+		const sent = api.updateEvent.mock.calls[0][1];
+		contract('calendar', 'browser_utc_time', sent);
+		expect(sent).toMatchObject({
+			tz: 'UTC',
+			start: { date: '2027-01-04', time: '07:00' },
+			rule: { days: ['MO'] }
+		});
+	});
+});

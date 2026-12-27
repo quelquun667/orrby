@@ -21,6 +21,7 @@
 		convertible,
 		dayShift,
 		isUTCSeries,
+		isUTCZone,
 		localRule,
 		localUntil,
 		repeatShape,
@@ -184,6 +185,8 @@
 		master: CalendarEvent
 	): { display: CalendarEvent; off: number; keep: boolean } | null {
 		if (!isUTCSeries(e.tz, e.repeat !== 'none' || !!e.ruleForeign, !e.allDay)) return null;
+		// A browser on UTC reads the series as it is: nothing moves, nothing to say.
+		if (isUTCZone(browserZone())) return null;
 		const first = master.start;
 		const off = viewOffset(browserZone(), first);
 		const rule = e.rule ? localRule(e.rule, first, off) : e.rule;

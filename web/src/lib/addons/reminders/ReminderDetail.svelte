@@ -14,6 +14,7 @@
 		convertible,
 		dayShift,
 		isUTCSeries,
+		isUTCZone,
 		localRule,
 		repeatShape,
 		shiftWall,
@@ -113,7 +114,9 @@
 		const first =
 			due.time !== null && r.due !== null ? { date: due.date, time: due.time } : null;
 		utcOff =
-			first && isUTCSeries(r.due?.tz, r.repeat !== 'none' || !!r.ruleForeign)
+			first &&
+			isUTCSeries(r.due?.tz, r.repeat !== 'none' || !!r.ruleForeign) &&
+			!isUTCZone(browserZone())
 				? viewOffset(browserZone(), first)
 				: null;
 		const local = first && utcOff !== null ? shiftWall(first, utcOff) : null;

@@ -73,6 +73,14 @@ export function isUTCSeries(
 	return zone === 'UTC' && repeats && hasTime;
 }
 
+/**
+ * Whether a zone is UTC itself (a browser set to UTC): a series on UTC's
+ * clock reads the same there, and does not move to another zone.
+ */
+export function isUTCZone(zone: string): boolean {
+	return /^(Etc\/)?(UTC|UCT|GMT|GMT[+-]?0|Zulu|Universal|Greenwich)$/.test(zone);
+}
+
 /** The offset the series is shown with: the browser's at the series' first moment (UTC wall clock). */
 export function viewOffset(browser: string, first: Wall): number {
 	return zoneOffset(browser, new Date(ms(first)));

@@ -211,3 +211,20 @@ describe('a reminder written in UTC whose days do not read on the browser clock'
 		});
 	});
 });
+
+describe('a reminder written in UTC seen from a browser on UTC', () => {
+	it('shows its time as it is and says nothing of a move', async () => {
+		vi.restoreAllMocks();
+		const real = Intl.DateTimeFormat.prototype.resolvedOptions;
+		vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+			this: Intl.DateTimeFormat
+		) {
+			return { ...real.call(this), timeZone: 'Etc/UTC' };
+		});
+		await open(series);
+		expect(input('edit-time').value).toBe('23:30');
+		// Etc/UTC is not the name UTC: the usual line of another zone may say so, never a move.
+		const note = document.querySelector('[data-slot="reminder-zone"]')?.textContent ?? null;
+		expect([m.device_series_utc(), m.device_series_utc_edit()]).not.toContain(note);
+	});
+});
