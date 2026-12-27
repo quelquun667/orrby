@@ -45,7 +45,7 @@ func TestUTCSeriesRereadRowError(t *testing.T) {
 			if tz(10) != "UTC" || tz(11) != "Europe/Paris" || tz(15) != "UTC" {
 				t.Errorf("zones %s %s %s, want UTC, Europe/Paris (left), UTC", tz(10), tz(11), tz(15))
 			}
-			if !strings.Contains(log.String(), `level=WARN msg="reminders: a UTC series could not be written again"`) ||
+			if !strings.Contains(log.String(), `level=WARN msg="reminders: a UTC series could not be written again, left as stored; it will not be read again"`) ||
 				!strings.Contains(log.String(), "reminder=11") || !strings.Contains(log.String(), "reminders=2 left=1") {
 				t.Errorf("journal:\n%s", log.String())
 			}

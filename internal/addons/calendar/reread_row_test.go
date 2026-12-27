@@ -10,7 +10,8 @@ import (
 // names it; the rows before and after it in the same batch are read again,
 // and the row done is written. An error of the database itself (an
 // SQLite error that is not a constraint) fails Start, undoes the batch and
-// writes no row done.
+// writes no row done. The Warn says the row is left as stored and will not
+// be read again, and the line of the count counts it as left.
 func TestUTCSeriesRereadRowError(t *testing.T) {
 	for _, c := range []struct {
 		name, trigger string
@@ -40,9 +41,9 @@ func TestUTCSeriesRereadRowError(t *testing.T) {
 			wantColumns(t, e.columns("arrosage.ics", "tz", "revision"), map[string]string{"tz": "UTC", "revision": "8"})
 			wantColumns(t, e.columns("plain.ics", "tz", "start_local"), map[string]string{"tz": "Europe/Paris",
 				"start_local": "2027-01-05T00:30"})
-			if !strings.Contains(log, `level=WARN msg="calendar: a UTC series could not be written again"`) ||
+			if !strings.Contains(log, `level=WARN msg="calendar: a UTC series could not be written again, left as stored; it will not be read again"`) ||
 				!strings.Contains(log, "event=5000000000000001") ||
-				!strings.Contains(log, `msg="calendar: UTC series read again" addon=calendar events=1 moved=2`) {
+				!strings.Contains(log, `msg="calendar: UTC series read again" addon=calendar events=1 moved=2 left=1`) {
 				t.Errorf("journal:\n%s", log)
 			}
 		})

@@ -83,7 +83,7 @@ func rereadUTC(ctx context.Context, h addon.Host) error {
 					if errors.Is(err, errUnreadable) {
 						log.Warn("reminders: a UTC series could not be read again", "reminder", c.id)
 					} else {
-						log.Warn("reminders: a UTC series could not be written again", "reminder", c.id, "error", err.Error())
+						log.Warn("reminders: a UTC series could not be written again, left as stored; it will not be read again", "reminder", c.id, "error", err.Error())
 					}
 					left++
 				case ok:
