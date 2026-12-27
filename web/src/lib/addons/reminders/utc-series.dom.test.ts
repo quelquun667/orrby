@@ -103,6 +103,17 @@ describe('the detail of a reminder written in UTC', () => {
 		);
 	});
 
+	it('ties the note to the date and the time, for a screen reader', async () => {
+		await open(series);
+		for (const id of ['edit-date', 'edit-time']) {
+			const by = input(id).getAttribute('aria-describedby') ?? '';
+			expect(by.split(' ')).toContain('edit-zone');
+			expect(document.getElementById('edit-zone')?.textContent?.trim()).toBe(
+				m.device_series_utc_edit()
+			);
+		}
+	});
+
 	it('reads a summer series two hours later', async () => {
 		await open({ ...series, due: { date: '2027-07-05', time: '23:30', tz: 'UTC' } });
 		expect([input('edit-date').value, input('edit-time').value]).toEqual([

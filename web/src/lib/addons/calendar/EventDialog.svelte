@@ -637,6 +637,7 @@
 								{m.calendar_field_start()}
 								<input
 									id="event-start-date"
+									aria-describedby={zoneNote ? 'event-zone-note' : undefined}
 									type="date"
 									min="1900-01-01"
 									max="2999-12-31"
@@ -654,6 +655,7 @@
 								</span>
 								<input
 									id="event-start-time"
+									aria-describedby={zoneNote ? 'event-zone-note' : undefined}
 									type="time"
 									required={!allDay}
 									disabled={allDay}
@@ -665,6 +667,7 @@
 								{m.calendar_field_end()}
 								<input
 									id="event-end-date"
+									aria-describedby={zoneNote ? 'event-zone-note' : undefined}
 									type="date"
 									min="1900-01-01"
 									max="2999-12-31"
@@ -679,6 +682,7 @@
 								</span>
 								<input
 									id="event-end-time"
+									aria-describedby={zoneNote ? 'event-zone-note' : undefined}
 									type="time"
 									required={!allDay}
 									disabled={allDay}
@@ -688,7 +692,11 @@
 							</label>
 						</div>
 						{#if zoneNote}
-							<p class="-mt-2 text-xs text-muted-foreground" data-slot="event-zone">
+							<p
+								id="event-zone-note"
+								class="-mt-2 text-xs text-muted-foreground"
+								data-slot="event-zone"
+							>
 								{zoneNote}
 							</p>
 						{/if}

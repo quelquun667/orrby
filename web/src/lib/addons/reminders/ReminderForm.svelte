@@ -149,6 +149,7 @@
 			{m.reminders_field_date()}
 			<input
 				id="{idPrefix}-date"
+				aria-describedby={zoneNote && hasDate ? `${idPrefix}-zone` : undefined}
 				type="date"
 				min="1900-01-01"
 				max="2999-12-31"
@@ -165,7 +166,12 @@
 				type="time"
 				class={field}
 				disabled={!hasDate}
-				aria-describedby={hasDate && time === '' ? `${idPrefix}-no-time` : undefined}
+				aria-describedby={[
+					hasDate && time === '' ? `${idPrefix}-no-time` : '',
+					zoneNote && hasDate ? `${idPrefix}-zone` : ''
+				]
+					.filter(Boolean)
+					.join(' ') || undefined}
 				bind:value={time}
 			/>
 		</label>
@@ -180,7 +186,13 @@
 		</p>
 	{/if}
 	{#if zoneNote && hasDate}
-		<p class="-mt-2 text-xs text-muted-foreground" data-slot="reminder-zone">{zoneNote}</p>
+		<p
+			id="{idPrefix}-zone"
+			class="-mt-2 text-xs text-muted-foreground"
+			data-slot="reminder-zone"
+		>
+			{zoneNote}
+		</p>
 	{/if}
 	<RepeatEditor
 		bind:rule

@@ -175,6 +175,22 @@ describe('the box of a series written in UTC', () => {
 		);
 	});
 
+	it('ties the note to the time fields, for a screen reader', async () => {
+		const dialog = await open(fakeApi(base));
+		for (const id of [
+			'event-start-date',
+			'event-start-time',
+			'event-end-date',
+			'event-end-time'
+		]) {
+			const by = dialog.querySelector(`#${id}`)!.getAttribute('aria-describedby');
+			expect(by).toBe('event-zone-note');
+			expect(document.getElementById(by!)?.textContent?.trim()).toBe(
+				m.device_series_utc_edit()
+			);
+		}
+	});
+
 	it('says only where a series of a calendar shared to read comes from', async () => {
 		const dialog = await open(fakeApi({ ...base, level: 'read' }));
 		expect(dialog.querySelector('[data-slot="event-zone"]')?.textContent).toBe(
