@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -15,6 +16,7 @@ import (
 	"github.com/quelquun667/orrby/internal/config"
 	"github.com/quelquun667/orrby/internal/control"
 	"github.com/quelquun667/orrby/internal/quota"
+	"github.com/quelquun667/orrby/internal/serverzone"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -24,11 +26,28 @@ func main() {
 	if len(os.Args) > 1 {
 		os.Exit(command(os.Args[1:]))
 	}
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger := newLogger(os.Stdout)
 	if err := run(logger); err != nil {
 		logger.Error("orrby stopped", "error", err.Error())
 		os.Exit(1)
 	}
+}
+
+// newLogger writes JSON lines whose time is in the server's zone
+// (serverzone.Current), which an administrator changes without a restart.
+// The lines of tusd go through the same handler (internal/api).
+func newLogger(w io.Writer) *slog.Logger {
+	return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{ReplaceAttr: logTime}))
+}
+
+// logTime puts the time of a line (slog.TimeKey, at the top level only) in
+// the server's zone: one atomic load per line, nothing slow. A "time"
+// inside a group is a value of the line, left as it is.
+func logTime(groups []string, a slog.Attr) slog.Attr {
+	if len(groups) == 0 && a.Key == slog.TimeKey && a.Value.Kind() == slog.KindTime {
+		a.Value = slog.TimeValue(a.Value.Time().In(serverzone.Current()))
+	}
+	return a
 }
 
 // run reads the configuration and runs Orrby (internal/app) until a signal;
