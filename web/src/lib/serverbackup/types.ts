@@ -74,9 +74,22 @@ export interface BackupSchedule {
 	frequency: BackupFrequency;
 	/** 0 (Sunday) to 6; only for `weekly`. */
 	weekday: number;
-	/** HH:MM in the server's time zone. */
+	/** HH:MM in the server's time zone (`AdminSettings.timeZone`, 1.15). */
 	time: string;
+	/**
+	 * The server's zone in effect, as shown: its IANA name ("Europe/Paris",
+	 * "UTC"), else, for a machine's zone without a known name, its
+	 * abbreviation and offset now ("CET (UTC+01:00)"). From 1.15 it follows
+	 * `AdminSettings.timeZone`.
+	 */
 	time_zone: string;
+	/**
+	 * 1.15 (#168): the instant of the next automatic backup as the server has
+	 * planned it, in UTC (RFC 3339, like `BackupLast.at`); null when there is
+	 * none (`enabled` false). Always sent by a 1.15 server; optional for the
+	 * fixtures written before (absent: not known).
+	 */
+	next_at?: string | null;
 	/** 1 to 90. */
 	keep: number;
 	passphrase_set: boolean;
