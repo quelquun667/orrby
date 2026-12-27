@@ -125,3 +125,48 @@ func TestUTCOnceUnchanged(t *testing.T) {
 func containsLine(text []byte, line string) bool {
 	return bytes.Contains(text, []byte("\r\n"+line+"\r\n"))
 }
+
+// TestUTCRuleAddedAndRemoved (R3, #135): Orrby never makes a series
+// written in UTC. A rule added in the web to a reminder due at a UTC time
+// writes its DUE and DTSTART in the TZID of its zone, with its VTIMEZONE,
+// at the same instant; the rule taken away from a series written in UTC
+// leaves a reminder due at that instant on the list's clock, its text
+// still in UTC.
+func TestUTCRuleAddedAndRemoved(t *testing.T) {
+	e := parisEnv(t)
+	e.mustPut(alex, "unique.ics", seriesText("utc-once@example.com",
+		"DTSTART:20270705T233000Z\r\nDUE:20270705T233000Z\r\n", "", ""))
+	j := e.jsonOf(alex, "unique.ics")
+	var out reminderJSON
+	e.must(alex, http.MethodPatch, "/reminders/"+j.ID, `{"repeat":"daily"}`, http.StatusOK, &out)
+	if out.DueAt == nil || *out.DueAt != "2027-07-05T23:30:00.000Z" || out.Due == nil || out.Due.TZ != "Europe/Paris" ||
+		out.Due.Time == nil || *out.Due.Time != "01:30" {
+		t.Errorf("rule added: dueAt %v due %+v, want 01:30 Europe/Paris", out.DueAt, out.Due)
+	}
+	it, _ := e.get(alex, "unique.ics")
+	for _, line := range []string{"DUE;TZID=Europe/Paris:20270706T013000", "DTSTART;TZID=Europe/Paris:20270706T013000",
+		"BEGIN:VTIMEZONE", "TZID:Europe/Paris", "RRULE:FREQ=DAILY"} {
+		if !containsLine(it.Data, line) {
+			t.Errorf("rule added: no %s in\n%s", line, it.Data)
+		}
+	}
+	if bytes.Contains(it.Data, []byte("T233000Z")) {
+		t.Errorf("rule added: a UTC due date is left:\n%s", it.Data)
+	}
+
+	e.mustPut(alex, "plantes.ics", seriesText("utc-series@example.com", utcDue, "RRULE:FREQ=DAILY\r\n", ""))
+	js := e.jsonOf(alex, "plantes.ics")
+	e.must(alex, http.MethodPatch, "/reminders/"+js.ID, `{"repeat":"none"}`, http.StatusOK, &out)
+	if out.DueAt == nil || *out.DueAt != "2027-01-04T23:30:00.000Z" || out.Due == nil || out.Due.TZ != "Europe/Paris" ||
+		out.Due.Date != "2027-01-05" || out.Due.Time == nil || *out.Due.Time != "00:30" {
+		t.Errorf("rule removed: dueAt %v due %+v, want 2027-01-05 00:30 Europe/Paris", out.DueAt, out.Due)
+	}
+	if r := e.rowOf("plantes.ics"); r.tz != "Europe/Paris" || r.due != "2027-01-05T00:30" || r.repeat != "none" {
+		t.Errorf("rule removed: columns %+v", r)
+	}
+	it, _ = e.get(alex, "plantes.ics")
+	if !containsLine(it.Data, "DUE:20270104T233000Z") || bytes.Contains(it.Data, []byte("RRULE")) {
+		t.Errorf("rule removed: text\n%s", it.Data)
+	}
+	assertConsistent(t, e.db, alex)
+}

@@ -633,10 +633,10 @@ func ensureZone(res *calobj.Resource, loc *time.Location, year int) {
 }
 
 // writeTime writes c (on loc's clock) into the property name, in its form:
-// a date without a time (dateOnly) as a DATE, a UTC time stays UTC, a
-// floating time floating, a TZID is kept when sameZone; otherwise
-// TZID=<IANA> and its VTIMEZONE (a date given a time included).
-func writeTime(res *calobj.Resource, m *ical.Component, name string, c Civil, loc *time.Location, sameZone, dateOnly bool) {
+// a date without a time (dateOnly) as a DATE, a UTC time stays UTC (unless
+// zoned), a floating time floating, a TZID is kept when sameZone;
+// otherwise TZID=<IANA> and its VTIMEZONE (a date given a time included).
+func writeTime(res *calobj.Resource, m *ical.Component, name string, c Civil, loc *time.Location, sameZone, dateOnly, zoned bool) {
 	i := propIndex(m, name)
 	if i < 0 && dateOnly {
 		m.Props = append(m.Props, ical.Prop{Name: name, Value: ical.Date(c.Year, c.Month, c.Day).Format(),
@@ -661,9 +661,9 @@ func writeTime(res *calobj.Resource, m *ical.Component, name string, c Civil, lo
 		delete(params, "TZID")
 		params["VALUE"] = []string{"DATE"}
 		v = ical.Date(c.Year, c.Month, c.Day)
-	case d.UTC:
+	case d.UTC && !zoned:
 		v = ical.UTC(Instant(c, loc))
-	case !d.DateOnly && d.TZID == "":
+	case !d.DateOnly && d.TZID == "" && !d.UTC:
 		// A floating time stays floating: read in the collection's zone.
 	case d.TZID != "" && sameZone:
 		v.TZID = d.TZID
@@ -688,7 +688,22 @@ func sameType(res *calobj.Resource, m *ical.Component, name string, dateOnly boo
 	if err != nil || d.DateOnly == dateOnly {
 		return
 	}
-	writeTime(res, m, name, Civil{Year: d.Year, Month: d.Month, Day: d.Day}, loc, false, dateOnly)
+	writeTime(res, m, name, Civil{Year: d.Year, Month: d.Month, Day: d.Day}, loc, false, dateOnly, false)
+}
+
+// zoneUTC writes the property name, when it is a UTC time, in loc's TZID
+// at the same instant.
+func zoneUTC(res *calobj.Resource, m *ical.Component, name string, loc *time.Location) {
+	i := propIndex(m, name)
+	if i < 0 {
+		return
+	}
+	d, err := ical.ParseDateTime(m.Props[i])
+	if err != nil || !d.UTC {
+		return
+	}
+	at := time.Date(d.Year, d.Month, d.Day, d.Hour, d.Minute, d.Second, 0, time.UTC)
+	writeTime(res, m, name, civilOf(at.In(loc)), loc, false, false, true)
 }
 
 // shiftTime moves the property name by delta, in its own form.
@@ -810,22 +825,26 @@ func mergeTodo(res *calobj.Resource, before, after derived, now time.Time, advan
 	}
 	moved := (before.due == nil) != (after.due == nil) ||
 		after.due != nil && (*after.due != *before.due || after.dateOnly != before.dateOnly || after.tz != before.tz)
+	// A reminder due at a UTC time given a rule: Orrby never makes a series
+	// written in UTC (its times would follow UTC's clock, #135), so its due
+	// date and its start move to the TZID of its zone, at the same instant.
+	zoned := before.due != nil && after.due != nil && after.rule != nil && !repeatsText(m) && dueUTC(m) && after.tz != "UTC"
 	switch {
 	case after.due == nil && before.due != nil:
 		removeProps(m, "DUE", "DTSTART", "RRULE", "RDATE", "EXRULE", "EXDATE")
 		dropOverrides(res, func(*ical.Component) bool { return true })
 		changed, timing = true, true
-	case after.due != nil && moved:
+	case after.due != nil && (moved || zoned):
 		loc := after.loc
 		if l, ok := loadZone(after.tz); ok {
 			loc = l
 		}
 		if before.due == nil {
-			writeTime(res, m, "DUE", *after.due, loc, false, after.dateOnly)
+			writeTime(res, m, "DUE", *after.due, loc, false, after.dateOnly, false)
 		} else {
 			target := before.dueProp
 			delta := Instant(*after.due, loc).Sub(Instant(before.start, before.loc))
-			writeTime(res, m, target, *after.due, loc, after.tz == before.tz, after.dateOnly)
+			writeTime(res, m, target, *after.due, loc, after.tz == before.tz, after.dateOnly, zoned)
 			if target == "DUE" {
 				zones := &ical.Zones{}
 				for _, c := range res.Cal.Children {
@@ -835,6 +854,9 @@ func mergeTodo(res *calobj.Resource, before, after derived, now time.Time, advan
 				}
 				shiftTime(m, "DTSTART", delta, res.Cal, zones, before.loc)
 				sameType(res, m, "DTSTART", after.dateOnly, loc)
+				if zoned {
+					zoneUTC(res, m, "DTSTART", loc)
+				}
 			}
 		}
 		if advanced {
