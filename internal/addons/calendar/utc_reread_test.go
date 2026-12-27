@@ -420,3 +420,24 @@ func TestUTCSeriesRereadSkipsMoved(t *testing.T) {
 		"revision": "9", "ical": seed1131Series})
 	wantColumns(t, e.columns("plain.ics", "tz"), map[string]string{"tz": "UTC"})
 }
+
+// TestUTCSeriesRereadKeysOnly (#135): a series in UTC whose EXDATE (a
+// device's, in winter) is already on an occurrence keeps its text and
+// revision, and has its exception keyed again on UTC's clock.
+func TestUTCSeriesRereadKeysOnly(t *testing.T) {
+	e := newImportEnv(t)
+	seed1131(t, e)
+	if _, err := e.db.ExecContext(t.Context(), `UPDATE a_calendar_events SET ical = replace(ical, 'RRULE:FREQ=DAILY;COUNT=200',
+		'RRULE:FREQ=DAILY;COUNT=200'||char(13)||char(10)||'EXDATE:20270109T233000Z') WHERE href = 'plain.ics';
+		INSERT INTO a_calendar_exceptions (event_id, owner_id, calendar_id, occurrence, cancelled, colour, updated_at)
+		VALUES (5000000000000001, 1, 4254623886776420, '2027-01-10T00:30', 1, 'teal', 1794906000000)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.restart(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.keys("plain.ics"); !slices.Equal(got, []string{"2027-01-09T23:30 1"}) {
+		t.Errorf("exceptions %q", got)
+	}
+	wantColumns(t, e.columns("plain.ics", "tz", "revision"), map[string]string{"tz": "UTC", "revision": "6"})
+}
