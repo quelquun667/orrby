@@ -403,3 +403,20 @@ func TestUTCSeriesPutKeepsTheText(t *testing.T) {
 		t.Errorf("3 July (Paris) not shown: %q", got)
 	}
 }
+
+// TestUTCSeriesRereadSkipsMoved (#135): a row whose revision moved since
+// the pass listed it is left: its text and columns stay.
+func TestUTCSeriesRereadSkipsMoved(t *testing.T) {
+	e := newImportEnv(t)
+	seed1131(t, e)
+	defer func(n int, f func()) { rereadBatch, rereadBatchDone = n, f }(rereadBatch, rereadBatchDone)
+	rereadBatch, rereadBatchDone = 1, func() {
+		_, _ = e.db.ExecContext(context.Background(), `UPDATE a_calendar_events SET revision = 9 WHERE href = 'arrosage.ics'`)
+	}
+	if _, _, err := e.restart(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	wantColumns(t, e.columns("arrosage.ics", "tz", "revision", "ical"), map[string]string{"tz": "Europe/Paris",
+		"revision": "9", "ical": seed1131Series})
+	wantColumns(t, e.columns("plain.ics", "tz"), map[string]string{"tz": "UTC"})
+}
