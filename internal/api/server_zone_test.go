@@ -75,7 +75,7 @@ func envAt(t *testing.T, src serverzone.Sources) zoneEnv {
 func storedZone(t *testing.T, database *sql.DB) (string, bool) {
 	t.Helper()
 	var v string
-	err := database.QueryRow(`SELECT value FROM settings WHERE key = ?`, serverzone.SettingKey).Scan(&v)
+	err := database.QueryRowContext(t.Context(), `SELECT value FROM settings WHERE key = ?`, serverzone.SettingKey).Scan(&v)
 	if err == sql.ErrNoRows {
 		return "", false
 	}
@@ -131,7 +131,7 @@ func TestServerZoneNotedOnce(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			database := migratedDB(t)
 			if c.installed {
-				if _, err := database.Exec(`INSERT INTO settings (key, value) VALUES ('setup_done', 'true')`); err != nil {
+				if _, err := database.ExecContext(t.Context(), `INSERT INTO settings (key, value) VALUES ('setup_done', 'true')`); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -191,7 +191,7 @@ func TestServerZoneOfA1140Database(t *testing.T) {
 	resetZone(t)
 	e := newEnv(t)
 	e.setupAdmin()
-	if _, err := e.db.Exec(`DELETE FROM settings WHERE key = ?`, serverzone.SettingKey); err != nil {
+	if _, err := e.db.ExecContext(t.Context(), `DELETE FROM settings WHERE key = ?`, serverzone.SettingKey); err != nil {
 		t.Fatal(err)
 	}
 	line := startOnce(t, e.db, envAt(t, serverzone.Sources{TZSet: true, TZ: "America/New_York"}))
@@ -225,7 +225,7 @@ func TestApplyServerZoneAtStart(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			database := migratedDB(t)
 			if c.has {
-				if _, err := database.Exec(`INSERT INTO settings (key, value) VALUES (?, ?)`, serverzone.SettingKey, c.stored); err != nil {
+				if _, err := database.ExecContext(t.Context(), `INSERT INTO settings (key, value) VALUES (?, ?)`, serverzone.SettingKey, c.stored); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -247,7 +247,7 @@ func TestApplyServerZoneAtStart(t *testing.T) {
 			}
 			// Nothing is written: a refused name stays, for a later version.
 			var n int
-			if err := database.QueryRow(`SELECT count(*) FROM settings WHERE key = ? AND value = ?`, serverzone.SettingKey, c.stored).Scan(&n); err != nil {
+			if err := database.QueryRowContext(t.Context(), `SELECT count(*) FROM settings WHERE key = ? AND value = ?`, serverzone.SettingKey, c.stored).Scan(&n); err != nil {
 				t.Fatal(err)
 			}
 			if want := map[bool]int{true: 1, false: 0}[c.has]; n != want {

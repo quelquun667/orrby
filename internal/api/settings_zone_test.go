@@ -59,7 +59,7 @@ func (e *testEnv) zoneAudits() []map[string]any {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []map[string]any
 	for rows.Next() {
 		var raw string
@@ -105,7 +105,7 @@ func TestAdminSettingsServerZoneGet(t *testing.T) {
 		t.Errorf("timeZones: %d names, sorted %v", len(names), slices.IsSorted(names))
 	}
 	// A stored name this version does not accept reads as "machine".
-	if _, err := e.db.Exec(`UPDATE settings SET value = 'Mars/Olympus_Mons' WHERE key = ?`, serverzone.SettingKey); err != nil {
+	if _, err := e.db.ExecContext(t.Context(), `UPDATE settings SET value = 'Mars/Olympus_Mons' WHERE key = ?`, serverzone.SettingKey); err != nil {
 		t.Fatal(err)
 	}
 	if got := decodeAs[adminSettingsJSON](t, e.do(http.MethodGet, "/api/v1/admin/settings", nil, withCookie(admin))).TimeZone; got != "machine" {
