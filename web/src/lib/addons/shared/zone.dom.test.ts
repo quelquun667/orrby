@@ -1,20 +1,24 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { getLocale, setLocale } from '#lib/paraglide/runtime.js';
-import { otherZoneNote } from './zone';
+import { otherZoneNote, utcSeriesNote } from './zone';
 
 describe('otherZoneNote', () => {
 	const was = getLocale();
 	afterEach(() => setLocale(was, { reload: false }));
 
-	it('says the times of a series written in UTC are UTC times (#135)', () => {
+	it('says what changing a series written in UTC does, and where it comes from (#135)', () => {
 		setLocale('fr', { reload: false });
-		expect(otherZoneNote('UTC', 'Europe/Paris')).toBe(
-			'Heure UTC, comme sur l’appareil qui a créé cette série'
+		expect(utcSeriesNote(false)).toBe(
+			'Cette série suit l’heure UTC de l’appareil qui l’a créée. Si vous changez son heure ou sa répétition, elle passera à votre heure locale, sur l’appareil aussi.'
+		);
+		expect(utcSeriesNote(true)).toBe(
+			'Répétée sur l’heure UTC, comme sur l’appareil qui l’a créée.'
 		);
 		setLocale('en', { reload: false });
-		expect(otherZoneNote('UTC', 'Europe/Paris')).toBe(
-			'UTC time, as on the device that created this series'
+		expect(utcSeriesNote(false)).toBe(
+			'This series follows the UTC time of the device that created it. If you change its time or how it repeats, it moves to your local time, on the device too.'
 		);
+		expect(utcSeriesNote(true)).toBe('Repeats on UTC time, as on the device that created it.');
 	});
 
 	it('names another zone by its city, and says nothing of the same zone or none', () => {
