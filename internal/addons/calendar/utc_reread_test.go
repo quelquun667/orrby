@@ -345,3 +345,61 @@ func TestUTCSeriesRereadWarns(t *testing.T) {
 		t.Errorf("second Start: %d queries, %v\n%s", n, err, log)
 	}
 }
+
+// TestUTCSeriesImportOf113 (#135, T11): the export of a calendar of 1.13
+// imported, Replace or Merge, has the exceptions Orrby keyed on the old
+// reading moved, as the pass moves them; the same file imported again
+// changes nothing.
+func TestUTCSeriesImportOf113(t *testing.T) {
+	old := newImportEnv(t)
+	seed1131(t, old)
+	file := old.export(alex) // the export does not read the columns: 1.13's
+	if !strings.Contains(file, "EXDATE:20270702T223000Z") {
+		t.Fatalf("export of 1.13:\n%s", file)
+	}
+	for _, mode := range []string{"replace", "merge"} {
+		e := parisEnv(t)
+		if res := e.importFile(alex, mode, file, http.StatusOK); res.Added != 4 {
+			t.Fatalf("%s: %+v", mode, res)
+		}
+		rows := rowsOf(t, e.db, `SELECT href FROM a_calendar_events WHERE uid = 'utc-season@example.com'`)
+		if len(rows) != 1 {
+			t.Fatalf("%s: %v", mode, rows)
+		}
+		href := rows[0]["href"].(string)
+		text := e.textAt(href)
+		for _, w := range []string{"EXDATE:20270630T233000Z\r\n", "EXDATE:20270702T233000Z\r\n",
+			"RECURRENCE-ID:20270709T233000Z\r\nDTSTART:20270710T060000Z\r\n", "LAST-MODIFIED:20261117T090001Z\r\n"} {
+			if !strings.Contains(text, w) {
+				t.Errorf("%s: no %q in\n%s", mode, w, text)
+			}
+		}
+		if strings.Contains(text, "T223000Z") {
+			t.Errorf("%s: text\n%s", mode, text)
+		}
+		if got := e.keys(href); !slices.Equal(got, []string{"2027-06-30T23:30 1", "2027-07-02T23:30 1",
+			"2027-07-09T23:30 0"}) {
+			t.Errorf("%s: exceptions %q", mode, got)
+		}
+		if res := e.importFile(alex, "merge", file, http.StatusOK); res.Unchanged != 4 || res.Updated+res.Added != 0 {
+			t.Errorf("%s, then merge again: %+v", mode, res)
+		}
+	}
+}
+
+// TestUTCSeriesPutKeepsTheText (#135, T12): a device that sends again the
+// old EXDATE of 1.13 has its text kept byte for byte, without a move: the
+// occurrence it names no longer is one, and is shown, as on the device.
+func TestUTCSeriesPutKeepsTheText(t *testing.T) {
+	e := parisEnv(t)
+	if _, err := e.put("arrosage.ics", []byte(seed1131Series), addon.SyncPut{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.textAt("arrosage.ics"); got != seed1131Series {
+		t.Errorf("text changed:\n%s", got)
+	}
+	if got := e.startsAt("2027-07-02T12:00:00Z", "2027-07-03T12:00:00Z", "Arrosage"); !slices.Contains(got,
+		"2027-07-02T23:30:00.000Z UTC 23:30") {
+		t.Errorf("3 July (Paris) not shown: %q", got)
+	}
+}
