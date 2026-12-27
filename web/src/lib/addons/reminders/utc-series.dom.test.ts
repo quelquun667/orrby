@@ -163,13 +163,57 @@ describe('the detail of a reminder written in UTC', () => {
 		});
 	});
 
-	it('moves to the zone of the browser when only its last day changes', async () => {
+	it('stays on UTC when only its last day changes, the day back on UTC', async () => {
 		const update = await open(series);
 		await type('edit-until', '2027-04-06');
 		await save();
+		contract('reminders', 'last_day_changed', update.mock.calls[0][1]);
 		expect(update.mock.calls[0][1]).toMatchObject({
-			due: { date: '2027-01-05', time: '00:30', tz: 'Europe/Paris' },
+			due: { date: '2027-01-04', time: '23:30', tz: 'UTC' },
+			rule: { days: ['MO'], until: '2027-04-05', count: null }
+		});
+	});
+
+	it('stays on UTC when only its count changes', async () => {
+		const update = await open(series);
+		document.querySelectorAll<HTMLInputElement>('input[name="edit-end"]')[2].click();
+		await settle();
+		await type('edit-count', '9');
+		await save();
+		contract('reminders', 'count_changed', update.mock.calls[0][1]);
+		expect(update.mock.calls[0][1]).toMatchObject({
+			due: { date: '2027-01-04', time: '23:30', tz: 'UTC' },
+			rule: { days: ['MO'], until: null, count: 9 }
+		});
+	});
+
+	it('moves to the zone of the browser when its last day and its time change together', async () => {
+		const update = await open(series);
+		await type('edit-until', '2027-04-06');
+		await type('edit-time', '07:00');
+		await save();
+		expect(update.mock.calls[0][1]).toMatchObject({
+			due: { date: '2027-01-05', time: '07:00', tz: 'Europe/Paris' },
 			rule: { days: ['TU'], until: '2027-04-06' }
+		});
+	});
+
+	it('brings the last day of a summer series back on UTC with the summer offset', async () => {
+		const update = await open({
+			...series,
+			due: { date: '2027-07-05', time: '23:30', tz: 'UTC' },
+			rule: { ...series.rule!, until: '2027-12-27' }
+		});
+		expect([
+			input('edit-date').value,
+			input('edit-time').value,
+			input('edit-until').value
+		]).toEqual(['2027-07-06', '01:30', '2027-12-28']);
+		await type('edit-until', '2027-12-21');
+		await save();
+		expect(update.mock.calls[0][1]).toMatchObject({
+			due: { date: '2027-07-05', time: '23:30', tz: 'UTC' },
+			rule: { days: ['MO'], until: '2027-12-20' }
 		});
 	});
 
@@ -242,8 +286,8 @@ describe('a reminder written in UTC seen from a browser on UTC', () => {
 
 describe('a reminder written in UTC seen from a zone on UTC time in winter', () => {
 	// In London in January the fields read as the UTC values: only the zone
-	// sent tells that the last day changed, and the series moves to it.
-	it('moves to the zone of the browser when only its last day changes', async () => {
+	// sent tells that the repeat changed, and the series moves to it.
+	it('moves to the zone of the browser when only its repeat changes', async () => {
 		vi.restoreAllMocks();
 		const real = Intl.DateTimeFormat.prototype.resolvedOptions;
 		vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
@@ -256,11 +300,11 @@ describe('a reminder written in UTC seen from a zone on UTC time in winter', () 
 			'2027-01-04',
 			'23:30'
 		]);
-		await type('edit-until', '2027-04-05');
+		await type('edit-interval', '2');
 		await save();
 		expect(update.mock.calls[0][1]).toMatchObject({
 			due: { date: '2027-01-04', time: '23:30', tz: 'Europe/London' },
-			rule: { days: ['MO'], until: '2027-04-05' }
+			rule: { days: ['MO'], interval: 2 }
 		});
 	});
 });

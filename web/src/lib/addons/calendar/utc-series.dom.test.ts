@@ -244,16 +244,18 @@ describe('the box of a series written in UTC', () => {
 		});
 	});
 
-	it('moves to the zone of the browser when only its last day changes', async () => {
+	it('stays on UTC when only its last day changes, the day back on UTC', async () => {
 		const api = fakeApi(base);
 		const dialog = await open(api);
 		await type(dialog, 'event-until', '2027-04-06');
 		await save(dialog);
 		contract('calendar', 'last_day_changed', api.updateEvent.mock.calls[0][1]);
+		// Tuesday 6 April at 00:30 in Paris is Monday 5 April at 23:30Z.
 		expect(api.updateEvent.mock.calls[0][1]).toMatchObject({
-			tz: 'Europe/Paris',
-			start: { date: '2027-01-05', time: '00:30' },
-			rule: { days: ['TU'], until: '2027-04-06' }
+			tz: 'UTC',
+			start: { date: '2027-01-04', time: '23:30' },
+			end: { date: '2027-01-05', time: '00:30' },
+			rule: { days: ['MO'], until: '2027-04-05' }
 		});
 	});
 
@@ -319,6 +321,115 @@ describe('the exceptions of a series written in UTC', () => {
 		const dialog = await open(api);
 		await type(dialog, 'event-start-date', '2027-01-06');
 		expect(warning(dialog)).toBe(m.calendar_exceptions_warning({ count: 2 }));
+	});
+});
+
+describe('a series written in UTC whose end alone changes', () => {
+	// A year of Mondays at 23:30Z: 00:30 on Tuesdays in Paris in winter, 01:30
+	// in summer. Changing only its end moves no occurrence: it stays on UTC's
+	// clock, its exceptions with it; at 00:30 all year on the browser's clock,
+	// the summer ones would move an hour the form never showed (#135).
+	const year: CalendarEvent = {
+		...base,
+		until: '2027-12-27',
+		rule: { ...base.rule!, until: '2027-12-27' },
+		exceptions: 3
+	};
+	const summer: CalendarEvent = {
+		...year,
+		start: { date: '2027-07-05', time: '23:30' },
+		end: { date: '2027-07-06', time: '00:30' },
+		startAt: '2027-07-05T23:30:00.000Z',
+		endAt: '2027-07-06T00:30:00.000Z'
+	};
+	const warning = (dialog: HTMLElement) =>
+		dialog.querySelector('[data-slot="exceptions-warning"]')?.textContent?.trim() ?? null;
+	const note = (dialog: HTMLElement) =>
+		dialog.querySelector('[data-slot="event-zone"]')?.textContent ?? null;
+
+	it('shows the last day of the browser and keeps the series on UTC when only that day changes', async () => {
+		const api = fakeApi(year);
+		const dialog = await open(api);
+		expect(value(dialog, 'event-until')).toBe('2027-12-28');
+		expect(note(dialog)).toBe(m.device_series_utc_edit());
+		await type(dialog, 'event-until', '2028-01-11');
+		expect(warning(dialog)).toBeNull();
+		await save(dialog);
+		const sent = api.updateEvent.mock.calls[0][1];
+		contract('calendar', 'end_last_day', sent);
+		expect(sent).toMatchObject({
+			tz: 'UTC',
+			start: { date: '2027-01-04', time: '23:30' },
+			end: { date: '2027-01-05', time: '00:30' },
+			rule: { freq: 'weekly', days: ['MO'], until: '2028-01-10', count: null }
+		});
+	});
+
+	it('keeps the series on UTC when only the end time changes', async () => {
+		const api = fakeApi(year);
+		const dialog = await open(api);
+		await type(dialog, 'event-end-time', '02:00');
+		expect(warning(dialog)).toBeNull();
+		await save(dialog);
+		const sent = api.updateEvent.mock.calls[0][1];
+		contract('calendar', 'end_time', sent);
+		expect(sent).toMatchObject({
+			tz: 'UTC',
+			start: { date: '2027-01-04', time: '23:30' },
+			end: { date: '2027-01-05', time: '01:00' },
+			rule: { days: ['MO'], until: '2027-12-27' }
+		});
+	});
+
+	it('keeps the series on UTC when only its count changes', async () => {
+		const api = fakeApi(year);
+		const dialog = await open(api);
+		dialog.querySelectorAll<HTMLInputElement>('input[name="event-end"]')[2].click();
+		await settle();
+		await type(dialog, 'event-count', '52');
+		await save(dialog);
+		const sent = api.updateEvent.mock.calls[0][1];
+		contract('calendar', 'end_count', sent);
+		expect(sent).toMatchObject({
+			tz: 'UTC',
+			start: { date: '2027-01-04', time: '23:30' },
+			rule: { days: ['MO'], until: null, count: 52 }
+		});
+	});
+
+	it('moves to the browser clock when the last day and the start time change together', async () => {
+		const api = fakeApi(year);
+		const dialog = await open(api);
+		await type(dialog, 'event-until', '2028-01-11');
+		await type(dialog, 'event-start-time', '07:00');
+		await type(dialog, 'event-end-time', '08:00');
+		expect(warning(dialog)).toBe(m.calendar_exceptions_warning({ count: 3 }));
+		await save(dialog);
+		expect(api.updateEvent.mock.calls[0][1]).toMatchObject({
+			tz: 'Europe/Paris',
+			start: { date: '2027-01-05', time: '07:00' },
+			rule: { days: ['TU'], until: '2028-01-11' }
+		});
+	});
+
+	it('brings the last day of a summer series back on UTC with the summer offset', async () => {
+		const api = fakeApi(summer);
+		const dialog = await open(api);
+		expect([value(dialog, 'event-start-date'), value(dialog, 'event-start-time')]).toEqual([
+			'2027-07-06',
+			'01:30'
+		]);
+		expect(value(dialog, 'event-until')).toBe('2027-12-28');
+		await type(dialog, 'event-until', '2027-12-21');
+		await save(dialog);
+		const sent = api.updateEvent.mock.calls[0][1];
+		contract('calendar', 'end_summer_last_day', sent);
+		// Tuesday 21 December at 01:30 on the summer clock is Monday 20 December at 23:30Z.
+		expect(sent).toMatchObject({
+			tz: 'UTC',
+			start: { date: '2027-07-05', time: '23:30' },
+			rule: { days: ['MO'], until: '2027-12-20' }
+		});
 	});
 });
 

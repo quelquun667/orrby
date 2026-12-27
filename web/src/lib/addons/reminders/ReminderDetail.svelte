@@ -183,16 +183,35 @@
 		// A series whose days do not read on the browser's clock stays on UTC's when only
 		// its date, time or end changes; its repeat made again, or its time moved to the
 		// other side of midnight, it moves to the browser's clock (#135).
-		const staysUTC =
-			utcOff !== null &&
+		const shownDue =
+			utcOff !== null && current?.due?.time
+				? shiftWall({ date: current.due.date, time: current.due.time }, utcOff)
+				: null;
+		// Only the end of its repeat changed (its last day or its count): no
+		// occurrence moves, so any series stays on UTC's clock. On the browser's
+		// clock, a summer occurrence would move by an hour the form never showed (#135).
+		const endOnly =
+			shownDue !== null &&
 			!asRead &&
-			keepUTC &&
 			hasDate &&
-			time !== '' &&
 			!replaceRule &&
-			repeatShape(rule) === repeatShape(shownRule) &&
-			dayShift({ date, time }, utcOff) ===
-				dayShift(shiftWall(current?.due as { date: string; time: string }, utcOff), utcOff);
+			date === shownDue.date &&
+			time === shownDue.time &&
+			repeatShape(rule) === repeatShape(shownRule);
+		const staysUTC =
+			endOnly ||
+			(utcOff !== null &&
+				!asRead &&
+				keepUTC &&
+				hasDate &&
+				time !== '' &&
+				!replaceRule &&
+				repeatShape(rule) === repeatShape(shownRule) &&
+				dayShift({ date, time }, utcOff) ===
+					dayShift(
+						shiftWall(current?.due as { date: string; time: string }, utcOff),
+						utcOff
+					));
 		const back = staysUTC && utcOff !== null ? shiftWall({ date, time }, -utcOff) : null;
 		// An empty time is a date without a time (time null).
 		const due =

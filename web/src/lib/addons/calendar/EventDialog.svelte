@@ -385,19 +385,32 @@
 				? display.rule
 				: ruleFromRepeat(display.repeat, display.until, display.start.date)
 			: null;
+		// Only its end changed (the end time or date, the last day or the count of the
+		// repeat): no occurrence moves, so any series stays on UTC's clock, its
+		// exceptions with it. On the browser's clock, a summer occurrence would move
+		// by an hour the form never showed (#135).
+		const endOnly =
+			utcSeries &&
+			!asRead &&
+			!allDay &&
+			!replaceRule &&
+			start.date === display!.start.date &&
+			start.time === display!.start.time &&
+			repeatShape(rule) === repeatShape(shownRule);
 		// A series whose days do not read on the browser's clock stays on UTC's when
 		// only its time, date or end changes: the new values go back on UTC's clock,
 		// its rule as the device wrote it. Its repeat made again, or its start moved
 		// to the other side of midnight, it moves to the browser's clock (#135).
 		const staysUTC =
-			utcSeries &&
-			!asRead &&
-			keepUTC &&
-			utcOff !== null &&
-			!allDay &&
-			!replaceRule &&
-			repeatShape(rule) === repeatShape(shownRule) &&
-			dayShift(start, utcOff) === dayShift(display!.start, utcOff);
+			endOnly ||
+			(utcSeries &&
+				!asRead &&
+				keepUTC &&
+				utcOff !== null &&
+				!allDay &&
+				!replaceRule &&
+				repeatShape(rule) === repeatShape(shownRule) &&
+				dayShift(start, utcOff) === dayShift(display!.start, utcOff));
 		if (staysUTC && utcOff !== null) {
 			start = shiftWall(start, -utcOff);
 			end = shiftWall(end, -utcOff);

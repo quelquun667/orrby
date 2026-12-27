@@ -97,10 +97,9 @@ func TestWebPayloadsOfAUTCSeries(t *testing.T) {
 
 // TestWebPayloadsKeepTheExceptionsOfAUTCSeries (#135): the same series with
 // an EXDATE (11 January) and an occurrence moved on its own (18 January, at
-// 20:00Z), sent what the web sends. Its last day alone changed: the start is
-// the same moment, so both stay, written in the browser's zone at the same
-// occurrences, and the occurrences up to the old last day are the same
-// moments. Its time changed: both go (the web warned of 2 lost), as for a
+// 20:00Z), sent what the web sends. Its last day alone changed: the series
+// stays in UTC, both stay as written, and the occurrences up to the old last
+// day are the same moments. Its time changed: both go (the web warned of 2 lost), as for a
 // series written in a zone.
 func TestWebPayloadsKeepTheExceptionsOfAUTCSeries(t *testing.T) {
 	const when = "DTSTART:20270104T233000Z\r\nDTEND:20270105T003000Z\r\n" +
@@ -120,8 +119,8 @@ func TestWebPayloadsKeepTheExceptionsOfAUTCSeries(t *testing.T) {
 		exceptions int
 		lines      []string
 	}{
-		{"last_day_changed", true, 2, []string{"EXDATE;TZID=Europe/Paris:20270112T003000",
-			"RECURRENCE-ID;TZID=Europe/Paris:20270119T003000", "BYDAY=TU"}},
+		{"last_day_changed", true, 2, []string{"DTSTART:20270104T233000Z", "EXDATE:20270111T233000Z",
+			"RECURRENCE-ID:20270118T233000Z", "BYDAY=MO;UNTIL=20270405T"}},
 		{"time_changed", false, 0, []string{"DTSTART;TZID=Europe/Paris:20270105T070000"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
