@@ -239,3 +239,28 @@ describe('a reminder written in UTC seen from a browser on UTC', () => {
 		expect([m.device_series_utc(), m.device_series_utc_edit()]).not.toContain(note);
 	});
 });
+
+describe('a reminder written in UTC seen from a zone on UTC time in winter', () => {
+	// In London in January the fields read as the UTC values: only the zone
+	// sent tells that the last day changed, and the series moves to it.
+	it('moves to the zone of the browser when only its last day changes', async () => {
+		vi.restoreAllMocks();
+		const real = Intl.DateTimeFormat.prototype.resolvedOptions;
+		vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+			this: Intl.DateTimeFormat
+		) {
+			return { ...real.call(this), timeZone: 'Europe/London' };
+		});
+		const update = await open(series);
+		expect([input('edit-date').value, input('edit-time').value]).toEqual([
+			'2027-01-04',
+			'23:30'
+		]);
+		await type('edit-until', '2027-04-05');
+		await save();
+		expect(update.mock.calls[0][1]).toMatchObject({
+			due: { date: '2027-01-04', time: '23:30', tz: 'Europe/London' },
+			rule: { days: ['MO'], until: '2027-04-05' }
+		});
+	});
+});
