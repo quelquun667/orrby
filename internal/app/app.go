@@ -169,6 +169,13 @@ func Run(ctx context.Context, o Options) (err error) {
 		return err
 	}
 	logger.Info("database ready", "path", cfg.DBPath(), "schema_version", schemaVersion, "boot_count", boots)
+	// The server's time zone (#168), read at every start (a restore at
+	// setup restarts here), before the background tasks and the HTTP server:
+	// the lines above are in the machine's zone, the ones below in the
+	// server's.
+	if err := api.ApplyServerZone(ctx, database, logger); err != nil {
+		return err
+	}
 	if err := pauseRestoredOffsite(ctx, database, cfg.DataDir, restored, logger); err != nil {
 		return err
 	}
