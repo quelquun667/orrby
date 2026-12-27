@@ -434,7 +434,14 @@ export interface RestoreManifestResponse {
 }
 
 export interface ServerBackupApi {
-	state(): Promise<BackupState>;
+	/**
+	 * GET /admin/backup. With `zone` (1.15, #168: `machine` or a name of
+	 * `AdminSettings.timeZones`) the answer's `time_zone` and `next_at` are
+	 * those of that zone, with nothing changed: the confirmation window shows
+	 * the next backup in the zone about to be saved. A name the server does not
+	 * accept is 422 `validation` with `fields.zone`.
+	 */
+	state(options?: { zone?: string }): Promise<BackupState>;
 	saveSchedule(request: ScheduleRequest): Promise<BackupState>;
 	/** POST /admin/backup/run: starts a backup in the folder; 202 with the state. */
 	run(): Promise<BackupState>;
