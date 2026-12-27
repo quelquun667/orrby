@@ -20,7 +20,6 @@ import {
 	upload_folder_flat
 } from '#lib/paraglide/messages.js';
 import { ApiError } from '#lib/api/client.ts';
-import { viewer } from '#lib/preview/viewer.svelte.ts';
 import { shell } from '#lib/shell/shell.svelte.ts';
 import { uploadQueue, type UploadItem, type UploadTarget } from '#lib/upload/index.ts';
 import { conflictPrompt } from './conflict.svelte.ts';
@@ -35,57 +34,26 @@ import {
 } from './conflicts.ts';
 import { itemsFromFiles } from './drop.ts';
 import { fileErrorMessage, nameMessage } from './errors.ts';
-import { explorer, files, isProvisional } from './explorer.svelte.ts';
-import { openFileHref } from './nav.ts';
+import { explorer, files } from './explorer.svelte.ts';
 export { holdUploadWatch } from './upload-watch.ts';
 import { LEAVE_MS } from './files.svelte.ts';
 import { spaces } from './spaces.svelte.ts';
 import { isFolder, neighbourAfterRemoval, type FileEntry } from './model.ts';
 import { validateName } from './names.ts';
 import { moveEntries, type MoveOptions, type MovingEntry } from './move.ts';
-
-/** How long the "moved to trash" toast waits for an Undo. */
-export const UNDO_MS = 5000;
+import { UNDO_MS } from './quick-actions.ts';
+export {
+	UNDO_MS,
+	download,
+	openEntry,
+	pick,
+	showDetails,
+	showInFolder,
+	startMove
+} from './quick-actions.ts';
 
 /** How long the "replaced" toast waits for a click on "See the trash". */
 export const REPLACED_MS = 8000;
-
-/**
- * A click on a row: select it. Ctrl or Cmd adds it to the picked rows, Shift
- * picks a range. On a phone a folder is entered, and a file opens its bottom sheet.
- */
-export function pick(
-	id: string,
-	event?: Pick<MouseEvent, 'ctrlKey' | 'metaKey' | 'shiftKey'>
-): void {
-	if (event?.shiftKey) return files.checkRange(id);
-	if (event?.ctrlKey || event?.metaKey) return files.toggleChecked(id);
-	files.select(id);
-	if (!shell.isPhone) return;
-	const entry = files.entries.find((e) => e.id === id);
-	if (entry?.kind === 'folder') openEntry(entry);
-	else shell.sheetOpen = true;
-}
-
-/** Show the details of an entry, whichever form they take on this screen. */
-export function showDetails(id: string): void {
-	files.select(id);
-	if (shell.isPhone) shell.sheetOpen = true;
-	else shell.detailsOpen = true;
-}
-
-/** Open: a folder is entered (its address changes), a file opens in the viewer. */
-export function openEntry(entry: FileEntry): void {
-	// A new folder the server has not made yet has no page to open.
-	if (isProvisional(entry.id)) return;
-	if (entry.kind === 'folder') {
-		shell.sheetOpen = false;
-		void goto(resolve('/(app)/files/[id]', { id: entry.id }));
-	} else {
-		shell.sheetOpen = false;
-		viewer.open(entry.id);
-	}
-}
 
 /**
  * Stars the entries, or unstars them when all of them are starred already
@@ -104,16 +72,6 @@ export async function toggleFavorite(entries: readonly FileEntry[]): Promise<voi
 	} catch (error) {
 		toast.error(fileErrorMessage(error));
 	}
-}
-
-/** From a collection: the folder an entry is in, with the entry picked (or a file opened). */
-export function showInFolder(entry: FileEntry): void {
-	const place = explorer.places[entry.id];
-	if (!place) return;
-	shell.sheetOpen = false;
-	// openFileHref builds the address with resolve() (nav.ts), then adds ?open=.
-	// eslint-disable-next-line svelte/no-navigation-without-resolve
-	void goto(openFileHref({ id: entry.spaceId, kind: place.spaceKind }, entry));
 }
 
 /**
@@ -179,17 +137,6 @@ export async function trashMany(ids: readonly string[]): Promise<void> {
 				)
 		}
 	});
-}
-
-export function startMove(id: string, ids: readonly string[] = [id]): void {
-	if (isProvisional(id)) return;
-	shell.sheetOpen = false;
-	const active = typeof document === 'undefined' ? null : document.activeElement;
-	shell.moving = {
-		id,
-		ids: ids.filter((other) => !isProvisional(other)),
-		opener: active instanceof HTMLElement && active !== document.body ? active : null
-	};
 }
 
 /**
@@ -306,14 +253,6 @@ export async function moveTo(
 		target,
 		options
 	);
-}
-
-/** Starts the download of a file: the browser follows the link, nothing is read into memory. */
-export function download(id: string): void {
-	const link = document.createElement('a');
-	link.href = explorer.api.downloadUrl(id);
-	link.download = '';
-	link.click();
 }
 
 /** The most items one zip may be asked for, as the server allows. */
