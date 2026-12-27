@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/quelquun667/orrby/internal/api"
+	"github.com/quelquun667/orrby/internal/serverzone"
 )
 
 // storageFake is the registry with the API server's StorageStatus and
@@ -135,5 +136,46 @@ func TestStorageStateTexts(t *testing.T) {
 	}
 	if got := duration("fr", 2*3600+30*60); got != "2 h 30" {
 		t.Errorf("2 h 30 = %q", got)
+	}
+}
+
+// TestStorageStatusServerZone: the command writes the day of the switch in
+// the server's time zone, which the answer sends, not in the zone of its
+// own process (`docker exec`); without it (an older server, or a zone the
+// server does not know), in its own zone, as before. Not parallel:
+// serverzone.Set is global.
+func TestStorageStatusServerZone(t *testing.T) {
+	at := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	// A zone whose day is not the process's: 02:00 on the 14th, else
+	// 01:00 on the 13th.
+	name := "Pacific/Kiritimati"
+	if at.In(time.Local).Day() == 14 {
+		name = "Pacific/Pago_Pago"
+	}
+	loc, err := serverzone.Resolve(name, serverzone.Machine{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverzone.Set(loc)
+	t.Cleanup(func() { serverzone.Set(nil) })
+	day, own := at.In(loc).Format("2006-01-02"), at.In(time.Local).Format("2006-01-02")
+	if day == own {
+		t.Fatalf("%s and the process give the same day", name)
+	}
+	dir, fake := startStorage(t, "en")
+	fake.st = api.StorageMoveStatus{State: "switched", SwitchedAt: at, OldBytes: 112e9}
+	if code, out, errOut := run(dir, "", false, "storage", "status"); code != ExitOK || !strings.Contains(out, "done on "+day+";") {
+		t.Errorf("status = %d %q %q, want the day %s (the process's: %s)", code, out, errOut, day, own)
+	}
+	if got := serverZoneName(at); got != name {
+		t.Errorf("zone sent = %q, want %q", got, name)
+	}
+	if got := answerZone(name); got.String() != name {
+		t.Errorf("answerZone(%q) = %s", name, got)
+	}
+	for _, sent := range []string{"", "Local", "Mars/Olympus", "../etc/localtime", "europe/paris"} {
+		if got := answerZone(sent); got != time.Local {
+			t.Errorf("answerZone(%q) = %s, want the process's zone", sent, got)
+		}
 	}
 }
