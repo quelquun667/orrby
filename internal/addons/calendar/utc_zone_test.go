@@ -71,3 +71,47 @@ func TestWhenOfAnEventAloneInUTC(t *testing.T) {
 		t.Errorf("search: %+v, want 2027-07-04 23:30", hits)
 	}
 }
+
+// TestUTCSeriesOfRDATEOnly (#135): a series written in UTC made of RDATE
+// alone is a series too (RFC 5545, 3.8.5.2): it reads on UTC's clock, its
+// columns in UTC, and the grid shows its start on UTC's clock (Orrby shows
+// an RDATE outside its subset of rules at its start alone).
+func TestUTCSeriesOfRDATEOnly(t *testing.T) {
+	e := parisEnv(t)
+	if _, err := e.put("rdate.ics", eventText("rdate@example.com",
+		"DTSTART:20270104T233000Z\r\nDTEND:20270105T003000Z\r\nRDATE:20270705T233000Z\r\n", "", ""), addon.SyncPut{}); err != nil {
+		t.Fatal(err)
+	}
+	wantColumns(t, e.columns("rdate.ics", "tz", "start_local", "end_local", "start_at"), map[string]string{
+		"tz": "UTC", "start_local": "2027-01-04T23:30", "end_local": "2027-01-05T00:30", "start_at": "1799105400000"})
+	got := e.startsAt("2027-01-04T00:00:00Z", "2027-01-06T00:00:00Z", "Arrosage")
+	if len(got) != 1 || got[0] != "2027-01-04T23:30:00.000Z UTC 23:30" {
+		t.Errorf("grid: %q, want 2027-01-04T23:30:00.000Z UTC 23:30", got)
+	}
+}
+
+// TestUTCSeriesMadeWholeDays (#135): a series written in UTC, with an
+// occurrence moved, made a series of whole days in the form: its days are
+// written as dates, the moved occurrence goes with its old start, and the
+// change reads back.
+func TestUTCSeriesMadeWholeDays(t *testing.T) {
+	e := parisEnv(t)
+	moved := "BEGIN:VEVENT\r\nUID:%s\r\nDTSTAMP:20261101T080000Z\r\nRECURRENCE-ID:20270106T233000Z\r\n" +
+		"DTSTART:20270107T080000Z\r\nDTEND:20270107T090000Z\r\nSUMMARY:Arrosage tardif\r\nEND:VEVENT\r\n"
+	if _, err := e.put("arrosage.ics", eventText("utc-days@example.com", utcDaily, "", moved), addon.SyncPut{}); err != nil {
+		t.Fatal(err)
+	}
+	var got eventJSON
+	e.must(alex, http.MethodPatch, "/events/"+e.idOf("arrosage.ics"),
+		`{"allDay":true,"start":{"date":"2027-01-04"},"end":{"date":"2027-01-04"},"tz":"UTC"}`, http.StatusOK, &got)
+	text := e.textAt("arrosage.ics")
+	if !strings.Contains(text, "\r\nDTSTART;VALUE=DATE:20270104\r\n") || !strings.Contains(text, "RRULE:FREQ=DAILY;COUNT=200") ||
+		strings.Contains(text, "RECURRENCE-ID") || strings.Contains(text, "tardif") {
+		t.Errorf("text:\n%s", text)
+	}
+	wantColumns(t, e.columns("arrosage.ics", "all_day", "start_local", "repeat"), map[string]string{
+		"all_day": "1", "start_local": "2027-01-04T00:00", "repeat": "daily"})
+	if keys := e.keys("arrosage.ics"); len(keys) != 0 {
+		t.Errorf("exceptions left: %q", keys)
+	}
+}

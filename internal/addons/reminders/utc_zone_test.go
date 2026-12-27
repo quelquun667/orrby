@@ -90,3 +90,63 @@ func TestLinkedDetailOfAReminderAloneInUTC(t *testing.T) {
 		t.Errorf("reminder alone in UTC: detail %q, want 2027-07-04 23:30", got)
 	}
 }
+
+// TestUTCSeriesOfRDATEOnly (#135): a series written in UTC made of RDATE
+// alone is a series too (RFC 5545, 3.8.5.2): its columns are on UTC's clock.
+func TestUTCSeriesOfRDATEOnly(t *testing.T) {
+	e := parisEnv(t)
+	e.mustPut(alex, "rdate.ics", seriesText("rdate@example.com", utcDue, "RDATE:20270705T233000Z\r\n", ""))
+	if r := e.rowOf("rdate.ics"); r.tz != "UTC" || r.due != "2027-01-04T23:30" || r.dueAt != 1799105400000 {
+		t.Errorf("columns %+v, want 2027-01-04T23:30 UTC", r)
+	}
+}
+
+// TestUTCListRepeatAdded (#135): in a list whose zone is UTC, a rule added
+// to a reminder due at a UTC time keeps its Z: the series reads on UTC's
+// clock, the list's, and no TZID=UTC is written.
+func TestUTCListRepeatAdded(t *testing.T) {
+	e := parisEnv(t)
+	if _, err := e.db.ExecContext(t.Context(), `UPDATE a_reminders_lists SET home_tz = 'UTC' WHERE owner_id = ?`, int64(alex)); err != nil {
+		t.Fatal(err)
+	}
+	e.mustPut(alex, "unique.ics", seriesText("utc-once@example.com", "DTSTART:20270705T233000Z\r\nDUE:20270705T233000Z\r\n", "", ""))
+	var out reminderJSON
+	e.must(alex, http.MethodPatch, "/reminders/"+e.jsonOf(alex, "unique.ics").ID, `{"repeat":"daily"}`, http.StatusOK, &out)
+	it, _ := e.get(alex, "unique.ics")
+	for _, line := range []string{"DUE:20270705T233000Z", "DTSTART:20270705T233000Z", "RRULE:FREQ=DAILY"} {
+		if !containsLine(it.Data, line) {
+			t.Errorf("no %s in\n%s", line, it.Data)
+		}
+	}
+	if bytes.Contains(it.Data, []byte("TZID")) {
+		t.Errorf("a TZID is written:\n%s", it.Data)
+	}
+	if r := e.rowOf("unique.ics"); r.tz != "UTC" || r.due != "2027-07-05T23:30" || r.repeat != "daily" {
+		t.Errorf("columns %+v", r)
+	}
+}
+
+// TestUTCSeriesMadeDateOnlyAndUnrepeated (#135): a series written in UTC
+// whose rule is taken away and whose time is taken away keeps the date the
+// form asks; it is not moved to the clock of its list (New York: the 4th).
+func TestUTCSeriesMadeDateOnlyAndUnrepeated(t *testing.T) {
+	e := parisEnv(t)
+	if _, err := e.db.ExecContext(t.Context(), `UPDATE a_reminders_lists SET home_tz = 'America/New_York' WHERE owner_id = ?`,
+		int64(alex)); err != nil {
+		t.Fatal(err)
+	}
+	e.mustPut(alex, "p.ics", seriesText("u@example.com", utcDue, "RRULE:FREQ=DAILY\r\n", ""))
+	var out reminderJSON
+	e.must(alex, http.MethodPatch, "/reminders/"+e.jsonOf(alex, "p.ics").ID,
+		`{"due":{"date":"2027-01-05","time":null,"tz":"UTC"},"repeat":"none"}`, http.StatusOK, &out)
+	if out.Due == nil || out.Due.Date != "2027-01-05" || out.Due.Time != nil {
+		t.Errorf("answered due %+v, want 2027-01-05 without a time", out.Due)
+	}
+	if r := e.rowOf("p.ics"); r.due != "2027-01-05" || r.repeat != "none" {
+		t.Errorf("columns %+v", r)
+	}
+	it, _ := e.get(alex, "p.ics")
+	if !containsLine(it.Data, "DUE;VALUE=DATE:20270105") || bytes.Contains(it.Data, []byte("RRULE")) {
+		t.Errorf("text:\n%s", it.Data)
+	}
+}
