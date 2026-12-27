@@ -47,7 +47,7 @@ func TestAPIMovesAUTCSeriesToAZoneKeepingItsExceptions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer r.Close()
+		defer func() { _ = r.Close() }()
 		var out []row
 		for r.Next() {
 			var x row
