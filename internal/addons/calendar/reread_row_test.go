@@ -13,17 +13,16 @@ import (
 // writes no row done.
 func TestUTCSeriesRereadRowError(t *testing.T) {
 	for _, c := range []struct {
-		name, body string
-		fails      bool
+		name, trigger string
+		fails         bool
 	}{
-		{"a row refused is left", `SELECT RAISE(ABORT, 'refused')`, false},
-		{"an error of the base fails Start", `INSERT INTO a_calendar_missing (x) VALUES (1)`, true},
+		{"a row refused is left", `CREATE TRIGGER reread_refused BEFORE UPDATE ON a_calendar_events WHEN OLD.id = 5000000000000001 BEGIN SELECT RAISE(ABORT, 'refused'); END`, false},
+		{"an error of the base fails Start", `CREATE TRIGGER reread_refused BEFORE UPDATE ON a_calendar_events WHEN OLD.id = 5000000000000001 BEGIN INSERT INTO a_calendar_missing (x) VALUES (1); END`, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := newImportEnv(t)
 			seed1131(t, e)
-			if _, err := e.db.ExecContext(t.Context(), `CREATE TRIGGER reread_refused BEFORE UPDATE ON a_calendar_events
-				WHEN OLD.id = 5000000000000001 BEGIN `+c.body+`; END`); err != nil {
+			if _, err := e.db.ExecContext(t.Context(), c.trigger); err != nil {
 				t.Fatal(err)
 			}
 			_, log, err := e.restart(t.Context())

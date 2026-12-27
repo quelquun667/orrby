@@ -13,17 +13,16 @@ import (
 // a constraint) fails Start, undoes the batch and writes no row done.
 func TestUTCSeriesRereadRowError(t *testing.T) {
 	for _, c := range []struct {
-		name, body string
-		fails      bool
+		name, trigger string
+		fails         bool
 	}{
-		{"a row refused is left", `SELECT RAISE(ABORT, 'refused')`, false},
-		{"an error of the base fails Start", `INSERT INTO a_reminders_missing (x) VALUES (1)`, true},
+		{"a row refused is left", `CREATE TRIGGER reread_refused BEFORE UPDATE ON a_reminders_reminders WHEN OLD.id = 11 BEGIN SELECT RAISE(ABORT, 'refused'); END`, false},
+		{"an error of the base fails Start", `CREATE TRIGGER reread_refused BEFORE UPDATE ON a_reminders_reminders WHEN OLD.id = 11 BEGIN INSERT INTO a_reminders_missing (x) VALUES (1); END`, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var log bytes.Buffer
 			db, h := seededAt5(t, &log)
-			if _, err := db.ExecContext(t.Context(), `CREATE TRIGGER reread_refused BEFORE UPDATE ON a_reminders_reminders
-				WHEN OLD.id = 11 BEGIN `+c.body+`; END`); err != nil {
+			if _, err := db.ExecContext(t.Context(), c.trigger); err != nil {
 				t.Fatal(err)
 			}
 			err := New().Start(t.Context(), h)
