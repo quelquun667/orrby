@@ -1,6 +1,14 @@
 package serverzone
 
-import "time"
+import (
+	"strings"
+	"time"
+)
+
+// MachineKey is the key of the settings table that keeps the machine's zone
+// as the last start saw it (Machine.Signature), to tell a start that finds
+// another one. No admin writes it.
+const MachineKey = "server_time_zone_machine"
 
 // SourceSetting is Boot.Source when the setting names the zone.
 const SourceSetting = "setting"
@@ -66,4 +74,21 @@ func AtStart(s Stored, m Machine) Boot {
 		b.Label, b.Source = b.Value, SourceSetting
 	}
 	return b
+}
+
+// Signature is a text that is the same for the same zone of the machine and
+// does not change at a change of time: its name, else its candidates, else
+// its offsets in January and in July 2026.
+func (m Machine) Signature() string {
+	switch {
+	case m.Name != "":
+		return m.Name
+	case len(m.Candidates) > 0:
+		return strings.Join(m.Candidates, ", ")
+	}
+	loc := m.location()
+	off := func(month time.Month) string {
+		return time.Date(2026, month, 15, 12, 0, 0, 0, time.UTC).In(loc).Format("-07:00")
+	}
+	return "UTC" + off(time.January) + "/UTC" + off(time.July)
 }

@@ -176,3 +176,26 @@ func BenchmarkCompare(b *testing.B) {
 		_ = detect(Sources{File: parisFile})
 	}
 }
+
+// Signature is the same for the same zone, whatever the date, and tells zones
+// apart: a name, else the candidates, else the January and July offsets.
+func TestMachineSignature(t *testing.T) {
+	paris, err := time.LoadLocation("Europe/Paris")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		m    Machine
+		want string
+	}{
+		{"a name", Machine{Name: "Europe/Paris", Label: "CET (UTC+01:00)", Loc: paris}, "Europe/Paris"},
+		{"candidates", Machine{Candidates: []string{"Europe/Berlin", "Europe/Paris"}, Loc: paris}, "Europe/Berlin, Europe/Paris"},
+		{"offsets", Machine{Label: "CET (UTC+01:00)", Loc: paris}, "UTC+01:00/UTC+02:00"},
+		{"no zone at all", Machine{}, "UTC+00:00/UTC+00:00"},
+	} {
+		if got := c.m.Signature(); got != c.want {
+			t.Errorf("%s: Signature() = %q, want %q", c.name, got, c.want)
+		}
+	}
+}

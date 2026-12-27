@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/quelquun667/orrby/internal/audit"
 	"github.com/quelquun667/orrby/internal/db/store"
 	"github.com/quelquun667/orrby/internal/serverzone"
 )
@@ -60,6 +61,42 @@ func applyServerZone(ctx context.Context, database *sql.DB, logger *slog.Logger,
 			"stored", b.Refused, "machine", env.machine.Label)
 	}
 	logger.Info("server time zone", "value", b.Value, "label", b.Label, "source", b.Source, "noted", b.Noted)
+	return noteMachineZone(ctx, database, logger, env.machine, b.Value == serverzone.FollowMachine)
+}
+
+// noteMachineZone keeps the machine's zone of this start (serverzone.MachineKey).
+// When it is not the one of the last start and the server follows the machine,
+// its times moved without anyone asking: that goes to the logs (Warn) and to the
+// audit log (setting.update, no actor). The first start writes the key and
+// nothing else.
+func noteMachineZone(ctx context.Context, database *sql.DB, logger *slog.Logger, m serverzone.Machine, follows bool) error {
+	now := m.Signature()
+	tx, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("note the machine's time zone: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := store.New(database).WithTx(tx)
+	old, had, err := storedSetting(ctx, q, serverzone.MachineKey)
+	if err != nil || (had && old == now) {
+		return err
+	}
+	if had && follows {
+		ev := settingEvent(serverzone.MachineKey, old, true, now, true)
+		ev.At = time.Now()
+		if err := audit.Record(ctx, q, ev); err != nil {
+			return fmt.Errorf("note the machine's time zone: %w", err)
+		}
+	}
+	if err := q.SetSetting(ctx, store.SetSettingParams{Key: serverzone.MachineKey, Value: now}); err != nil {
+		return fmt.Errorf("note the machine's time zone: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("note the machine's time zone: %w", err)
+	}
+	if had && follows {
+		logger.Warn("server time zone: the machine's zone changed since the last start, so the server's times moved with it", "from", old, "to", now)
+	}
 	return nil
 }
 
