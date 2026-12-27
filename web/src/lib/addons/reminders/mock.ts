@@ -205,6 +205,32 @@ export function createMockRemindersApi(options: MockOptions = {}): RemindersApi 
 				})
 			);
 		}
+		// One more of those, whose next date is in summer: two hours after UTC in Paris.
+		if (
+			typeof location !== 'undefined' &&
+			new URLSearchParams(location.search).has('mockUtcSeries')
+		) {
+			let n = 0;
+			while (
+				!/-06-(2[2-8])$/.test(day(n)) ||
+				new Date(`${day(n)}T00:00:00Z`).getUTCDay() !== 1
+			)
+				n++;
+			rows.push(
+				make({
+					title: 'Arroser les tomates',
+					due: { date: day(n), time: '23:30', tz: 'UTC' },
+					rule: {
+						freq: 'weekly',
+						interval: 1,
+						days: ['MO'],
+						monthly: null,
+						until: null,
+						count: null
+					}
+				})
+			);
+		}
 		const nameless = make({ due: { date: day(1), time: '08:30', tz: 'UTC' } });
 		nameless.untitled = true;
 		rows.push(nameless);
