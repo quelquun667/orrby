@@ -84,7 +84,8 @@ func rereadUTC(ctx context.Context, h addon.Host) error {
 					if errors.Is(err, errUnreadable) {
 						log.Warn("calendar: a UTC series could not be read again", "event", c.id)
 					} else {
-						log.Warn("calendar: a UTC series could not be written again", "event", c.id, "error", err.Error())
+						log.Warn("calendar: a UTC series could not be written again, left as stored; it will not be read again", "event", c.id, "error", err.Error())
+						left++ // the row itself, counted as the reminders count it
 					}
 					r = reread{}
 				}

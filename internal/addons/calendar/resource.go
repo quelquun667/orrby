@@ -861,8 +861,9 @@ func untilValue(t times, day recur.Civil, floating bool) string {
 }
 
 // setRule writes the repeat of a on the main component m: one RRULE from
-// the rule (RDATE and EXRULE of a device's rule replaced go), or none.
-func setRule(m *ical.Component, a derived, floating bool) {
+// the rule (RDATE and EXRULE of a device's rule replaced go), or none. keep,
+// when set, is the UNTIL to write as it is (keptUntil).
+func setRule(m *ical.Component, a derived, floating bool, keep string) {
 	removeProps(m, "RDATE", "EXRULE")
 	if !a.hasRule {
 		removeProps(m, "RRULE")
@@ -872,6 +873,9 @@ func setRule(m *ical.Component, a derived, floating bool) {
 	u := ""
 	if r.Until != (recur.Civil{}) {
 		u = untilValue(a.f.times, r.Until, floating)
+		if keep != "" {
+			u = keep
+		}
 	}
 	first := true
 	m.Props = slices.DeleteFunc(m.Props, func(p ical.Prop) bool {
@@ -917,6 +921,11 @@ func mergeEvent(res *calobj.Resource, before, after derived, home *time.Location
 	// The form of the DTSTART the keys of the exceptions were read with:
 	// mergeFields may write it again (a new zone is no longer UTC).
 	wasUTC := startsUTC(m)
+	// What it keeps of its UNTIL: the same instant (keptUntil).
+	keepRaw := ""
+	if day, raw, ok := keptUntil(res, before, after, home); ok && after.rule.Until == day {
+		keepRaw = raw
+	}
 	// Orrby never writes a series in UTC on another zone's clock (#135): a
 	// repeat added to an event alone written in UTC writes its times in the
 	// zone of the form, with its VTIMEZONE, even when they do not change; so
@@ -941,7 +950,7 @@ func mergeEvent(res *calobj.Resource, before, after derived, home *time.Location
 	// as moments: they are written again in the new form.
 	moved := before.f.tz != after.f.tz || before.f.allDay != after.f.allDay
 	if !sameRepeat(before, after) || moved && after.hasRule && after.rule.Until != (recur.Civil{}) {
-		setRule(m, after, floating && after.f.tz == z.home.String())
+		setRule(m, after, floating && after.f.tz == z.home.String(), keepRaw)
 		changed, timing = true, true
 	}
 	if !keepsExceptions(before.series(), after.series()) {

@@ -778,6 +778,14 @@ func change(ctx context.Context, tx *sql.Tx, h addon.Host, l list, rem reminder,
 		after.due, after.start, after.loc, after.tz = &c, c, l.home(), l.home().String()
 		after.aDay, after.aMonth = c.Day, int(c.Month)
 	}
+	// A series written in UTC that leaves UTC's clock keeps the moment of
+	// its UNTIL: the last day is the one that moment falls on in the new
+	// zone, as the text will be read back.
+	if day, _, ok := keptUntil(res.Master, before, after); ok {
+		r := *after.rule
+		r.Until = day
+		after.rule = &r
+	}
 	merged := mergeTodo(res, before, after, now, advanced).Encode()
 	if p.loc != nil {
 		home = p.loc

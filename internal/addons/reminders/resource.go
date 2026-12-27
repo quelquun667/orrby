@@ -783,6 +783,65 @@ func dropBefore(res *calobj.Resource, next Civil, loc, home *time.Location) {
 	}
 }
 
+// leavesUTC reports a series written in UTC (a due date in UTC that
+// repeats, or is given a rule) that the change moves to another zone: the
+// web sends the browser's, which is not "UTC".
+func leavesUTC(m *ical.Component, before, after derived) bool {
+	added := after.rule != nil && !repeatsText(m)
+	kept := repeatsText(m) && (after.rule != nil || after.ruleForeign != "" || before.rule == nil && before.ruleForeign == "")
+	return before.due != nil && after.due != nil && (added || kept) && dueUTC(m) && after.tz != "UTC"
+}
+
+// keptUntil is, for a series written in UTC that leaves UTC's clock, the
+// last day its UNTIL names read in its new zone (day) and the UNTIL as
+// written (raw), when the change keeps that UNTIL: the day sent is the one
+// the series had on UTC's clock, or the one its UNTIL falls on in the new
+// zone (what the web shows). The UNTIL then stays the same moment, in UTC
+// with its Z (RFC 5545, 3.3.10), so that the occurrences are the same: its
+// day on UTC's clock would be the end of another day in the new zone. Any
+// other day is the end of that day in the new zone. When the moment of the
+// start changes, the moment is not kept (raw is empty): the last day is the
+// one the form showed (the UNTIL read with the old start time, in the new
+// zone) and the UNTIL is the end of that day in the new zone.
+func keptUntil(m *ical.Component, before, after derived) (day Civil, raw string, ok bool) {
+	if !leavesUTC(m, before, after) || after.dateOnly || before.rule == nil || after.rule == nil ||
+		after.rule.Until == (Civil{}) || before.rule.Until == (Civil{}) {
+		return Civil{}, "", false
+	}
+	p, found := m.Get("RRULE")
+	if !found {
+		return Civil{}, "", false
+	}
+	for _, part := range strings.Split(p.Value, ";") {
+		if k, v, cut := strings.Cut(part, "="); cut && strings.EqualFold(strings.TrimSpace(k), "UNTIL") {
+			raw = strings.TrimSpace(v)
+		}
+	}
+	if d, err := ical.ParseDateTime(ical.Prop{Name: "UNTIL", Value: raw}); err != nil || !d.UTC {
+		return Civil{}, "", false
+	}
+	loc := after.loc
+	if l, found := loadZone(after.tz); found {
+		loc = l
+	}
+	// The form showed the day of the old start's clock in the new zone: when
+	// the moment of the start changes, the day is read with that clock.
+	start := after.start
+	oldStart := Instant(before.start, before.loc)
+	moved := oldStart != Instant(after.start, loc)
+	if moved {
+		start = civilOf(oldStart.In(loc))
+	}
+	day, err := untilReader(start, loc)(raw)
+	if err != nil || after.rule.Until != before.rule.Until && after.rule.Until != day {
+		return Civil{}, "", false
+	}
+	if moved {
+		raw = ""
+	}
+	return day, raw, true
+}
+
 // untilValueFor is the UNTIL of rule in the form of the due property: a
 // date for a date, the end of the day in UTC otherwise.
 func untilValueFor(m *ical.Component, dueProp string, rule recur.Rule, loc *time.Location) string {
@@ -831,9 +890,12 @@ func mergeTodo(res *calobj.Resource, before, after derived, now time.Time, advan
 	// So does a series written in UTC that keeps repeating but is given
 	// another zone (the web sends the browser's): it leaves UTC's clock, as
 	// the calendar's does (toZone); with "UTC" it stays as written.
-	added := after.rule != nil && !repeatsText(m)
-	kept := repeatsText(m) && (after.rule != nil || after.ruleForeign != "" || before.rule == nil && before.ruleForeign == "")
-	zoned := before.due != nil && after.due != nil && (added || kept) && dueUTC(m) && after.tz != "UTC"
+	zoned := leavesUTC(m, before, after)
+	// What it keeps of its UNTIL: the same instant (keptUntil).
+	var keptRaw string
+	if day, raw, ok := keptUntil(m, before, after); ok && after.rule.Until == day {
+		keptRaw = raw
+	}
 	switch {
 	case after.due == nil && before.due != nil:
 		removeProps(m, "DUE", "DTSTART", "RRULE", "RDATE", "EXRULE", "EXDATE")
@@ -890,7 +952,11 @@ func mergeTodo(res *calobj.Resource, before, after derived, now time.Time, advan
 			removeProps(m, "RRULE", "RDATE", "EXRULE", "EXDATE")
 		} else {
 			rule := recur.Series{Start: after.start, Rule: *after.rule}.Canon()
-			setValue(m, "RRULE", rule.RRULE(untilValueFor(m, dueProp, rule, loc)))
+			until := untilValueFor(m, dueProp, rule, loc)
+			if zoned && keptRaw != "" {
+				until = keptRaw
+			}
+			setValue(m, "RRULE", rule.RRULE(until))
 			removeProps(m, "RDATE", "EXRULE")
 		}
 		if !advanced {

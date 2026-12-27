@@ -14,7 +14,7 @@ var utcTime = regexp.MustCompile(`\r\n(DUE|DTSTART):\d{8}T\d{6}Z\r\n`)
 // browser when the date or the time of a reminder changes. A series
 // written in UTC given another zone leaves UTC's clock: its DUE and its
 // DTSTART are written in the TZID of that zone, with its VTIMEZONE, and its
-// UNTIL names a day of that zone; the change reads back (it answered 500).
+// UNTIL keeps its moment (TestUTCUntilOfASeriesLeavingUTC); the change reads back (it answered 500).
 // Given "UTC", the series stays as written, on UTC's clock.
 func TestUTCSeriesGivenAnotherZone(t *testing.T) {
 	for _, c := range []struct {
@@ -33,10 +33,10 @@ func TestUTCSeriesGivenAnotherZone(t *testing.T) {
 			date: "2027-01-06", clock: "23:30", tz: "Europe/Paris", dueAt: "2027-01-06T22:30:00.000Z",
 			lines: []string{"DUE;TZID=Europe/Paris:20270106T233000", "DTSTART;TZID=Europe/Paris:20270106T233000",
 				"BEGIN:VTIMEZONE", "TZID:Europe/Paris"}},
-		{name: "an UNTIL names the last day in the new zone", rule: "RRULE:FREQ=DAILY;UNTIL=20270110T235959Z\r\n",
+		{name: "an UNTIL ends the last day of the new zone when the time changes", rule: "RRULE:FREQ=DAILY;UNTIL=20270110T235959Z\r\n",
 			body: `{"due":{"date":"2027-01-05","time":"02:00","tz":"Europe/Paris"}}`,
 			date: "2027-01-05", clock: "02:00", tz: "Europe/Paris", dueAt: "2027-01-05T01:00:00.000Z",
-			lines: []string{"DUE;TZID=Europe/Paris:20270105T020000", "RRULE:FREQ=DAILY;UNTIL=20270110T225959Z"}},
+			lines: []string{"DUE;TZID=Europe/Paris:20270105T020000", "RRULE:FREQ=DAILY;UNTIL=20270111T225959Z"}},
 		{name: "UTC keeps the series on UTC's clock", rule: "RRULE:FREQ=DAILY;COUNT=200\r\n",
 			body: `{"due":{"date":"2027-01-05","time":"02:00","tz":"UTC"}}`,
 			date: "2027-01-05", clock: "02:00", tz: "UTC", dueAt: "2027-01-05T02:00:00.000Z",
