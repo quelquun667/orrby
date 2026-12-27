@@ -735,8 +735,11 @@ func offUTC(m *ical.Component, after derived, home *time.Location) derived {
 // its UNTIL falls on in the new zone (what the web shows). The UNTIL then
 // stays the same moment, in UTC with its Z (RFC 5545, 3.3.10), so that the
 // occurrences are the same: its day on UTC's clock would be the end of
-// another day in the new zone. Any other day is the end of that day in the
-// new zone.
+// another day in the new zone. When the moment of the start changes, the
+// moment is not kept (raw is empty): the last day is the one the form
+// showed (the UNTIL read with the old start time, in the new zone) and the
+// UNTIL is the end of that day in the new zone. Any other day is the end of
+// that day in the new zone.
 func keptUntil(res *calobj.Resource, before, after derived, home *time.Location) (day recur.Civil, raw string, ok bool) {
 	m := res.Master
 	repeats := after.series().repeats() || after.foreign != ""
@@ -756,9 +759,19 @@ func keptUntil(res *calobj.Resource, before, after derived, home *time.Location)
 	if d, err := ical.ParseDateTime(ical.Prop{Name: "UNTIL", Value: raw}); err != nil || !d.UTC {
 		return recur.Civil{}, "", false
 	}
-	day, err := newZoneReader(res.Cal, m, home).untilDay(after.f.times)(raw)
+	// The form showed the day of the old start's clock in the new zone: when
+	// the moment of the start changes, the day is read with that clock.
+	t := after.f.times
+	moved := recur.Instant(before.f.times.start, before.f.times.zone()) != recur.Instant(t.start, t.zone())
+	if moved {
+		t.start = wallOf(recur.Instant(before.f.times.start, before.f.times.zone()).In(t.zone()))
+	}
+	day, err := newZoneReader(res.Cal, m, home).untilDay(t)(raw)
 	if err != nil || after.rule.Until != before.rule.Until && after.rule.Until != day {
 		return recur.Civil{}, "", false
+	}
+	if moved {
+		raw = ""
 	}
 	return day, raw, true
 }

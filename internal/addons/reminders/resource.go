@@ -799,7 +799,10 @@ func leavesUTC(m *ical.Component, before, after derived) bool {
 // zone (what the web shows). The UNTIL then stays the same moment, in UTC
 // with its Z (RFC 5545, 3.3.10), so that the occurrences are the same: its
 // day on UTC's clock would be the end of another day in the new zone. Any
-// other day is the end of that day in the new zone.
+// other day is the end of that day in the new zone. When the moment of the
+// start changes, the moment is not kept (raw is empty): the last day is the
+// one the form showed (the UNTIL read with the old start time, in the new
+// zone) and the UNTIL is the end of that day in the new zone.
 func keptUntil(m *ical.Component, before, after derived) (day Civil, raw string, ok bool) {
 	if !leavesUTC(m, before, after) || after.dateOnly || before.rule == nil || after.rule == nil ||
 		after.rule.Until == (Civil{}) || before.rule.Until == (Civil{}) {
@@ -821,9 +824,20 @@ func keptUntil(m *ical.Component, before, after derived) (day Civil, raw string,
 	if l, found := loadZone(after.tz); found {
 		loc = l
 	}
-	day, err := untilReader(after.start, loc)(raw)
+	// The form showed the day of the old start's clock in the new zone: when
+	// the moment of the start changes, the day is read with that clock.
+	start := after.start
+	oldStart := Instant(before.start, before.loc)
+	moved := oldStart != Instant(after.start, loc)
+	if moved {
+		start = civilOf(oldStart.In(loc))
+	}
+	day, err := untilReader(start, loc)(raw)
 	if err != nil || after.rule.Until != before.rule.Until && after.rule.Until != day {
 		return Civil{}, "", false
+	}
+	if moved {
+		raw = ""
 	}
 	return day, raw, true
 }
