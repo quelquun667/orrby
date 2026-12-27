@@ -11,7 +11,9 @@ import {
 	conflict_open_trash,
 	err_zip_busy,
 	err_zip_too_many,
-	toast_trashed_many
+	toast_trashed_many,
+	upload_folder_empty,
+	upload_folder_flat
 } from '#lib/paraglide/messages.js';
 import { ApiError } from '#lib/api/client.ts';
 import { shell } from '#lib/shell/shell.svelte.ts';
@@ -351,6 +353,31 @@ export function sendFiles(
 /** The files chosen in the browser's picker, to the queue: into `target`, or the folder on screen. */
 export function sendPicked(picked: FileList | File[], target?: UploadTarget | null): Promise<void> {
 	return sendFiles(itemsFromFiles(picked), target);
+}
+
+/**
+ * What the browser's folder picker (`actions-gate.ts`, `pickFolderTo`) chose,
+ * to the queue: the folder is recreated inside `target` (or the folder on
+ * screen) with everything under it, by the same path as a dropped folder, so a
+ * name already used is asked about the same way. The picker lists files only:
+ * a folder with nothing under it comes back as an empty list, which is told
+ * rather than ignored. A browser without a folder picker (some phones) opens a
+ * file picker instead: what comes back has no folder in its paths. The files
+ * chosen are still sent, and the person is told their folder was not.
+ */
+export function sendPickedFolder(
+	chosen: FileList | File[],
+	target?: UploadTarget | null
+): Promise<void> {
+	const picked = itemsFromFiles(chosen);
+	if (picked.length === 0) {
+		toast.message(upload_folder_empty());
+		return Promise.resolve();
+	}
+	if (!picked.some((item) => item.relativePath.includes('/'))) {
+		toast.message(upload_folder_flat());
+	}
+	return sendFiles(picked, target);
 }
 
 // The gestures of the first screen live in actions-gate.ts (it fetches this file when one is used).

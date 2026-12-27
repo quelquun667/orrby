@@ -1,14 +1,8 @@
 import { toast } from 'svelte-sonner';
-import {
-	files_action_unavailable,
-	toast_coming_soon,
-	upload_folder_empty,
-	upload_folder_flat
-} from '#lib/paraglide/messages.js';
+import { files_action_unavailable, toast_coming_soon } from '#lib/paraglide/messages.js';
 import { shell } from '#lib/shell/shell.svelte.ts';
 import { staleVersion } from '#lib/shell/stale.svelte.ts';
 import type { UploadItem, UploadTarget } from '#lib/upload/contract.ts';
-import { itemsFromFiles } from './drop.ts';
 import { isProvisional } from './explorer.svelte.ts';
 
 /*
@@ -105,30 +99,17 @@ export function pickFiles(): void {
 }
 
 /**
- * The browser's folder picker, then the queue: the folder is recreated inside
- * `target` (or the folder on screen) with everything under it, by the same path
- * as a dropped folder, so a name already used is asked about the same way.
- * The picker lists files only: a folder with nothing under it comes back as an
- * empty list, which is told rather than ignored. A browser without a folder
- * picker (some phones) opens a file picker instead: what comes back has no
- * folder in its paths. The files chosen are still sent, and the person is
- * told their folder was not.
+ * The browser's folder picker, then the queue (`actions.ts`, `sendPickedFolder`):
+ * the folder is recreated inside `target` (or the folder on screen). The picker
+ * opens at once, inside the gesture; the code that reads the choice and sends it
+ * is fetched after.
  */
 export function pickFolderTo(target?: UploadTarget | null): void {
 	const input = document.createElement('input');
 	input.type = 'file';
 	input.webkitdirectory = true;
-	input.onchange = () => {
-		const picked = itemsFromFiles(input.files ?? []);
-		if (picked.length === 0) {
-			toast.message(upload_folder_empty());
-			return;
-		}
-		if (!picked.some((item) => item.relativePath.includes('/'))) {
-			toast.message(upload_folder_flat());
-		}
-		void sendFiles(picked, target);
-	};
+	input.onchange = () =>
+		void loadActions().then((actions) => actions?.sendPickedFolder(input.files ?? [], target));
 	input.click();
 }
 
