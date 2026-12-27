@@ -5,7 +5,7 @@
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import ConfirmDialog from '#lib/components/app/ConfirmDialog.svelte';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
@@ -226,7 +226,9 @@
 		replaceRule = false;
 		scope = 'one';
 		links = [];
-		shownKey = timeKey();
+		// Read untracked: fill() runs in the effect that opens the box, which must not
+		// depend on the fields (a change to them would fill the box again).
+		shownKey = untrack(timeKey);
 	}
 
 	async function loadLinks(id: string) {
