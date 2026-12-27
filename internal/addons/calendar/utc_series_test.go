@@ -238,6 +238,28 @@ func TestWebWritesOfAUTCSeries(t *testing.T) {
 		wantColumns(t, e.columns("arrosage.ics", "tz", "start_local", "start_at"),
 			map[string]string{"tz": "UTC", "start_local": "2027-01-04T22:30", "start_at": "1799101800000"})
 	})
+	t.Run("an occurrence moved to the calendar's clock writes its zone", func(t *testing.T) {
+		e := parisEnv(t)
+		if _, err := e.put("arrosage.ics", eventText("utc-season@example.com", utcDaily, "", ""), addon.SyncPut{}); err != nil {
+			t.Fatal(err)
+		}
+		// The series stays on UTC's clock: an occurrence asked on Paris'
+		// is written there, not as a UTC time read back on UTC's clock.
+		e.must(alex, http.MethodPatch, "/events/"+e.idOf("arrosage.ics")+"?occurrence="+url.QueryEscape("2027-01-05T23:30"),
+			`{"start":{"date":"2027-01-06","time":"08:00"},"end":{"date":"2027-01-06","time":"09:00"},"tz":"Europe/Paris"}`,
+			http.StatusOK, nil)
+		text := e.textAt("arrosage.ics")
+		for _, want := range []string{"RECURRENCE-ID:20270105T233000Z\r\n", "DTSTART;TZID=Europe/Paris:20270106T080000\r\n",
+			"DTSTART:20270104T233000Z\r\n"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("no %q in\n%s", want, text)
+			}
+		}
+		if got := e.startsAt("2027-01-05T12:00:00Z", "2027-01-06T12:00:00Z", "Arrosage"); !slices.Equal(got,
+			[]string{"2027-01-06T07:00:00.000Z Europe/Paris 08:00"}) {
+			t.Errorf("shown %q", got)
+		}
+	})
 	t.Run("a repeat added to an event alone in UTC writes the zone", func(t *testing.T) {
 		e := parisEnv(t)
 		if _, err := e.put("once.ics", eventText("once@example.com", "DTSTART:20270704T233000Z\r\nDTEND:20270705T003000Z\r\n",
