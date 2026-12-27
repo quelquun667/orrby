@@ -17,7 +17,15 @@
 	import LinkPicker from '../shared/LinkPicker.svelte';
 	import RepeatEditor from '../shared/RepeatEditor.svelte';
 	import { checkRule, ruleFromRepeat, ruleInput, type RepeatRule } from '../shared/repeat.ts';
-	import { otherZoneNote } from '../shared/zone.ts';
+	import {
+		isUTCSeries,
+		localRule,
+		localUntil,
+		shiftWall,
+		viewKey,
+		viewOffset
+	} from '../shared/utc-series.ts';
+	import { otherZoneNote, utcSeriesNote } from '../shared/zone.ts';
 	import { errorMessage } from './errors.ts';
 	import type { CalendarFiles } from './files-port.ts';
 	import { defaultOf, displayName, writable } from '../shared/collections.ts';
@@ -82,7 +90,17 @@
 
 	const LAST_KEY = 'orrby.calendar.lastCalendar';
 	let phase = $state<'loading' | 'ready' | 'failed'>('ready');
+	/** The event as the server sent it. */
 	let shown = $state.raw<CalendarEvent | null>(null);
+	/**
+	 * What the fields show of it: the same, except for a series a device wrote
+	 * on UTC's clock (#135), which reads on the browser's clock.
+	 */
+	let display = $state.raw<CalendarEvent | null>(null);
+	/** The offset of that clock from UTC in minutes; null: the event is not such a series. */
+	let utcOff = $state<number | null>(null);
+	/** The time fields as they were shown, to tell whether a time changed. */
+	let shownKey = '';
 	let title = $state('');
 	let place = $state('');
 	let description = $state('');
@@ -127,7 +145,13 @@
 	const truncated = $derived(shown?.truncated ?? []);
 	const untitled = $derived(shown?.untitled === true);
 	/** The event keeps its own zone: its fields read in it, which may not be the browser's. */
-	const zoneNote = $derived(editing ? otherZoneNote(shown?.tz, browserZone()) : null);
+	const zoneNote = $derived(
+		editing
+			? utcOff !== null
+				? utcSeriesNote(readOnly)
+				: otherZoneNote(shown?.tz, browserZone())
+			: null
+	);
 	const ruleErrors = $derived(rule ? checkRule(rule, startDate) : {});
 	const ruleInvalid = $derived(
 		repeatInvalid || (!(foreign !== null && !replaceRule) && Object.keys(ruleErrors).length > 0)
@@ -145,9 +169,46 @@
 		return may.find((c) => c.id === last)?.id ?? defaultOf(may)?.id ?? may[0]?.id ?? '';
 	}
 
-	function fill(e: CalendarEvent | null, day: string) {
+	/** A series on UTC's clock, on the browser's: `master` is the series' first occurrence. */
+	function utcView(
+		e: CalendarEvent,
+		master: CalendarEvent
+	): { display: CalendarEvent; off: number } | null {
+		if (!isUTCSeries(e.tz, e.repeat !== 'none' || !!e.ruleForeign, !e.allDay)) return null;
+		const first = master.start;
+		const off = viewOffset(browserZone(), first);
+		const rule = e.rule ? localRule(e.rule, first, off) : e.rule;
+		return {
+			off,
+			display: {
+				...e,
+				start: shiftWall(e.start, off),
+				end: shiftWall(e.end, off),
+				until: localUntil(e.until, first, off),
+				...(rule !== undefined ? { rule } : {})
+			}
+		};
+	}
+
+	/** What the time fields hold now. */
+	const timeKey = () =>
+		viewKey({
+			allDay,
+			start: `${startDate} ${startTime}`,
+			end: `${endDate} ${endTime}`,
+			rule
+		});
+
+	function fill(
+		e: CalendarEvent | null,
+		day: string,
+		view: { display: CalendarEvent; off: number } | null = null
+	) {
 		shown = e;
-		const times = e ?? defaultTimes(day, now());
+		display = view?.display ?? e;
+		utcOff = view?.off ?? null;
+		const d = view?.display ?? e;
+		const times = d ?? defaultTimes(day, now());
 		title = e?.title ?? linkTo?.name.slice(0, 300) ?? '';
 		place = e?.place ?? '';
 		description = e?.description ?? '';
@@ -159,12 +220,13 @@
 		endDate = times.end.date;
 		endTime = e?.allDay ? '10:00' : times.end.time;
 		rule =
-			e?.rule !== undefined
-				? e.rule
-				: ruleFromRepeat(e?.repeat ?? 'none', e?.until ?? null, times.start.date);
+			d?.rule !== undefined
+				? d.rule
+				: ruleFromRepeat(d?.repeat ?? 'none', d?.until ?? null, times.start.date);
 		replaceRule = false;
 		scope = 'one';
 		links = [];
+		shownKey = timeKey();
 	}
 
 	async function loadLinks(id: string) {
@@ -187,9 +249,14 @@
 		}
 		phase = 'loading';
 		api.getEvent(t.id, t.occurrence).then(
-			(e) => {
+			async (e) => {
+				// A series on UTC's clock reads on the browser's, in the season of its first occurrence.
+				const utc = isUTCSeries(e.tz, e.repeat !== 'none' || !!e.ruleForeign, !e.allDay);
+				const master =
+					utc && e.occurrence !== null ? await api.getEvent(t.id).catch(() => e) : e;
 				if (mine !== turn) return;
-				fill(e, e.start.date);
+				const view = utcView(e, master);
+				fill(e, (view?.display ?? e).start.date, view);
 				phase = 'ready';
 				void loadLinks(t.id);
 				// The box opened on "Loading": its focus goes to the title now
@@ -219,18 +286,19 @@
 	 * "all" is what is saved and the start, the all-day or the repeat changes.
 	 */
 	const lost = $derived.by(() => {
-		if (!shown || target.kind !== 'edit' || (oneOfMany && scope === 'one')) return 0;
+		if (!shown || !display || target.kind !== 'edit' || (oneOfMany && scope === 'one'))
+			return 0;
 		const start: WallClock = { date: startDate, time: allDay ? '00:00' : startTime };
 		// What an occurrence changed on its own hangs on the shape of the repeat
 		// (how often, which days), not on how it ends.
 		const shape = (r: RepeatRule | null | undefined) =>
 			r ? JSON.stringify([r.freq, r.interval, r.days, r.monthly]) : 'none';
 		const was =
-			shown.rule !== undefined
-				? shown.rule
-				: ruleFromRepeat(shown.repeat, null, shown.start.date);
+			display.rule !== undefined
+				? display.rule
+				: ruleFromRepeat(display.repeat, null, display.start.date);
 		const reshaped = shown.repeat !== 'none' && shape(rule) !== shape(was);
-		return reshaped || losesExceptions(shown, { allDay, repeat: shown.repeat, start })
+		return reshaped || losesExceptions(display, { allDay, repeat: shown.repeat, start })
 			? (shown.exceptions ?? 0)
 			: 0;
 	});
@@ -250,7 +318,7 @@
 				weekday: 'long',
 				day: 'numeric',
 				month: 'long'
-			}).format(midnight(shown?.start.date ?? startDate));
+			}).format(midnight(display?.start.date ?? startDate));
 			return {
 				title: m.calendar_delete_title_one(),
 				text: m.calendar_delete_text_one({ title: name, day }),
@@ -282,6 +350,21 @@
 		busy = true;
 		let start: WallClock = { date: startDate, time: allDay ? '00:00' : startTime };
 		let end: WallClock = { date: endDate, time: allDay ? '00:00' : endTime };
+		// A series on UTC's clock whose time fields were not touched goes back exactly as it
+		// came, on UTC; one whose time or repeat changed moves to the browser's clock (#135).
+		const utcSeries = utcOff !== null && shown !== null && display !== null;
+		const asRead = utcSeries && timeKey() === shownKey;
+		if (asRead && shown) {
+			start = shown.start;
+			end = shown.end;
+		}
+		const moved = utcSeries && !asRead;
+		const sentRule =
+			asRead && shown
+				? shown.rule !== undefined
+					? shown.rule
+					: ruleFromRepeat(shown.repeat, shown.until, shown.start.date)
+				: rule;
 		const fields = {
 			// An event without a title on the device stays so until one is typed.
 			...(untitled && title.trim() === '' ? {} : { title }),
@@ -289,7 +372,7 @@
 			description,
 			colour: colour === '' ? null : colour,
 			allDay,
-			tz: shown?.tz ?? browserZone(),
+			tz: moved ? browserZone() : (shown?.tz ?? browserZone()),
 			homeTz: browserZone()
 		};
 		try {
@@ -322,7 +405,13 @@
 				if (oneOfMany && shown) {
 					// "All" from one occurrence: the series moves by what it moved.
 					const series = await api.getEvent(target.id);
-					({ start, end } = moveSeries(series.start, shown.start, { start, end }));
+					// On the browser's clock when the series moves there: both sides read alike.
+					const first =
+						moved && utcOff !== null ? shiftWall(series.start, utcOff) : series.start;
+					({ start, end } = moveSeries(first, (moved ? display : shown)!.start, {
+						start,
+						end
+					}));
 				}
 				await api.updateEvent(target.id, {
 					...fields,
@@ -331,7 +420,7 @@
 					start,
 					end,
 					// A rule only the device understands is left alone until replaced.
-					...(foreign !== null && !replaceRule ? {} : ruleInput(rule, replaceRule))
+					...(foreign !== null && !replaceRule ? {} : ruleInput(sentRule, replaceRule))
 				});
 			}
 			toast.success(
