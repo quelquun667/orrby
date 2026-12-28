@@ -219,3 +219,31 @@ describe('"Keep the current time"', () => {
 		expect(notice()).not.toBeNull();
 	});
 });
+
+describe('"Keep the current time" after another choice in the field (review 1.15, #168)', () => {
+	it('stays on when the field already showed another choice: count 1, and "Save" sends the value in effect', async () => {
+		const patch = vi
+			.spyOn(api, 'updateAdminSettings')
+			.mockResolvedValue(settings({ timeZoneChosen: true }));
+		await open(settings());
+		choose('berlin');
+		expect(field()!.value).toBe('Europe/Berlin');
+		expect(pending.count).toBe(1);
+		keep()!.click();
+		flushSync();
+		expect(field()!.value).toBe('UTC');
+		expect(pending.count).toBe(1);
+		await pending.save();
+		expect(patch).toHaveBeenCalledWith({ timeZone: 'UTC' });
+	});
+
+	it('goes off again when another choice is made after it', async () => {
+		await open(settings());
+		keep()!.click();
+		flushSync();
+		choose('berlin');
+		expect(field()!.value).toBe('Europe/Berlin');
+		expect(pending.count).toBe(1);
+		expect(document.querySelector('[data-server-zone-chosen]')).toBeNull();
+	});
+});

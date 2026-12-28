@@ -70,12 +70,7 @@
 	);
 	const count = $derived(settings && available && (draft !== settings.timeZone || keep) ? 1 : 0);
 
-	// Another choice in the field replaces "keep" (it is read, never written, here).
-	$effect(() => {
-		void draft;
-		keep = false;
-	});
-
+	/** Another choice in the field replaces "keep" (`ServerZoneSelect` `onchoose`; `load` and `discard` reset it too). */
 	function keepCurrent() {
 		if (!settings) return;
 		draft = settings.timeZone ?? FOLLOW_MACHINE;
@@ -232,7 +227,10 @@
 				<ServerZoneNotice
 					{notice}
 					chosen={keep || draft === notice.browser}
-					onuse={() => (draft = notice.browser)}
+					onuse={() => {
+						keep = false;
+						draft = notice.browser;
+					}}
 					onkeep={keepCurrent}
 				/>
 			{/if}
@@ -243,6 +241,7 @@
 					label={m.serverzone_field()}
 					{choices}
 					bind:value={draft}
+					onchoose={() => (keep = false)}
 					describedby="server-time-help"
 					disabled={pending.saving}
 				/>

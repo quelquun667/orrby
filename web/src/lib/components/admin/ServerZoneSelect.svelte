@@ -25,7 +25,8 @@
 		choices,
 		value = $bindable(),
 		describedby,
-		disabled = false
+		disabled = false,
+		onchoose
 	}: {
 		id: string;
 		label: string;
@@ -33,6 +34,8 @@
 		value: string;
 		describedby?: string;
 		disabled?: boolean;
+		/** A choice other than the one shown was picked (not called for the same one). */
+		onchoose?: (value: string) => void;
 	} = $props();
 
 	const listId = $derived(`${id}-list`);
@@ -66,7 +69,9 @@
 	}
 
 	function pick(choice: ZoneChoice) {
+		const changed = choice.value !== value;
 		value = choice.value;
+		if (changed) onchoose?.(choice.value);
 		close();
 	}
 
