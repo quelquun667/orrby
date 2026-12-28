@@ -168,13 +168,16 @@ export interface ZoneNotice {
  * The notice that the server is at another time than this browser: when the
  * server's offset, now, differs from the browser's. Not when the server
  * follows the same offset, nor when the browser's zone is one of the machine's
- * candidates (the machine then follows it). Never changes anything.
+ * candidates (the machine then follows it), nor once an administrator has
+ * chosen a zone in Orrby, kept one included (`timeZoneChosen`). Never changes
+ * anything.
  */
 export function zoneNotice(
-	settings: Pick<AdminSettings, 'timeZone' | 'timeZoneMachine' | 'timeZones'>,
+	settings: Pick<AdminSettings, 'timeZone' | 'timeZoneChosen' | 'timeZoneMachine' | 'timeZones'>,
 	browser: string,
 	now: number
 ): ZoneNotice | null {
+	if (settings.timeZoneChosen === true) return null;
 	const server = serverZoneOf(settings, browser);
 	if (!server) return null;
 	if (server.name === browser) return null;

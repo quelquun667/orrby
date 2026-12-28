@@ -50,10 +50,13 @@ export function initialZone(demo: ZoneDemo | undefined): string {
 /** The three fields of 1.15 in GET and PATCH /admin/settings. */
 export function zoneFields(
 	stored: string | undefined,
-	demo: ZoneDemo | undefined
-): Required<Pick<AdminSettings, 'timeZone' | 'timeZoneMachine' | 'timeZones'>> {
+	demo: ZoneDemo | undefined,
+	chosen?: boolean
+): Required<Pick<AdminSettings, 'timeZone' | 'timeZoneChosen' | 'timeZoneMachine' | 'timeZones'>> {
 	return {
 		timeZone: stored ?? initialZone(demo),
+		// Nobody has chosen in any of the demo's states until a PATCH of timeZone.
+		timeZoneChosen: chosen === true,
 		timeZoneMachine: mockMachine(demo),
 		timeZones: MOCK_ZONES
 	};

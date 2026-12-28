@@ -66,7 +66,7 @@ describe('the notice of the server time', () => {
 		expect(notice()).not.toBeNull();
 		expect(notice()!.textContent).toContain('UTC');
 		expect(notice()!.textContent).toMatch(/Paris/);
-		expect(use()!.textContent).toContain('Europe/Paris');
+		expect(use()!.textContent).toContain('Use Paris time');
 	});
 
 	it('does not show when the server follows the same offset as the browser', async () => {

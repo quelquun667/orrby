@@ -130,7 +130,7 @@ describe('the confirmation before the zone is saved', () => {
 		expect(state).toHaveBeenCalledWith({ zone: 'Europe/Paris' });
 		expect(patch).not.toHaveBeenCalled();
 		expect(dialog()!.textContent).toContain('02:00');
-		expect(dialog()!.textContent).toContain('Europe/Paris');
+		expect(dialog()!.textContent).toContain('at Paris time');
 		change().click();
 		await saving;
 		expect(patch).toHaveBeenCalledWith({ timeZone: 'Europe/Paris' });
@@ -193,7 +193,7 @@ describe('the confirmation before the zone is saved', () => {
 		void pending.save();
 		await vi.waitFor(() => expect(dialog()).not.toBeNull());
 		expect(state).toHaveBeenCalledWith({ zone: 'machine' });
-		expect(dialog()!.textContent).toContain('Europe/Paris');
+		expect(dialog()!.textContent).toContain('at Paris time');
 		expect(document.querySelector('[data-server-time-next]')!.textContent).toContain('02:00');
 	});
 

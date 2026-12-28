@@ -92,10 +92,11 @@ describe('PATCH /admin/settings and the time zone', () => {
 		}
 	);
 
-	it('refuses a number and the two read-only fields', async () => {
+	it('refuses a number and the three read-only fields', async () => {
 		const api = await demo();
 		for (const [key, value] of [
 			['timeZone', 3],
+			['timeZoneChosen', true],
 			['timeZoneMachine', { name: 'UTC' }],
 			['timeZones', ['UTC']]
 		] as const) {
@@ -105,6 +106,30 @@ describe('PATCH /admin/settings and the time zone', () => {
 			expect((error as ApiError).status).toBe(422);
 			expect((error as ApiError).fields).toEqual({ [key]: 'invalid' });
 		}
+	});
+});
+
+describe('timeZoneChosen in the demo', () => {
+	it.each<MockOptions['demoZone']>([undefined, 'utc', 'docker', 'binary'])(
+		'is false in every state (%s) until a PATCH of timeZone, kept value included',
+		async (demoZone) => {
+			const api = await demo({ demoZone });
+			expect((await api.adminSettings()).timeZoneChosen).toBe(false);
+			const current = (await api.adminSettings()).timeZone;
+			await api.updateAdminSettings({ updateCheck: false });
+			expect((await api.adminSettings()).timeZoneChosen).toBe(false);
+			expect((await api.updateAdminSettings({ timeZone: current })).timeZoneChosen).toBe(
+				true
+			);
+			expect((await api.adminSettings()).timeZoneChosen).toBe(true);
+			expect((await api.adminSettings()).timeZone).toBe(current);
+		}
+	);
+
+	it('stays false after a refused PATCH', async () => {
+		const api = await demo();
+		await api.updateAdminSettings({ timeZone: 'Mars/Olympus' }).catch(() => undefined);
+		expect((await api.adminSettings()).timeZoneChosen).toBe(false);
 	});
 });
 

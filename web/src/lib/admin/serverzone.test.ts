@@ -200,3 +200,20 @@ describe('how a zone is said', () => {
 		expect(startsWithVowel('Paris')).toBe(false);
 	});
 });
+
+describe('the notice once an administrator has chosen (1.15, #168)', () => {
+	const utc = { timeZone: 'UTC', timeZoneMachine: noMount, timeZones: zones };
+
+	it('is gone when timeZoneChosen is true, kept or changed, in both seasons', () => {
+		for (const now of [WINTER, SUMMER]) {
+			expect(zoneNotice({ ...utc, timeZoneChosen: true }, 'Europe/Paris', now)).toBeNull();
+		}
+	});
+
+	it('stays when nobody has chosen: false, or not sent', () => {
+		expect(
+			zoneNotice({ ...utc, timeZoneChosen: false }, 'Europe/Paris', WINTER)
+		).not.toBeNull();
+		expect(zoneNotice(utc, 'Europe/Paris', WINTER)).not.toBeNull();
+	});
+});

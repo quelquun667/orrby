@@ -139,6 +139,8 @@ interface State {
 	updates?: upd.MockUpdates;
 	/** 1.15 (#168): the server's time zone setting, `machine` or a name (mock-serverzone.ts); absent: the demo's. */
 	timeZone?: string;
+	/** 1.15 (#168): an administrator has chosen the zone (a PATCH of `timeZone`, the value kept included). */
+	timeZoneChosen?: boolean;
 	/** Addons, favorites (mock-v02.ts); absent in older stored states: the demo. */
 	v02?: v02.V02State;
 	/** Home layouts, content hashes (mock-v02b.ts); absent in older stored states: none. */
@@ -1066,7 +1068,7 @@ export function createMockApi(options: MockOptions = {}): Api {
 				updateCheck: upd.updateCheckOn(state.updates, options.demoUpdate),
 				personalExport: state.personalExport !== false,
 				...addressFields(state, options.demoAddress),
-				...zone.zoneFields(state.timeZone, options.demoZone)
+				...zone.zoneFields(state.timeZone, options.demoZone, state.timeZoneChosen)
 			};
 		},
 
@@ -1110,7 +1112,10 @@ export function createMockApi(options: MockOptions = {}): Api {
 			}
 			if (request.linkCreation !== undefined) state.linkCreation = request.linkCreation;
 			if (request.personalExport !== undefined) state.personalExport = request.personalExport;
-			if (request.timeZone !== undefined) state.timeZone = request.timeZone;
+			if (request.timeZone !== undefined) {
+				state.timeZone = request.timeZone;
+				state.timeZoneChosen = true;
+			}
 			if (request.updateCheck !== undefined) {
 				state.updates ??= {};
 				upd.setUpdateCheck(state.updates, options.demoUpdate, request.updateCheck);
@@ -1122,7 +1127,7 @@ export function createMockApi(options: MockOptions = {}): Api {
 				updateCheck: upd.updateCheckOn(state.updates, options.demoUpdate),
 				personalExport: state.personalExport !== false,
 				...addressFields(state, options.demoAddress),
-				...zone.zoneFields(state.timeZone, options.demoZone)
+				...zone.zoneFields(state.timeZone, options.demoZone, state.timeZoneChosen)
 			};
 		},
 

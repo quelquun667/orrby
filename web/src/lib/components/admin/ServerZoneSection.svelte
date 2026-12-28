@@ -22,6 +22,7 @@
 	import type { PendingGroup } from '#lib/forms/pending-group.svelte.ts';
 	import ServerZoneNotice from '#lib/components/admin/ServerZoneNotice.svelte';
 	import { pending } from '#lib/forms/pending.svelte.ts';
+	import { zonePhrase } from '#lib/admin/serverzone-phrase.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
 	import { page } from '$app/state';
@@ -42,11 +43,14 @@
 	let settings = $state.raw<AdminSettings | null>(null);
 	let draft = $state(FOLLOW_MACHINE);
 	let failed = $state(false);
+	/** "Keep the current time" was clicked: a choice to save, with the value in effect. */
+	let keep = $state(false);
 	const browser = browserZone();
 	const locale = getLocale();
 
 	function load(next: AdminSettings) {
 		settings = next;
+		keep = false;
 		draft = next.timeZone ?? FOLLOW_MACHINE;
 		// The notice of the Backup page leads here with its choice made, not saved.
 		const asked = page.url.searchParams.get('use');
@@ -64,7 +68,19 @@
 	const available = $derived(
 		settings?.timeZone !== undefined && settings.timeZoneMachine !== undefined
 	);
-	const count = $derived(settings && available && draft !== settings.timeZone ? 1 : 0);
+	const count = $derived(settings && available && (draft !== settings.timeZone || keep) ? 1 : 0);
+
+	// Another choice in the field replaces "keep" (it is read, never written, here).
+	$effect(() => {
+		void draft;
+		keep = false;
+	});
+
+	function keepCurrent() {
+		if (!settings) return;
+		draft = settings.timeZone ?? FOLLOW_MACHINE;
+		keep = true;
+	}
 
 	const choices = $derived.by((): ZoneChoice[] => {
 		if (!settings?.timeZoneMachine) return [];
@@ -148,15 +164,18 @@
 	});
 
 	async function save() {
-		if (!settings || !available || draft === settings.timeZone) return;
-		if (draft !== settings.timeZone) {
+		if (!settings || !available || (draft === settings.timeZone && !keep)) return;
+		// Keeping the current time saves the choice, not a change: no window,
+		// and the notice goes with it, so the focus goes to the field.
+		if (draft === settings.timeZone) focusAfterSave = true;
+		else {
 			// What the automatic backup would do in the new zone, asked of the server (nothing is saved).
 			try {
 				const backup = await api.serverBackup.state({ zone: draft });
 				if (backup.schedule.enabled) {
 					const zone = zoneOfChoice(draft, settings.timeZoneMachine!, browser);
 					dialogTime = backup.schedule.time;
-					dialogZone = zone.text;
+					dialogZone = zonePhrase(zone.text);
 					dialogNext = backup.schedule.next_at
 						? formatNextBackup(backup.schedule.next_at, formatZoneOf(zone), locale)
 						: '';
@@ -181,6 +200,7 @@
 	}
 
 	function discard() {
+		keep = false;
 		if (settings) draft = settings.timeZone ?? FOLLOW_MACHINE;
 	}
 
@@ -211,8 +231,9 @@
 			{#if notice}
 				<ServerZoneNotice
 					{notice}
-					chosen={draft === notice.browser}
+					chosen={keep || draft === notice.browser}
 					onuse={() => (draft = notice.browser)}
+					onkeep={keepCurrent}
 				/>
 			{/if}
 

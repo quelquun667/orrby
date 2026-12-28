@@ -148,6 +148,21 @@ describe('the notice on the Backup page', () => {
 		expect(use.getAttribute('href')).toMatch(/admin\/about\?use=Europe%2FParis#server-time$/);
 	});
 
+	it('does not show once an administrator has chosen a zone, kept one included', async () => {
+		where.browser = 'Europe/Paris';
+		await open(
+			state('UTC', '2027-01-14T02:00:00Z'),
+			settings({ timeZone: 'UTC', timeZoneChosen: true })
+		);
+		expect(notice()).toBeNull();
+		document.body.innerHTML = '';
+		await open(
+			state('UTC', '2027-01-14T02:00:00Z'),
+			settings({ timeZone: 'UTC', timeZoneChosen: false })
+		);
+		expect(notice()).not.toBeNull();
+	});
+
 	it('does not show when the server follows the same offset as the browser', async () => {
 		where.browser = 'Europe/Paris';
 		await open(
