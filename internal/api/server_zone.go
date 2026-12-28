@@ -61,14 +61,15 @@ func applyServerZone(ctx context.Context, database *sql.DB, logger *slog.Logger,
 			"stored", b.Refused, "machine", env.machine.Label)
 	}
 	logger.Info("server time zone", "value", b.Value, "label", b.Label, "source", b.Source, "noted", b.Noted)
-	return noteMachineZone(ctx, database, logger, env.machine, b.Value == serverzone.FollowMachine)
+	return noteMachineZone(ctx, database, logger, env.machine, b.Value == serverzone.FollowMachine && st.Installed)
 }
 
 // noteMachineZone keeps the machine's zone of this start (serverzone.MachineKey).
 // When it is not the one of the last start and the server follows the machine,
 // its times moved without anyone asking: that goes to the logs (Warn) and to the
 // audit log (setting.update, no actor). The first start writes the key and
-// nothing else.
+// nothing else, and so does a server not installed yet: no administrator
+// exists to read the alert, and the setup is still to come.
 func noteMachineZone(ctx context.Context, database *sql.DB, logger *slog.Logger, m serverzone.Machine, follows bool) error {
 	now := m.Signature()
 	tx, err := database.BeginTx(ctx, nil)
