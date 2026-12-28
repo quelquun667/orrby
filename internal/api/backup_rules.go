@@ -155,11 +155,14 @@ func nextBackupAt(s backupSchedule, after time.Time, loc *time.Location) time.Ti
 }
 
 // backupStartAt is when the automatic backup set at hour:minute starts on
-// the day y-m-d in loc, with the same rule in every zone, as cron does: the
-// first instant loc's clock reads hour:minute (a time a change of clock
-// repeats, in autumn, runs at its first one); for a time the clock skips,
-// in spring, the instant just after the jump, shifted by its length (02:30
-// skipped from 02:00 to 03:00 runs at 03:30), never before the time set.
+// the day y-m-d in loc, with the same rule in every zone: the first instant
+// loc's clock reads hour:minute (a time a change of clock repeats, in
+// autumn, runs at its first one); for a time the clock skips, in spring,
+// the instant just after the jump, shifted by its length (02:30 skipped
+// from 02:00 to 03:00 runs at 03:30), never before the time set. That is
+// the rule of RFC 5545, which reads a time in a gap with the offset from
+// before the gap, as the Calendar does; cron, which runs it at the jump
+// itself (03:00), is not the model.
 // It reads loc's offsets itself: what time.Date picks there depends on
 // the sign of the offset (Paris and New York differ). Pure.
 func backupStartAt(y int, m time.Month, d, hour, minute int, loc *time.Location) time.Time {
