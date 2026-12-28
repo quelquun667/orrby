@@ -10,6 +10,18 @@ published.
 
 ## [Unreleased]
 
+An administrator can now choose the server's time zone, and the file pages load less JavaScript. No migration: the schema stays at 44.
+
+### Added
+
+- **Server time** in **Administration** > **About**: the time zone of the server, no longer stuck to UTC in Docker ([#168](https://github.com/quelquun667/orrby/issues/168)). Orrby takes it from this setting, else `TZ`, else `/etc/localtime`, else UTC. A new installation follows the machine. A server installed before keeps the zone it had (UTC in the Docker image) until an administrator picks another, and a notice offers the browser's zone when it differs. It sets the time of the logs, of the automatic backup, the date in the name of a downloaded folder's zip, the date of the recovery file of the files key and the day shown by `orrby storage status`. The Calendar, the Reminders and CalDAV keep the zone of the browser or of the event. A change needs no restart and keeps the backup's time on the clock (02:00 stays 02:00 in the new zone); a time that a change of clock skips runs just after the jump, and one it repeats runs once.
+- When the machine's zone changes while the server follows it, the next start says so in the log (`WARN`) and in the audit log.
+
+### Changed
+
+- `deploy/docker-compose.yml` and `deploy/docker-compose.s3.yml` mount `/etc/localtime` read-only, so a new Docker install follows the host's zone. To use it on a server already installed, see [Upgrade](docs/upgrade.md#from-1140-to-1150).
+- The file pages (My files, Recent, Favorites, the spaces) load 9,475 bytes less JavaScript (gzip) when they open: the upload queue, the zip, the move and the conflict questions are fetched when a gesture needs them, and the page says so when they cannot be fetched ([#166](https://github.com/quelquun667/orrby/issues/166)).
+
 ## [1.14.0] - 2026-12-27
 
 A repeating event or reminder written in UTC by a device now repeats at the same UTC time, as the standard says. The schema stays at 44; the Calendar and the Reminders go from 0.3.0 to 0.4.0 (their schema goes from 5 to 6, with one empty table each).
