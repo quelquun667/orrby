@@ -47,6 +47,16 @@ const field = () => document.querySelector<HTMLInputElement>('#server-time-field
 const notice = () => document.querySelector('[data-server-zone-notice]');
 const use = () => document.querySelector<HTMLButtonElement>('button[data-server-zone-use]');
 const keep = () => document.querySelector<HTMLButtonElement>('button[data-server-zone-keep]');
+function choose(text: string) {
+	const input = field()!;
+	input.focus();
+	input.value = text;
+	input.dispatchEvent(new Event('input', { bubbles: true }));
+	flushSync();
+	for (const key of ['ArrowDown', 'Enter'])
+		input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+	flushSync();
+}
 const dialog = () => document.querySelector('[data-slot="server-time-confirm"]');
 
 beforeEach(() => {
@@ -175,6 +185,25 @@ describe('"Keep the current time"', () => {
 		pending.discard();
 		flushSync();
 		expect(pending.count).toBe(0);
+		expect(keep()).not.toBeNull();
+		await pending.save();
+		expect(patch).not.toHaveBeenCalled();
+	});
+
+	it('another choice replaces "Keep", and going back to the original value is no change', async () => {
+		const patch = vi.spyOn(api, 'updateAdminSettings');
+		await open(settings());
+		keep()!.click();
+		flushSync();
+		expect(pending.count).toBe(1);
+		choose('berlin');
+		expect(field()!.value).toBe('Europe/Berlin');
+		expect(pending.count).toBe(1);
+		choose('utc');
+		await vi.waitFor(() => expect(field()!.value).toBe('UTC'));
+		// The value in the field is the one in effect, and "Keep" is no longer asked for.
+		expect(pending.count).toBe(0);
+		expect(document.querySelector('[data-server-zone-chosen]')).toBeNull();
 		expect(keep()).not.toBeNull();
 		await pending.save();
 		expect(patch).not.toHaveBeenCalled();
