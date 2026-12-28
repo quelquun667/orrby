@@ -62,6 +62,12 @@
 		});
 	});
 
+	// The option aimed at stays in sight in the scrolling list.
+	$effect(() => {
+		if (!open || active < 0) return;
+		document.getElementById(optionId(active))?.scrollIntoView?.({ block: 'nearest' });
+	});
+
 	function close() {
 		open = false;
 		query = null;
@@ -93,7 +99,11 @@
 		} else if (event.key === 'Enter') {
 			// Never submits a form around the field.
 			event.preventDefault();
-			if (open && offered.length > 0) pick(offered[active >= 0 ? active : 0]);
+			// Picks the option aimed at, or the first one of a search: a click in the
+			// field and Enter, with nothing aimed at or typed, change nothing.
+			const typed = (query ?? '').trim() !== '';
+			if (open && offered.length > 0 && (active >= 0 || typed))
+				pick(offered[Math.max(active, 0)]);
 		}
 	}
 </script>
