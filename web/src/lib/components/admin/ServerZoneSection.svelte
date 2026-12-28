@@ -48,13 +48,19 @@
 	const browser = browserZone();
 	const locale = getLocale();
 
+	/** `?use=` is read once, at the first reading: not again after "Save". */
+	let useRead = false;
+
 	function load(next: AdminSettings) {
 		settings = next;
 		keep = false;
 		draft = next.timeZone ?? FOLLOW_MACHINE;
+		if (useRead) return;
+		useRead = true;
 		// The notice of the Backup page leads here with its choice made, not saved.
+		// Once a zone has been chosen the notice is gone: an old link changes nothing.
 		const asked = page.url.searchParams.get('use');
-		if (asked && next.timeZones?.includes(asked)) draft = asked;
+		if (asked && next.timeZoneChosen !== true && next.timeZones?.includes(asked)) draft = asked;
 	}
 
 	$effect(() => {
