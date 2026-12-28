@@ -146,16 +146,6 @@ func ForExistingInstall(tzSet bool, _ string, m Machine) string {
 	return FollowMachine
 }
 
-// tzName is the zone name a value of TZ gives, as Go reads it: the leading
-// ":" dropped, and for a path, what follows "zoneinfo/".
-func tzName(tz string) string {
-	tz = strings.TrimPrefix(tz, ":")
-	if strings.HasPrefix(tz, "/") {
-		return zoneinfoName(tz)
-	}
-	return tz
-}
-
 // zoneinfoName is the zone a path into a zoneinfo directory names
 // ("/usr/share/zoneinfo/Europe/Paris" is "Europe/Paris"), "" otherwise.
 func zoneinfoName(path string) string {
