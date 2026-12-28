@@ -275,3 +275,22 @@ describe('the section "Server time"', () => {
 		expect(document.querySelector('[data-server-time]')).toBeNull();
 	});
 });
+
+describe('a reading that fails (review 1.15, #168)', () => {
+	it('shows the error with "Retry", which reads again and puts the focus in the field', async () => {
+		const read = vi
+			.spyOn(api, 'adminSettings')
+			.mockRejectedValueOnce(new Error('offline'))
+			.mockResolvedValue(settings());
+		instance = mount(ServerZoneSection, { target: document.body, props: { onexpired } });
+		await vi.waitFor(() => expect(document.querySelector('[role="alert"]')).not.toBeNull());
+		expect(field()).toBeNull();
+		const retry = document.querySelector<HTMLButtonElement>('[data-server-time-retry]')!;
+		expect(retry.textContent?.trim()).toBe('Retry');
+		retry.click();
+		await vi.waitFor(() => expect(field()).not.toBeNull());
+		expect(read).toHaveBeenCalledTimes(2);
+		expect(document.querySelector('[role="alert"]')).toBeNull();
+		await vi.waitFor(() => expect(document.activeElement).toBe(field()));
+	});
+});

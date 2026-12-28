@@ -63,12 +63,26 @@
 		if (asked && next.timeZoneChosen !== true && next.timeZones?.includes(asked)) draft = asked;
 	}
 
-	$effect(() => {
-		api.adminSettings().then(load, (error: unknown) => {
-			if (error instanceof ApiError && error.status === 401) void onexpired();
-			else failed = true;
-		});
-	});
+	/** Reads the settings; after "Retry" the focus goes to the field once it shows. */
+	function read(retried: boolean) {
+		api.adminSettings().then(
+			(next) => {
+				load(next);
+				if (retried) focusField();
+			},
+			(error: unknown) => {
+				if (error instanceof ApiError && error.status === 401) void onexpired();
+				else failed = true;
+			}
+		);
+	}
+
+	function retry() {
+		failed = false;
+		read(true);
+	}
+
+	$effect(() => read(false));
 
 	/** A server before 1.15 sends nothing: the section is not shown. */
 	const available = $derived(
@@ -219,7 +233,12 @@
 
 <div id="server-time" class="mt-8 scroll-mt-4">
 	{#if failed}
-		<p role="alert" class="text-sm text-destructive">{m.serverzone_load_failed()}</p>
+		<div class="flex flex-wrap items-center gap-3">
+			<p role="alert" class="text-sm text-destructive">{m.serverzone_load_failed()}</p>
+			<Button variant="secondary" size="sm" onclick={retry} data-server-time-retry>
+				{m.action_retry()}
+			</Button>
+		</div>
 	{:else if !settings}
 		<Skeleton class="h-32 w-full" />
 	{:else if available}
