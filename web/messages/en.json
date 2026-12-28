@@ -5574,5 +5574,10 @@
 	"serverzone_none": "No time zone matches.",
 	"serverzone_saved": "Server time saved.",
 	"serverzone_save_failed": "The server time could not be saved. Try again.",
-	"serverzone_load_failed": "The server time could not be read."
+	"serverzone_load_failed": "The server time could not be read.",
+	"serverzone_preview_failed": "The next backup could not be worked out. Try again.",
+	"serverzone_confirm_title": "Change the server time?",
+	"serverzone_confirm_text": "The automatic backup is set to {time}. It will stay at {time}, but in the {zone} time zone: the real moment it starts changes.",
+	"serverzone_confirm_next": "Next backup: {date}, {zone} time zone.",
+	"serverzone_confirm_yes": "Change the time"
 }

@@ -1,15 +1,26 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { api, ApiError } from '#lib/api/index.ts';
 	import { isCancelled } from '#lib/api/client.ts';
 	import type { AdminSettings } from '#lib/api/types.ts';
-	import { browserZone, FOLLOW_MACHINE, machineText } from '#lib/admin/serverzone.ts';
+	import {
+		browserZone,
+		FOLLOW_MACHINE,
+		formatNextBackup,
+		formatZoneOf,
+		machineText,
+		zoneOfChoice
+	} from '#lib/admin/serverzone.ts';
 	import ServerZoneSelect, {
 		type ZoneChoice
 	} from '#lib/components/admin/ServerZoneSelect.svelte';
+	import { Button, buttonVariants } from '#lib/components/ui/button/index.ts';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
 	import type { PendingGroup } from '#lib/forms/pending-group.svelte.ts';
 	import { pending } from '#lib/forms/pending.svelte.ts';
+	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
 
 	/*
@@ -29,6 +40,7 @@
 	let draft = $state(FOLLOW_MACHINE);
 	let failed = $state(false);
 	const browser = browserZone();
+	const locale = getLocale();
 
 	function load(next: AdminSettings) {
 		settings = next;
@@ -63,8 +75,92 @@
 		];
 	});
 
+	// The confirmation: opened by "Save", answered by one of its two buttons.
+	let dialogOpen = $state(false);
+	let dialogTime = $state('');
+	let dialogZone = $state('');
+	let dialogNext = $state('');
+	let answer: ((ok: boolean) => void) | null = null;
+
+	function ask(): Promise<boolean> {
+		return new Promise((resolve) => {
+			answer = resolve;
+			dialogOpen = true;
+			pending.askingPerson = true;
+		});
+	}
+
+	function settle(ok: boolean) {
+		const resolve = answer;
+		answer = null;
+		dialogOpen = false;
+		pending.askingPerson = false;
+		confirmed = ok;
+		resolve?.(ok);
+	}
+
+	/** The window was left some other way than the buttons (Escape, a click outside): "Cancel". */
+	function onOpenChange(open: boolean) {
+		if (!open && answer) settle(false);
+	}
+
+	/**
+	 * "Save" disappears from the bar once the setting is saved, and the focus with
+	 * it: when the window closes on "Save", the focus goes to the field instead.
+	 * On "Cancel" it goes back to where it was.
+	 */
+	let confirmed = false;
+	function closeFocus(event: Event) {
+		if (!confirmed) return;
+		confirmed = false;
+		event.preventDefault();
+		if (pending.saving) focusAfterSave = true;
+		else focusField();
+	}
+	function focusField() {
+		void tick().then(() =>
+			document.getElementById('server-time-field')?.focus({ preventScroll: true })
+		);
+	}
+	/** The window opens on its first control, "Cancel", the safe answer. */
+	function openFocus(event: Event) {
+		const cancel = document.querySelector<HTMLElement>('[data-server-time-cancel]');
+		if (!cancel) return;
+		event.preventDefault();
+		cancel.focus();
+	}
+	// The field is disabled while the save runs: the focus waits for its end.
+	let focusAfterSave = false;
+	$effect(() => {
+		// Read first: the effect must follow `saving` even while nothing waits.
+		const saving = pending.saving;
+		if (!focusAfterSave || saving) return;
+		focusAfterSave = false;
+		focusField();
+	});
+
 	async function save() {
-		if (!settings || !available) return;
+		if (!settings || !available || draft === settings.timeZone) return;
+		if (draft !== settings.timeZone) {
+			// What the automatic backup would do in the new zone, asked of the server (nothing is saved).
+			try {
+				const backup = await api.serverBackup.state({ zone: draft });
+				if (backup.schedule.enabled) {
+					const zone = zoneOfChoice(draft, settings.timeZoneMachine!, browser);
+					dialogTime = backup.schedule.time;
+					dialogZone = zone.text;
+					dialogNext = backup.schedule.next_at
+						? formatNextBackup(backup.schedule.next_at, formatZoneOf(zone), locale)
+						: '';
+					if (!(await ask())) return;
+				}
+			} catch (error) {
+				if (isCancelled(error)) return;
+				if (error instanceof ApiError && error.status === 401) await onexpired();
+				else toast.error(m.serverzone_preview_failed());
+				throw error;
+			}
+		}
 		try {
 			load({ ...settings, ...(await api.updateAdminSettings({ timeZone: draft })) });
 			toast.success(m.serverzone_saved());
@@ -120,3 +216,31 @@
 		</section>
 	{/if}
 </div>
+
+<Dialog.Root bind:open={dialogOpen} {onOpenChange}>
+	<Dialog.Content
+		data-slot="server-time-confirm"
+		onOpenAutoFocus={openFocus}
+		onCloseAutoFocus={closeFocus}
+	>
+		<Dialog.Header>
+			<Dialog.Title>{m.serverzone_confirm_title()}</Dialog.Title>
+			<Dialog.Description data-server-time-text>
+				{m.serverzone_confirm_text({ time: dialogTime, zone: dialogZone })}
+			</Dialog.Description>
+		</Dialog.Header>
+		{#if dialogNext}
+			<p class="text-sm font-medium" data-server-time-next>
+				{m.serverzone_confirm_next({ date: dialogNext, zone: dialogZone })}
+			</p>
+		{/if}
+		<Dialog.Footer>
+			<Dialog.Close class={buttonVariants({ variant: 'ghost' })} data-server-time-cancel>
+				{m.action_cancel()}
+			</Dialog.Close>
+			<Button variant="primary" onclick={() => settle(true)}>
+				{m.serverzone_confirm_yes()}
+			</Button>
+		</Dialog.Footer>
+	</Dialog.Content>
+</Dialog.Root>

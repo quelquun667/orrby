@@ -170,6 +170,10 @@ describe('the section "Server time"', () => {
 
 	it('saves the choice with PATCH, and "Cancel" drops it', async () => {
 		await open();
+		// No automatic backup: no window before saving (the window has its own tests).
+		vi.spyOn(api.serverBackup, 'state').mockResolvedValue({
+			schedule: { enabled: false }
+		} as never);
 		const patch = vi
 			.spyOn(api, 'updateAdminSettings')
 			.mockResolvedValue(settings({ timeZone: 'Pacific/Auckland' }));

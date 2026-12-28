@@ -5652,5 +5652,10 @@
 	"serverzone_none": "Aucun fuseau ne correspond.",
 	"serverzone_saved": "Heure du serveur enregistrée.",
 	"serverzone_save_failed": "L’heure du serveur n’a pas pu être enregistrée. Réessayez.",
-	"serverzone_load_failed": "L’heure du serveur n’a pas pu être lue."
+	"serverzone_load_failed": "L’heure du serveur n’a pas pu être lue.",
+	"serverzone_preview_failed": "La prochaine sauvegarde n’a pas pu être calculée. Réessayez.",
+	"serverzone_confirm_title": "Changer l’heure du serveur ?",
+	"serverzone_confirm_text": "La sauvegarde automatique est réglée à {time}. Elle restera à {time}, mais dans le fuseau {zone} : le moment réel où elle se lance change.",
+	"serverzone_confirm_next": "Prochaine sauvegarde : {date}, fuseau {zone}.",
+	"serverzone_confirm_yes": "Changer l’heure"
 }
