@@ -111,8 +111,14 @@ func TestForExistingInstall(t *testing.T) {
 		// Go reads TZ="" and a TZ it cannot load as UTC.
 		{"TZ empty", true, "", Sources{TZSet: true, Link: "/usr/share/zoneinfo/Europe/Paris", File: parisFile}, "UTC"},
 		{"TZ not a zone", true, "Foo/Bar", Sources{TZSet: true, TZ: "Foo/Bar"}, "UTC"},
-		// A name Go loads but the list has not: the machine, at that time.
-		{"TZ=US/Eastern", true, "US/Eastern", Sources{TZSet: true, TZ: "US/Eastern"}, FollowMachine},
+		// An old name Go loads: the zone it is, by its canonical name.
+		{"TZ=US/Eastern", true, "US/Eastern", Sources{TZSet: true, TZ: "US/Eastern"}, "America/New_York"},
+		// A path into a zoneinfo directory the machine does not have: Go ran
+		// in UTC, whatever the text says.
+		{"TZ=path without zoneinfo", true, "/usr/share/zoneinfo/Europe/Paris", Sources{TZSet: true, TZ: "/usr/share/zoneinfo/Europe/Paris"}, "UTC"},
+		{"TZ=:path without zoneinfo", true, ":/usr/share/zoneinfo/America/New_York", Sources{TZSet: true, TZ: ":/usr/share/zoneinfo/America/New_York"}, "UTC"},
+		// Several zones of the list fit what Go loaded: the machine.
+		{"TZ=CET", true, "CET", Sources{TZSet: true, TZ: "CET"}, FollowMachine},
 		// A machine at UTC by its file.
 		{"file UTC", false, "", Sources{File: utcFile}, "UTC"},
 	} {
