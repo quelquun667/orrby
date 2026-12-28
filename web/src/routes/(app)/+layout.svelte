@@ -38,6 +38,7 @@
 	import { spaces } from '#lib/files/spaces.svelte.ts';
 	import {
 		explorer_reload_failed,
+		files_action_unavailable,
 		nav_admin,
 		nav_home,
 		nav_storage,
@@ -145,7 +146,25 @@
 	// A tab that outlived an update cannot fetch its late parts: say so, with a Reload button.
 	$effect(() => staleVersion.listen(window));
 
-	/** True while a modal dialog (or the phone drawer) is open: shortcuts then belong to it. */
+	/**
+	 * A dialog whose code cannot be fetched is given up and said so, instead of
+	 * surging by itself when the retry works, long after the gesture.
+	 */
+	function giveUpDialog(): void {
+		shell.dialog = null;
+		toast.error(files_action_unavailable());
+	}
+
+	function giveUpMoving(): void {
+		shell.moving = null;
+		toast.error(files_action_unavailable());
+	}
+
+	/**
+	 * True while a modal dialog (or the phone drawer) is open: shortcuts then
+	 * belong to it. Also from the gesture that asks for the rename, new folder
+	 * or move dialog until it is drawn: the keys typed meanwhile are meant for it.
+	 */
 	function modalOpen(): boolean {
 		return (
 			document.querySelector(
@@ -332,6 +351,7 @@
 	load={() => import('#lib/components/app/NameDialog.svelte')}
 	onDemand
 	now={shell.dialog !== null}
+	onfail={giveUpDialog}
 />
 <Deferred load={() => import('#lib/components/app/ShortcutsDialog.svelte')} />
 <!-- The palette is fetched when it is first opened, not before (see PaletteHost). -->
@@ -341,6 +361,7 @@
 	load={() => import('#lib/components/app/MoveDialog.svelte')}
 	onDemand
 	now={shell.moving !== null}
+	onfail={giveUpMoving}
 />
 <Deferred load={() => import('#lib/components/sharing/ShareDialog.svelte')} />
 <Deferred load={() => import('#lib/components/access/PermissionsDialog.svelte')} />
