@@ -4,7 +4,7 @@ Lightweight self-hosted cloud: what most people use in Nextcloud, for a fraction
 
 https://github.com/user-attachments/assets/65468474-8a11-4220-a125-022d77e51f47
 
-**v1.14.0**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); 1.14.0 repeats the events and reminders that a device wrote in UTC at the right time all year. [What changed](CHANGELOG.md) · [Upgrade from 1.13.2](docs/upgrade.md#from-1132-to-1140)
+**v1.15.0**: an update still never breaks your data, your setup or the links you have sent ([Compatibility](docs/compatibility.md)); 1.15.0 lets an administrator choose the server's time zone, which a new installation takes from the machine. [What changed](CHANGELOG.md) · [Upgrade from 1.14.0](docs/upgrade.md#from-1140-to-1150)
 
 ## What it does
 
