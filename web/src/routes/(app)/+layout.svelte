@@ -167,6 +167,8 @@
 	 */
 	function modalOpen(): boolean {
 		return (
+			shell.dialog !== null ||
+			shell.moving !== null ||
 			document.querySelector(
 				'[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]'
 			) !== null
