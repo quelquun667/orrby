@@ -53,8 +53,11 @@ type Watcher struct {
 	rescan  func()
 
 	debounce time.Duration
-	limit    int // tests: the number of watches the kernel allows; 0: its own
-	budget   *watchBudget
+	// settleAfter starts the timer of a folder whose files are being
+	// written (time.AfterFunc; tests: a clock they move by hand).
+	settleAfter func(d time.Duration, f func()) settleTimer
+	limit       int // tests: the number of watches the kernel allows; 0: its own
+	budget      *watchBudget
 
 	mu      sync.Mutex
 	ctx     context.Context //nolint:containedctx // Run's, for the index reads of Moved
@@ -64,9 +67,15 @@ type Watcher struct {
 	watched map[string]bool
 	want    map[string]bool // added before Run
 	timers  map[string]*time.Timer
-	quiet   map[string]*time.Timer // folders whose files are being written
+	quiet   map[string]settleTimer // folders whose files are being written
 	state   WatchState
 	closed  bool
+}
+
+// settleTimer is what settle needs of a timer.
+type settleTimer interface {
+	Stop() bool
+	Reset(d time.Duration) bool
 }
 
 // watchBudget is the share of fs.inotify.max_user_watches all the watchers
@@ -126,7 +135,8 @@ func NewWatcher(sp *MountedSpace, changed func(dirRel string), rescan func()) *W
 	return &Watcher{
 		space: sp, changed: changed, rescan: rescan, debounce: WatchDebounce, budget: defaultBudget(),
 		watched: map[string]bool{}, want: map[string]bool{}, timers: map[string]*time.Timer{},
-		quiet: map[string]*time.Timer{}, state: WatchOff,
+		quiet: map[string]settleTimer{}, state: WatchOff,
+		settleAfter: func(d time.Duration, f func()) settleTimer { return time.AfterFunc(d, f) },
 	}
 }
 
@@ -264,7 +274,7 @@ func (w *Watcher) settle(dir string) {
 		t.Reset(w.debounce)
 		return
 	}
-	w.quiet[dir] = time.AfterFunc(w.debounce, func() {
+	w.quiet[dir] = w.settleAfter(w.debounce, func() {
 		w.mu.Lock()
 		delete(w.quiet, dir)
 		closed := w.closed
