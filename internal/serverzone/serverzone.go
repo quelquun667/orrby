@@ -36,6 +36,12 @@ const (
 	// SettingKey is the key of the settings table that keeps the
 	// server's zone: FollowMachine or a name of ical.ZoneNames.
 	SettingKey = "server_time_zone"
+	// ChosenKey is the key of the settings table that says an administrator
+	// has chosen the zone in Orrby, even by keeping the one in effect ("1"):
+	// the notice of a server at another time than the browser then goes away.
+	// Only a successful PATCH of timeZone writes it; neither a start, nor the
+	// setup, nor the safety net does.
+	ChosenKey = "server_time_zone_chosen"
 	// FollowMachine is the value that follows the machine's zone.
 	FollowMachine = "machine"
 )

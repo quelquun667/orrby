@@ -2620,6 +2620,17 @@ export interface AdminSettings {
 	 * server before 1.15 does not send it.
 	 */
 	timeZone?: 'machine' | string;
+	/**
+	 * 1.15, read-only (PATCH: 422 `validation`, `fields.timeZoneChosen =
+	 * "invalid"`): an administrator has chosen the zone in Orrby, by changing
+	 * it or by keeping the one in effect (key `server_time_zone_chosen`, written
+	 * by every PATCH of `timeZone` that succeeds, even with the same value).
+	 * The notice "the server is at another time than your browser" goes away
+	 * then. Neither a start, nor the setup, nor the safety net writes it, so a
+	 * server updated from 1.14.0 and a new installation both read `false` until
+	 * someone chooses. Optional: a server before 1.15 does not send it.
+	 */
+	timeZoneChosen?: boolean;
 	/** 1.15, read-only (PATCH: 422 `validation`, `fields.timeZoneMachine = "invalid"`): the machine's zone, the one `'machine'` gives. */
 	timeZoneMachine?: ServerZoneMachine;
 	/**
@@ -2681,7 +2692,7 @@ export type BaseUrlResponse = Required<
 
 /**
  * PATCH /admin/settings: a partial `AdminSettings`, absent fields keep their
- * value. The address fields, `timeZoneMachine` and `timeZones` are read-only
+ * value. The address fields, `timeZoneChosen`, `timeZoneMachine` and `timeZones` are read-only
  * here (a 422 `invalid`). Answers 200 with the full `AdminSettings`. 422 `validation` with
  * `fields` naming each unknown field (`invalid`) or field of the wrong type
  * (`invalid`); an empty object is valid and changes nothing. Changing
@@ -2691,7 +2702,12 @@ export type BaseUrlResponse = Required<
 export type UpdateAdminSettingsRequest = Partial<
 	Omit<
 		AdminSettings,
-		'baseUrl' | 'baseUrlSaved' | 'baseUrlFromEnv' | 'timeZoneMachine' | 'timeZones'
+		| 'baseUrl'
+		| 'baseUrlSaved'
+		| 'baseUrlFromEnv'
+		| 'timeZoneChosen'
+		| 'timeZoneMachine'
+		| 'timeZones'
 	>
 >;
 

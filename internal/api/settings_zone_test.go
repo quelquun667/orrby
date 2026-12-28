@@ -55,7 +55,7 @@ func zoneEnvWithLogs(t *testing.T) (*testEnv, *http.Cookie, *lockedBuffer) {
 func (e *testEnv) zoneAudits() []map[string]any {
 	e.t.Helper()
 	rows, err := e.db.QueryContext(e.t.Context(), `SELECT details FROM audit_log WHERE action = ? AND details LIKE ? ORDER BY id`,
-		fmt.Sprint(audit.SettingUpdate), "%"+serverzone.SettingKey+"%")
+		fmt.Sprint(audit.SettingUpdate), `%"setting":"`+serverzone.SettingKey+`"%`)
 	if err != nil {
 		e.t.Fatal(err)
 	}

@@ -51,7 +51,10 @@ type adminSettingsJSON struct {
 	// The server's time zone (#168, serverZoneSetting): PATCH changes
 	// TimeZone only; the machine's zone and the names accepted are
 	// read-only, refused by PATCH as unknown fields.
-	TimeZone        string             `json:"timeZone"`
+	TimeZone string `json:"timeZone"`
+	// TimeZoneChosen: an administrator has chosen the zone in Orrby (a PATCH
+	// of timeZone that succeeded, the value kept or changed); read-only.
+	TimeZoneChosen  bool               `json:"timeZoneChosen"`
 	TimeZoneMachine serverzone.Machine `json:"timeZoneMachine"`
 	TimeZones       []string           `json:"timeZones"`
 }
@@ -74,7 +77,9 @@ func (s *Server) serverZoneSetting(ctx context.Context) (string, error) {
 
 // saveServerZone writes the server's zone value (one Resolve accepts), with
 // its audit entry, puts it in effect at once and logs the change; nothing
-// when it is the value stored already.
+// of that when it is the value stored already. In every case that succeeds, it
+// notes that an administrator has chosen (serverzone.ChosenKey, with its own
+// audit entry the first time), kept value included.
 func (s *Server) saveServerZone(r *http.Request, value string) error {
 	loc, err := serverzone.Resolve(value, serverzone.ThisMachine(s.now()))
 	if err != nil {
@@ -85,8 +90,10 @@ func (s *Server) saveServerZone(r *http.Request, value string) error {
 	// "Same value" is the one stored, not the one in effect: a stored name
 	// this version refuses runs as the machine's zone, and a PATCH of
 	// "machine" then rewrites the key.
-	if stored, ok, err := storedSetting(r.Context(), s.q, serverzone.SettingKey); err != nil || (ok && stored == value) {
+	if stored, ok, err := storedSetting(r.Context(), s.q, serverzone.SettingKey); err != nil {
 		return err
+	} else if ok && stored == value {
+		return s.noteZoneChosen(r)
 	}
 	from, err := s.serverZoneSetting(r.Context())
 	if err != nil {
@@ -97,7 +104,19 @@ func (s *Server) saveServerZone(r *http.Request, value string) error {
 	}
 	serverzone.Set(loc)
 	s.logger.Info("server time zone changed", "from", from, "to", value)
-	return nil
+	return s.noteZoneChosen(r)
+}
+
+// noteZoneChosen writes serverzone.ChosenKey; audited once (an unchanged
+// setting writes no second entry).
+func (s *Server) noteZoneChosen(r *http.Request) error {
+	return s.setSettingAudited(r, serverzone.ChosenKey, "1")
+}
+
+// serverZoneChosen reports serverzone.ChosenKey.
+func (s *Server) serverZoneChosen(ctx context.Context) (bool, error) {
+	v, ok, err := storedSetting(ctx, s.q, serverzone.ChosenKey)
+	return ok && v == "1", err
 }
 
 // linkCreationDefault is the server's default of the permission "Create
@@ -132,9 +151,13 @@ func (s *Server) adminSettingsOf(ctx context.Context) (adminSettingsJSON, error)
 		return adminSettingsJSON{}, err
 	}
 	zone, err := s.serverZoneSetting(ctx)
+	if err != nil {
+		return adminSettingsJSON{}, err
+	}
+	chosen, err := s.serverZoneChosen(ctx)
 	return adminSettingsJSON{HomeDiskForQuotaUsers: on, LinkCreation: link, UpdateCheck: check,
 		PersonalExport: export, baseURLJSON: s.baseURLState(),
-		TimeZone: zone, TimeZoneMachine: serverzone.ThisMachine(s.now()), TimeZones: ical.ZoneNames()}, err
+		TimeZone: zone, TimeZoneChosen: chosen, TimeZoneMachine: serverzone.ThisMachine(s.now()), TimeZones: ical.ZoneNames()}, err
 }
 
 func (s *Server) getAdminSettings(w http.ResponseWriter, r *http.Request) {
