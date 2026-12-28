@@ -225,7 +225,12 @@ func (e *Engine) finish(ctx context.Context, raw storage.RawObjects, row store.F
 		e.autoPause(ctx, filecrypt.PauseProblems)
 		return 0
 	}
-	n, err := q.FinishFilesCryptPassUnpaused(ctx, store.FinishFilesCryptPassUnpausedParams{To: string(next.State), Now: e.now(), From: cur.State, PassID: cur.PassID})
+	// This write decides the end: once the row says on/off, the end below
+	// has to run, as nothing runs it again at the next start. A context that
+	// ends between the commit and the answer makes the driver answer
+	// ctx.Err() for a row it wrote (modernc.org/sqlite, #171), so the write
+	// does not take ctx's end; busy_timeout still bounds it.
+	n, err := q.FinishFilesCryptPassUnpaused(context.WithoutCancel(ctx), store.FinishFilesCryptPassUnpausedParams{To: string(next.State), Now: e.now(), From: cur.State, PassID: cur.PassID})
 	if err != nil {
 		return e.t.FinishFreezeRetry
 	}

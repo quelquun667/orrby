@@ -3,14 +3,17 @@ package filecryptmove
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/quelquun667/orrby/internal/audit"
+	"github.com/quelquun667/orrby/internal/db/store"
 	"github.com/quelquun667/orrby/internal/filecrypt"
 )
 
@@ -295,6 +298,64 @@ func TestPassEndAbortsStale(t *testing.T) {
 	v.run(in("on"))
 	if n := v.s3.staleAborts.Load(); n != 1 {
 		t.Fatalf("AbortStale called %d times, want 1", n)
+	}
+}
+
+// cancelAfterExec runs the statements of the database and, once the one
+// holding match is written, ends the run's context before answering, as
+// modernc.org/sqlite does when the context ends between the step that
+// committed and the return of the call: the row is written, and the call
+// answers ctx.Err() (#171).
+type cancelAfterExec struct {
+	store.DBTX
+	match  string
+	cancel context.CancelFunc
+}
+
+func (c *cancelAfterExec) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	r, err := c.DBTX.ExecContext(ctx, query, args...)
+	if err == nil && strings.Contains(query, c.match) {
+		c.cancel()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
+	return r, err
+}
+
+// TestPassEndWrittenThenStopped (#171): the server stops just after the row
+// says on, while the database still answers: the end goes on all the same
+// (state on in memory, the unfinished uploads aborted, the end in the
+// journal), as a restart would not do it again.
+func TestPassEndWrittenThenStopped(t *testing.T) {
+	v := newEnv(t)
+	v.file("k-1", 10)
+	v.start(filecrypt.StateEncrypting)
+	ctx, cancel := context.WithCancel(v.ctx)
+	defer cancel()
+	v.h.q = store.New(&cancelAfterExec{DBTX: v.h.sqlDB, match: "-- name: FinishFilesCryptPassUnpaused ", cancel: cancel})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		v.e.Run(ctx)
+	}()
+	select {
+	case <-finished:
+	case <-time.After(limit()):
+		t.Fatal("the pass never wrote its end")
+	}
+	_ = v.e.waitObjects(v.ctx)
+	if r := v.row(); r.State != string(filecrypt.StateOn) {
+		t.Fatalf("row %+v, want on", r)
+	}
+	if got := v.h.crypt.State(); got != filecrypt.StateOn {
+		t.Fatalf("state in memory %s, want on", got)
+	}
+	if n := v.s3.staleAborts.Load(); n != 1 {
+		t.Fatalf("AbortStale called %d times, want 1", n)
+	}
+	if !slices.Contains(v.h.actions(), audit.StorageFilesEncryptionFinished) {
+		t.Fatalf("journal %v", v.h.actions())
 	}
 }
 
