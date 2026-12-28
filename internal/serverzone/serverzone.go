@@ -22,6 +22,7 @@ package serverzone
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -71,7 +72,7 @@ func Set(loc *time.Location) {
 
 // accepted is the set of ical.ZoneNames, made at the first call.
 var accepted = sync.OnceValue(func() map[string]bool {
-	names := ical.ZoneNames()
+	names := Names()
 	out := make(map[string]bool, len(names))
 	for _, n := range names {
 		out[n] = true
@@ -79,8 +80,27 @@ var accepted = sync.OnceValue(func() map[string]bool {
 	return out
 })
 
+// fixedOffset is Etc/GMT+12, Etc/GMT-14...: POSIX names whose sign is the
+// reverse of the offset they give (Etc/GMT+12 is UTC-12), so a list shows
+// them wrong way round to anyone. The Calendar keeps them (ical.ZoneNames);
+// the server's zone does not take them (owner's decision, 2026-12-28).
+var fixedOffset = regexp.MustCompile(`^Etc/GMT[+-][0-9]+$`)
+
+// Names is the zones the server's zone may be, sorted: ical.ZoneNames
+// without the Etc/GMT+N and Etc/GMT-N names. "UTC" stays. FollowMachine is
+// not one.
+func Names() []string {
+	var out []string
+	for _, n := range ical.ZoneNames() {
+		if !fixedOffset.MatchString(n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // Accepted reports whether name is a zone the setting may hold (a name of
-// ical.ZoneNames). FollowMachine is not one.
+// Names). FollowMachine is not one.
 func Accepted(name string) bool {
 	return accepted()[name]
 }

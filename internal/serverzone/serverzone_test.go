@@ -2,9 +2,12 @@ package serverzone
 
 import (
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/quelquun667/orrby/internal/addon/ical"
 )
 
 func load(t testing.TB, name string) *time.Location {
@@ -156,5 +159,29 @@ func TestLabelOf(t *testing.T) {
 	}
 	if got := LabelOf(time.Local.String(), time.Now().In(time.Local)); got == "Local" || got == "" {
 		t.Errorf("this machine's zone = %q", got)
+	}
+}
+
+// TestNamesWithoutFixedOffsets: Etc/GMT+12 and its kind, whose sign is the
+// reverse of the offset they give, are not zones of the server; UTC and the
+// Calendar's list are untouched.
+func TestNamesWithoutFixedOffsets(t *testing.T) {
+	names := Names()
+	if !slices.IsSorted(names) || !slices.Contains(names, "UTC") || !slices.Contains(names, "Europe/Paris") {
+		t.Errorf("Names: %d names, sorted %v", len(names), slices.IsSorted(names))
+	}
+	for _, name := range []string{"Etc/GMT+12", "Etc/GMT-14", "Etc/GMT+1", "Etc/GMT-10"} {
+		if !slices.Contains(ical.ZoneNames(), name) {
+			t.Errorf("%s left the Calendar's list", name)
+		}
+		if slices.Contains(names, name) || Accepted(name) {
+			t.Errorf("%s is a zone of the server", name)
+		}
+		if _, err := Resolve(name, Machine{}); !errors.Is(err, ErrUnknownZone) {
+			t.Errorf("Resolve(%q) = %v, want ErrUnknownZone", name, err)
+		}
+	}
+	if len(names) < len(ical.ZoneNames())-30 {
+		t.Errorf("%d names of %d", len(names), len(ical.ZoneNames()))
 	}
 }
