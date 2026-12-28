@@ -391,6 +391,9 @@ func Run(ctx context.Context, o Options) (err error) {
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
+		// net/http's own lines (a handler that panicked, a bad TLS hello) go
+		// through the server's logger, in the server's zone.
+		ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
 	if o.listen != nil {
 		if o.Listener, err = o.listen(); err != nil {

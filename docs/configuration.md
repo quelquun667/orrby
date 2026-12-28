@@ -97,7 +97,7 @@ What does not: the Calendar, the Reminders and CalDAV keep the zone of the brows
 
 **Changes of time.** A time set for the automatic backup that does not exist one day (02:30 when the clock jumps from 02:00 to 03:00) runs just after the jump, shifted by its length (03:30). A time that happens twice runs once, the first time.
 
-**If the machine's zone changes** while the setting is **Like the machine** (a new host, a new `TZ`), the times move with it. Orrby notices at the next start and says it, in the log (`WARN`, `server time zone: the machine's zone changed since the last start`) and in the audit log. A zone name saved in the setting that a later version no longer accepts is read as **Like the machine**, with a `WARN`; the server starts all the same.
+**If the machine's zone changes** while the setting is **Like the machine** (a new host, a new `TZ`), the times move with it. Orrby reads the machine's zone once, at start: a change on the host counts at the next start of Orrby (with Docker, of the container). Orrby then says it, in the log (`WARN`, `server time zone: the machine's zone changed since the last start`) and in the audit log. A zone name saved in the setting that a later version no longer accepts is read as **Like the machine**, with a `WARN`; the server starts all the same.
 
 ## ORRBY_MOUNTS_DIR
 

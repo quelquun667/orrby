@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/quelquun667/orrby/internal/addon/ical"
 	"github.com/quelquun667/orrby/internal/auth"
 	"github.com/quelquun667/orrby/internal/serverzone"
 )
@@ -157,7 +156,7 @@ func (s *Server) adminSettingsOf(ctx context.Context) (adminSettingsJSON, error)
 	chosen, err := s.serverZoneChosen(ctx)
 	return adminSettingsJSON{HomeDiskForQuotaUsers: on, LinkCreation: link, UpdateCheck: check,
 		PersonalExport: export, baseURLJSON: s.baseURLState(),
-		TimeZone: zone, TimeZoneChosen: chosen, TimeZoneMachine: serverzone.ThisMachine(s.now()), TimeZones: ical.ZoneNames()}, err
+		TimeZone: zone, TimeZoneChosen: chosen, TimeZoneMachine: serverzone.ThisMachine(s.now()), TimeZones: serverzone.Names()}, err
 }
 
 func (s *Server) getAdminSettings(w http.ResponseWriter, r *http.Request) {

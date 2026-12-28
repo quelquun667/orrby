@@ -101,7 +101,8 @@ func TestAdminSettingsServerZoneGet(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(names) < 300 || !slices.IsSorted(names) || !slices.Contains(names, "UTC") ||
-		!slices.Contains(names, "Europe/Paris") || slices.Contains(names, "Local") || slices.Contains(names, "machine") {
+		!slices.Contains(names, "Europe/Paris") || slices.Contains(names, "Local") || slices.Contains(names, "machine") ||
+		slices.Contains(names, "Etc/GMT+12") || slices.Contains(names, "Etc/GMT-14") {
 		t.Errorf("timeZones: %d names, sorted %v", len(names), slices.IsSorted(names))
 	}
 	// A stored name this version does not accept reads as "machine".
@@ -181,6 +182,8 @@ func TestAdminSettingsServerZoneRefused(t *testing.T) {
 		{"empty", `{"timeZone":""}`, "timeZone"},
 		{"Local", `{"timeZone":"Local"}`, "timeZone"},
 		{"a path", `{"timeZone":"/usr/share/zoneinfo/Europe/Paris"}`, "timeZone"},
+		{"a fixed offset, sign reversed", `{"timeZone":"Etc/GMT+12"}`, "timeZone"},
+		{"a fixed offset, east", `{"timeZone":"Etc/GMT-14"}`, "timeZone"},
 		{"null", `{"timeZone":null}`, "timeZone"},
 		{"not a string", `{"timeZone":5}`, "timeZone"},
 		{"timeZoneMachine", `{"timeZoneMachine":{"name":"Europe/Paris","label":"Europe/Paris","source":"tz","candidates":[]}}`, "timeZoneMachine"},

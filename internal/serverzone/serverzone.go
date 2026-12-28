@@ -22,6 +22,7 @@ package serverzone
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -71,7 +72,7 @@ func Set(loc *time.Location) {
 
 // accepted is the set of ical.ZoneNames, made at the first call.
 var accepted = sync.OnceValue(func() map[string]bool {
-	names := ical.ZoneNames()
+	names := Names()
 	out := make(map[string]bool, len(names))
 	for _, n := range names {
 		out[n] = true
@@ -79,8 +80,27 @@ var accepted = sync.OnceValue(func() map[string]bool {
 	return out
 })
 
+// fixedOffset is Etc/GMT+12, Etc/GMT-14...: POSIX names whose sign is the
+// reverse of the offset they give (Etc/GMT+12 is UTC-12), so a list shows
+// them wrong way round to anyone. The Calendar keeps them (ical.ZoneNames);
+// the server's zone does not take them (owner's decision, 2026-12-28).
+var fixedOffset = regexp.MustCompile(`^Etc/GMT[+-][0-9]+$`)
+
+// Names is the zones the server's zone may be, sorted: ical.ZoneNames
+// without the Etc/GMT+N and Etc/GMT-N names. "UTC" stays. FollowMachine is
+// not one.
+func Names() []string {
+	var out []string
+	for _, n := range ical.ZoneNames() {
+		if !fixedOffset.MatchString(n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // Accepted reports whether name is a zone the setting may hold (a name of
-// ical.ZoneNames). FollowMachine is not one.
+// Names). FollowMachine is not one.
 func Accepted(name string) bool {
 	return accepted()[name]
 }
@@ -104,16 +124,21 @@ func Resolve(value string, m Machine) (*time.Location, error) {
 
 // ForExistingInstall is the value to write at the first start of a server
 // installed before the setting existed, so that it keeps the time it had
-// (owner's decision, 2026-12-27): the name TZ gives when it names a zone of
-// ical.ZoneNames; else "UTC" when the machine's zone is UTC all year (Docker
-// without a mount, TZ empty or not a zone); else FollowMachine (a binary on
-// a system with its own zone). A new installation writes FollowMachine.
-// Pure.
-func ForExistingInstall(tzSet bool, tz string, m Machine) string {
+// (owner's decision, 2026-12-27). When TZ is set, the zone is the one Go
+// loaded, as m tells it, never the text of TZ (a path into a zoneinfo
+// directory the image does not have ran in UTC): its name when m knows one
+// ("UTC" for a file Go could not read, the canonical name for an old one:
+// US/Eastern is America/New_York), else FollowMachine (several zones fit,
+// or none). When TZ is not set: "UTC" when the machine's zone is UTC all
+// year (Docker without a mount), else FollowMachine (a binary on a system
+// with its own zone). A new installation writes FollowMachine. tz is not
+// read: m carries what Go loaded from it. Pure.
+func ForExistingInstall(tzSet bool, _ string, m Machine) string {
 	if tzSet {
-		if name := tzName(tz); Accepted(name) {
-			return name
+		if m.Name != "" {
+			return m.Name
 		}
+		return FollowMachine
 	}
 	if isUTC(m.location()) {
 		return "UTC"

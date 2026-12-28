@@ -8,8 +8,30 @@ import (
 	"time"
 
 	"github.com/quelquun667/orrby/internal/audit"
+	"github.com/quelquun667/orrby/internal/db/store"
 	"github.com/quelquun667/orrby/internal/serverzone"
 )
+
+// A server not installed yet (no setup_done) started again on another machine
+// zone says nothing: no administrator exists to read it, and the setup is yet
+// to come. The key is written all the same.
+func TestMachineChangeBeforeSetupIsSilent(t *testing.T) {
+	database := migratedDB(t)
+	resetZone(t)
+	if done, err := isSetupDone(t.Context(), store.New(database)); err != nil || done {
+		t.Fatalf("setup done %v, %v", done, err)
+	}
+	logs := machineStarts(t, database, machineIn(t, "UTC"), machineIn(t, "Europe/Paris"))
+	if got := machineAudits(t, database); len(got) != 0 {
+		t.Errorf("a server not installed audits a change of the machine's zone: %v", got)
+	}
+	if n := len(logLines(t, logs, machineMovedMsg)); n != 0 {
+		t.Errorf("%d warnings before the setup", n)
+	}
+	if _, had, err := storedSetting(t.Context(), store.New(database), serverzone.MachineKey); err != nil || !had {
+		t.Errorf("machine key written %v, %v", had, err)
+	}
+}
 
 const machineMovedMsg = "server time zone: the machine's zone changed since the last start, so the server's times moved with it"
 
@@ -68,6 +90,16 @@ func storedMachine(t *testing.T, database *sql.DB) string {
 	return v
 }
 
+// installedDB is a migrated database of a server whose setup is done.
+func installedDB(t *testing.T) *sql.DB {
+	t.Helper()
+	database := migratedDB(t)
+	if _, err := database.ExecContext(t.Context(), `INSERT INTO settings (key, value) VALUES ('setup_done', 'true')`); err != nil {
+		t.Fatal(err)
+	}
+	return database
+}
+
 // The net of the "machine" mode: a start that finds the machine's zone other
 // than the last start's tells it in the logs (Warn) and in the audit log.
 func TestMachineZoneChangeAtStart(t *testing.T) {
@@ -88,7 +120,7 @@ func TestMachineZoneChangeAtStart(t *testing.T) {
 		{"machine set by name", "machine", []zoneEnv{paris, tokyo}, "Asia/Tokyo", 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			database := migratedDB(t)
+			database := installedDB(t)
 			if c.stored != "" {
 				if _, err := database.ExecContext(t.Context(), `INSERT INTO settings (key, value) VALUES (?, ?)`, serverzone.SettingKey, c.stored); err != nil {
 					t.Fatal(err)
@@ -118,7 +150,7 @@ func TestMachineZoneChangeAtStart(t *testing.T) {
 // The audit entry says which zone to which, and no actor did it.
 func TestMachineZoneChangeAuditDetails(t *testing.T) {
 	resetZone(t)
-	database := migratedDB(t)
+	database := installedDB(t)
 	machineStarts(t, database, machineIn(t, "Europe/Paris"), machineIn(t, "Asia/Tokyo"))
 	got := machineAudits(t, database)
 	if len(got) != 1 {
