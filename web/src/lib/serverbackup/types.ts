@@ -69,6 +69,19 @@ export interface BackupLast {
 
 export type BackupFrequency = 'daily' | 'weekly';
 
+/**
+ * The schedule of the automatic backup.
+ *
+ * `GET /admin/backup?zone=<value>` (1.15, #168), for the confirmation before a
+ * change of the server's time zone: `<value>` is `machine` or a name of
+ * `AdminSettings.timeZones`, URL-encoded. The answer is the same as without
+ * `zone`, but `time_zone` and `next_at` are told as if the server were in that
+ * zone now (`time_zone`: the name, or the label of the machine for its own
+ * zone; `next_at`: a UTC instant or null, the backup already announced staying
+ * if it comes first). Nothing is saved. Any other value, an empty one too:
+ * 422 `validation` with `fields.zone` = `invalid`. A time that does not exist
+ * the night the clocks go forward runs just after the jump (02:30 is 03:30).
+ */
 export interface BackupSchedule {
 	enabled: boolean;
 	frequency: BackupFrequency;
@@ -434,7 +447,14 @@ export interface RestoreManifestResponse {
 }
 
 export interface ServerBackupApi {
-	state(): Promise<BackupState>;
+	/**
+	 * GET /admin/backup. With `zone` (1.15, #168: `machine` or a name of
+	 * `AdminSettings.timeZones`) the answer's `time_zone` and `next_at` are
+	 * those of that zone, with nothing changed: the confirmation window shows
+	 * the next backup in the zone about to be saved. A name the server does not
+	 * accept is 422 `validation` with `fields.zone`.
+	 */
+	state(options?: { zone?: string }): Promise<BackupState>;
 	saveSchedule(request: ScheduleRequest): Promise<BackupState>;
 	/** POST /admin/backup/run: starts a backup in the folder; 202 with the state. */
 	run(): Promise<BackupState>;

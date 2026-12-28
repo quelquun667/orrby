@@ -32,6 +32,7 @@ import { mockPreviewUrl } from './mock-previews.ts';
 import * as store from './mock-storage.ts';
 import { createMockMyData } from '#lib/account/data/mock.ts';
 import * as upd from './mock-updates.ts';
+import * as zone from './mock-serverzone.ts';
 import * as v02 from './mock-v02.ts';
 import * as v02b from './mock-v02b.ts';
 import { FILE_CATEGORIES } from './types.ts';
@@ -136,6 +137,8 @@ interface State {
 	baseUrlSaved?: string;
 	/** 1.2: the check for a new version (mock-updates.ts); absent: the demo's default. */
 	updates?: upd.MockUpdates;
+	/** 1.15 (#168): the server's time zone setting, `machine` or a name (mock-serverzone.ts); absent: the demo's. */
+	timeZone?: string;
 	/** Addons, favorites (mock-v02.ts); absent in older stored states: the demo. */
 	v02?: v02.V02State;
 	/** Home layouts, content hashes (mock-v02b.ts); absent in older stored states: none. */
@@ -223,6 +226,8 @@ export interface MockOptions {
 	demoUpdate?: upd.UpdateDemo;
 	/** 1.4: the server backup, `&backup=` (serverbackup/mock.ts). */
 	demoBackup?: BackupDemo;
+	/** 1.15 (#168): the server's time zone, `&mockZone=` (mock-serverzone.ts). */
+	demoZone?: zone.ZoneDemo;
 	/** 1.4: the restore at setup, `&restore=` (serverbackup/mock.ts). */
 	demoRestore?: RestoreDemo;
 	/** 1.10.0: the state of the storage move the page opens in, `&mockMove=` (mock-storage.ts). */
@@ -976,7 +981,11 @@ export function createMockApi(options: MockOptions = {}): Api {
 		restoreDemo: options.demoRestore,
 		baseUrlFromEnv: options.demoAddress === 'env',
 		checkSetupCode: (code) => checkSetupCode(read(), code),
-		requireAdmin: () => void adminUser(read())
+		requireAdmin: () => void adminUser(read()),
+		serverZone: () => ({
+			value: read().timeZone ?? zone.initialZone(options.demoZone),
+			machine: zone.mockMachine(options.demoZone)
+		})
 	});
 
 	const api: Api = {
@@ -1056,7 +1065,8 @@ export function createMockApi(options: MockOptions = {}): Api {
 				linkCreation: state.linkCreation ?? 'everyone',
 				updateCheck: upd.updateCheckOn(state.updates, options.demoUpdate),
 				personalExport: state.personalExport !== false,
-				...addressFields(state, options.demoAddress)
+				...addressFields(state, options.demoAddress),
+				...zone.zoneFields(state.timeZone, options.demoZone)
 			};
 		},
 
@@ -1083,6 +1093,8 @@ export function createMockApi(options: MockOptions = {}): Api {
 			for (const [key, value] of Object.entries(request as Record<string, unknown>)) {
 				if (key === 'linkCreation') {
 					if (value !== 'everyone' && value !== 'allowed_only') fields[key] = 'invalid';
+				} else if (key === 'timeZone') {
+					if (!zone.checkZone(value)) fields[key] = 'invalid';
 				} else if (
 					(key !== 'homeDiskForQuotaUsers' &&
 						key !== 'updateCheck' &&
@@ -1098,6 +1110,7 @@ export function createMockApi(options: MockOptions = {}): Api {
 			}
 			if (request.linkCreation !== undefined) state.linkCreation = request.linkCreation;
 			if (request.personalExport !== undefined) state.personalExport = request.personalExport;
+			if (request.timeZone !== undefined) state.timeZone = request.timeZone;
 			if (request.updateCheck !== undefined) {
 				state.updates ??= {};
 				upd.setUpdateCheck(state.updates, options.demoUpdate, request.updateCheck);
@@ -1108,7 +1121,8 @@ export function createMockApi(options: MockOptions = {}): Api {
 				linkCreation: state.linkCreation ?? 'everyone',
 				updateCheck: upd.updateCheckOn(state.updates, options.demoUpdate),
 				personalExport: state.personalExport !== false,
-				...addressFields(state, options.demoAddress)
+				...addressFields(state, options.demoAddress),
+				...zone.zoneFields(state.timeZone, options.demoZone)
 			};
 		},
 

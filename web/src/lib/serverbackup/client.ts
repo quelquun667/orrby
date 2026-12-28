@@ -23,7 +23,13 @@ export function createHttpServerBackup(deps: ServerBackupDeps): ServerBackupApi 
 	const withCode = (code: string) => ({ [SETUP_CODE]: code });
 	const archivePath = (name: string) => `/admin/backup/archives/${encodeURIComponent(name)}`;
 	return {
-		state: () => deps.request('GET', '/admin/backup'),
+		state: (options) =>
+			deps.request(
+				'GET',
+				options?.zone === undefined
+					? '/admin/backup'
+					: `/admin/backup?zone=${encodeURIComponent(options.zone)}`
+			),
 		saveSchedule: (request) => deps.request('PUT', '/admin/backup/schedule', request),
 		run: () => deps.request('POST', '/admin/backup/run'),
 		confirmDownload: () => confirmFirst(deps),

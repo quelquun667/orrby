@@ -5,7 +5,10 @@
 	import { session } from '#lib/auth/session.svelte.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+	import ServerZoneSection from '#lib/components/admin/ServerZoneSection.svelte';
 	import UpdatesSection from '#lib/components/admin/UpdatesSection.svelte';
+	import { PendingGroup } from '#lib/forms/pending-group.svelte.ts';
+	import { pending } from '#lib/forms/pending.svelte.ts';
 	import SaveBar from '#lib/forms/SaveBar.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -14,9 +17,14 @@
 	 * and the schema of its database, read from the server (GET /admin/about).
 	 * The upgrade guide sends people here to note the version they run.
 	 * 1.2: "Updates", the check for a new version (UpdatesSection).
+	 * 1.15: "Server time", the time zone of the logs and of the backup (ServerZoneSection).
 	 */
 	let status = $state<'loading' | 'ready' | 'error'>('loading');
 	let about = $state<AdminAbout | null>(null);
+
+	// The Save bar knows one source: the sections with pending changes share one group.
+	const group = new PendingGroup();
+	$effect(() => pending.register(group));
 
 	async function expired() {
 		session.expire();
@@ -77,8 +85,9 @@
 			{/if}
 		</dl>
 		{#if about.updates}
-			<UpdatesSection updates={about.updates} onexpired={expired} />
+			<UpdatesSection updates={about.updates} {group} onexpired={expired} />
 		{/if}
+		<ServerZoneSection {group} onexpired={expired} />
 	{/if}
 </section>
 

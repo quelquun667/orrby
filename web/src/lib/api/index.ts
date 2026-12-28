@@ -26,6 +26,7 @@ export const api: Api = MOCK_API
 			demoUpdate: demoUpdateFromUrl(),
 			demoAddress: demoAddressFromUrl(),
 			demoBackup: demoBackupFromUrl(),
+			demoZone: demoZoneFromUrl(),
 			demoRestore: demoRestoreFromUrl(),
 			demoMove: demoMoveFromUrl(),
 			demoCrypt: demoCryptFromUrl(),
@@ -62,6 +63,12 @@ function demoBackupFromUrl():
 		value === 'offsitepaused'
 		? value
 		: undefined;
+}
+
+/** `&mockZone=utc`, `docker` or `binary`: the server's time zone and its machine (dev:mock only). */
+function demoZoneFromUrl(): 'utc' | 'docker' | 'binary' | undefined {
+	const value = new URLSearchParams(globalThis.location?.search).get('mockZone');
+	return value === 'utc' || value === 'docker' || value === 'binary' ? value : undefined;
 }
 
 /** `&restore=empty`, `running`, `failed`, `done` or `s3stopped`: the restore at setup (dev:mock only). */
