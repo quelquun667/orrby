@@ -21,22 +21,34 @@ type Actions = typeof import('./actions.ts');
 let releaseUploadWatch: (() => void) | null = null;
 
 /**
- * `actions.ts`, or null after telling the person it could not be fetched (not
- * told with `quiet`: the caller shows the reason itself). The first load also
- * plugs what the uploads bring to the screen, so an upload this gesture starts
- * is seen even if `UploadWatch` has not arrived yet.
+ * What `load` brings (a dynamic `import()`), or null after telling the person
+ * it could not be fetched (not told with `quiet`: the caller shows the reason
+ * itself). A failed fetch is also reported to `staleVersion`.
  */
-async function loadActions(options?: { quiet?: boolean }): Promise<Actions | null> {
+export async function loadOrTell<T>(
+	load: () => Promise<T>,
+	options?: { quiet?: boolean }
+): Promise<T | null> {
 	try {
-		const actions = await import('./actions.ts');
+		const loaded = await load();
 		staleVersion.recovered();
-		releaseUploadWatch ??= actions.holdUploadWatch();
-		return actions;
+		return loaded;
 	} catch {
 		staleVersion.report();
 		if (!options?.quiet) toast.error(files_action_unavailable());
 		return null;
 	}
+}
+
+/**
+ * `actions.ts`, or null after telling the person it could not be fetched. The
+ * first load also plugs what the uploads bring to the screen, so an upload this
+ * gesture starts is seen even if `UploadWatch` has not arrived yet.
+ */
+async function loadActions(options?: { quiet?: boolean }): Promise<Actions | null> {
+	const actions = await loadOrTell(() => import('./actions.ts'), options);
+	if (actions) releaseUploadWatch ??= actions.holdUploadWatch();
+	return actions;
 }
 
 /** The "New folder" gesture: the dialog asks the name. */
