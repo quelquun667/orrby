@@ -10,11 +10,13 @@ published.
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-28
+
 An administrator can now choose the server's time zone, and the file pages load less JavaScript. No migration: the schema stays at 44.
 
 ### Added
 
-- **Server time** in **Administration** > **About**: the time zone of the server, no longer stuck to UTC in Docker ([#168](https://github.com/quelquun667/orrby/issues/168)). Orrby takes it from this setting, else `TZ`, else `/etc/localtime`, else UTC. A new installation follows the machine. A server installed before keeps the zone it had (UTC in the Docker image) until an administrator picks another, and a notice offers the browser's zone when it differs. It sets the time of the logs, of the automatic backup, the date in the name of a downloaded folder's zip, the date of the recovery file of the files key and the day shown by `orrby storage status`. The Calendar, the Reminders and CalDAV keep the zone of the browser or of the event. A change needs no restart and keeps the backup's time on the clock (02:00 stays 02:00 in the new zone); a time that a change of clock skips runs just after the jump, and one it repeats runs once.
+- **Server time** in **Administration** > **About**: the time zone of the server, no longer stuck to UTC in Docker ([#168](https://github.com/quelquun667/orrby/issues/168)). Orrby takes it from this setting, else `TZ`, else `/etc/localtime`, else UTC. A new installation follows the machine. A server installed before keeps the zone it had (UTC in the Docker image) until an administrator picks another, and a notice offers the browser's zone when it differs. It sets the time of the logs, of the automatic backup, the date in the name of a zip of several downloaded items, the date of the recovery file of the files key and the day shown by `orrby storage status`. The Calendar, the Reminders and CalDAV keep the zone of the browser or of the event. A change needs no restart and keeps the backup's time on the clock (02:00 stays 02:00 in the new zone); a time that a change of clock skips runs later by the length of the jump (02:30 runs at 03:30), and one it repeats runs once, the first time.
 - When the machine's zone changes while the server follows it, the next start says so in the log (`WARN`) and in the audit log.
 
 ### Changed
@@ -1164,7 +1166,8 @@ few minutes.
 - Before each update that changes the database, Orrby copies it, so you can go
   back. An older Orrby refuses a newer database instead of damaging it.
 
-[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.14.0...HEAD
+[Unreleased]: https://github.com/quelquun667/orrby/compare/v1.15.0...HEAD
+[1.15.0]: https://github.com/quelquun667/orrby/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/quelquun667/orrby/compare/v1.13.2...v1.14.0
 [1.13.2]: https://github.com/quelquun667/orrby/compare/v1.13.1...v1.13.2
 [1.13.1]: https://github.com/quelquun667/orrby/compare/v1.13.0...v1.13.1
