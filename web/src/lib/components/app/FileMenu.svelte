@@ -19,17 +19,16 @@
 	import { canOfferSendTo, startSendTo } from '#lib/addons/devices/menu.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.ts';
+	import { downloadZip, startRename } from '#lib/files/actions-gate.ts';
 	import {
 		download,
-		downloadZip,
 		openEntry,
 		showDetails,
 		showInFolder,
 		startMove,
-		startRename,
 		toggleFavorite,
 		trash
-	} from '#lib/files/actions.ts';
+	} from '#lib/files/quick-actions.ts';
 	import { explorer, files } from '#lib/files/explorer.svelte.ts';
 	import { clipboard } from '#lib/files/clipboard.svelte.ts';
 	import { canCopyEntries } from '#lib/files/clipboard.ts';

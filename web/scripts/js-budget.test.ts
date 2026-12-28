@@ -365,6 +365,47 @@ describe.skipIf(!existsSync(join(realClient, '.vite/manifest.json')) || !existsS
 			}
 		});
 
+		// The file pages (#166): the rows, menus and bars call the quick gestures
+		// (quick-actions.ts) while they are drawn; the rest of `actions.ts` (upload
+		// queue, conflict questions, move, zip) comes with the gate, at the first gesture.
+		it.each([
+			'/(app)/files',
+			'/(app)/files/[id]',
+			'/(app)/recent',
+			'/(app)/favorites',
+			'/(app)/spaces/[id]'
+		])('keeps the upload queue and the file actions out of the opening of %s', (route) => {
+			const m = realManifest();
+			expect(realRoutes().has(route), `${route} is not a route any more`).toBe(true);
+			const { opening } = measureSplit(m, realRoutes(), realRead, route);
+			const atOpening = new Set(opening.files.map((f: { file: string }) => f.file));
+			const built = Object.values(m as Record<string, { file: string }>)
+				.map((entry) => entry.file)
+				.filter((file) => file.endsWith('.js'));
+			// The queue's task ids only. The texts of the other forms and questions sit in
+			// message chunks that a file page's own components share, so they prove nothing here.
+			for (const marker of ['upload-${']) {
+				const holders = built.filter((file) => realRead(file).toString().includes(marker));
+				expect(holders.length, `${marker} is not in the build any more`).toBeGreaterThan(0);
+				expect(
+					holders.filter((file) => atOpening.has(file)),
+					`${marker} is loaded at opening of ${route}`
+				).toEqual([]);
+			}
+			// The two dialogs bring `actions.ts` with them: each is a chunk of its own, fetched
+			// when it opens, so neither is at opening.
+			for (const key of [
+				'src/lib/components/app/NameDialog.svelte',
+				'src/lib/components/app/MoveDialog.svelte',
+				'src/lib/files/actions.ts'
+			]) {
+				expect(m[key]?.file, `${key} is not a chunk of its own`).toMatch(/\.js$/);
+				expect(atOpening.has(m[key].file), `${key} is loaded at opening of ${route}`).toBe(
+					false
+				);
+			}
+		});
+
 		it('keeps the upload queue and the file actions out of the opening', () => {
 			const m = realManifest();
 			const { opening } = measureSplit(m, realRoutes(), realRead);

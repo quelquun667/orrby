@@ -11,7 +11,7 @@
 	import { resolve } from '$app/paths';
 	import { pending } from '#lib/forms/pending.svelte.ts';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
-	import { comingSoon } from '#lib/files/actions.ts';
+	import { comingSoon } from '#lib/files/actions-gate.ts';
 	import { getLocale, LOCALE_NAMES, locales, setLocale, type Locale } from '#lib/i18n/locale.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import {

@@ -18,6 +18,10 @@
 	 * or an arrow key on the button) lets it forget the request when a press
 	 * lands elsewhere before the code arrives, as the real menu would close;
 	 * so does a navigation.
+	 *
+	 * A part that only a gesture needs (the rename and move dialogs, which bring
+	 * the file actions with them) gives `onDemand`: nothing is fetched when the
+	 * browser is idle, only when `now` turns true.
 	 */
 	type AskFn = (event?: Event) => void;
 
@@ -26,6 +30,7 @@
 		props = {},
 		fallback,
 		now = false,
+		onDemand = false,
 		onfail
 	}: {
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -36,6 +41,8 @@
 		fallback?: Snippet<[AskFn]>;
 		/** True when the part is needed at once (a navigation was held back for it): the code is fetched now. */
 		now?: boolean;
+		/** True when the code is fetched only once `now` is true, not when the browser is idle. */
+		onDemand?: boolean;
 		/** Called each time a fetch fails, for a caller that cannot wait for the retry. */
 		onfail?: () => void;
 	} = $props();
@@ -111,7 +118,7 @@
 				}
 			);
 		};
-		const cancelIdle = whenIdle(fetch, IDLE_TIMEOUT_MS);
+		const cancelIdle = onDemand ? () => {} : whenIdle(fetch, IDLE_TIMEOUT_MS);
 		fetchNow = () => {
 			cancelIdle();
 			fetch();

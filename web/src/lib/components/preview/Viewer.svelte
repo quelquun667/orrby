@@ -8,7 +8,8 @@
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { startRename, trash } from '#lib/files/actions.ts';
+	import { startRename } from '#lib/files/actions-gate.ts';
+	import { trash } from '#lib/files/quick-actions.ts';
 	import { explorer, files } from '#lib/files/explorer.svelte.ts';
 	import { exactDate, sizeLabel, typeLabel } from '#lib/files/labels.ts';
 	import {

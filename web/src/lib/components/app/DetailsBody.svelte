@@ -9,14 +9,14 @@
 	import StarOffIcon from '@lucide/svelte/icons/star-off';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { Button } from '#lib/components/ui/button/index.ts';
+	import { startRename } from '#lib/files/actions-gate.ts';
 	import {
 		openEntry,
 		showInFolder,
 		startMove,
-		startRename,
 		toggleFavorite,
 		trash
-	} from '#lib/files/actions.ts';
+	} from '#lib/files/quick-actions.ts';
 	import { explorer } from '#lib/files/explorer.svelte.ts';
 	import { canShare, startShare } from '#lib/sharing/state.svelte.ts';
 	import { exactDate, placeLabel, sizeLabel, typeLabel } from '#lib/files/labels.ts';

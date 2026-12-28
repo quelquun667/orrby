@@ -2,7 +2,7 @@
 	import LinkIcon from '@lucide/svelte/icons/link';
 	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
 	import StarIcon from '@lucide/svelte/icons/star';
-	import { openEntry, pick } from '#lib/files/actions.ts';
+	import { openEntry, pick } from '#lib/files/quick-actions.ts';
 	import { clipboard } from '#lib/files/clipboard.svelte.ts';
 	import { DRAG_TYPE, drag, dropZone, rowTarget } from '#lib/files/drag.svelte.ts';
 	import { explorer, files } from '#lib/files/explorer.svelte.ts';
