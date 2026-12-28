@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/quelquun667/orrby/internal/api"
+	"github.com/quelquun667/orrby/internal/serverzone"
 )
 
 // StorageMover is the Admin that answers OpStorageStatus and
@@ -56,7 +57,7 @@ func (s *Server) storageOp(ctx context.Context, actor string, req Request) Respo
 		if req.Op == OpStorageCancel {
 			s.o.Logger.Warn("control socket: storage move cancelled", "by", actor)
 		}
-		return Response{Storage: &st}
+		return Response{Storage: &st, TimeZone: serverZoneName(time.Now())}
 	case errors.Is(err, api.ErrStorageMoveNone):
 		return Response{Error: &Error{Code: CodeStorageMoveNone, Message: "no storage move to cancel"}}
 	case errors.Is(err, api.ErrMoveBadState):
@@ -112,8 +113,40 @@ func runStorageCommand(c command, path string, env Env, lang string) int {
 		_, _ = fmt.Fprintln(env.Stderr, msg(resp.Lang, "no_answer"))
 		return ExitFailed
 	}
-	printStorageStatus(env.Stdout, resp.Lang, *resp.Storage, time.Local)
+	printStorageStatus(env.Stdout, resp.Lang, *resp.Storage, answerZone(resp.TimeZone))
 	return ExitOK
+}
+
+// serverZoneName is the IANA name of the server's time zone at now, as
+// Response.TimeZone sends it: the zone of the setting, else the machine's
+// (its name, or the first of the zones with its changes of time), "" when
+// none is known.
+func serverZoneName(now time.Time) string {
+	if name := serverzone.Current().String(); serverzone.Accepted(name) {
+		return name
+	}
+	m := serverzone.ThisMachine(now)
+	if m.Name != "" {
+		return m.Name
+	}
+	if len(m.Candidates) > 0 {
+		return m.Candidates[0]
+	}
+	return ""
+}
+
+// answerZone is the zone the command writes the server's dates in: the one
+// it sent (Response.TimeZone), else the command's own, as before the server
+// sent it.
+func answerZone(name string) *time.Location {
+	if !serverzone.Accepted(name) {
+		return time.Local
+	}
+	loc, err := serverzone.Resolve(name, serverzone.Machine{})
+	if err != nil {
+		return time.Local
+	}
+	return loc
 }
 
 // printStorageStatus prints st, one fact a line, in lang.

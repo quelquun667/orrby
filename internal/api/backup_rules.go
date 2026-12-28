@@ -130,27 +130,73 @@ func backupPeriod(s backupSchedule) time.Duration {
 }
 
 // nextBackupAt is the first start of s strictly after after, at its time in
-// loc (the server's time zone), on its weekday when weekly. A time a change
-// of clock skips (spring) runs at the time Go normalizes it to; one it
-// repeats (autumn) runs once. The zero time for an invalid s. Pure.
+// loc (the server's time zone), on its weekday when weekly. On the days the
+// clock changes, the start of a day is backupStartAt: a time the clock
+// skips (spring) runs once, just after the jump, shifted by its length;
+// one it repeats (autumn) runs once, the first time. The zero time for an
+// invalid s. Pure.
 func nextBackupAt(s backupSchedule, after time.Time, loc *time.Location) time.Time {
 	hour, minute, ok := backupClock(s.Time)
 	if !ok || validateBackupSchedule(s) != nil {
 		return time.Time{}
 	}
-	local := after.In(loc)
-	for d := 0; d <= 8; d++ {
-		day := local.AddDate(0, 0, d)
-		at := time.Date(day.Year(), day.Month(), day.Day(), hour, minute, 0, 0, loc)
-		if !at.After(after) {
+	y, m, d := after.In(loc).Date()
+	for i := 0; i <= 8; i++ {
+		// A calendar day, in UTC so that no change of clock moves it.
+		day := time.Date(y, m, d+i, 0, 0, 0, 0, time.UTC)
+		if s.Frequency == backupWeekly && int(day.Weekday()) != s.Weekday {
 			continue
 		}
-		if s.Frequency == backupWeekly && int(at.Weekday()) != s.Weekday {
-			continue
+		if at := backupStartAt(day.Year(), day.Month(), day.Day(), hour, minute, loc); at.After(after) {
+			return at
 		}
-		return at
 	}
 	return time.Time{}
+}
+
+// backupStartAt is when the automatic backup set at hour:minute starts on
+// the day y-m-d in loc, with the same rule in every zone, as cron does: the
+// first instant loc's clock reads hour:minute (a time a change of clock
+// repeats, in autumn, runs at its first one); for a time the clock skips,
+// in spring, the instant just after the jump, shifted by its length (02:30
+// skipped from 02:00 to 03:00 runs at 03:30), never before the time set.
+// It reads loc's offsets itself: what time.Date picks there depends on
+// the sign of the offset (Paris and New York differ). Pure.
+func backupStartAt(y int, m time.Month, d, hour, minute int, loc *time.Location) time.Time {
+	wall := time.Date(y, m, d, hour, minute, 0, 0, time.UTC)
+	var first, skipped, prevCand time.Time
+	prevEnded := false
+	// Offsets run from -12:00 to +14:00: an instant whose clock reads wall
+	// lies less than 15 hours from it. Walk loc's periods over that span.
+	for at := wall.Add(-15 * time.Hour); at.Before(wall.Add(15 * time.Hour)); {
+		local := at.In(loc)
+		_, offset := local.Zone()
+		start, end := local.ZoneBounds()
+		cand := wall.Add(-time.Duration(offset) * time.Second)
+		inPeriod := (start.IsZero() || !cand.Before(start)) && (end.IsZero() || cand.Before(end))
+		if inPeriod && (first.IsZero() || cand.Before(first)) {
+			first = cand
+		}
+		// wall comes after the end of the period before and before the
+		// start of this one: the jump between them skips it. At the
+		// offset before the jump, it lands just after it, shifted by
+		// the jump's length.
+		if prevEnded && cand.Before(start) && skipped.IsZero() {
+			skipped = prevCand
+		}
+		if end.IsZero() {
+			break
+		}
+		prevCand, prevEnded = cand, !cand.Before(end)
+		at = end
+	}
+	switch {
+	case !first.IsZero():
+		return first.In(loc)
+	case !skipped.IsZero():
+		return skipped.In(loc)
+	}
+	return time.Date(y, m, d, hour, minute, 0, 0, loc)
 }
 
 // backupCatchUp reports whether an automatic backup must run soon after the
@@ -161,6 +207,97 @@ func backupCatchUp(s backupSchedule, lastOK, now time.Time) bool {
 		return false
 	}
 	return lastOK.IsZero() || now.Sub(lastOK) > backupPeriod(s)
+}
+
+// backupNextOnZone is the next automatic backup when the server's time
+// zone has just become loc: the next start of s in loc, or old, the start
+// announced before, when old is still to come and comes first. A change of
+// zone never loses the backup already announced (at worst two backups less
+// than a day apart), and the ones after it follow the new zone: "02:00"
+// stays "02:00" in the new zone (owner's decision, 2026-12-27). Pure.
+func backupNextOnZone(s backupSchedule, old, now time.Time, loc *time.Location) time.Time {
+	next := nextBackupAt(s, now, loc)
+	if old.After(now) && (next.IsZero() || old.Before(next)) {
+		return old
+	}
+	return next
+}
+
+// backupTimer is when the automatic backup starts next, as its loop keeps
+// it: next, for the schedule sched, computed in the server's zone zone.
+type backupTimer struct {
+	sched backupSchedule
+	next  time.Time
+	zone  *time.Location
+}
+
+// newBackupTimer is the timer at the loop's start at now, in the server's
+// zone loc: the next start of s, or the catch-up soon after now when it
+// comes first (backupCatchUp). Pure.
+func newBackupTimer(s backupSchedule, lastOK, now time.Time, loc *time.Location) backupTimer {
+	t := backupTimer{sched: s, next: nextBackupAt(s, now, loc), zone: loc}
+	if backupCatchUp(s, lastOK, now) {
+		if catchUp := now.Add(backupCatchUpDelay); t.next.IsZero() || catchUp.Before(t.next) {
+			t.next = catchUp
+		}
+	}
+	return t
+}
+
+// due is the loop's look at the clock at now, with the schedule s and the
+// server's zone loc (serverzone.Current): whether the automatic backup is
+// due. A changed schedule starts again from its next start in loc. A
+// backup due runs whatever the zone, so a change of zone at that very
+// moment does not lose it (started then counts the next one in loc). Else
+// a zone that is not the one next was computed in (another pointer: the
+// zone was Set again) moves next by backupNextOnZone. Pure.
+func (t *backupTimer) due(s backupSchedule, now time.Time, loc *time.Location) bool {
+	if s != t.sched {
+		t.sched, t.next, t.zone = s, nextBackupAt(s, now, loc), loc
+	}
+	if t.sched.Enabled && !t.next.IsZero() && !now.Before(t.next) {
+		return true
+	}
+	if loc != t.zone {
+		t.next, t.zone = backupNextOnZone(t.sched, t.next, now, loc), loc
+	}
+	return false
+}
+
+// started is the timer once the automatic backup started at now: its next
+// start in the server's zone loc.
+func (t *backupTimer) started(now time.Time, loc *time.Location) {
+	t.next, t.zone = nextBackupAt(t.sched, now, loc), loc
+}
+
+// backupPlannedAt is GET /admin/backup's next_at: when the automatic
+// backup of s starts next, in the zone loc, from plan, the loop's timer at
+// its last look at the clock (nil before the loop starts). It is what the
+// loop does at its next look: a schedule it has not seen yet starts from
+// its next start in loc; a backup due runs then (now); a zone it does not
+// use yet moves next by backupNextOnZone, so a zone asked by ?zone= shows
+// where the next backup would be were the zone set now. Nil when s is off
+// or has no start. Pure.
+func backupPlannedAt(s backupSchedule, plan *backupTimer, now time.Time, loc *time.Location) *time.Time {
+	if !s.Enabled {
+		return nil
+	}
+	next := nextBackupAt(s, now, loc)
+	if plan != nil && plan.sched == s {
+		switch {
+		case !plan.next.IsZero() && !now.Before(plan.next):
+			next = now
+		case plan.zone == loc:
+			next = plan.next
+		default:
+			next = backupNextOnZone(s, plan.next, now, loc)
+		}
+	}
+	if next.IsZero() {
+		return nil
+	}
+	next = next.UTC()
+	return &next
 }
 
 // backupArchiveFetchAllowed reports whether a download of a file of the
