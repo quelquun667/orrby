@@ -1,6 +1,6 @@
 # Configuration
 
-Last checked: 2026-12-28 for `TZ` and the server's time zone ([TZ](#tz)): read in the code of the three branches of 1.15.0 (settings `956d0a0b`, backup `bf75423d`, web `ad47db06`) and in their tests, not run on a binary or an image yet. 2026-12-05 for `ORRBY_BACKUP_DIR` (a binary of `main` at 413e6c87: the default folder was `server-backups` under the data folder; the refusal of a relative `ORRBY_BACKUP_DIR` is read from `internal/config`, not run). The rest, last checked 2026-11-29, every `ORRBY_*` variable that `internal/config` and `cmd/orrby-tools` read, against `main` (9ce2cfe): the table has a row for each of them, with its default, and no row for a variable that no code reads. The error messages below are the ones the image built from `main` printed for each wrong value (`ORRBY_PORT`, `ORRBY_HEAVY_JOBS`, `ORRBY_HASH_MAX_MBPS`, `ORRBY_TRUSTED_PROXIES`, `ORRBY_BASE_URL`, `ORRBY_TOOLS_LISTEN`, `ORRBY_FFMPEG`, `ORRBY_DATA_DIR`, and `ORRBY_TOOLS_LISTEN` with `ORRBY_FFMPEG`). Run again on that image: a start with `ORRBY_BASE_URL` set and the refusal of another origin (`403 Cross-origin request refused.`), the Tools container with `ORRBY_TOOLS_LISTEN`. Not run again: the rules of the Tools container and of `ORRBY_FFMPEG` (checked on 2026-11-17, with the tests of `internal/tools`), and the behavior of `ORRBY_HASH_MAX_MBPS` (checked in 0.2 against its tests).
+Last checked: 2026-12-28 for `TZ` and the server's time zone ([TZ](#tz)), on the image of 1.15.0 built from `244c4717` (Docker, new databases, the host at Europe/Paris), with `curl` and a small script on the API of an administrator: a new installation with `deploy/docker-compose.yml` (its `/etc/localtime` line), the change to `America/New_York`, `Pacific/Pago_Pago` and back to **Like the machine** without a restart, the preview `?zone=`, the refusal of `Etc/GMT+12`, the audit log, the name of a zip, a restart with another `TZ` (the `WARN`), a host without `/etc/localtime` (short and long syntax of the volume), and `TZ` set to a name and to a path without any mount. Not run: the screens of **About** and **Backup** in a browser, a change of the clock's offset (summer time) on a running server, and the line of `orrby storage status` after a switch of storage (it printed `Storage move: no storage move`; the day is read from the tests, not from a move on S3). 2026-12-05 for `ORRBY_BACKUP_DIR` (a binary of `main` at 413e6c87: the default folder was `server-backups` under the data folder; the refusal of a relative `ORRBY_BACKUP_DIR` is read from `internal/config`, not run). The rest, last checked 2026-11-29, every `ORRBY_*` variable that `internal/config` and `cmd/orrby-tools` read, against `main` (9ce2cfe): the table has a row for each of them, with its default, and no row for a variable that no code reads. The error messages below are the ones the image built from `main` printed for each wrong value (`ORRBY_PORT`, `ORRBY_HEAVY_JOBS`, `ORRBY_HASH_MAX_MBPS`, `ORRBY_TRUSTED_PROXIES`, `ORRBY_BASE_URL`, `ORRBY_TOOLS_LISTEN`, `ORRBY_FFMPEG`, `ORRBY_DATA_DIR`, and `ORRBY_TOOLS_LISTEN` with `ORRBY_FFMPEG`). Run again on that image: a start with `ORRBY_BASE_URL` set and the refusal of another origin (`403 Cross-origin request refused.`), the Tools container with `ORRBY_TOOLS_LISTEN`. Not run again: the rules of the Tools container and of `ORRBY_FFMPEG` (checked on 2026-11-17, with the tests of `internal/tools`), and the behavior of `ORRBY_HASH_MAX_MBPS` (checked in 0.2 against its tests).
 
 Last checked: 2026-12-11 for `ORRBY_BASE_URL` and [Orrby's address](#orrbys-address) (the pull request #106, in Docker); the other sections were not run again.
 
@@ -66,7 +66,7 @@ The server's time zone says at what time the logs are written, the automatic bac
 3. else `/etc/localtime`;
 4. else UTC.
 
-Steps 2 to 4 are the machine's zone: it is what the setting **Like the machine** follows, and the page shows it (`Like the machine (Europe/Paris)`). An unknown name in `TZ` gives UTC.
+Steps 2 to 4 are the machine's zone: it is what the setting **Like the machine** follows, and the page shows it. With `TZ` the name is known (`Asia/Kolkata`); with the `/etc/localtime` of Docker, which is a copy of the host's file without its name, Orrby shows the abbreviation and the offset (`CET (UTC+01:00)`) and, in the answer of the settings, the zones it could be (`Europe/Monaco`, `Europe/Paris`). An unknown name in `TZ` gives UTC, without a `WARN`. So does a path (`TZ=/usr/share/zoneinfo/Europe/Paris`): write the name only. The image holds no zone files and needs none: `TZ=Asia/Kolkata` alone works.
 
 **With Docker**, the image has no `/etc/localtime` and no `TZ`, so the machine's zone is UTC. `deploy/docker-compose.yml` (and `docker-compose.s3.yml`) mounts the host's file in the container, read-only, for `orrby` and `orrby-tools`:
 
@@ -75,7 +75,9 @@ Steps 2 to 4 are the machine's zone: it is what the setting **Like the machine**
       - /etc/localtime:/etc/localtime:ro
 ```
 
-Orrby then follows the host's zone. If your host has no `/etc/localtime`, or it is a NAS that keeps its zone elsewhere, take this line out and choose the zone in Orrby, or set `TZ=Europe/Paris` in the `environment:` of `docker-compose.override.yml`. The binary without Docker follows the system's zone as it is.
+Orrby then follows the host's zone. The binary without Docker follows the system's zone as it is.
+
+**If your host has no `/etc/localtime`** (a NAS that keeps its zone elsewhere, a minimal host), check before the first `docker compose up -d` (`ls -l /etc/localtime`): the line of the file does not fail, it does worse. With this short syntax Docker creates what is missing, **an empty directory owned by root at that path on the host**, and Orrby starts without any error or `WARN`, reads a directory instead of a zone, and falls back to UTC (`server time zone`, `"label":"UTC","source":"none"`). With the long syntax (`type: bind`) Docker refuses to start the container (`invalid mount config for type "bind": bind source path does not exist`), and Compose leaves the volumes it had created. What to do: take the line out (for `orrby` and `orrby-tools`) and either choose the zone in Orrby, or set `TZ=Europe/Paris` in the `environment:` of `docker-compose.override.yml`. If Docker already created the directory, remove it (`sudo rmdir /etc/localtime`, which refuses a directory that is not empty) before putting the file back.
 
 **A new installation** follows the machine: its setting is **Like the machine**.
 
@@ -83,13 +85,13 @@ Orrby then follows the host's zone. If your host has no `/etc/localtime`, or it 
 
 ### Choose the zone in Orrby
 
-**Administration** > **About**, **Server time**: pick **Like the machine**, or a zone of the list, and **Save**. The **Backup** page shows `Server time (<zone>).` with a **Change** link to this section. No restart. A backup set at 02:00 stays at 02:00 in the new zone, which moves the real moment it starts: the confirmation window says when the next backup will be, and the audit log keeps the old and the new value.
+**Administration** > **About**, **Server time**: pick **Like the machine**, or a zone of the list, and **Save**. The **Backup** page shows `Server time (<zone>).` with a **Change** link to this section. No restart. A backup set at 02:00 stays at 02:00 in the new zone, which moves the real moment it starts: the confirmation window says when the next backup will be, and the audit log keeps the old and the new value. A backup that was already announced is not lost: if its moment comes before the next 02:00 of the new zone, it runs at that moment (changing from `Asia/Kolkata`, announced at 20:30 UTC, to `Europe/Paris` after Paris's 02:00 shows 20:30 UTC again, then the following ones at 02:00 Paris), at worst two backups less than a day apart.
 
 What follows the server's zone:
 
 - the time of the logs, written with its offset (`2026-12-28T02:00:00+01:00`); the lines written before the zone is read at start are in the machine's zone;
 - the time of the automatic backup;
-- the date in the name of the zip of a downloaded folder;
+- the date in the name of a zip that has no folder name to take (`Orrby-2026-12-27.zip` for two files chosen together, when it was already the 28th in UTC). A zip of a single folder is named after the folder (`Dossier.zip`), without a date;
 - the date of the recovery file of the files key;
 - the day of the switch that `orrby storage status` shows.
 
