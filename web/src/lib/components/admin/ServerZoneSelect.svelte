@@ -6,7 +6,8 @@
 	 * The choice of the server's time zone (1.15, #168): a field you can type
 	 * in, over a list. A combobox like the search of people (PrincipalSearch):
 	 * the focus stays in the field, the arrows move over the choices, Enter
-	 * picks, Escape closes the list, Tab leaves. The first choice follows the
+	 * picks, Escape closes the list, Tab leaves. The list opens when typing, on a
+	 * click, or with the Down arrow (Alt+Down too), never by the focus alone. The first choice follows the
 	 * machine; the others are the names the server accepts. It never saves.
 	 */
 	export interface ZoneChoice {
@@ -114,7 +115,8 @@
 			active = -1;
 		}}
 		onfocus={(event) => {
-			open = true;
+			// Only selects: a focus that is not a click (Tab, the focus handed back
+			// after "Save") must not open the list over the page.
 			event.currentTarget.select();
 		}}
 		onclick={() => (open = true)}

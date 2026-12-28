@@ -122,11 +122,79 @@ describe('the section "Server time"', () => {
 
 	it('lists "Like the machine" first, then the names of the server', async () => {
 		await open();
-		field()!.focus();
+		field()!.click();
 		flushSync();
 		const list = options();
 		expect(list[0]).toBe(m.serverzone_machine({ zone: 'Europe/Paris' }));
 		expect(list.slice(1)).toEqual(ZONES);
+	});
+
+	describe('the list opens only on purpose', () => {
+		const list = () => document.querySelector('[data-zone-list]');
+
+		it('stays closed when the focus arrives without a click (Tab, or handed back after "Save")', async () => {
+			await open();
+			field()!.focus();
+			flushSync();
+			expect(document.activeElement).toBe(field());
+			expect(list()).toBeNull();
+			expect(field()!.getAttribute('aria-expanded')).toBe('false');
+		});
+
+		it('stays closed when Tab is pressed in the field', async () => {
+			await open();
+			field()!.focus();
+			press('Tab');
+			expect(list()).toBeNull();
+		});
+
+		it('opens on a click', async () => {
+			await open();
+			field()!.click();
+			flushSync();
+			expect(list()).not.toBeNull();
+		});
+
+		it('opens on the Down arrow, and on Alt+Down', async () => {
+			await open();
+			field()!.focus();
+			press('ArrowDown');
+			expect(list()).not.toBeNull();
+			press('Escape');
+			expect(list()).toBeNull();
+			field()!.dispatchEvent(
+				new KeyboardEvent('keydown', {
+					key: 'ArrowDown',
+					altKey: true,
+					bubbles: true,
+					cancelable: true
+				})
+			);
+			flushSync();
+			expect(list()).not.toBeNull();
+		});
+
+		it('opens on typing', async () => {
+			await open();
+			type('par');
+			expect(list()).not.toBeNull();
+		});
+
+		it('does not open by itself once "Save" gives the focus back', async () => {
+			await open();
+			vi.spyOn(api.serverBackup, 'state').mockResolvedValue({
+				schedule: { enabled: false }
+			} as never);
+			vi.spyOn(api, 'updateAdminSettings').mockResolvedValue(
+				settings({ timeZone: 'Europe/Paris' })
+			);
+			type('paris');
+			press('ArrowDown');
+			press('Enter');
+			await pending.save();
+			await vi.waitFor(() => expect(document.activeElement).toBe(field()));
+			expect(list()).toBeNull();
+		});
 	});
 
 	it('searches by what is typed: "new" finds New York only', async () => {
