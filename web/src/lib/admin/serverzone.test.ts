@@ -199,6 +199,12 @@ describe('how a zone is said', () => {
 		expect(startsWithVowel('Honolulu')).toBe(true);
 		expect(startsWithVowel('Paris')).toBe(false);
 	});
+
+	it('knows the aspirated h of Hong Kong and Ho Chi Minh', () => {
+		expect(startsWithVowel('Hong Kong')).toBe(false);
+		expect(startsWithVowel('Ho Chi Minh')).toBe(false);
+		expect(startsWithVowel('Honolulu')).toBe(true);
+	});
 });
 
 describe('the notice once an administrator has chosen (1.15, #168)', () => {

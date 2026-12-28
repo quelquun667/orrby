@@ -10,6 +10,8 @@ import * as m from '#lib/paraglide/messages.js';
 export function zonePhrase(text: string): string {
 	if (!text.includes('/')) return text;
 	const city = cityOf(text);
+	// "Etc/UTC" is said like "UTC": never "d'UTC".
+	if (city === 'UTC') return city;
 	return startsWithVowel(city)
 		? m.serverzone_phrase_vowel({ city })
 		: m.serverzone_phrase_city({ city });

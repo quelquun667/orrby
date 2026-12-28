@@ -197,8 +197,13 @@ export function cityOf(name: string): string {
 	return last.replace(/_/g, ' ');
 }
 
-/** True when the city name starts with a vowel or an "h" (French writes "d'Auckland", "de Paris"). */
+/**
+ * True when the city name starts with a vowel or a silent "h" (French writes
+ * "d'Auckland", "d'Honolulu", "de Paris"). The aspirated "h" of the few zone
+ * names that have one is listed: "de Hong Kong", "de Ho Chi Minh".
+ */
 export function startsWithVowel(city: string): boolean {
+	if (/^(hong|ho)(\s|$)/i.test(city)) return false;
 	return /^[aeiouyhàâäéèêëîïôöùûüœ]/i.test(city);
 }
 
