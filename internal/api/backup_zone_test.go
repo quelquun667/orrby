@@ -404,3 +404,34 @@ func TestAdminBackupStateZone(t *testing.T) {
 		t.Errorf("machine's zone shown as %q, want %q", zone, m.Label)
 	}
 }
+
+// TestBackupZoneLabelMachine: the machine's own zone, which Go calls
+// "Local", shows the machine's label (its name when known), never "Local".
+// A machine made by hand, because the real one is read once, from the
+// environment of the test.
+func TestBackupZoneLabelMachine(t *testing.T) {
+	paris := loadZone(t, "Europe/Paris")
+	now := utcAt(t, "2026-12-03 22:00")
+	named := serverzone.Machine{Name: "Europe/Paris", Source: serverzone.SourceLink, Loc: paris}.At(now)
+	if named.Label != "Europe/Paris" {
+		t.Fatalf("machine label %q", named.Label)
+	}
+	// time.Local is not the machine's Loc here: only the Local clause sees
+	// that it is the machine's zone.
+	if named.Loc == time.Local {
+		t.Fatal("the machine's zone is time.Local")
+	}
+	for _, c := range []struct {
+		name string
+		loc  *time.Location
+		want string
+	}{
+		{"time.Local", time.Local, "Europe/Paris"},
+		{"the machine's Loc", paris, "Europe/Paris"},
+		{"another zone", loadZone(t, "America/New_York"), "America/New_York"},
+	} {
+		if got := backupZoneLabelOn(c.loc, now, named); got != c.want {
+			t.Errorf("%s: label %q, want %q", c.name, got, c.want)
+		}
+	}
+}

@@ -125,7 +125,12 @@ func (s *Server) backupState(ctx context.Context) (backupStateJSON, error) {
 // from /etc/localtime), shows the machine's label: its name when known,
 // else "CET (UTC+01:00)".
 func backupZoneLabel(loc *time.Location, now time.Time) string {
-	if m := serverzone.ThisMachine(now); loc == time.Local || loc == m.Loc {
+	return backupZoneLabelOn(loc, now, serverzone.ThisMachine(now))
+}
+
+// backupZoneLabelOn is backupZoneLabel on the machine m.
+func backupZoneLabelOn(loc *time.Location, now time.Time, m serverzone.Machine) string {
+	if loc == time.Local || loc == m.Loc {
 		return m.Label
 	}
 	return serverzone.LabelOf(loc.String(), now.In(loc))
