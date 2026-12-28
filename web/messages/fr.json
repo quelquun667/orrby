@@ -5662,5 +5662,7 @@
 	"serverzone_phrase_vowel": "d’{city}",
 	"serverzone_notice": "Le serveur est à l’heure {server}, votre navigateur à l’heure {browser}.",
 	"serverzone_notice_use": "Utiliser {zone}",
-	"serverzone_notice_chosen": "Choix fait : enregistrez pour l’appliquer."
+	"serverzone_notice_chosen": "Choix fait : enregistrez pour l’appliquer.",
+	"backup_auto_zone_change": "Changer",
+	"backup_auto_next": "Prochaine sauvegarde : {date}."
 }

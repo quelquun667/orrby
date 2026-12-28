@@ -133,6 +133,21 @@ export function formatZoneOf(zone: ServerZone): string | null {
 	return `${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
 }
 
+/**
+ * The zone to write times in from the server's own label ("Europe/Paris", or
+ * "CET (UTC+01:00)" for a machine without a known name): the name when the
+ * platform knows it, else the fixed offset of the label; null when neither.
+ */
+export function zoneFromLabel(label: string): string | null {
+	if (!label) return null;
+	try {
+		new Intl.DateTimeFormat('en', { timeZone: label });
+		return label;
+	} catch {
+		return formatZoneOf({ name: null, text: label, probe: null, label });
+	}
+}
+
 /** The offset of the server's zone at `at`, in minutes; null when it cannot be told. */
 export function serverOffset(zone: ServerZone, at: number): number | null {
 	if (zone.probe) return offsetMinutes(zone.probe, at);

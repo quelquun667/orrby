@@ -5584,5 +5584,7 @@
 	"serverzone_phrase_vowel": "{city}",
 	"serverzone_notice": "The server is on {server} time, your browser on {browser} time.",
 	"serverzone_notice_use": "Use {zone}",
-	"serverzone_notice_chosen": "Choice made: save to apply it."
+	"serverzone_notice_chosen": "Choice made: save to apply it.",
+	"backup_auto_zone_change": "Change",
+	"backup_auto_next": "Next backup: {date}."
 }
