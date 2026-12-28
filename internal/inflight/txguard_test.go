@@ -27,6 +27,7 @@ var txExempt = map[string]string{ //nolint:gosec // function names and their rea
 	// The server's start, before it serves: no request exists yet.
 	"internal/db/inspect.go:RecordBootOf":                      "the count of a start",
 	"internal/api/offsite_restore.go:PauseOffsiteAfterRestore": "the first start of a restored server",
+	"internal/api/server_zone.go:noteMachineZone":              "the machine's time zone, noted at a start",
 	// The restore at setup writes the database it is about to put in place,
 	// not the server's: no account, so no session, exists yet.
 	"internal/api/setup_restore.go:markRestoredDB": "the database being restored, at setup",

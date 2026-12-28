@@ -31,6 +31,9 @@ services:
       # Orrby's database, secrets and unfinished uploads: an upload is
       # written whole here before it is sent to MinIO.
       - data:/data
+      # The machine's time zone, read-only: Orrby follows it (logs, automatic
+      # backup) until an administrator picks another in Administration > About.
+      - /etc/localtime:/etc/localtime:ro
     depends_on:
       minio-setup:
         condition: service_completed_successfully

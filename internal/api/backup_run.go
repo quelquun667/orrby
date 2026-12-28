@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -150,6 +151,11 @@ type backupRunner struct {
 	// offsite runs the off-site copies (offsite.go), apart from the
 	// backup's own lock.
 	offsite offsiteRunner
+
+	// plan is a copy of the automatic backup's timer as its loop left it
+	// at its last look at the clock, for GET's next_at (#168); nil before
+	// the loop starts.
+	plan atomic.Pointer[backupTimer]
 }
 
 // backupJob is the backup being made.

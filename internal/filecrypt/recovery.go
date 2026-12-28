@@ -107,7 +107,8 @@ scan:
 }
 
 // RecoveryFile is the recovery file of a files key: its name
-// (orrby-files-key-<YYYY-MM-DD>.txt) and its text.
+// (orrby-files-key-<YYYY-MM-DD>.txt) and its text. The date is now's day in
+// now's location: the callers pass now in the server's time zone.
 func RecoveryFile(key []byte, now time.Time) (name string, body []byte) {
 	day := now.Format("2006-01-02")
 	text := "# Orrby files key (recovery key)\n" +

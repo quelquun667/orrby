@@ -1,5 +1,12 @@
 import { ApiError } from '#lib/api/client.ts';
-import type { FieldErrors } from '#lib/api/types.ts';
+import type { FieldErrors, ServerZoneMachine } from '#lib/api/types.ts';
+import {
+	checkZone,
+	nextBackupAt,
+	zoneLabel,
+	zoneName,
+	zoneRefused
+} from '#lib/api/mock-serverzone.ts';
 import { passphraseLength } from '#lib/account/data/rules.ts';
 import type {
 	BackupAlert,
@@ -48,6 +55,11 @@ export interface MockServerBackupContext {
 	checkSetupCode(code: string): void;
 	/** The signed-in administrator; throws 401 or 403 otherwise. */
 	requireAdmin(): void;
+	/**
+	 * 1.15 (#168): the server's time zone setting and its machine (mock-serverzone.ts).
+	 * Without it the schedule keeps the zone "UTC" and no next backup.
+	 */
+	serverZone?(): { value: string; machine: ServerZoneMachine };
 }
 
 const MIB = 1024 * 1024;
@@ -114,6 +126,7 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			weekday: 0,
 			time: '03:00',
 			time_zone: 'UTC',
+			next_at: null,
 			keep: 7,
 			passphrase_set: set,
 			no_passphrase: false
@@ -287,9 +300,20 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 				}))
 		};
 	}
-	const snapshot = (): BackupState => {
+	/** `zone` is a value of the setting (`machine` or a name): the zone the schedule is read in. */
+	const snapshot = (zone?: string): BackupState => {
 		finishOffsite();
-		return { ...structuredClone(state), running: running() };
+		const copy = { ...structuredClone(state), running: running() };
+		const server = context.serverZone?.();
+		if (!server) return copy;
+		const value = zone ?? server.value;
+		copy.schedule.time_zone = zoneLabel(value, server.machine);
+		copy.schedule.next_at = nextBackupAt(
+			copy.schedule,
+			zoneName(value, server.machine),
+			context.now()
+		);
+		return copy;
 	};
 
 	function finishRun(): void {
@@ -490,11 +514,12 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			return null;
 		},
 		restored: () => restoreDemo === 'done' || (job()?.state === 'done' && !restoreFails),
-		async state() {
+		async state(options) {
 			await context.delay();
 			context.requireAdmin();
+			if (options?.zone !== undefined && !checkZone(options.zone)) throw zoneRefused();
 			finishRun();
-			return snapshot();
+			return snapshot(options?.zone);
 		},
 		async saveSchedule(request) {
 			await context.delay();

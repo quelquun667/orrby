@@ -169,6 +169,13 @@ func Run(ctx context.Context, o Options) (err error) {
 		return err
 	}
 	logger.Info("database ready", "path", cfg.DBPath(), "schema_version", schemaVersion, "boot_count", boots)
+	// The server's time zone (#168), read at every start (a restore at
+	// setup restarts here), before the background tasks and the HTTP server:
+	// the lines above are in the machine's zone, the ones below in the
+	// server's.
+	if err := api.ApplyServerZone(ctx, database, logger); err != nil {
+		return err
+	}
 	if err := pauseRestoredOffsite(ctx, database, cfg.DataDir, restored, logger); err != nil {
 		return err
 	}
@@ -384,6 +391,9 @@ func Run(ctx context.Context, o Options) (err error) {
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
+		// net/http's own lines (a handler that panicked, a bad TLS hello) go
+		// through the server's logger, in the server's zone.
+		ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
 	if o.listen != nil {
 		if o.Listener, err = o.listen(); err != nil {

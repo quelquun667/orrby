@@ -2594,7 +2594,86 @@ export interface AdminSettings {
 	baseUrlSaved?: string;
 	/** 1.8: `ORRBY_BASE_URL` is set on the server: it wins, and PUT /admin/base-url answers 409 `base_url_from_env`. */
 	baseUrlFromEnv?: boolean;
+	/**
+	 * 1.15 (#168), key `server_time_zone`: the server's time zone, the one its
+	 * logs and the automatic backup (`BackupSchedule.time`, "HH:MM") follow.
+	 * Calendar and Reminders never read it: they keep the browser's
+	 * zone. `'machine'` follows the machine (`timeZoneMachine`), else a name of
+	 * `timeZones`. Priority: this setting, then `TZ`, then `/etc/localtime`,
+	 * then UTC.
+	 *
+	 * The only one of the three time zone fields that PATCH changes: another
+	 * value (`""`, `"Local"`, a path, a name not in `timeZones`, not a string)
+	 * is 422 `validation` with `fields.timeZone = "invalid"`. Applied at once,
+	 * without a restart, and recorded in the audit log like the other
+	 * settings; the log lines already written keep their offset. The schedule
+	 * keeps its "HH:MM" in the new zone: a backup set at 02:00 stays at 02:00
+	 * there (owner's decision, 2026-12-27).
+	 *
+	 * A new installation writes `'machine'`. A server installed before 1.15
+	 * writes, at its first start in 1.15, the zone it ran in: the name `TZ`
+	 * gave, else `'UTC'` when the machine was at UTC all year (Docker without
+	 * the mount of `/etc/localtime`), else `'machine'`; so it keeps the time it
+	 * had until an administrator picks another zone here (owner's decision,
+	 * 2026-12-27). A stored name the server no longer accepts runs as, and
+	 * reads here as, `'machine'`, with a warning in the logs. Optional: a
+	 * server before 1.15 does not send it.
+	 */
+	timeZone?: 'machine' | string;
+	/**
+	 * 1.15, read-only (PATCH: 422 `validation`, `fields.timeZoneChosen =
+	 * "invalid"`): an administrator has chosen the zone in Orrby, by changing
+	 * it or by keeping the one in effect (key `server_time_zone_chosen`, written
+	 * by every PATCH of `timeZone` that succeeds, even with the same value).
+	 * The notice "the server is at another time than your browser" goes away
+	 * then. Neither a start, nor the setup, nor the safety net writes it, so a
+	 * server updated from 1.14.0 and a new installation both read `false` until
+	 * someone chooses. Optional: a server before 1.15 does not send it.
+	 */
+	timeZoneChosen?: boolean;
+	/** 1.15, read-only (PATCH: 422 `validation`, `fields.timeZoneMachine = "invalid"`): the machine's zone, the one `'machine'` gives. */
+	timeZoneMachine?: ServerZoneMachine;
+	/**
+	 * 1.15, read-only (PATCH: 422 `validation`, `fields.timeZones = "invalid"`):
+	 * the IANA names `timeZone` accepts besides `'machine'`, sorted, `UTC`
+	 * included (some 440 names, about 7 KB, sent only on this endpoint). They
+	 * come from the server's own database, not from the browser's
+	 * (`Intl.supportedValuesOf` has other names).
+	 */
+	timeZones?: string[];
 }
+
+/**
+ * 1.15 (#168), `AdminSettings.timeZoneMachine`: the machine's zone, as Go
+ * reads it when Orrby starts: `TZ` when it is set (empty, or a name Go cannot
+ * load, is UTC); else `/etc/localtime`; else UTC. Read once, at the first
+ * request, then kept until Orrby restarts.
+ */
+export interface ServerZoneMachine {
+	/**
+	 * The IANA name, one of `AdminSettings.timeZones`; null when not known:
+	 * several zones of the list match (`candidates`), or none.
+	 */
+	name: string | null;
+	/** `name` when known, else the abbreviation and the offset now, e.g. "CET (UTC+01:00)". */
+	label: string;
+	source: ServerZoneSource;
+	/**
+	 * When `name` is null: the zones of `AdminSettings.timeZones` whose
+	 * changes of time from 1970 to 2037 are the machine's, sorted (a screen may
+	 * show the browser's zone when it is one of them); `[]` otherwise.
+	 */
+	candidates: string[];
+}
+
+/**
+ * Where the machine's zone comes from (`ServerZoneMachine.source`): `tz` the
+ * variable TZ; `link` `/etc/localtime` is a link that names the zone (a binary
+ * on most systems); `localtime` `/etc/localtime` is a file (mounted by the
+ * Compose file), compared with the list; `none` neither (Docker without the
+ * mount): UTC.
+ */
+export type ServerZoneSource = 'tz' | 'link' | 'localtime' | 'none';
 
 /**
  * PUT /admin/base-url (administrators; recent confirmation): the body, `""`
@@ -2613,14 +2692,23 @@ export type BaseUrlResponse = Required<
 
 /**
  * PATCH /admin/settings: a partial `AdminSettings`, absent fields keep their
- * value. The address fields are read-only here (a 422 `invalid`). Answers 200 with the full `AdminSettings`. 422 `validation` with
+ * value. The address fields, `timeZoneChosen`, `timeZoneMachine` and `timeZones` are read-only
+ * here (a 422 `invalid`). Answers 200 with the full `AdminSettings`. 422 `validation` with
  * `fields` naming each unknown field (`invalid`) or field of the wrong type
  * (`invalid`); an empty object is valid and changes nothing. Changing
  * `linkCreation` takes effect at the next request of every link, like any
  * change of the permission (see `LinkPermission`).
  */
 export type UpdateAdminSettingsRequest = Partial<
-	Omit<AdminSettings, 'baseUrl' | 'baseUrlSaved' | 'baseUrlFromEnv'>
+	Omit<
+		AdminSettings,
+		| 'baseUrl'
+		| 'baseUrlSaved'
+		| 'baseUrlFromEnv'
+		| 'timeZoneChosen'
+		| 'timeZoneMachine'
+		| 'timeZones'
+	>
 >;
 
 /**
@@ -5627,7 +5715,7 @@ export interface AdminOverview {
  *  POST   /admin/checkup       adminCheckup    (admin only)
  *  GET    /admin/about         adminAbout      (admin only; 401, 403)
  *  GET    /admin/settings      adminSettings   (admin only; 401, 403)
- *  PATCH  /admin/settings      updateAdminSettings (admin only; 422 homeDiskForQuotaUsers)
+ *  PATCH  /admin/settings      updateAdminSettings (admin only; 422 homeDiskForQuotaUsers, timeZone, and the read-only fields)
  *  PUT    /admin/base-url      setBaseUrl          (admin only, recent confirmation; 409 base_url_from_env, 422 baseUrl)
  *  GET    /admin/storage       adminStorage    (admin only)
  *  PUT    /admin/storage/s3/keys saveS3Keys    (admin only; 409 vault_locked, backend_locked)

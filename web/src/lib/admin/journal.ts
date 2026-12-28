@@ -121,6 +121,12 @@ export function settingName(key: string, locale: Locale = getLocale()): string {
 			return m.journal_setting_name_max_note_kib({}, o);
 		case 'home_disk_for_quota_users':
 			return m.journal_setting_name_home_disk_for_quota_users({}, o);
+		case 'server_time_zone':
+			return m.journal_setting_name_server_time_zone({}, o);
+		case 'server_time_zone_machine':
+			return m.journal_setting_name_server_time_zone_machine({}, o);
+		case 'server_time_zone_chosen':
+			return m.journal_setting_name_server_time_zone_chosen({}, o);
 		default:
 			return m.journal_setting_name_other({ key }, o);
 	}

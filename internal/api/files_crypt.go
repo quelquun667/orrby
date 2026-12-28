@@ -22,6 +22,7 @@ import (
 	"github.com/quelquun667/orrby/internal/filecrypt"
 	"github.com/quelquun667/orrby/internal/filecryptmove"
 	"github.com/quelquun667/orrby/internal/secrets"
+	"github.com/quelquun667/orrby/internal/serverzone"
 	"github.com/quelquun667/orrby/internal/storage"
 	"github.com/quelquun667/orrby/internal/storagemove"
 )
@@ -273,7 +274,7 @@ func (s *Server) filesCryptKey(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	name, body := filecrypt.RecoveryFile(key, now)
+	name, body := filecrypt.RecoveryFile(key, now.In(serverzone.Current()))
 	f := RecoveryKeyFile{KeyID: filecrypt.KeyID(key), FileName: name, Text: string(body)}
 	ev := audit.Event{Action: audit.StorageFilesKeyExported, Details: map[string]any{"keyId": f.KeyID, "by": by},
 		Target: audit.Target{Kind: audit.TargetStorage}}

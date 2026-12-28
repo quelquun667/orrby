@@ -269,6 +269,15 @@ export function mockAudit(context: MockTeamsContext): AuditApi {
 			A
 		);
 		add(30, alex, 'user.password_reset', user(sam), null, A);
+		add(
+			3,
+			alex,
+			'setting.update',
+			{ kind: 'setting', id: 'server_time_zone', label: 'server_time_zone' },
+			null,
+			A,
+			{ setting: 'server_time_zone', old: 'UTC', new: 'Europe/Paris' }
+		);
 		add(5, alex, 'auth.login', user(alex), null, A);
 
 		// A long tail of sign-ins, so that there is more than one page to read.

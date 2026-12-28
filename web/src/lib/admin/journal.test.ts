@@ -380,6 +380,33 @@ describe('the sentence of an event of the journal', () => {
 		).toBe('alex a modifié la taille maximale d’une note du composant Notes (64 → 128)');
 	});
 
+	it('names the server time settings, with and without an actor', () => {
+		const zone = (setting: string, over: Partial<Omit<AuditEvent, 'action'>> = {}) =>
+			event('setting.update', {
+				details: { setting, old: 'UTC', new: 'Europe/Paris' },
+				...over
+			});
+		expect(fr(zone('server_time_zone'))).toBe(
+			'alex a modifié l’heure du serveur (UTC → Europe/Paris)'
+		);
+		expect(en(zone('server_time_zone'))).toBe(
+			'alex changed the server’s time (UTC → Europe/Paris)'
+		);
+		expect(
+			fr(zone('server_time_zone_chosen', { details: { setting: 'server_time_zone_chosen' } }))
+		).toBe('alex a modifié le choix de l’heure du serveur');
+		expect(
+			en(zone('server_time_zone_chosen', { details: { setting: 'server_time_zone_chosen' } }))
+		).toBe('alex changed the choice of the server’s time');
+		// Written by the server at its start, nobody behind: shown like any entry without an actor.
+		expect(fr(zone('server_time_zone_machine', { actor: null }))).toBe(
+			'Quelqu’un a modifié le fuseau de la machine (UTC → Europe/Paris)'
+		);
+		expect(en(zone('server_time_zone_machine', { actor: null }))).toBe(
+			'Someone changed the machine’s time zone (UTC → Europe/Paris)'
+		);
+	});
+
 	it('tells a refused upload with its reason and its size', () => {
 		const quota = event('upload.refused', {
 			details: { reason: 'quota', name: 'Archive.zip', bytes: 3 * 1024 ** 3 }

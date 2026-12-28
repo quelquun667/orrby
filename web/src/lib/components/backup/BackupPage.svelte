@@ -2,12 +2,15 @@
 	import { onDestroy } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { browserZone, zoneNotice } from '#lib/admin/serverzone.ts';
 	import { api, ApiError } from '#lib/api/index.ts';
+	import type { AdminSettings } from '#lib/api/types.ts';
 	import { session } from '#lib/auth/session.svelte.ts';
 	import ArchiveList from '#lib/components/backup/ArchiveList.svelte';
 	import BackupNow from '#lib/components/backup/BackupNow.svelte';
 	import ProgressPanel from '#lib/components/backup/ProgressPanel.svelte';
 	import OffsitePanel from '#lib/components/backup/OffsitePanel.svelte';
+	import ServerZoneNotice from '#lib/components/admin/ServerZoneNotice.svelte';
 	import SchedulePanel from '#lib/components/backup/SchedulePanel.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
@@ -29,6 +32,9 @@
 	let status = $state<'loading' | 'ready' | 'error'>('loading');
 	let backup = $state<BackupState | null>(null);
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	// 1.15 (#168): the server's time zone, for the notice and for the next backup. Best effort: the page works without it.
+	let settings = $state.raw<AdminSettings | null>(null);
+	const notice = $derived(settings ? zoneNotice(settings, browserZone(), Date.now()) : null);
 	// The automatic backup and the off-site copy are two forms under one "Save".
 	const group = createPendingGroup();
 	$effect(() => pending.register(group.source));
@@ -71,6 +77,10 @@
 
 	$effect(() => {
 		void load();
+		api.adminSettings().then(
+			(read) => (settings = read),
+			() => {}
+		);
 	});
 	onDestroy(() => clearTimeout(timer));
 </script>
@@ -105,7 +115,10 @@
 			running={backup.running !== null}
 			onstarted={() => void poll()}
 		/>
-		<SchedulePanel state={backup} onstate={keep} register={group.register} />
+		{#if notice}
+			<ServerZoneNotice {notice} link />
+		{/if}
+		<SchedulePanel state={backup} onstate={keep} {settings} register={group.register} />
 		<ArchiveList archives={backup.archives} />
 		<OffsitePanel state={backup} onstate={keep} register={group.register} />
 	{/if}

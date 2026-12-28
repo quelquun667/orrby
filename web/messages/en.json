@@ -3462,6 +3462,9 @@
 	"journal_setting_name_display_name": "the display name",
 	"journal_setting_name_max_note_kib": "the largest size of a note",
 	"journal_setting_name_home_disk_for_quota_users": "the disk shown to people with a quota",
+	"journal_setting_name_server_time_zone": "the server’s time",
+	"journal_setting_name_server_time_zone_machine": "the machine’s time zone",
+	"journal_setting_name_server_time_zone_chosen": "the choice of the server’s time",
 	"journal_setting_name_other": "the setting {key}",
 	"journal_value_default": "default",
 	"journal_value_allowed": "allowed",
@@ -5565,5 +5568,27 @@
 			}
 		}
 	],
-	"addon_form_test_hint": "Tries the settings as typed, without saving anything."
+	"addon_form_test_hint": "Tries the settings as typed, without saving anything.",
+	"serverzone_title": "Server time",
+	"serverzone_intro": "The server writes its logs and runs the automatic backup at the time of this zone.",
+	"serverzone_field": "Server time zone",
+	"serverzone_machine": "Like the machine ({zone})",
+	"serverzone_help": "This changes the time of the logs and of the automatic backup. Calendar and Reminders do not change: each person sees them at the time of their own browser.",
+	"serverzone_none": "No time zone matches.",
+	"serverzone_saved": "Server time saved.",
+	"serverzone_save_failed": "The server time could not be saved. Try again.",
+	"serverzone_load_failed": "The server time could not be read.",
+	"serverzone_preview_failed": "The next backup could not be worked out. Try again.",
+	"serverzone_confirm_title": "Change the server time?",
+	"serverzone_confirm_text": "The automatic backup is set to {time}. It will stay at {time}, but at {zone} time: the real moment it starts changes.",
+	"serverzone_confirm_next": "Next backup: {date}, at {zone} time.",
+	"serverzone_confirm_yes": "Change the time",
+	"serverzone_phrase_city": "{city}",
+	"serverzone_phrase_vowel": "{city}",
+	"serverzone_notice": "The server is on {server} time, your browser on {browser} time.",
+	"serverzone_notice_use": "Use {zone} time",
+	"serverzone_notice_keep": "Keep the current time",
+	"serverzone_notice_chosen": "Choice made: save to apply it.",
+	"backup_auto_zone_change": "Change",
+	"backup_auto_next": "Next backup: {date}."
 }

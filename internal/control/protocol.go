@@ -169,6 +169,12 @@ type Response struct {
 	// Lang is the instance's language ("en" or "fr"), for the messages the
 	// command prints.
 	Lang string `json:"lang"`
+	// TimeZone answers OpStorageStatus and OpStorageCancel: the IANA name
+	// of the server's time zone, for the command to write its dates in it
+	// and not in the zone of its own process (`docker exec`). "" when the
+	// server does not know it, or is older: the command then keeps its
+	// own zone.
+	TimeZone string `json:"time_zone,omitempty"`
 	// Addons is the list after the request (list, install, uninstall).
 	Addons []api.AddonRow `json:"addons,omitempty"`
 	// Impact answers OpImpact, with the addon's state as Request.From

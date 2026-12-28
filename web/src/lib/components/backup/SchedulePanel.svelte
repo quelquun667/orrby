@@ -3,8 +3,17 @@
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import { untrack } from 'svelte';
+	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
+	import {
+		browserZone,
+		formatNextBackup,
+		formatZoneOf,
+		serverZoneOf,
+		zoneFromLabel
+	} from '#lib/admin/serverzone.ts';
 	import { api } from '#lib/api/index.ts';
+	import type { AdminSettings } from '#lib/api/types.ts';
 	import { ApiError } from '#lib/api/client.ts';
 	import Field from '#lib/components/auth/Field.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -40,9 +49,12 @@
 	let {
 		state: backup,
 		onstate,
+		settings = null,
 		register = (source) => pending.register(source)
 	}: {
 		state: BackupState;
+		/** 1.15 (#168): the server's settings, for the zone the next backup is written in (the page reads them). */
+		settings?: AdminSettings | null;
 		/** The server's state after a save or a launch: the page keeps it. */
 		onstate: (state: BackupState) => void;
 		/** Where the pending changes are declared: the page's group (it has two forms), the save bar by default. */
@@ -56,6 +68,15 @@
 	let note = $state<string | null>(null);
 	let starting = $state(false);
 
+	/**
+	 * The zone the next backup is written in: the server's own, never the
+	 * browser's. From the settings (a name that has the changes of time), else
+	 * from the label of the schedule.
+	 */
+	const nextZone = $derived.by(() => {
+		const zone = settings ? serverZoneOf(settings, browserZone()) : null;
+		return (zone ? formatZoneOf(zone) : null) ?? zoneFromLabel(saved.time_zone);
+	});
 	const count = $derived(scheduleChanges(draft, saved));
 	const running = $derived(backup.running !== null);
 	const folderBad = $derived(backup.folder.problem !== '');
@@ -223,7 +244,21 @@
 		</div>
 		<p id="backup-auto-zone" class="-mt-2 text-sm text-muted-foreground" data-backup-zone>
 			{m.backup_auto_zone({ zone: saved.time_zone })}
+			{#if settings?.timeZone !== undefined || saved.next_at !== undefined}
+				<a
+					href="{resolve('/(app)/admin/about')}#server-time"
+					class="font-semibold text-primary-ink underline underline-offset-2 hover:no-underline"
+					data-backup-zone-change
+				>
+					{m.backup_auto_zone_change()}
+				</a>
+			{/if}
 		</p>
+		{#if saved.enabled && saved.next_at}
+			<p class="-mt-2 text-sm" data-backup-next>
+				{m.backup_auto_next({ date: formatNextBackup(saved.next_at, nextZone, locale) })}
+			</p>
+		{/if}
 
 		<Field
 			id="backup-auto-keep"
