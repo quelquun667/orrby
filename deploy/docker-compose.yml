@@ -20,6 +20,9 @@ services:
       - "8080:8080"
     volumes:
       - data:/data
+      # The machine's time zone, read-only: Orrby follows it (logs, automatic
+      # backup) until an administrator picks another in Administration > About.
+      - /etc/localtime:/etc/localtime:ro
       # Orrby writes a new secret here at each start; the Tools container
       # answers only the requests that carry it.
       - tools-secret:/tools-secret
@@ -52,6 +55,8 @@ services:
     volumes:
       # Orrby's secret, read-only: the Tools API answers nothing else.
       - tools-secret:/tools-secret:ro
+      # The machine's time zone, read-only, for the times in its logs.
+      - /etc/localtime:/etc/localtime:ro
     environment:
       # The only address ffmpeg may read from: Orrby's internal listener
       # (ORRBY_TOOLS_LISTEN above).

@@ -1,6 +1,6 @@
 # Configuration
 
-Last checked: 2026-12-05 for `ORRBY_BACKUP_DIR` and `TZ` (a binary of `main` at 413e6c87: `TZ=Europe/Paris` gave `Server time (Europe/Paris).` on the backup page; the default folder was `server-backups` under the data folder; the refusal of a relative `ORRBY_BACKUP_DIR` is read from `internal/config`, not run). The rest, last checked 2026-11-29, every `ORRBY_*` variable that `internal/config` and `cmd/orrby-tools` read, against `main` (9ce2cfe): the table has a row for each of them, with its default, and no row for a variable that no code reads. The error messages below are the ones the image built from `main` printed for each wrong value (`ORRBY_PORT`, `ORRBY_HEAVY_JOBS`, `ORRBY_HASH_MAX_MBPS`, `ORRBY_TRUSTED_PROXIES`, `ORRBY_BASE_URL`, `ORRBY_TOOLS_LISTEN`, `ORRBY_FFMPEG`, `ORRBY_DATA_DIR`, and `ORRBY_TOOLS_LISTEN` with `ORRBY_FFMPEG`). Run again on that image: a start with `ORRBY_BASE_URL` set and the refusal of another origin (`403 Cross-origin request refused.`), the Tools container with `ORRBY_TOOLS_LISTEN`. Not run again: the rules of the Tools container and of `ORRBY_FFMPEG` (checked on 2026-11-17, with the tests of `internal/tools`), and the behavior of `ORRBY_HASH_MAX_MBPS` (checked in 0.2 against its tests).
+Last checked: 2026-12-28 for `TZ` and the server's time zone ([TZ](#tz)): read in the code of the three branches of 1.15.0 (settings `956d0a0b`, backup `bf75423d`, web `ad47db06`) and in their tests, not run on a binary or an image yet. 2026-12-05 for `ORRBY_BACKUP_DIR` (a binary of `main` at 413e6c87: the default folder was `server-backups` under the data folder; the refusal of a relative `ORRBY_BACKUP_DIR` is read from `internal/config`, not run). The rest, last checked 2026-11-29, every `ORRBY_*` variable that `internal/config` and `cmd/orrby-tools` read, against `main` (9ce2cfe): the table has a row for each of them, with its default, and no row for a variable that no code reads. The error messages below are the ones the image built from `main` printed for each wrong value (`ORRBY_PORT`, `ORRBY_HEAVY_JOBS`, `ORRBY_HASH_MAX_MBPS`, `ORRBY_TRUSTED_PROXIES`, `ORRBY_BASE_URL`, `ORRBY_TOOLS_LISTEN`, `ORRBY_FFMPEG`, `ORRBY_DATA_DIR`, and `ORRBY_TOOLS_LISTEN` with `ORRBY_FFMPEG`). Run again on that image: a start with `ORRBY_BASE_URL` set and the refusal of another origin (`403 Cross-origin request refused.`), the Tools container with `ORRBY_TOOLS_LISTEN`. Not run again: the rules of the Tools container and of `ORRBY_FFMPEG` (checked on 2026-11-17, with the tests of `internal/tools`), and the behavior of `ORRBY_HASH_MAX_MBPS` (checked in 0.2 against its tests).
 
 Last checked: 2026-12-11 for `ORRBY_BASE_URL` and [Orrby's address](#orrbys-address) (the pull request #106, in Docker); the other sections were not run again.
 
@@ -14,7 +14,7 @@ Where to set them: with Docker Compose, in a `docker-compose.override.yml` ([Ins
 | `ORRBY_DATA_DIR`        | `/data`                       | The data folder. Orrby creates it when it is missing and checks that it can write in it. It holds the database (`orrby.db`), the key for the stored secrets (`secret.key`), the files of the managed space on local disk (`files/`), uploads in progress (`uploads/`), the socket of the `orrby` command (`run/`) and the database copies taken before a migration (`backups/`, made when a migration has to run). A relative path is made absolute from where Orrby starts. |
 | `ORRBY_MOUNTS_DIR`      | `/mnt`                        | The folder under which Orrby offers existing folders to show as they are: a folder is offered when it is directly inside this one. Orrby never shows a folder outside it, nor the data folder.                                                                                                                                                                                                 |
 | `ORRBY_BACKUP_DIR`      | `<ORRBY_DATA_DIR>/server-backups` | The folder where the automatic server backups are written (an absolute path). Orrby creates it, readable by its owner only. See below. |
-| `TZ`                    | `UTC` in the Docker image     | Not an `ORRBY_*` variable: the time zone of the server, which says what time the automatic backup runs. See below. |
+| `TZ`                    | unset (the machine's zone)    | Not an `ORRBY_*` variable: the time zone of the machine, which the server follows until an administrator picks another in Orrby. See below. |
 | `ORRBY_BASE_URL`        | not set                       | The public address of Orrby, for example `https://files.example.com`. Scheme and host (and a port if it is not the usual one), no path. Needed behind a reverse proxy with https: see below. It wins over the address saved in Administration > Security ([Orrby's address](#orrbys-address)).                                                                                                                                                                                                   |
 | `ORRBY_TRUSTED_PROXIES` | not set (no proxy is trusted) | The reverse proxies whose `X-Forwarded-For` header is believed: IP addresses or CIDR ranges, separated by commas.                                                                                                                                                                                                                                                                              |
 | `ORRBY_TOOLS_LISTEN`    | not set                       | Where Orrby serves files to the Tools container (ffmpeg, for video previews): the name or address of Orrby on the internal network of the Compose file, and a port. Set by `deploy/docker-compose.yml` to `orrby-internal:8090`. See below.                                                                                                                                                       |
@@ -59,7 +59,45 @@ The folder of the automatic server backups ([Scheduled backups](backup-restore.m
 TZ=Europe/Paris
 ```
 
-The time of the automatic backup (**Administration** > **Backup**) is the server's time, which is the time zone of the Orrby process: UTC in the Docker image, and the system's zone for the binary. Set `TZ` to a name of the IANA list (`Europe/Paris`) to change it; with Docker, in the `environment:` of `docker-compose.override.yml`. The page shows the zone in use (`Server time (Europe/Paris).`). An unknown name leaves UTC.
+The server's time zone says at what time the logs are written, the automatic backup runs, and a few dates the server writes (below). Orrby takes it, in this order, from:
+
+1. the zone an administrator chose in **Administration** > **About**, section **Server time** (see [Choose the zone in Orrby](#choose-the-zone-in-orrby));
+2. else `TZ`, a name of the IANA list (`Europe/Paris`);
+3. else `/etc/localtime`;
+4. else UTC.
+
+Steps 2 to 4 are the machine's zone: it is what the setting **Like the machine** follows, and the page shows it (`Like the machine (Europe/Paris)`). An unknown name in `TZ` gives UTC.
+
+**With Docker**, the image has no `/etc/localtime` and no `TZ`, so the machine's zone is UTC. `deploy/docker-compose.yml` (and `docker-compose.s3.yml`) mounts the host's file in the container, read-only, for `orrby` and `orrby-tools`:
+
+```yaml
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+```
+
+Orrby then follows the host's zone. If your host has no `/etc/localtime`, or it is a NAS that keeps its zone elsewhere, take this line out and choose the zone in Orrby, or set `TZ=Europe/Paris` in the `environment:` of `docker-compose.override.yml`. The binary without Docker follows the system's zone as it is.
+
+**A new installation** follows the machine: its setting is **Like the machine**.
+
+**A server installed before 1.15.0** keeps the time it had. At its first start in 1.15.0, Orrby notes the zone it ran in then, once: the one `TZ` named, else UTC when the machine's zone was UTC all year (the Docker image without the line above), else it follows the machine (a binary on a system with its own zone). So a Docker server stays in UTC even after you add the `/etc/localtime` line to the Compose file, until an administrator chooses something else in Orrby: the times of its logs and of its backup do not move by themselves. When the zone of the server is not the one of the browser of an administrator, **About** and **Backup** say it ("The server is on UTC time, your browser on Paris time.") and offer the browser's zone; the button only makes the choice, which needs **Save** like any other.
+
+### Choose the zone in Orrby
+
+**Administration** > **About**, **Server time**: pick **Like the machine**, or a zone of the list, and **Save**. The **Backup** page shows `Server time (<zone>).` with a **Change** link to this section. No restart. A backup set at 02:00 stays at 02:00 in the new zone, which moves the real moment it starts: the confirmation window says when the next backup will be, and the audit log keeps the old and the new value.
+
+What follows the server's zone:
+
+- the time of the logs, written with its offset (`2026-12-28T02:00:00+01:00`); the lines written before the zone is read at start are in the machine's zone;
+- the time of the automatic backup;
+- the date in the name of the zip of a downloaded folder;
+- the date of the recovery file of the files key;
+- the day of the switch that `orrby storage status` shows.
+
+What does not: the Calendar, the Reminders and CalDAV keep the zone of the browser, or the one of the event ([CalDAV](caldav.md#time-zones)). The names of the backup files stay in UTC (`orrby-backup-<date>T<time>Z.orrby`).
+
+**Changes of time.** A time set for the automatic backup that does not exist one day (02:30 when the clock jumps from 02:00 to 03:00) runs just after the jump, shifted by its length (03:30). A time that happens twice runs once, the first time.
+
+**If the machine's zone changes** while the setting is **Like the machine** (a new host, a new `TZ`), the times move with it. Orrby notices at the next start and says it, in the log (`WARN`, `server time zone: the machine's zone changed since the last start`) and in the audit log. A zone name saved in the setting that a later version no longer accepts is read as **Like the machine**, with a `WARN`; the server starts all the same.
 
 ## ORRBY_MOUNTS_DIR
 

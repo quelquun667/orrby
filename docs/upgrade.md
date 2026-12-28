@@ -2,6 +2,30 @@
 
 Last checked: 2026-12-27, with Docker Compose and the `deploy/docker-compose.yml` of `main` (identical to the one of 1.13.2): the published image of 1.13.2 (schema 44) updated to an image of 1.14.0 built from the branch of the release (same core schema, the Calendar and the Reminders from schema 5 to 6), on a server on the local disk, put back to 1.13.2 with the image alone (it starts, but keeps the Calendar and the Reminders in error) and then with the copy of the database taken before the update, and updated again. The published image was pulled and the 1.14.0 one was built locally, so there was no `docker compose pull` of 1.14.0. The trial used the project name `rel1140a` (volume `rel1140a_data`, where yours is `orrby_data`), the container name `rel1140a-orrby` and the port 18960 in place of `orrby` and 8080. "Without Docker" was not run on these images. The sections "From X to Y" below keep the date and the trial of their own update: they were not run again.
 
+## From 1.14.0 to 1.15.0
+
+Last checked: 2026-12-28, **by reading the code and the tests of the three branches of 1.15.0 only** (settings `956d0a0b`, backup `bf75423d`, web `ad47db06`); not run yet on images. The steps and the rollback below are to be checked by the trial on the images of 1.14.0 and 1.15.0 before the release, and this line replaced by what was run.
+
+This version lets an administrator choose the server's time zone ([What changed](../CHANGELOG.md), [Configuration](configuration.md#tz)). **There is no migration**: the schema stays at 44, so Orrby takes no copy of the database, and the image does not grow (the time zones were already in the program; estimated, the image job of the release measures it).
+
+1. Back up first ([Back up and restore](backup-restore.md)) and note that you run 1.14.0.
+2. **Update the image first**: set `ORRBY_IMAGE_TAG=1.15.0`, then `docker compose pull` and `docker compose up -d` (with `--profile outils` when you run the Tools container). Keep your Compose file and your `docker-compose.override.yml` for now.
+3. Read the log:
+
+   ```sh
+   docker logs orrby | grep -E 'database ready|server time zone|listening'
+   ```
+
+   You should see `database ready` with `schema_version` 44, then `server time zone` with `"value":"UTC"` and `"noted":true` on a Docker server that had no `TZ` (the zone it ran in is noted, once), then `orrby listening` with `version` 1.15.0. The logs, the automatic backup and everything else stay at the time they had.
+4. **Add the line to the Compose file** if you want the server on the host's time: in the `volumes:` of `orrby` (and of `orrby-tools`), `- /etc/localtime:/etc/localtime:ro` ([Configuration](configuration.md#tz); your host has no `/etc/localtime`, or it is a NAS: skip this step and go to the next). Then `docker compose up -d` again. Nothing moves yet: the server keeps the zone noted at step 3, even though the machine now says another one.
+5. Open **Administration** > **About**. When the server's time is not your browser's, a notice says so ("The server is on UTC time, your browser on Paris time.") with a button for the browser's zone. In **Server time**, pick **Like the machine** or a zone, then **Save**. The confirmation window tells when the next automatic backup will be: it keeps its time (02:00) in the new zone. No restart.
+
+If you add the line **before** the first start of 1.15.0 (the Compose file and the image changed together), the server notes the host's zone instead of UTC and follows it at once: the logs and the automatic backup move to the host's time at that first start. Do it in two steps (above) to choose the moment.
+
+What does not change: the Calendar, the Reminders and CalDAV keep the zone of the browser or of the event, your accounts, links, tokens and the API do not change.
+
+To go back to 1.14.0, **the image alone should be enough** (to be checked by the trial): 1.14.0 does not read the setting, so its logs and its automatic backup return to the zone of its machine (UTC in Docker, unless `TZ` is set or the `/etc/localtime` line is still in your Compose file: it then follows the host). The schema did not change, so there is no copy to put back. The setting stays in the database, unused, and 1.15.0 reads it again when you update again.
+
 ## From 1.13.2 to 1.14.0
 
 Last checked: 2026-12-27, on the images: the published `ghcr.io/quelquun667/orrby:1.13.2` and an image built from the branch of the release for 1.14.0 (Alpine 3.25.1, BusyBox 1.38.0), with Docker Compose (amd64), changing only the image. On a 1.13.2 server set up for oneself and family on the local disk, with an administrator, Alex, the Calendar, the Reminders and CalDAV, and 3 files for Alex. The Calendar held a daily series written in UTC by a device (`DTSTART:20270104T233000Z`, 200 times, with a device `EXDATE:20270630T233000Z`), a weekly one, a monthly one (the first Friday), a series with `TZID=Europe/Paris` and a single event, and, written from the web in a browser on Paris time, an occurrence of the daily series deleted (3 July) and another moved (10 July); the Reminders held a daily series in UTC, a weekly one with `TZID` and a weekly one due in the summer. `up -d` took 0.6 s and `/healthz` answered 198 ms later.

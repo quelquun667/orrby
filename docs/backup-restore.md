@@ -161,7 +161,7 @@ A wrong passphrase gives `The passphrase does not open this backup`; a file cut 
 Orrby can write a backup by itself, in a folder of the server. It is **off by default**. In **Administration** > **Backup**, under **Automatic backup**:
 
 1. Turn on **Turn the automatic backup on**.
-2. Choose **How often** (**Every day** or **Every week**, with the **Day of the week**) and the **Time**. The time is the server's: the page says `Server time (Europe/Paris).` The Docker image runs in UTC; set `TZ` to change it (see [Configuration](configuration.md#tz)).
+2. Choose **How often** (**Every day** or **Every week**, with the **Day of the week**) and the **Time**. The time is the server's: the page says `Server time (Europe/Paris).` It follows the machine, or the zone chosen in **Administration** > **About** (see [Configuration](configuration.md#tz)); the Docker image alone runs in UTC.
 3. Set **Backups kept**, from 1 to 90. After each successful backup, Orrby erases the oldest ones beyond that number. It only ever erases files named like its own (`orrby-backup-<date>T<time>Z.orrby`); other files of the folder are left alone, and so are the files you wrote with `orrby backup --out` under another name (see [With the `orrby backup` command](#with-the-orrby-backup-command)).
 4. Type the **Passphrase** (12 characters or more). Orrby keeps it in the vault of secrets (the same place as the S3 keys) and never shows it. **Change the passphrase** replaces it; the old backups keep the old one.
 5. Save. Orrby asks for your password if you signed in a while ago.
