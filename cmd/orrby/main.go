@@ -26,11 +26,20 @@ func main() {
 	if len(os.Args) > 1 {
 		os.Exit(command(os.Args[1:]))
 	}
-	logger := newLogger(os.Stdout)
+	logger := newDefaultLogger(os.Stdout)
 	if err := run(logger); err != nil {
 		logger.Error("orrby stopped", "error", err.Error())
 		os.Exit(1)
 	}
+}
+
+// newDefaultLogger is newLogger made the default logger too: the lines of
+// slog.Warn (internal/storage) and of the log package (net/http) go through
+// the same handler, so they follow the server's zone like the others.
+func newDefaultLogger(w io.Writer) *slog.Logger {
+	logger := newLogger(w)
+	slog.SetDefault(logger)
+	return logger
 }
 
 // newLogger writes JSON lines whose time is in the server's zone

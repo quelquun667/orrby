@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log"
 	"log/slog"
 	"strings"
 	"testing"
@@ -67,5 +68,40 @@ func TestLogTimeFollowsServerZone(t *testing.T) {
 	}
 	if third.Time != "2026-01-15T07:00:00-05:00" || third.Job.Time != "2026-01-15T12:00:00Z" {
 		t.Errorf("third line: time %q, job.time %q; want -05:00 and the group's own Z", third.Time, third.Job.Time)
+	}
+}
+
+// TestDefaultLoggerFollowsServerZone: the lines of slog.Warn and of the log
+// package, which internal/storage and net/http write, are JSON in the
+// server's zone, not text in the machine's.
+func TestDefaultLoggerFollowsServerZone(t *testing.T) {
+	kiritimati, err := time.LoadLocation("Pacific/Kiritimati") // UTC+14 all year
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverzone.Set(kiritimati)
+	oldLogger, oldWriter, oldFlags := slog.Default(), log.Writer(), log.Flags()
+	t.Cleanup(func() {
+		serverzone.Set(nil)
+		slog.SetDefault(oldLogger)
+		log.SetOutput(oldWriter)
+		log.SetFlags(oldFlags)
+	})
+	var b bytes.Buffer
+	newDefaultLogger(&b)
+	slog.Warn("from slog")
+	log.Print("from log")
+	lines := strings.Split(strings.TrimSpace(b.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("%d lines: %q", len(lines), b.String())
+	}
+	for _, line := range lines {
+		var l struct{ Time string }
+		if err := json.Unmarshal([]byte(line), &l); err != nil {
+			t.Fatalf("not a JSON line: %q", line)
+		}
+		if !strings.HasSuffix(l.Time, "+14:00") {
+			t.Errorf("time %q in %q, want the server's +14:00", l.Time, line)
+		}
 	}
 }
