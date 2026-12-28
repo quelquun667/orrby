@@ -49,6 +49,7 @@
 		"enabled": false,
 		"frequency": "daily",
 		"keep": 7,
+		"next_at": null,
 		"no_passphrase": false,
 		"passphrase_set": false,
 		"time": "03:00",

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './client.ts';
 import { createMockApi, MOCK_SETUP_CODE } from './mock.ts';
+import { MOCK_ZONES } from './mock-serverzone.ts';
 import type { UpdateAdminSettingsRequest } from './types.ts';
 
 const PASSWORD = 'Tr0ub4dor&3xyz';
@@ -89,7 +90,13 @@ describe('the admin settings and the home page disk (mock)', () => {
 			personalExport: true,
 			baseUrl: '',
 			baseUrlSaved: '',
-			baseUrlFromEnv: false
+			baseUrlFromEnv: false,
+			// 1.15 (#168): the server's zone, the machine's, the names accepted, and
+			// "nobody has chosen yet"; the mock's default demo runs at UTC.
+			timeZone: 'UTC',
+			timeZoneChosen: false,
+			timeZoneMachine: { name: 'UTC', label: 'UTC', source: 'none', candidates: [] },
+			timeZones: MOCK_ZONES
 		} as const;
 		expect(await api.adminSettings()).toEqual({ homeDiskForQuotaUsers: false, ...everyone });
 		expect(await api.updateAdminSettings({})).toEqual({

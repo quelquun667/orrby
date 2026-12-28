@@ -126,6 +126,7 @@ export function mockServerBackup(context: MockServerBackupContext): ServerBackup
 			weekday: 0,
 			time: '03:00',
 			time_zone: 'UTC',
+			next_at: null,
 			keep: 7,
 			passphrase_set: set,
 			no_passphrase: false

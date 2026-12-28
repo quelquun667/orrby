@@ -25,6 +25,14 @@ function open() {
 beforeEach(() => {
 	vi.mocked(goto).mockClear();
 	vi.mocked(goto).mockResolvedValue(undefined);
+	// "Server time" (1.15) reads GET /admin/settings on its own: a server before
+	// 1.15 answers without a zone, so the section stays out of these tests.
+	vi.spyOn(api, 'adminSettings').mockResolvedValue({
+		homeDiskForQuotaUsers: false,
+		linkCreation: 'everyone',
+		updateCheck: true,
+		personalExport: true
+	});
 });
 
 afterEach(() => {
@@ -70,6 +78,20 @@ describe('the About page', () => {
 		expect(read).toHaveBeenCalledTimes(2);
 		expect(rows().map(([, value]) => value)).toContain('abc1234');
 		expect(document.querySelector('[role="alert"]')).toBeNull();
+	});
+
+	it('says on its own when the server time could not be read, and keeps the rows', async () => {
+		vi.spyOn(api, 'adminAbout').mockResolvedValue({
+			version: 'abc1234',
+			dataDir: '/data',
+			schemaVersion: 14
+		});
+		vi.spyOn(api, 'adminSettings').mockRejectedValue(new ApiError(500, 'internal', 'boom'));
+		open();
+		await vi.waitFor(() => expect(document.querySelector('dl')).not.toBeNull());
+		await vi.waitFor(() => expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1));
+		expect(document.querySelector('#server-time [role="alert"]')).not.toBeNull();
+		expect(rows().map(([, value]) => value)).toContain('abc1234');
 	});
 
 	it('goes to the sign-in page when the session is gone', async () => {
