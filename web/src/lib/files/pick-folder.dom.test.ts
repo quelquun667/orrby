@@ -70,6 +70,8 @@ describe('pickFolderTo', () => {
 		choose([]);
 		// The choice is read once the file actions are fetched (the gate): wait for the words.
 		await vi.waitFor(() => expect(say).toHaveBeenCalledWith(m.upload_folder_empty()));
+		// Let the pending tasks run: a function that went on after the words would enqueue now.
+		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(enqueue).not.toHaveBeenCalled();
 	});
 });
