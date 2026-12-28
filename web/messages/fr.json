@@ -5657,5 +5657,10 @@
 	"serverzone_confirm_title": "Changer l’heure du serveur ?",
 	"serverzone_confirm_text": "La sauvegarde automatique est réglée à {time}. Elle restera à {time}, mais dans le fuseau {zone} : le moment réel où elle se lance change.",
 	"serverzone_confirm_next": "Prochaine sauvegarde : {date}, fuseau {zone}.",
-	"serverzone_confirm_yes": "Changer l’heure"
+	"serverzone_confirm_yes": "Changer l’heure",
+	"serverzone_phrase_city": "de {city}",
+	"serverzone_phrase_vowel": "d’{city}",
+	"serverzone_notice": "Le serveur est à l’heure {server}, votre navigateur à l’heure {browser}.",
+	"serverzone_notice_use": "Utiliser {zone}",
+	"serverzone_notice_chosen": "Choix fait : enregistrez pour l’appliquer."
 }

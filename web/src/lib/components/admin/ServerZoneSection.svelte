@@ -10,6 +10,7 @@
 		formatNextBackup,
 		formatZoneOf,
 		machineText,
+		zoneNotice,
 		zoneOfChoice
 	} from '#lib/admin/serverzone.ts';
 	import ServerZoneSelect, {
@@ -19,9 +20,11 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.ts';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
 	import type { PendingGroup } from '#lib/forms/pending-group.svelte.ts';
+	import ServerZoneNotice from '#lib/components/admin/ServerZoneNotice.svelte';
 	import { pending } from '#lib/forms/pending.svelte.ts';
 	import { getLocale } from '#lib/i18n/locale.ts';
 	import * as m from '#lib/paraglide/messages.js';
+	import { page } from '$app/state';
 
 	/*
 	 * Administration > About, "Server time" (1.15, #168): the time zone the
@@ -45,6 +48,9 @@
 	function load(next: AdminSettings) {
 		settings = next;
 		draft = next.timeZone ?? FOLLOW_MACHINE;
+		// The notice of the Backup page leads here with its choice made, not saved.
+		const asked = page.url.searchParams.get('use');
+		if (asked && next.timeZones?.includes(asked)) draft = asked;
 	}
 
 	$effect(() => {
@@ -74,6 +80,8 @@
 			...(settings.timeZones ?? []).map((name) => ({ value: name, label: name }))
 		];
 	});
+
+	const notice = $derived(settings ? zoneNotice(settings, browser, Date.now()) : null);
 
 	// The confirmation: opened by "Save", answered by one of its two buttons.
 	let dialogOpen = $state(false);
@@ -199,6 +207,14 @@
 				<h3 id="server-time-title" class="text-lg font-semibold">{m.serverzone_title()}</h3>
 				<p class="text-sm text-muted-foreground">{m.serverzone_intro()}</p>
 			</div>
+
+			{#if notice}
+				<ServerZoneNotice
+					{notice}
+					chosen={draft === notice.browser}
+					onuse={() => (draft = notice.browser)}
+				/>
+			{/if}
 
 			<div class="flex flex-col gap-2 rounded-lg border border-border p-4">
 				<ServerZoneSelect
