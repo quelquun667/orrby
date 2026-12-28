@@ -14,7 +14,8 @@
 	import PasteBar from './PasteBar.svelte';
 	import { clipboard } from '#lib/files/clipboard.svelte.ts';
 	import { canCopyEntries } from '#lib/files/clipboard.ts';
-	import { downloadZip, startMove, toggleFavorite, trashMany } from '#lib/files/actions.ts';
+	import { downloadZip, trashMany } from '#lib/files/actions-gate.ts';
+	import { startMove, toggleFavorite } from '#lib/files/quick-actions.ts';
 	import { explorer, files } from '#lib/files/explorer.svelte.ts';
 	import {
 		action_download,

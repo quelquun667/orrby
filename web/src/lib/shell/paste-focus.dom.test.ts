@@ -7,8 +7,8 @@ import { spaces } from '#lib/files/spaces.svelte.ts';
 import { clipboardEventApplies } from './keys.ts';
 
 const sendFiles = vi.hoisted(() => vi.fn(() => Promise.resolve()));
-vi.mock('#lib/files/actions.ts', async (original) => ({
-	...(await original<typeof import('#lib/files/actions.ts')>()),
+vi.mock('#lib/files/actions-gate.ts', async (original) => ({
+	...(await original<typeof import('#lib/files/actions-gate.ts')>()),
 	sendFiles
 }));
 

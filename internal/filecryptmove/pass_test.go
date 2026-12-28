@@ -221,9 +221,12 @@ func objectFault(t *testing.T, fault error) {
 		return nil
 	}
 	v.start(filecrypt.StateEncrypting)
-	r := v.run(handled(v, 2))
-	if r.Paused != 0 {
-		t.Fatalf("paused: %+v", r)
+	// A pass that ends with a blocking problem pauses itself (problems):
+	// that is its final state, so wait for it instead of reading the row
+	// in the moment before it.
+	r := v.run(pausedFor("problems"))
+	if r.ObjectsDone != 1 || r.ProblemsCount != 1 {
+		t.Fatalf("objects done %d, problems %d, want 1 and 1: %+v", r.ObjectsDone, r.ProblemsCount, r)
 	}
 	if p := v.problems(); p["k-1"] != "read_failed" || len(p) != 1 {
 		t.Fatalf("problems %v", p)

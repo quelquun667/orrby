@@ -36,14 +36,12 @@ import {
 	screenshotName,
 	type ClipItem
 } from './clipboard.ts';
-import { conflictPrompt } from './conflict.svelte.ts';
 import type { Answer, Conflict } from './conflicts.ts';
 import { itemsFromFiles } from './drop.ts';
 import { fileErrorMessage } from './errors.ts';
-import { sendFiles } from './actions.ts';
+import { loadOrTell, sendFiles } from './actions-gate.ts';
 import { explorer, files } from './explorer.svelte.ts';
 import { spaces } from './spaces.svelte.ts';
-import { moveEntries } from './move.ts';
 import { following } from './copy-follow.ts';
 
 // Activity's panel watches the large copies (copy-follow.ts); still readable from here.
@@ -220,7 +218,14 @@ export async function copyEntries(items: readonly ClipItem[], target: PasteTarge
 	let forAll: Answer['choice'] | null = null;
 	const ask: Ask = async (conflict, remaining) => {
 		if (forAll) return { choice: forAll, all: false };
-		const answer = await conflictPrompt.ask(
+		// The questions come with the first one asked, not with the first screen (a copy that meets no taken name never asks).
+		const prompt = await loadOrTell(() => import('./conflict.svelte.ts'));
+		if (!prompt) {
+			// Told once; the rest of the copy skips what is taken, as if "Skip" was chosen for all.
+			forAll = 'skip';
+			return { choice: 'skip', all: false };
+		}
+		const answer = await prompt.conflictPrompt.ask(
 			conflict,
 			remaining,
 			'copy',
@@ -331,7 +336,11 @@ export async function pasteInto(target: PasteTarget): Promise<void> {
 		case 'move': {
 			const leaving = clip.items.filter((item) => item.parentId !== target.parentId);
 			const out = new Set<string>();
-			const failure = await moveEntries(
+			// The move's code comes with the first cut pasted, not with the first screen.
+			const moving = await loadOrTell(() => import('./move.ts'));
+			// Told, and nothing moves: what was cut stays held, for another try.
+			if (!moving) return;
+			const failure = await moving.moveEntries(
 				leaving,
 				{ id: target.parentId, name: target.name },
 				{

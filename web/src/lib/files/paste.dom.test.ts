@@ -7,8 +7,8 @@ import { explorer } from './explorer.svelte.ts';
 import { spaces } from './spaces.svelte.ts';
 
 const sendFiles = vi.hoisted(() => vi.fn(() => Promise.resolve()));
-vi.mock('./actions.ts', async (original) => ({
-	...(await original<typeof import('./actions.ts')>()),
+vi.mock('./actions-gate.ts', async (original) => ({
+	...(await original<typeof import('./actions-gate.ts')>()),
 	sendFiles
 }));
 

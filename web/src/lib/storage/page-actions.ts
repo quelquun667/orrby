@@ -1,6 +1,6 @@
 import { toast } from 'svelte-sonner';
 import { fileErrorMessage } from '#lib/files/errors.ts';
-import { UNDO_MS } from '#lib/files/actions.ts';
+import { UNDO_MS } from '#lib/files/quick-actions.ts';
 import { action_undo, toast_trashed, toast_trashed_many } from '#lib/paraglide/messages.js';
 import type { StoragePageStore, TrashOutcome } from './page.svelte.ts';
 

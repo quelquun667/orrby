@@ -1,5 +1,5 @@
 import { toast } from 'svelte-sonner';
-import { files_action_unavailable } from '#lib/paraglide/messages.js';
+import { files_action_unavailable, toast_coming_soon } from '#lib/paraglide/messages.js';
 import { shell } from '#lib/shell/shell.svelte.ts';
 import { staleVersion } from '#lib/shell/stale.svelte.ts';
 import type { UploadItem, UploadTarget } from '#lib/upload/contract.ts';
@@ -21,22 +21,34 @@ type Actions = typeof import('./actions.ts');
 let releaseUploadWatch: (() => void) | null = null;
 
 /**
- * `actions.ts`, or null after telling the person it could not be fetched (not
- * told with `quiet`: the caller shows the reason itself). The first load also
- * plugs what the uploads bring to the screen, so an upload this gesture starts
- * is seen even if `UploadWatch` has not arrived yet.
+ * What `load` brings (a dynamic `import()`), or null after telling the person
+ * it could not be fetched (not told with `quiet`: the caller shows the reason
+ * itself). A failed fetch is also reported to `staleVersion`.
  */
-async function loadActions(options?: { quiet?: boolean }): Promise<Actions | null> {
+export async function loadOrTell<T>(
+	load: () => Promise<T>,
+	options?: { quiet?: boolean }
+): Promise<T | null> {
 	try {
-		const actions = await import('./actions.ts');
+		const loaded = await load();
 		staleVersion.recovered();
-		releaseUploadWatch ??= actions.holdUploadWatch();
-		return actions;
+		return loaded;
 	} catch {
 		staleVersion.report();
 		if (!options?.quiet) toast.error(files_action_unavailable());
 		return null;
 	}
+}
+
+/**
+ * `actions.ts`, or null after telling the person it could not be fetched. The
+ * first load also plugs what the uploads bring to the screen, so an upload this
+ * gesture starts is seen even if `UploadWatch` has not arrived yet.
+ */
+async function loadActions(options?: { quiet?: boolean }): Promise<Actions | null> {
+	const actions = await loadOrTell(() => import('./actions.ts'), options);
+	if (actions) releaseUploadWatch ??= actions.holdUploadWatch();
+	return actions;
 }
 
 /** The "New folder" gesture: the dialog asks the name. */
@@ -65,6 +77,11 @@ export async function moveTo(...args: Parameters<Actions['moveTo']>): Promise<st
 	return actions ? actions.moveTo(...args) : files_action_unavailable();
 }
 
+/** Downloads entries as one zip (`actions.ts`, `downloadZip`). */
+export async function downloadZip(ids: string[]): Promise<void> {
+	await (await loadActions())?.downloadZip(ids);
+}
+
 /** Hands files to the upload queue (`actions.ts`, `sendFiles`). */
 export async function sendFiles(
 	items: UploadItem[],
@@ -91,4 +108,29 @@ export function pickFilesTo(target?: UploadTarget | null): void {
 /** The "Upload" button of the explorer: the folder on screen. */
 export function pickFiles(): void {
 	pickFilesTo();
+}
+
+/**
+ * The browser's folder picker, then the queue (`actions.ts`, `sendPickedFolder`):
+ * the folder is recreated inside `target` (or the folder on screen). The picker
+ * opens at once, inside the gesture; the code that reads the choice and sends it
+ * is fetched after.
+ */
+export function pickFolderTo(target?: UploadTarget | null): void {
+	const input = document.createElement('input');
+	input.type = 'file';
+	input.webkitdirectory = true;
+	input.onchange = () =>
+		void loadActions().then((actions) => actions?.sendPickedFolder(input.files ?? [], target));
+	input.click();
+}
+
+/** The "Upload a folder" entry of the explorer: the folder on screen. */
+export function pickFolder(): void {
+	pickFolderTo();
+}
+
+/** Actions with no backend yet (settings) only say so. */
+export function comingSoon(): void {
+	toast(toast_coming_soon());
 }

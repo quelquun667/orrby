@@ -5,7 +5,7 @@ import { ApiError } from '#lib/api/client.ts';
 import type { AddedAddon, PlacedNode, SearchResponse } from '#lib/api/types.ts';
 import { useFrontends, type AddonFrontend } from '#lib/addons/registry.ts';
 import { session } from '#lib/auth/session.svelte.ts';
-import { pickFiles, pickFilesTo, startCreateFolder } from '#lib/files/actions.ts';
+import { pickFiles, pickFilesTo, startCreateFolder } from '#lib/files/actions-gate.ts';
 import { spaces } from '#lib/files/spaces.svelte.ts';
 import * as m from '#lib/paraglide/messages.js';
 import { paletteCommands } from '#lib/palette/commands.ts';
@@ -21,8 +21,8 @@ import PaletteHost from './PaletteHost.svelte';
  * focus never leaves the field, so every key is sent to it; the rows are
  * reached through aria-activedescendant, as a screen reader does.
  */
-vi.mock('#lib/files/actions.ts', async (importOriginal) => ({
-	...(await importOriginal<typeof import('#lib/files/actions.ts')>()),
+vi.mock('#lib/files/actions-gate.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/files/actions-gate.ts')>()),
 	startCreateFolder: vi.fn(),
 	pickFiles: vi.fn(),
 	pickFilesTo: vi.fn()

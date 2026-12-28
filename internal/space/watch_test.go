@@ -49,9 +49,59 @@ func runWatcher(t *testing.T, w *Watcher) {
 	waitUntil(t, "the watch", func() bool { st, n := w.State(); return st == WatchOn && n > 0 })
 }
 
+// manualTimers is the clock of the test of the writes: the timers of
+// settle never fire by themselves, the test fires them. A pause between two
+// writes of a slow machine cannot end a quiet period it did not end.
+type manualTimers struct {
+	mu     sync.Mutex
+	timers []*manualTimer
+}
+
+type manualTimer struct {
+	m      *manualTimers
+	f      func()
+	resets int
+	dead   bool
+}
+
+func (m *manualTimers) after(_ time.Duration, f func()) settleTimer {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t := &manualTimer{m: m, f: f}
+	m.timers = append(m.timers, t)
+	return t
+}
+
+func (t *manualTimer) Stop() bool { t.m.mu.Lock(); defer t.m.mu.Unlock(); t.dead = true; return true }
+func (t *manualTimer) Reset(time.Duration) bool {
+	t.m.mu.Lock()
+	defer t.m.mu.Unlock()
+	t.resets++
+	return true
+}
+
+func (m *manualTimers) count() int { m.mu.Lock(); defer m.mu.Unlock(); return len(m.timers) }
+
+// fire ends the quiet period of the first timer not stopped.
+func (m *manualTimers) fire() {
+	m.mu.Lock()
+	var f func()
+	for _, t := range m.timers {
+		if !t.dead {
+			t.dead, f = true, t.f
+			break
+		}
+	}
+	m.mu.Unlock()
+	if f != nil {
+		f()
+	}
+}
+
 // A file written without a pause does not rescan its folder every
 // debounce; its folder is scanned once the writes stop. Attributes still
-// ask at once.
+// ask at once. The quiet period is the manual clock above: only the end of
+// the writes fires it, whatever the speed of the machine.
 func TestWatcherWritesSettle(t *testing.T) {
 	f := newMountFixture(t)
 	f.write("log.txt", "")
@@ -59,6 +109,8 @@ func TestWatcherWritesSettle(t *testing.T) {
 	w := NewWatcher(f.sp, c.add, nil)
 	w.debounce = 80 * time.Millisecond
 	w.budget = &watchBudget{}
+	var clock manualTimers
+	w.settleAfter = clock.after
 	runWatcher(t, w)
 	lf, err := os.OpenFile(f.abs("log.txt"), os.O_WRONLY|os.O_APPEND, 0)
 	must(t, err)
@@ -66,10 +118,16 @@ func TestWatcherWritesSettle(t *testing.T) {
 		_, _ = lf.WriteString("line\n")
 		time.Sleep(15 * time.Millisecond)
 	}
-	if n := c.count(""); n != 0 {
-		t.Errorf("%d scans while the file was being written (want 0)", n)
-	}
 	_ = lf.Close()
+	// The writes gave one quiet period, not one scan per debounce.
+	waitUntil(t, "the quiet period of the folder", func() bool { return clock.count() >= 1 })
+	// Only a wait that can pass for nothing: the real debounce (that the
+	// watcher uses for the other events) goes by several times.
+	time.Sleep(3 * w.debounce)
+	if n := c.count(""); n != 0 {
+		t.Errorf("%d scans before the end of the quiet period (want 0)", n)
+	}
+	clock.fire()
 	waitUntil(t, "the scan after the writes", func() bool { return c.count("") == 1 })
 	time.Sleep(200 * time.Millisecond)
 	if n := c.count(""); n != 1 {

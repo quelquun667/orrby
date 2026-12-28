@@ -5,7 +5,7 @@
 	import UploadIcon from '@lucide/svelte/icons/upload';
 	import { onMount } from 'svelte';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
-	import { pickFiles, pickFolder, startCreateFolder } from '#lib/files/actions.ts';
+	import { pickFiles, pickFolder, startCreateFolder } from '#lib/files/actions-gate.ts';
 	import { explorer } from '#lib/files/explorer.svelte.ts';
 	import {
 		action_add,

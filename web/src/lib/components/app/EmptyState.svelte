@@ -7,7 +7,7 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
 	import FolderUpIcon from '@lucide/svelte/icons/folder-up';
-	import { pickFiles, pickFolder, startCreateFolder } from '#lib/files/actions.ts';
+	import { pickFiles, pickFolder, startCreateFolder } from '#lib/files/actions-gate.ts';
 	import { explorer, files } from '#lib/files/explorer.svelte.ts';
 	import {
 		action_new_folder,

@@ -6,8 +6,8 @@ import { clipHost } from './clip-host.ts';
 import { files } from './explorer.svelte.ts';
 
 const sendFiles = vi.hoisted(() => vi.fn(() => Promise.resolve()));
-vi.mock('./actions.ts', async (original) => ({
-	...(await original<typeof import('./actions.ts')>()),
+vi.mock('./actions-gate.ts', async (original) => ({
+	...(await original<typeof import('./actions-gate.ts')>()),
 	sendFiles
 }));
 
